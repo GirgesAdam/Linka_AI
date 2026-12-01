@@ -1,0 +1,130 @@
+# ruff: noqa: F401, F811
+"""Actual frontend server actions through FastAPI on the existing 0101 PG17 CI DB."""
+from __future__ import annotations
+
+import os
+import subprocess
+from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from threading import Thread
+
+import pytest
+from sqlalchemy import select, text
+from test_appointment_checkout_completion_pg17 import checkout_tables, make_standard, visit
+from test_existing_package_additional_service_pg17 import ctx, engine
+
+from app.api.routes import booking
+from app.models import Appointment, PackageUsage, PaymentTransaction
+from app.models.vault import VaultAccount, VaultLedgerEntry
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("VISIT_RUNTIME_PG17_REQUIRED") != "1",
+    reason="Dedicated 0101 vault workflow runs this against its disposable migrated database.",
+)
+
+
+@pytest.mark.parametrize(("scenario", "method", "expected"), [
+    ("standard", "cash", [10000, 40000, -1000, -9000]),
+    ("standard", "visa", [10000, 40000, -1000, -9000]),
+    ("standard", "instapay", [10000, 40000, -1000, -9000]),
+    ("lost_after", "cash", [10000]),
+    ("stale", "cash", [5000]),
+    ("package", "cash", []),
+    ("future", "cash", [10000]),
+    ("reception", "cash", [10000]),
+    ("denied", "cash", []),
+])
+def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
+    # The imported fixture verifies the exact disposable localhost DSN.
+    with visit["sessions"]() as db:
+        assert db.scalar(text("SELECT current_setting('server_version_num')")) == "170006"
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0101_vault_manual_funding"
+    if scenario != "package":
+        make_standard(visit)
+    if scenario == "future":
+        with visit["sessions"].begin() as db:
+            a = db.get(Appointment, visit["appointment"].id)
+            future = datetime.now(UTC) + timedelta(days=3)
+            a.start_at = a.busy_start_at = future
+            a.end_at = a.busy_end_at = future + timedelta(minutes=30)
+    if scenario in {"reception", "denied"}:
+        visit["member"].role = "member"
+        visit["member"].section_access = {
+            "clinic_operations": scenario == "reception",
+            "administration": False,
+        }
+
+    visit["app"].include_router(booking.router, prefix="/booking")
+    aid = str(visit["appointment"].id)
+    allowed = {
+        "/booking/appointments/" + aid + "/operations",
+        "/payments/appointments/" + aid,
+        "/payments/appointments/" + aid + "/checkout",
+        "/payments/appointments/" + aid + "/refunds",
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def forward(self):
+            if self.path not in allowed:
+                self.send_error(403)
+                return
+            headers = {"Content-Type": "application/json"}
+            key = self.headers.get("Idempotency-Key")
+            if key:
+                headers["Idempotency-Key"] = key
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            response = visit["client"].request(
+                self.command, self.path, content=body, headers=headers,
+            )
+            self.send_response(response.status_code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response.content)))
+            self.end_headers()
+            self.wfile.write(response.content)
+
+        do_GET = forward
+        do_POST = forward
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            runner = Path(__file__).resolve().parents[2] / "frontend/tests/visit-financial-runtime.mjs"
+            result = subprocess.run(
+                ["node", "--experimental-strip-types", str(runner),
+                 f"http://127.0.0.1:{server.server_port}", aid, scenario, method],
+                capture_output=True, text=True, timeout=60, check=False,
+            )
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert "VISIT_SERVER_ACTION_REAL_API_PASS" in result.stdout
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+
+    with visit["sessions"]() as db:
+        wid = visit["workspace"].id
+        transactions = list(db.scalars(select(PaymentTransaction).where(
+            PaymentTransaction.workspace_id == wid,
+        )))
+        rows = list(db.scalars(select(VaultLedgerEntry).where(
+            VaultLedgerEntry.workspace_id == wid,
+            VaultLedgerEntry.payment_transaction_id.is_not(None),
+        )))
+        assert sorted(row.amount_minor for row in rows) == sorted(expected)
+        assert len(transactions) == len(rows) == len(expected)
+        assert len({row.payment_transaction_id for row in rows}) == len(rows)
+        assert {row.payment_transaction_id for row in rows} == {tx.id for tx in transactions}
+        account_kind = {"cash": "reception", "visa": "main_visa", "instapay": "main_instapay"}[method]
+        assert all(db.get(VaultAccount, row.account_id).kind == account_kind for row in rows)
+        assert all(tx.payment_method == method for tx in transactions)
+        if scenario == "package":
+            usage = db.scalar(select(PackageUsage).where(
+                PackageUsage.appointment_id == visit["appointment"].id,
+            ))
+            assert usage.status == "consumed"
+        if scenario == "future":
+            assert db.get(Appointment, visit["appointment"].id).status == "confirmed"
