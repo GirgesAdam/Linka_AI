@@ -49,6 +49,7 @@ export function QuickAppointmentDialog({
   doctors,
   staff,
   visibleColumns,
+  view,
   closeHref,
   timezone,
 }: {
@@ -69,6 +70,7 @@ export function QuickAppointmentDialog({
   doctors: Doctor[];
   staff: Staff[];
   visibleColumns: ScheduleColumnId[];
+  view?: string;
   closeHref: string;
   timezone: string;
 }) {
@@ -98,6 +100,7 @@ export function QuickAppointmentDialog({
         <div className="space-y-5 p-4 sm:p-6">
           <form method="get" className="flex gap-2">
             <input type="hidden" name="date" value={bookingDate} />
+            {view && <input type="hidden" name="view" value={view} />}
             <input type="hidden" name="branch_id" value={branchId} />
             <input type="hidden" name="quick_column" value={column} />
             <input type="hidden" name="quick_start" value={windowStartMinutes} />

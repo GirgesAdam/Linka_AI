@@ -3,7 +3,7 @@ import { Ban, CalendarDays, ChevronLeft, ChevronRight, Plus, Search } from "luci
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateTime } from "@/lib/format";
@@ -32,6 +32,7 @@ import {
   ReopenAvailabilityBlockButton,
 } from "./availability-block-controls";
 import { buildSchedulePeriods, isBookableFreePeriod } from "./schedule-periods";
+import { ResourceFilter } from "./resource-filter";
 
 type SearchParams = {
   patient_id?: string;
@@ -49,6 +50,7 @@ type SearchParams = {
   book_column?: string;
   booking_date?: string;
   column?: string | string[];
+  view?: string;
 };
 
 type AvailabilityBlock = {
@@ -258,6 +260,7 @@ function appointmentsForColumn(
 function scheduleHref(current: SearchParams, date: string, branchId: string) {
   const query = new URLSearchParams({ date, branch_id: branchId });
   if (current.patient_id) query.set("patient_id", current.patient_id);
+  if (current.view) query.set("view", current.view);
   const columns = Array.isArray(current.column) ? current.column : current.column ? [current.column] : [];
   columns.forEach((column) => query.append("column", column));
   return `/appointments?${query.toString()}`;
@@ -266,6 +269,7 @@ function scheduleHref(current: SearchParams, date: string, branchId: string) {
 function resourceFilterHref(current: SearchParams, date: string, branchId: string, column?: ScheduleColumnId) {
   const query = new URLSearchParams({ date, branch_id: branchId });
   if (current.patient_id) query.set("patient_id", current.patient_id);
+  if (current.view) query.set("view", current.view);
   if (column) query.append("column", column);
   return `/appointments?${query.toString()}`;
 }
@@ -281,6 +285,7 @@ function quickBookingHref(
   const query = new URLSearchParams({ date, branch_id: branchId });
   const columns = Array.isArray(current.column) ? current.column : current.column ? [current.column] : [];
   columns.forEach((value) => query.append("column", value));
+  if (current.view) query.set("view", current.view);
   query.set("quick_column", column);
   query.set("quick_start", String(start));
   query.set("quick_end", String(end));
@@ -362,12 +367,12 @@ function MobileAgenda({ appointments, blocks, hours, timezone, patientDetails, s
     : [];
 
   return (
-    <div className="space-y-4 lg:hidden" aria-label="mobile appointment agenda">
+    <div className={currentParams.view === "grid" ? "hidden" : currentParams.view === "agenda" ? "space-y-3" : "space-y-3 lg:hidden"} aria-label="mobile appointment agenda">
       {allowQuickBooking && quickVisible && quickIntervals.length > 0 && (
         <section aria-label="exception quick booking" className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2 text-sm font-black text-amber-950">الحجز السريع الاستثنائي <span className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-black text-amber-800">استثناء</span></div>
+              <div className="flex items-center gap-2 text-sm font-black text-amber-950">الحجز السريع الاستثنائي <span className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-xs font-black text-amber-800">استثناء</span></div>
               <div className="mt-1 text-[11px] font-semibold text-amber-800">للحالات الضرورية فقط. يمكن إضافة موعد حتى لو الوقت مشغول.</div>
             </div>
           </div>
@@ -381,6 +386,30 @@ function MobileAgenda({ appointments, blocks, hours, timezone, patientDetails, s
         </section>
       )}
       {blocks.map((block) => <div key={block.id} className="rounded-2xl border border-rose-200 bg-rose-50 p-3"><div className="flex items-center justify-between gap-3"><div><div className="text-sm font-black text-rose-950">فترة غير متاحة</div><div className="mt-1 text-xs font-bold text-rose-800">{appointmentTime(block.start_at, timezone)} – {appointmentTime(block.end_at, timezone)}{block.reason ? ` · ${block.reason}` : ""}</div><div className="mt-1 text-[11px] font-black text-rose-700">{availabilityBlockScopeLabel(block, serviceById, scheduleColumns)}</div></div><ReopenAvailabilityBlockButton blockId={block.id} /></div></div>)}
+      <h3 className="text-sm font-bold text-slate-900">مواعيد اليوم</h3>
+      {!visible.length && <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm font-semibold text-slate-500">لا توجد مواعيد مسجلة في الأعمدة الظاهرة لهذا اليوم.</div>}
+      {visible.map((appointment) => {
+        const service = serviceById.get(appointment.service_id);
+        const resource = scheduleColumns.find((item) => item.id === appointmentColumn(appointment, serviceById));
+        return (
+          <Link key={appointment.id} href={`/appointments/${appointment.id}`} className="interactive-surface grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3 rounded-2xl border border-slate-200 bg-white p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
+            <div className="border-l border-slate-100 pl-3 text-left" dir="ltr">
+              <div className="text-sm font-black text-slate-950">{appointmentTime(appointment.start_at, timezone)}</div>
+              <div className="mt-1 text-xs font-semibold text-slate-600">{appointmentTime(appointment.end_at, timezone)}</div>
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <PatientAppointmentIdentity patient={patientDetails.get(appointment.patient_id)} />
+                  <div className="mt-0.5 truncate text-xs font-semibold text-slate-600">{service?.name || "خدمة"}</div>
+                </div>
+                <StatusBadge domain="appointment" status={appointment.status} showIcon={false} className="shrink-0" />
+              </div>
+              <div className="mt-2 text-[11px] font-bold text-[var(--accent-strong)]">{resource?.label || "موعد"}</div>
+            </div>
+          </Link>
+        );
+      })}
       {allowQuickBooking && inlineBookingColumns.length > 0 && (
         <section aria-label="inline appointment booking" className="rounded-2xl border border-slate-200 bg-white p-3">
           <div className="text-sm font-black text-slate-900">الفترات المتاحة</div>
@@ -411,29 +440,7 @@ function MobileAgenda({ appointments, blocks, hours, timezone, patientDetails, s
           </div>
         </section>
       )}
-      {!visible.length && <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm font-semibold text-slate-500">لا توجد مواعيد مسجلة في الأعمدة الظاهرة لهذا اليوم.</div>}
-      {visible.map((appointment) => {
-        const service = serviceById.get(appointment.service_id);
-        const resource = scheduleColumns.find((item) => item.id === appointmentColumn(appointment, serviceById));
-        return (
-          <Link key={appointment.id} href={`/appointments/${appointment.id}`} className="interactive-surface grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3 rounded-2xl border border-slate-200 bg-white p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
-            <div className="border-l border-slate-100 pl-3 text-left" dir="ltr">
-              <div className="text-sm font-black text-slate-950">{appointmentTime(appointment.start_at, timezone)}</div>
-              <div className="mt-1 text-[11px] font-semibold text-slate-400">{appointmentTime(appointment.end_at, timezone)}</div>
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <PatientAppointmentIdentity patient={patientDetails.get(appointment.patient_id)} />
-                  <div className="mt-0.5 truncate text-xs font-semibold text-slate-600">{service?.name || "خدمة"}</div>
-                </div>
-                <StatusBadge domain="appointment" status={appointment.status} showIcon={false} className="shrink-0" />
-              </div>
-              <div className="mt-2 text-[11px] font-bold text-[var(--accent-strong)]">{resource?.label || "موعد"}</div>
-            </div>
-          </Link>
-        );
-      })}
+
     </div>
   );
 }
@@ -485,7 +492,7 @@ function DailySchedule({
   return (
     <>
       <MobileAgenda appointments={appointments} blocks={blocks} hours={hours} timezone={timezone} patientDetails={patientDetails} serviceById={serviceById} scheduleColumns={scheduleColumns} visibleColumns={visibleColumns} selectedDate={selectedDate} branchId={branchId} currentParams={currentParams} allowQuickBooking={allowQuickBooking} availabilityTruthAvailable={availabilityTruthAvailable} minimumInlineStartMinutes={minimumInlineStartMinutes} />
-      <div className="hidden space-y-4 lg:block">
+      <div className={currentParams.view === "agenda" ? "hidden" : currentParams.view === "grid" ? "min-w-0 space-y-4" : "hidden min-w-0 space-y-4 lg:block"}>
       {hours
         .slice()
         .sort((a, b) => a.start_time.localeCompare(b.start_time))
@@ -494,8 +501,8 @@ function DailySchedule({
           const end = toMinutes(interval.end_time);
           return (
             <div key={`${interval.start_time}-${interval.end_time}-${intervalIndex}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-              <div className="overflow-x-auto">
-                <div className="grid min-w-max" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(230px, 1fr))` }}>
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="جدول المواعيد حسب الموارد">
+                <div className="grid" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(230px, 1fr))`, minWidth: columns.length * 230 }}>
                   {columns.map((column) => {
                     const columnAppointments = appointmentsForColumn(
                       appointments,
@@ -511,7 +518,7 @@ function DailySchedule({
                     periods.forEach((period) => period.appointments.forEach((appointment) => rendered.add(appointment.id)));
 
                     return (
-                      <div key={column.id} className={`w-[260px] border-l first:border-l-0 lg:w-auto ${column.id === "quick" ? "border-amber-200 bg-amber-50/20" : "border-slate-200"}`}>
+                      <div key={column.id} className={`min-w-0 border-l first:border-l-0 ${column.id === "quick" ? "border-amber-200 bg-amber-50/20" : "border-slate-200"}`}>
                         <div className={`sticky top-0 z-10 border-b px-3 py-3 text-center text-sm font-black ${column.id === "quick" ? "border-amber-200 bg-amber-50 text-amber-950" : "border-slate-200 bg-white text-slate-900"}`}>
                           <div className="flex items-center justify-center gap-2">
                             <span>
@@ -520,9 +527,9 @@ function DailySchedule({
                                 {columnAppointments.length.toLocaleString("ar-EG")}
                               </span>
                             </span>
-                            {column.id === "quick" && <span className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-black text-amber-800">استثناء</span>}
+                            {column.id === "quick" && <span className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-xs font-black text-amber-800">استثناء</span>}
                           </div>
-                          {column.id === "quick" && <div className="mt-1 text-[10px] font-semibold text-amber-700">للحالات الضرورية فقط · يسمح بالتداخل المقصود</div>}
+                          {column.id === "quick" && <div className="mt-1 text-xs font-semibold text-amber-700">للحالات الضرورية فقط · يسمح بالتداخل المقصود</div>}
                           {allowQuickBooking && column.id === "quick" && (
                             <Link
                               href={quickBookingHref(currentParams, selectedDate, branchId, "quick", start, end)}
@@ -539,11 +546,11 @@ function DailySchedule({
                             const isAvailable = period.appointments.length === 0 && !isBlocked;
                             const availabilityUnknown = isAvailable && !availabilityTruthAvailable;
                             return (
-                              <div key={`${column.id}-${period.start}-${period.end}-${periodIndex}`} className={isBlocked ? "bg-rose-50 p-2" : availabilityUnknown ? "bg-amber-50/60 p-2" : isAvailable ? "bg-slate-50/50 p-2" : "bg-white p-2"}>
+                              <div key={`${column.id}-${period.start}-${period.end}-${periodIndex}`} className={isBlocked ? "bg-rose-50 p-2" : availabilityUnknown ? "bg-amber-50/60 p-2" : isAvailable ? "bg-emerald-50/40 p-2" : "bg-white p-2"}>
                                 <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-bold">
                                   <span className="text-slate-700">{minuteLabel(period.start)} – {minuteLabel(period.end)}</span>
-                                  {isBlocked ? <span className="inline-flex items-center gap-1 text-rose-700"><Ban size={12} /> غير متاحة</span> : availabilityUnknown ? <span className="text-amber-700">حالة التوفر غير مؤكدة</span> : isAvailable && column.id !== "quick" ? <span className="text-slate-400">متاح</span> : null}
-                                  {isAvailable && !availabilityUnknown && column.id === "quick" && <span className="text-slate-400">لا توجد حجوزات سريعة</span>}
+                                  {isBlocked ? <span className="inline-flex items-center gap-1 text-rose-700"><Ban size={12} /> غير متاحة</span> : availabilityUnknown ? <span className="text-amber-700">حالة التوفر غير مؤكدة</span> : isAvailable && column.id !== "quick" ? <span className="text-emerald-700">متاح</span> : null}
+                                  {isAvailable && !availabilityUnknown && column.id === "quick" && <span className="text-slate-600">لا توجد حجوزات سريعة</span>}
                                 </div>
                                 {isBlocked ? (
                                   <div className="space-y-2">
@@ -571,7 +578,7 @@ function DailySchedule({
                                         aria-label={`حجز في الفترة من ${minuteLabel(period.start)} إلى ${minuteLabel(period.end)} - ${column.label}`}
                                         className="absolute inset-0 grid place-items-center rounded-xl text-[var(--accent-strong)] outline-none transition hover:bg-[var(--accent-soft)] focus:bg-[var(--accent-soft)] focus:ring-2 focus:ring-[var(--accent-ring)]"
                                       >
-                                        <span className="grid size-8 place-items-center rounded-full border border-[var(--accent-border)] bg-white shadow-sm opacity-60 transition group-hover:scale-105 group-hover:opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                                        <span className="grid size-8 place-items-center rounded-full border border-[var(--accent-border)] bg-white shadow-sm transition-colors group-hover:border-[var(--accent)]">
                                           <Plus size={17} />
                                         </span>
                                       </Link>
@@ -790,6 +797,7 @@ export default async function AppointmentsPage({
     date: selectedDate,
     branch_id: selectedBranch?.id,
     column: visibleColumns,
+    view: raw.view === "agenda" || raw.view === "grid" ? raw.view : undefined,
   };
 
   return (
@@ -811,8 +819,8 @@ export default async function AppointmentsPage({
       />
 
       {selectedPatient && selectedBranch && (
-        <details open={raw.book === "1"} className="mb-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm max-md:[&_summary]:min-h-12">
-          <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-black text-slate-900">
+        <details open={raw.book === "1"} className="group mb-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-white group-open:bg-[var(--accent-strong)]">
             <Plus size={17} /> حجز موعد جديد للعميل
           </summary>
           <div className="border-t border-slate-100 p-4">
@@ -842,13 +850,14 @@ export default async function AppointmentsPage({
       )}
 
       {!selectedPatient && (
-        <details open={raw.book === "1" || Boolean(manualPhone)} className="mb-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm max-md:[&_summary]:min-h-12">
-          <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-black text-slate-900">
+        <details open={raw.book === "1" || Boolean(manualPhone)} className="group mb-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-white group-open:bg-[var(--accent-strong)]">
             <Plus size={17} /> إضافة موعد
           </summary>
           <div className="border-t border-slate-100 p-4">
             <form method="get" className="grid max-w-2xl gap-2 sm:grid-cols-[minmax(150px,0.8fr)_minmax(220px,1fr)_auto]">
               <input type="hidden" name="date" value={selectedDate} />
+               {currentParams.view && <input type="hidden" name="view" value={currentParams.view} />}
               {selectedBranch && <input type="hidden" name="branch_id" value={selectedBranch.id} />}
               {raw.book === "1" && <input type="hidden" name="book" value="1" />}
               {typeof inlineBookingStartMinutes === "number" && <input type="hidden" name="book_time" value={String(inlineBookingStartMinutes)} />}
@@ -919,16 +928,16 @@ export default async function AppointmentsPage({
         </details>
       )}
 
-      <Card>
-        <CardHeader className="gap-4 border-b border-slate-100">
+      <Card className="min-w-0">
+        <CardHeader className="gap-3 border-b border-slate-100 p-3 sm:p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <CardTitle>{selectedBranch?.name || "العيادة"}</CardTitle>
+              <h2 className="text-base font-black text-slate-950">{selectedBranch?.name || "العيادة"}</h2>
               <div className="mt-1 text-sm font-semibold text-[var(--muted)]">
                 {new Intl.DateTimeFormat("ar-EG", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${selectedDate}T12:00:00Z`))}
               </div>
             </div>
-            <div className="flex items-center gap-2">{selectedBranch && <AvailabilityBlockControls
+            <div className="flex flex-wrap items-center gap-2">{selectedBranch && <AvailabilityBlockControls
               branchId={selectedBranch.id}
               date={selectedDate}
               timezone={timezone}
@@ -939,61 +948,66 @@ export default async function AppointmentsPage({
             />}<div className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-700">{appointments.length.toLocaleString("ar-EG")} موعد</div></div>
           </div>
 
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-            <form method="get" className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(150px,1fr)_minmax(150px,1fr)_auto]">
+          <div className="grid min-w-0 gap-2 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end">
+            <form method="get" className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
               {patientId && <input type="hidden" name="patient_id" value={patientId} />}
+              {currentParams.view && <input type="hidden" name="view" value={currentParams.view} />}
               {visibleColumns.map((column) => <input key={column} type="hidden" name="column" value={column} />)}
-              <label className="text-xs font-bold text-slate-700">
+              <label className="min-w-0 text-xs font-bold text-slate-700">
                 اليوم
-                <Input name="date" type="date" defaultValue={selectedDate} className="mt-1.5" />
+                <Input name="date" type="date" defaultValue={selectedDate} className="mt-1 w-full min-w-0" />
               </label>
-              <label className="text-xs font-bold text-slate-700">
+              <label className="min-w-0 text-xs font-bold text-slate-700">
                 الفرع
-                <select name="branch_id" defaultValue={selectedBranch?.id || ""} className="form-control mt-1.5 h-10 min-h-10">
+                <select name="branch_id" defaultValue={selectedBranch?.id || ""} className="form-control mt-1 h-11 w-full min-w-0">
                   {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                 </select>
               </label>
-              <Button type="submit" className="sm:self-end">عرض اليوم</Button>
+              <Button type="submit" className="col-span-2 min-h-11 sm:col-span-1 sm:self-end">عرض اليوم</Button>
             </form>
             {selectedBranch && (
-              <div className="flex items-center gap-1.5">
-                <Link href={scheduleHref(currentParams, addDays(selectedDate, -1), selectedBranch.id)} className="inline-flex h-10 cursor-pointer items-center gap-1 rounded-xl border border-slate-200 px-3 text-xs font-black text-slate-700 transition-[background-color,border-color,transform] duration-150 hover:border-slate-300 hover:bg-slate-50 active:translate-y-px motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href={scheduleHref(currentParams, addDays(selectedDate, -1), selectedBranch.id)} className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-xl border border-slate-200 px-3 text-xs font-black text-slate-700 transition-[background-color,border-color,transform] duration-150 hover:border-slate-300 hover:bg-slate-50 active:translate-y-px motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
                   <ChevronRight size={15} /> السابق
                 </Link>
-                <Link href={scheduleHref(currentParams, today, selectedBranch.id)} className="inline-flex h-10 cursor-pointer items-center rounded-xl border border-slate-200 px-3 text-xs font-black text-[var(--accent-strong)] transition-[background-color,border-color,transform] duration-150 hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] active:translate-y-px motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
+                <Link href={scheduleHref(currentParams, today, selectedBranch.id)} className="inline-flex min-h-11 cursor-pointer items-center rounded-xl border border-slate-200 px-3 text-xs font-black text-[var(--accent-strong)] transition-[background-color,border-color,transform] duration-150 hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] active:translate-y-px motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
                   اليوم
                 </Link>
-                <Link href={scheduleHref(currentParams, addDays(selectedDate, 1), selectedBranch.id)} className="inline-flex h-10 cursor-pointer items-center gap-1 rounded-xl border border-slate-200 px-3 text-xs font-black text-slate-700 transition-[background-color,border-color,transform] duration-150 hover:border-slate-300 hover:bg-slate-50 active:translate-y-px motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
+                <Link href={scheduleHref(currentParams, addDays(selectedDate, 1), selectedBranch.id)} className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-xl border border-slate-200 px-3 text-xs font-black text-slate-700 transition-[background-color,border-color,transform] duration-150 hover:border-slate-300 hover:bg-slate-50 active:translate-y-px motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
                   التالي <ChevronLeft size={15} />
                 </Link>
               </div>
             )}
 
-          {selectedBranch && <div className="border-t border-slate-100 pt-3 md:hidden" aria-label="mobile resource filter">
-            <div className="mb-2 text-xs font-black text-slate-600">التخصص / الجهاز</div>
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              <Link href={resourceFilterHref(currentParams, selectedDate, selectedBranch.id)} className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${visibleColumns.length === scheduleColumns.length ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-slate-200 bg-white text-slate-600"}`}>الكل</Link>
-              {scheduleColumns.map((column) => <Link key={column.id} href={resourceFilterHref(currentParams, selectedDate, selectedBranch.id, column.id)} className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${visibleColumns.length === 1 && visibleColumns[0] === column.id ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-slate-200 bg-white text-slate-600"}`}>{column.label}</Link>)}
-            </div>
-          </div>}
-
-          <form method="get" className="hidden flex-wrap items-center gap-2 border-t border-slate-100 pt-3 md:flex">
-            <input type="hidden" name="date" value={selectedDate} />
-            {selectedBranch && <input type="hidden" name="branch_id" value={selectedBranch.id} />}
-            {patientId && <input type="hidden" name="patient_id" value={patientId} />}
-            <span className="ml-1 text-xs font-black text-slate-600">الأعمدة الظاهرة:</span>
-            {scheduleColumns.map((column) => (
-              <label key={column.id} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700">
-                <input type="checkbox" name="column" value={column.id} defaultChecked={visibleColumns.includes(column.id)} />
-                {column.label}
-              </label>
-            ))}
-            <Button type="submit" size="sm" variant="outline">تطبيق</Button>
-          </form>
           </div>
+          {selectedBranch && (
+            <div className="grid min-w-0 gap-2 border-t border-slate-100 pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-bold text-slate-700">التخصص / الجهاز</span>
+                <div className="flex flex-wrap gap-2" aria-label="طريقة عرض المواعيد">
+                  {(["agenda", "grid"] as const).map((view) => (
+                    <Link key={view} href={scheduleHref({ ...currentParams, view }, selectedDate, selectedBranch.id)} aria-current={currentParams.view === view ? "true" : undefined} className={"inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-bold focus-visible:outline-2 focus-visible:outline-[var(--accent)] " + (currentParams.view === view ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-slate-200 text-slate-700")}>
+                      {view === "agenda" ? "قائمة" : "جدول الموارد"}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2" aria-label="اختيارات الموارد السريعة">
+                <Link href={resourceFilterHref(currentParams, selectedDate, selectedBranch.id)} aria-current={visibleColumns.length === scheduleColumns.length ? "true" : undefined} className={"inline-flex min-h-11 items-center rounded-xl border px-3 text-xs font-bold focus-visible:outline-2 focus-visible:outline-[var(--accent)] " + (visibleColumns.length === scheduleColumns.length ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-slate-200 text-slate-700")}>الكل</Link>
+                {scheduleColumns.slice(0, 4).map((column) => {
+                  const active = visibleColumns.length === 1 && visibleColumns[0] === column.id;
+                  return <Link key={column.id} href={resourceFilterHref(currentParams, selectedDate, selectedBranch.id, column.id)} aria-current={active ? "true" : undefined} className={"inline-flex min-h-11 items-center rounded-xl border px-3 text-xs font-bold focus-visible:outline-2 focus-visible:outline-[var(--accent)] " + (active ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-slate-200 text-slate-700")}>{column.label}</Link>;
+                })}
+              </div>
+              <ResourceFilter key={selectedDate + selectedBranch.id + visibleColumns.join(",")} resources={scheduleColumns.map(({ id, label }) => ({ id, label }))} selected={visibleColumns} date={selectedDate} branchId={selectedBranch.id} patientId={patientId} view={currentParams.view} />
+            </div>
+          )}
         </CardHeader>
 
-        <CardContent className="p-3 sm:p-5">
+        <CardContent className="min-w-0 p-3 sm:p-4">
+          <div className="mb-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-slate-700" aria-label="دليل حالات الجدول">
+            <span className="text-[var(--accent-strong)]">● موعد مسجل</span><span className="text-emerald-700">● فترة متاحة</span><span className="text-rose-700">● فترة مقفولة</span><span className="text-slate-600">● التوافر غير مؤكد</span><span className="text-amber-800">● حجز استثنائي</span>
+          </div>
           {availabilityBlockState.failed && (
             <div role="alert" className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-950">
               تعذر تحميل الفترات غير المتاحة. حدّث الصفحة قبل إنشاء حجز جديد.
@@ -1041,6 +1055,7 @@ export default async function AppointmentsPage({
           doctors={doctors}
           staff={staff}
           visibleColumns={visibleColumns}
+          view={currentParams.view}
           closeHref={scheduleHref(currentParams, selectedDate, selectedBranch.id)}
           timezone={timezone}
         />
