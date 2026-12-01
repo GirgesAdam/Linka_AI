@@ -37,6 +37,7 @@ test("refund replay preserves original transaction, amount and reason", () => {
   const replay = financialIntentData(restored, true);
   assert.equal(replay.get("payment_transaction_id"), "txn-1");
   assert.equal(replay.get("reason"), "synthetic test");
+  assert.equal(replay.get("expected_review"), "snapshot");
   assert.equal(replay.get("operation_token"), token);
 });
 

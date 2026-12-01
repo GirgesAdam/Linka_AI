@@ -225,20 +225,19 @@ export async function recordAppointmentPayment(formData: FormData): Promise<Fina
     return { status: replay ? "uncertain" : "rejected", message: "لا يمكن تسجيل الحساب دون موعد وطريقة حساب صالحة." };
   }
 
-  // Read the latest backend amounts and eligibility before the first POST.
-  // Do not rerun this guard on replay: a committed original operation may have
-  // already changed the balance/status. The backend verifies the exact intent.
-  if (!replay) {
+  // Check on every attempt, including an uncertain retry. A missing backend receipt
+  // makes a POST capable of executing a previously uncommitted operation.
+  {
     try {
       const [payments, detail] = await Promise.all([
         tiaRequest<AppointmentPaymentSummary>("/payments/appointments/" + appointmentId),
         tiaRequest<AppointmentOperationsDetail>("/booking/appointments/" + appointmentId + "/operations"),
       ]);
       if (checkoutReviewKey(payments, detail) !== String(formData.get("expected_review") || "")) {
-        return { status: "rejected", message: "تغيّر الحساب أو حالة الموعد. راجع البيانات المحدّثة قبل التحصيل." };
+        return { status: replay ? "uncertain" : "rejected", message: replay ? "تغيّر الحساب منذ الطلب السابق. لم نعد إرسال الطلب؛ راجع الإدارة للتحقق من نتيجته." : "تغيّر الحساب أو حالة الموعد. راجع البيانات المحدّثة قبل التحصيل." };
       }
     } catch {
-      return { status: "rejected", message: "تعذر تحديث الحساب قبل التحصيل. لم يُرسل طلب الدفع." };
+      return { status: replay ? "uncertain" : "rejected", message: "تعذر تحديث الحساب قبل التحصيل. لم يُرسل طلب دفع جديد." };
     }
   }
 
@@ -404,6 +403,17 @@ export async function refundAppointmentPayment(formData: FormData): Promise<Fina
   const replay = formData.get("replay_uncertain") === "true";
   if (!appointmentId || !paymentTransactionId || !amount || !reason) {
     return { status: replay ? "uncertain" : "rejected", message: "حدد الدفعة والمبلغ وسبب الاسترداد." };
+  }
+  try {
+    const [payments, detail] = await Promise.all([
+      tiaRequest<AppointmentPaymentSummary>("/payments/appointments/" + appointmentId),
+      tiaRequest<AppointmentOperationsDetail>("/booking/appointments/" + appointmentId + "/operations"),
+    ]);
+    if (!payments.can_refund || checkoutReviewKey(payments, detail) !== String(formData.get("expected_review") || "")) {
+      return { status: replay ? "uncertain" : "rejected", message: "تغيّر الحساب أو صلاحية الاسترداد. لم يُرسل طلب استرداد جديد." };
+    }
+  } catch {
+    return { status: replay ? "uncertain" : "rejected", message: "تعذر تحديث الحساب قبل الاسترداد. لم يُرسل طلب استرداد جديد." };
   }
   try {
     await tiaRequest("/payments/appointments/" + appointmentId + "/refunds", {

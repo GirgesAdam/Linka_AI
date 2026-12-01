@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { createClientRequestId } from "@/lib/utils";
-import { isOperationToken } from "@/lib/tia/operation-idempotency";
 import { captureFinancialIntent, financialIntentData, parseFinancialIntent, type FinancialIntent, type FinancialKind, type FinancialOutcome } from "./financial-intent";
 import { recordAppointmentPayment, refundAppointmentPayment } from "./actions";
 
@@ -23,7 +22,8 @@ function subscribe(callback: () => void) {
 }
 function snapshot(id: string) {
   try {
-    return (running.has(id) ? "1:" : "0:") + (window.sessionStorage.getItem(keyFor(id)) ?? "");
+    if (!navigator.locks) return "unavailable";
+    return (running.has(id) ? "1:" : "0:") + (window.localStorage.getItem(keyFor(id)) ?? "");
   } catch {
     return "unavailable";
   }
@@ -50,8 +50,7 @@ async function dispatch(id: string, intent: FinancialIntent, replay: boolean, ac
   if (result.status === "success" || result.status === "rejected") {
     try {
       // Keep the original token and payload until the backend confirms or explicitly rejects.
-      window.sessionStorage.setItem(intent.operationKey, createClientRequestId());
-      window.sessionStorage.removeItem(keyFor(id));
+      window.localStorage.removeItem(keyFor(id));
     } catch {
       running.delete(id);
       notify();
@@ -61,10 +60,21 @@ async function dispatch(id: string, intent: FinancialIntent, replay: boolean, ac
       result.status === "success" ? { visit_saved: "financial_verified" } : { visit_error: result.message },
     );
     window.location.replace("/appointments/" + encodeURIComponent(id) + "?" + params);
-    return;
+    return result;
   }
   running.delete(id);
   notify();
+  return result;
+}
+
+// The lock is shared by same-origin tabs and is held through the server response.
+// Backend idempotency remains the authority; this only serializes browser intents.
+async function withVisitLock<T>(id: string, task: () => Promise<T>): Promise<T | undefined> {
+  if (!navigator.locks) return undefined;
+  return navigator.locks.request(keyFor(id), { ifAvailable: true }, async (lock) => {
+    if (!lock) return undefined;
+    return task();
+  });
 }
 
 export function FinancialMutationForm({ action, kind, appointmentId, storageKey, className, canSubmit = true, children }: {
@@ -72,20 +82,21 @@ export function FinancialMutationForm({ action, kind, appointmentId, storageKey,
 }) {
   const state = useFinancialState(appointmentId);
   async function submit(formData: FormData) {
-    // Synchronous storage + in-flight guard prevents two submissions before React rerenders.
     if (!canSubmit || snapshot(appointmentId) !== "0:") return;
-    let intent: FinancialIntent;
-    try {
-      const existing = window.sessionStorage.getItem(storageKey);
-      const token = existing && isOperationToken(existing) ? existing : createClientRequestId();
-      intent = captureFinancialIntent(kind, formData, token, storageKey);
-      window.sessionStorage.setItem(storageKey, token);
-      window.sessionStorage.setItem(keyFor(appointmentId), JSON.stringify(intent));
-    } catch {
-      notify();
-      return;
-    }
-    await dispatch(appointmentId, intent, false, action);
+    await withVisitLock(appointmentId, async () => {
+      // Recheck after acquiring the cross-tab lock, not just on the rendered UI.
+      if (snapshot(appointmentId) !== "0:") return;
+      let intent: FinancialIntent;
+      try {
+        intent = captureFinancialIntent(kind, formData, createClientRequestId(), storageKey);
+        window.localStorage.setItem(keyFor(appointmentId), JSON.stringify(intent));
+      } catch {
+        notify();
+        return;
+      }
+      await dispatch(appointmentId, intent, false, action);
+    });
+
   }
   return (
     <form action={submit}>
@@ -102,6 +113,7 @@ const methods: Record<string, string> = { cash: "Cash", visa: "Visa", instapay: 
 // removed the payment form or reduced the original transaction's refundable balance to zero.
 export function VisitFinancialRecovery({ appointmentId, currency }: { appointmentId: string; currency: string }) {
   const state = useFinancialState(appointmentId);
+  const [notice, setNotice] = useState("");
   if (!state.ready) {
     return state.blocked && typeof window !== "undefined" && snapshot(appointmentId) === "unavailable"
       ? <p role="alert" className="rounded-xl border border-amber-300 p-3">التخزين المؤقت غير متاح. لا يمكن تأمين إعادة محاولة العملية المالية في هذا المتصفح.</p>
@@ -116,9 +128,14 @@ export function VisitFinancialRecovery({ appointmentId, currency }: { appointmen
     <section aria-live="polite" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
       <h2 className="font-bold">{state.busy ? "جارٍ التحقق من العملية المالية" : "نتيجة العملية السابقة غير مؤكدة"}</h2>
       <p>{intent.kind === "refund" ? "استرداد" : "تحصيل"}: {fields.get("amount")} {currency}{method ? " / " + (methods[method] || method) : ""}</p>
-      <p>لن يتم تسجيل عملية جديدة حتى يتم التحقق من الطلب السابق. إعادة المحاولة تستخدم نفس البيانات ونفس مفتاح العملية.</p>
-      <Button type="button" variant="outline" disabled={state.busy} onClick={() => void dispatch(appointmentId, intent, true, intent.kind === "checkout" ? recordAppointmentPayment : refundAppointmentPayment)}>
-        {state.busy ? "جارٍ التحقق..." : "التحقق من العملية السابقة"}
+      <p>لن يتم تسجيل عملية جديدة حتى يتم التحقق من الطلب السابق. إعادة المحاولة بنفس البيانات والمفتاح متاحة فقط إذا لم يتغير الحساب؛ إذا تغير، راجع الإدارة للتحقق من سجل العملية.</p>
+      {notice && <p role="alert">{notice}</p>}
+      <Button type="button" variant="outline" disabled={state.busy} onClick={() => void withVisitLock(appointmentId, async () => {
+        if (snapshot(appointmentId) !== "0:" + state.raw) return;
+        const result = await dispatch(appointmentId, intent, true, intent.kind === "checkout" ? recordAppointmentPayment : refundAppointmentPayment);
+        if (result?.status === "uncertain") setNotice(result.message);
+      })}>
+        {state.busy ? "جارٍ التحقق..." : "إعادة محاولة الطلب السابق"}
       </Button>
     </section>
   );

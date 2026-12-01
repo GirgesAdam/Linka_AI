@@ -17,7 +17,7 @@ const checkoutFields = [
   "appointment_id", "patient_id", "amount", "discount", "payment_method",
   "external_reference", "pulse_mode", "pulse_pack_offer_id", "expected_review",
 ];
-const refundFields = ["appointment_id", "patient_id", "payment_transaction_id", "amount", "reason", "refund_method"];
+const refundFields = ["appointment_id", "patient_id", "payment_transaction_id", "amount", "reason", "refund_method", "expected_review"];
 
 export function captureFinancialIntent(kind: FinancialKind, data: FormData, token: string, operationKey: string): FinancialIntent {
   return {
@@ -57,9 +57,9 @@ export function financialIntentData(intent: FinancialIntent, replay = false): Fo
 export function checkoutReviewKey(payments: AppointmentPaymentSummary, detail: AppointmentOperationsDetail): string {
   const appointment = detail.appointment;
   return JSON.stringify([
-    appointment.id, appointment.status, appointment.start_at, appointment.service_id,
+    appointment.id, appointment.status, appointment.start_at, appointment.updated_at, appointment.branch_id, appointment.service_id,
     appointment.doctor_id, appointment.laser_device_key, appointment.laser_pulses_used,
-    detail.allowed_actions.includes("complete"), payments.currency, payments.billing_context,
+    detail.allowed_actions.includes("complete"), payments.can_refund, payments.currency, payments.billing_context,
     payments.subtotal_minor, payments.discount_minor, payments.price_minor, payments.balance_minor,
     payments.gross_paid_minor, payments.refunded_minor, payments.net_paid_minor,
     payments.service_price_minor, payments.products_total_minor, payments.additional_services_total_minor,
