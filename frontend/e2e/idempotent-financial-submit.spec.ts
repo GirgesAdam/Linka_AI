@@ -8,6 +8,7 @@ const root = resolve(__dirname, "..");
 const mutationForm = readFileSync(resolve(root, "src/components/idempotent-mutation-form.tsx"), "utf8");
 const appointmentActions = readFileSync(resolve(root, "src/app/(dashboard)/appointments/[appointmentId]/actions.ts"), "utf8");
 const appointmentPayment = readFileSync(resolve(root, "src/app/(dashboard)/appointments/[appointmentId]/appointment-payment-form.tsx"), "utf8");
+const financialForm = readFileSync(resolve(root, "src/app/(dashboard)/appointments/[appointmentId]/financial-operation-form.tsx"), "utf8");
 const appointmentPage = readFileSync(resolve(root, "src/app/(dashboard)/appointments/[appointmentId]/page.tsx"), "utf8");
 const patientActions = readFileSync(resolve(root, "src/app/(dashboard)/patients/actions.ts"), "utf8");
 const packagePanel = readFileSync(resolve(root, "src/app/(dashboard)/patients/[patientId]/package-panel.tsx"), "utf8");
@@ -80,4 +81,18 @@ test("all required financial and entitlement forms use persistent operation iden
 test("operation token is identity only and rejects malformed client values before API dispatch", () => {
   expect(() => operationIdempotencyKey(formWithToken("predictable"), "dashboard-checkout")).toThrow("Invalid operation identity");
   expect(operationIdempotencyKey(formWithToken(tokenA), "dashboard-checkout")).toHaveLength("dashboard-checkout:".length + tokenA.length);
+});
+
+
+test("visit mutation uses a durable pending intent and shared lock before dispatch", () => {
+  expect(financialForm).toContain("navigator.locks.request");
+  expect(financialForm).toContain("window.localStorage.setItem(keyFor(appointmentId), JSON.stringify(intent))");
+  expect(financialForm).toContain('if (snapshot(appointmentId) !== "0:") return');
+  const dispatch = financialForm.indexOf("await action(financialIntentData(intent, replay))");
+  const removal = financialForm.indexOf("window.localStorage.removeItem(keyFor(id))");
+  expect(dispatch).toBeGreaterThan(-1);
+  expect(removal).toBeGreaterThan(dispatch);
+  expect(financialForm.slice(dispatch, removal)).toContain('result.status === "success" || result.status === "rejected"');
+  expect(appointmentPayment).toContain("<FinancialMutationForm");
+  expect(appointmentPage).toContain("<VisitFinancialRecovery");
 });

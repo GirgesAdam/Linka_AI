@@ -63,7 +63,7 @@ function packageMarkup(packages, loadFailed = false) {
 
 function checkoutMarkup({ balanceMinor = 0, completesVisit = true, alreadyCompleted = false } = {}) {
   const button = ({ children, disabled }) => React.createElement("button", { disabled }, children);
-  const icon = () => React.createElement("span");
+  const icon = () => null;
   const { AppointmentPaymentForm } = component("appointment-payment-form.tsx", {
     react: React,
     "lucide-react": { CircleDollarSign: icon, Zap: icon },
@@ -183,7 +183,7 @@ test("already completed visit can collect outstanding balance without completing
  */
 async function appointmentPageMarkup({ packages = [], pulses = [], packageError = false } = {}) {
   const ui = ({ children }) => React.createElement("div", null, children);
-  const icon = () => React.createElement("span");
+  const icon = () => null;
   const link = ({ children, href }) => React.createElement("a", { href }, children);
   const { PatientPackageBalances } = component("patient-package-balances.tsx");
 
