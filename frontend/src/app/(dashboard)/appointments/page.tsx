@@ -33,6 +33,8 @@ import {
 } from "./availability-block-controls";
 import { buildSchedulePeriods, isBookableFreePeriod } from "./schedule-periods";
 import { ResourceFilter } from "./resource-filter";
+import { classifyPhoneLookup, phoneSearchVariants, type PhoneLookupResult } from "./patient-phone-lookup";
+import { PhoneLookupSurface, PhoneLookupFeedback } from "./phone-lookup-surface";
 
 type SearchParams = {
   patient_id?: string;
@@ -74,38 +76,21 @@ const scheduleStatuses = new Set([
   "completed",
 ]);
 
-function normalizePhoneIdentity(value: string | null | undefined) {
-  if (!value) return "";
-  let normalized = value.trim().replace(/[\s().-]/g, "");
-  if (normalized.startsWith("0020") && normalized.length === 14) normalized = `+${normalized.slice(2)}`;
-  else if (normalized.startsWith("01") && normalized.length === 11) normalized = `+20${normalized.slice(1)}`;
-  else if (normalized.startsWith("20") && normalized.length === 12) normalized = `+${normalized}`;
-  return normalized;
-}
-
-function phoneSearchVariants(value: string) {
-  const identity = normalizePhoneIdentity(value);
-  const variants = new Set([value.trim(), identity]);
-  if (identity.startsWith("+20") && identity.length === 13) {
-    variants.add(`0${identity.slice(3)}`);
-    variants.add(identity.slice(1));
-    variants.add(`00${identity.slice(1)}`);
+async function findPatientByPhone(value: string): Promise<PhoneLookupResult> {
+  const initial = classifyPhoneLookup(value, []);
+  if (initial.state === "idle" || initial.state === "invalid") return initial;
+  try {
+    const resultSets = await Promise.all(
+      phoneSearchVariants(value).map((variant) =>
+        tiaRequest<AppointmentPatientLookup[]>(
+          "/crm/patients/lookup?q=" + encodeURIComponent(variant) + "&limit=100&include_phone=true",
+        ),
+      ),
+    );
+    return classifyPhoneLookup(value, resultSets);
+  } catch {
+    return classifyPhoneLookup(value, null);
   }
-  return [...variants].filter(Boolean);
-}
-
-async function findPatientByPhone(value: string) {
-  if (!value.trim()) return null;
-  const resultSets = await Promise.all(
-    phoneSearchVariants(value).map((variant) =>
-      tiaRequest<AppointmentPatientLookup[]>(
-        `/crm/patients/lookup?q=${encodeURIComponent(variant)}&limit=20&include_phone=true`,
-      ).catch(() => []),
-    ),
-  );
-  const identity = normalizePhoneIdentity(value);
-  const candidates = [...new Map(resultSets.flat().map((patient) => [patient.id, patient])).values()];
-  return candidates.find((patient) => normalizePhoneIdentity(patient.phone) === identity) || null;
 }
 
 function lookupPatientsByIds(patientIds: string[], includePhone = false) {
@@ -764,13 +749,15 @@ export default async function AppointmentsPage({
   const appointments = allAppointments.filter((appointment) => scheduleStatuses.has(appointment.status));
   const appointmentPatientIds = appointments.map((appointment) => appointment.patient_id);
 
-  const [appointmentPatients, manualPatient, quickPatient] = await Promise.all([
+  const [appointmentPatients, manualLookup, quickLookup] = await Promise.all([
     appointmentPatientIds.length
       ? lookupPatientsByIds(appointmentPatientIds, true).catch(() => [])
       : Promise.resolve([] as AppointmentPatientLookup[]),
     findPatientByPhone(manualPhone),
-    quickWindow ? findPatientByPhone(quickPhone) : Promise.resolve(null),
+    quickWindow ? findPatientByPhone(quickPhone) : Promise.resolve(classifyPhoneLookup("", [])),
   ]);
+  const manualPatient = manualLookup.patient;
+  const quickPatient = quickLookup.patient;
 
   const [selectedPackages, selectedPulseBalances] = selectedPatient
     ? await Promise.all([
@@ -874,6 +861,7 @@ export default async function AppointmentsPage({
             <Plus size={17} /> إضافة موعد
           </summary>
           <div className="border-t border-slate-100 p-4">
+            <PhoneLookupSurface fieldName="manual_phone" lookupForm={(
             <form method="get" className="grid max-w-2xl gap-2 sm:grid-cols-[minmax(150px,0.8fr)_minmax(220px,1fr)_auto]">
               <input type="hidden" name="date" value={selectedDate} />
                {currentParams.view && <input type="hidden" name="view" value={currentParams.view} />}
@@ -893,13 +881,14 @@ export default async function AppointmentsPage({
                 <Input name="manual_phone" defaultValue={manualPhone} required inputMode="numeric" minLength={11} maxLength={11} pattern="01[0125][0-9]{8}" title={"رقم الهاتف لازم يكون 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015."} dir="ltr" placeholder="01xxxxxxxxx" />
               </label>
               <Button type="submit" variant="outline" className="sm:self-end"><Search size={16} /> بحث</Button>
-            </form>
-
-            {manualPhone && (
+            </form>)}>
+            <PhoneLookupFeedback state={manualLookup.state} />
+            {manualPhone && (manualLookup.state === "matched" || manualLookup.state === "new") && (
               <div className="mt-5 border-t border-slate-100 pt-5">
                 {manualPatient && (
-                  <div className="mb-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                  <details className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <summary className="cursor-pointer text-sm font-bold">الحجوزات السابقة لـ {manualPatient.first_name} {manualPatient.last_name || ""}</summary>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <div className="text-sm font-black text-slate-950">الحجوزات السابقة لـ {manualPatient.first_name} {manualPatient.last_name || ""}</div>
                         <div className="mt-1 text-xs text-[var(--muted)]">آخر {Math.min(manualHistory.length, 20).toLocaleString("ar-EG")} موعد مسجل لهذا الرقم.</div>
@@ -917,7 +906,7 @@ export default async function AppointmentsPage({
                         ))}
                       </div>
                     ) : <div className="mt-3 text-xs text-[var(--muted)]">لا توجد حجوزات سابقة لهذا العميل.</div>}
-                  </div>
+                  </details>
                 )}
 
                 <ManualAppointmentForm
@@ -943,6 +932,7 @@ export default async function AppointmentsPage({
                 />
               </div>
             )}
+            </PhoneLookupSurface>
           </div>
         </details>
       )}
@@ -1058,6 +1048,7 @@ export default async function AppointmentsPage({
           windowEndMinutes={quickWindow.end}
           phone={quickPhone}
           patient={quickPatient}
+          lookupState={quickLookup.state}
           history={quickHistory}
           packages={quickPackages}
           pulseBalances={quickPulseBalances}

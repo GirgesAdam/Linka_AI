@@ -134,12 +134,14 @@ export function AppointmentPaymentForm({
   const preview = checkoutPreview(subtotalFor(billingChoice), requestedDiscount, netPaidMinor, amountMinor, completesVisit, paymentMethod);
   const complex = billingChoice !== "standard" || requestedDiscount !== discountMinor;
   const reviewSignature = JSON.stringify([expectedReview, billingChoice, selectedOfferId, amount, discount, paymentMethod]);
+  const canSubmit = Boolean(preview && !pulseSelectionRequired && !packSelectionRequired && (!complex || reviewed === reviewSignature));
   const actionLabel = completesVisit ? (amountMinor === 0 ? "إتمام الزيارة دون دفعة جديدة" : "تحصيل وإتمام الزيارة") : alreadyCompleted ? "تحصيل دفعة إضافية" : "تحصيل دفعة مقدمة";
   const methodLabel = ({ cash: "Cash", visa: "Visa", instapay: "InstaPay" } as Record<string, string>)[paymentMethod];
   return (
     <FinancialMutationForm
       action={recordAppointmentPayment}
       kind="checkout"
+      canSubmit={canSubmit}
       appointmentId={appointmentId}
       storageKey={`linka:operation:appointment-payment:${appointmentId}`}
       className="min-w-0 space-y-4 rounded-xl border border-[var(--border)] p-4"
@@ -331,7 +333,7 @@ export function AppointmentPaymentForm({
         </label>
       )}
 
-      <PendingSubmitButton pendingLabel="جارٍ تنفيذ العملية..." disabled={!preview || pulseSelectionRequired || packSelectionRequired || (complex && reviewed !== reviewSignature)} className="min-h-11 w-full">
+      <PendingSubmitButton pendingLabel="جارٍ تنفيذ العملية..." disabled={!canSubmit} className="min-h-11 w-full">
         <CircleDollarSign size={15} />
         {actionLabel}{preview && preview.amount > 0 ? " / " + formatMoney(preview.amount, currency) + " / " + methodLabel : ""}
       </PendingSubmitButton>

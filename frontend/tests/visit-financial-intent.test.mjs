@@ -61,3 +61,17 @@ test("freshness key changes with a payment, discount, eligibility, or service ch
   assert.notEqual(key, checkoutReviewKey(p, { ...d, allowed_actions: [] }));
   assert.notEqual(key, checkoutReviewKey(p, { ...d, appointment: { ...d.appointment, service_id: "service-b" } }));
 });
+
+test("patient phone lookup selects only one exact identity and distinguishes lookup failure from new patient", async () => {
+  const { classifyPhoneLookup, phoneSearchVariants } = await import("../src/app/(dashboard)/appointments/patient-phone-lookup.ts");
+  const a = { id: "a", first_name: "Test", phone: "+201500000001" };
+  const b = { id: "b", first_name: "Test 2", phone: "01500000001" };
+  const near = { id: "c", first_name: "01500000001", phone: "01500000002" };
+  assert.equal(classifyPhoneLookup("01500000001", [[a, near], [a]]).patient.id, "a");
+  assert.equal(classifyPhoneLookup("01500000001", [[a, b]]).state, "ambiguous");
+  assert.equal(classifyPhoneLookup("01500000001", [[near]]).state, "new");
+  assert.equal(classifyPhoneLookup("01500000001", null).state, "unavailable");
+  assert.equal(classifyPhoneLookup("01500000001", [Array(100).fill(near)]).state, "unavailable");
+  assert.equal(classifyPhoneLookup("015", []).state, "invalid");
+  assert.ok(phoneSearchVariants("01500000001").includes("+201500000001"));
+});

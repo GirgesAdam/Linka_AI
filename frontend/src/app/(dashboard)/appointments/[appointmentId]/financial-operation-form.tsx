@@ -67,13 +67,13 @@ async function dispatch(id: string, intent: FinancialIntent, replay: boolean, ac
   notify();
 }
 
-export function FinancialMutationForm({ action, kind, appointmentId, storageKey, className, children }: {
-  action: Action; kind: FinancialKind; appointmentId: string; storageKey: string; className?: string; children: ReactNode;
+export function FinancialMutationForm({ action, kind, appointmentId, storageKey, className, canSubmit = true, children }: {
+  action: Action; kind: FinancialKind; appointmentId: string; storageKey: string; className?: string; canSubmit?: boolean; children: ReactNode;
 }) {
   const state = useFinancialState(appointmentId);
   async function submit(formData: FormData) {
     // Synchronous storage + in-flight guard prevents two submissions before React rerenders.
-    if (snapshot(appointmentId) !== "0:") return;
+    if (!canSubmit || snapshot(appointmentId) !== "0:") return;
     let intent: FinancialIntent;
     try {
       const existing = window.sessionStorage.getItem(storageKey);
