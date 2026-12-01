@@ -49,7 +49,11 @@ test("quick booking CTA exists only in the quick exception column", () => {
   expect(page).toContain("استثناء");
   expect(page).toContain('visibleColumns.includes("quick")');
   expect(page).not.toContain('allowQuickBooking && column.id !== "quick"');
-  expect(page).not.toContain('quickBookingHref(currentParams, selectedDate, branchId, column.id');
+  // Ordinary free periods share the popup route but explicitly use standard mode.
+  const dialog = readFileSync(resolve(root, "src/app/(dashboard)/appointments/quick-appointment-dialog.tsx"), "utf8");
+  expect(page).toContain('quickBookingHref(currentParams, selectedDate, branchId, "quick"');
+  expect(dialog).toContain('schedulingMode={column === "quick" ? "quick" : "standard"}');
+  expect(dialog).toContain('fixedLaserDeviceKey={column === "quick" ? undefined : fixedLaserDeviceKey}');
 });
 
 test("resource block rendering never paints quick and does not mislabel legacy service scopes", () => {
