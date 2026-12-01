@@ -11,6 +11,7 @@ import {
   CircleDollarSign,
   ListTodo,
   MessageSquareMore,
+  PhoneCall,
   StickyNote,
   Tag,
 } from "lucide-react";
@@ -185,6 +186,11 @@ export default async function PatientProfilePage({ params }: { params: Promise<{
         description={patient.phone || "ملف العميل"}
         action={
           <div className="flex flex-wrap gap-2">
+            {patient.phone ? (
+              <a href={"tel:" + patient.phone} className={buttonVariants({ variant: "outline" })}>
+                <PhoneCall size={15} /> اتصال
+              </a>
+            ) : null}
             <Link href={`/appointments?patient_id=${patient.id}&book=1`} className={buttonVariants()}>
               <CalendarClock size={15} /> حجز موعد
             </Link>

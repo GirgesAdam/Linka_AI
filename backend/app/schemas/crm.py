@@ -86,6 +86,43 @@ def normalize_patient_identity_phone(value: str | None) -> tuple[str | None, str
     return display, normalized
 
 
+def patient_phone_search_variants(value: str | None) -> tuple[str, ...]:
+    """Return display-independent phone fragments for CRM search only.
+
+    This deliberately does not change stored phone values or registration rules.
+    Egyptian local and international representations are searched together so
+    legacy records remain discoverable regardless of how their number was entered.
+    """
+    if value is None:
+        return ()
+    compact = re.sub(r"[\s().-]", "", value.strip())
+    if not compact:
+        return ()
+    digits = compact[1:] if compact.startswith("+") else compact
+    if not digits.isdigit() or not 3 <= len(digits) <= 15:
+        return ()
+
+    variants = {compact, digits}
+    if digits.startswith("0020") and len(digits) > 4:
+        local = "0" + digits[4:]
+        international = "+20" + digits[4:]
+        variants.add(digits[2:])
+    elif digits.startswith("20") and len(digits) > 3 and digits[2] == "1":
+        local = "0" + digits[2:]
+        international = "+" + digits
+    elif digits.startswith("0"):
+        local = digits
+        international = "+20" + digits[1:]
+    else:
+        local = international = ""
+
+    if local:
+        variants.add(local)
+    if international:
+        variants.add(international)
+    return tuple(sorted(variants))
+
+
 def normalize_required_text(value: str) -> str:
     normalized = value.strip()
     if not normalized:

@@ -269,3 +269,39 @@ def test_n2_search_matches_legacy_full_display_name() -> None:
             offset=0,
         )
         assert [row.id for row in results] == [patient.id]
+
+
+def test_n3_phone_search_matches_local_and_international_egyptian_formats() -> None:
+    engine = _engine()
+    workspace_id = uuid4()
+    with Session(engine) as db:
+        local_patient = _patient(
+            db,
+            workspace_id,
+            first_name="Local",
+            last_name="Format",
+            phone="01012345678",
+            phone_normalized="01012345678",
+            customer_id="LOCAL",
+        )
+        international_patient = _patient(
+            db,
+            workspace_id,
+            first_name="International",
+            last_name="Format",
+            phone="+20 111 234 5678",
+            phone_normalized="+201112345678",
+            customer_id="INTERNATIONAL",
+        )
+
+        local_query = crm_routes.list_patients(
+            _access(workspace_id), db, q="+20 101 234 5678",
+            patient_status=None, source=None, limit=50, offset=0,
+        )
+        international_query = crm_routes.list_patients(
+            _access(workspace_id), db, q="01112345678",
+            patient_status=None, source=None, limit=50, offset=0,
+        )
+
+        assert [row.id for row in local_query] == [local_patient.id]
+        assert [row.id for row in international_query] == [international_patient.id]

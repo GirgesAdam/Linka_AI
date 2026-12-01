@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Clock3, LoaderCircle, Plus, Save, Stethoscope, Trash2, UserPlus } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock3, LoaderCircle, Plus, Save, Stethoscope, Trash2, UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -122,42 +122,99 @@ export function ScheduleFields({ initialHours = [], devices, rows = [] }: { init
   }
 
   return (
-    <div className="space-y-2 overflow-x-auto">
+    <div className="space-y-3">
       {devices != null && <input type="hidden" name="laser_weekday_exclusions_json" value={JSON.stringify(restrictions)} />}
       <input type="hidden" name="intervals_json" value={JSON.stringify(intervals)} />
       {days.map((day) => {
         const dayIntervals = byDay.get(day.weekday) || [];
         return (
-          <div key={day.weekday} className="grid gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 min-w-[820px] grid-cols-[80px_minmax(290px,1fr)_minmax(250px,1fr)] items-center">
-            <div className="text-xs font-black text-slate-700">{day.label}</div>
-            <div className="space-y-2">
+          <section
+            key={day.weekday}
+            className={
+              "grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 md:items-start " +
+              (devices != null
+                ? "lg:grid-cols-[76px_minmax(0,1fr)_minmax(210px,.9fr)]"
+                : "lg:grid-cols-[76px_minmax(0,1fr)]")
+            }
+          >
+            <div className="flex items-center justify-between gap-2 md:block">
+              <div className="text-sm font-black text-slate-800">{day.label}</div>
+              <div className="text-[10px] font-semibold text-slate-500">
+                {dayIntervals.length ? dayIntervals.length + " فترات" : "غير مجدول"}
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-2">
               {dayIntervals.length ? dayIntervals.map(({ row, index }) => (
-                <div key={`${day.weekday}-${index}`} className="flex flex-wrap items-center gap-2">
-                  <input type="time" value={row.start_time} onChange={(event) => updateInterval(index, "start_time", event.target.value)} className="form-control h-9 min-h-9 w-[125px]" aria-label={`بداية ${day.label}`} />
-                  <span className="text-xs text-slate-400">إلى</span>
-                  <input type="time" value={row.end_time} onChange={(event) => updateInterval(index, "end_time", event.target.value)} className="form-control h-9 min-h-9 w-[125px]" aria-label={`نهاية ${day.label}`} />
-                  <button type="button" onClick={() => removeInterval(index)} className="rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-700" aria-label={`حذف فترة ${day.label}`}><Trash2 size={14} /></button>
+                <div key={`${day.weekday}-${index}`} className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-slate-100 bg-white p-2">
+                  <span className="text-[10px] font-bold text-slate-500">من</span>
+                  <input
+                    type="time"
+                    value={row.start_time}
+                    onChange={(event) => updateInterval(index, "start_time", event.target.value)}
+                    className="form-control h-9 min-h-9 w-[116px] max-w-full"
+                    aria-label={`بداية ${day.label}`}
+                  />
+                  <span className="text-[10px] font-bold text-slate-500">إلى</span>
+                  <input
+                    type="time"
+                    value={row.end_time}
+                    onChange={(event) => updateInterval(index, "end_time", event.target.value)}
+                    className="form-control h-9 min-h-9 w-[116px] max-w-full"
+                    aria-label={`نهاية ${day.label}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeInterval(index)}
+                    className="rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-700"
+                    aria-label={`حذف فترة ${day.label}`}
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </div>
-              )) : null}
-              <Button type="button" size="sm" variant="ghost" onClick={() => addInterval(day.weekday)}><Plus size={13} /> فترة</Button>
+              )) : (
+                <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-2 text-xs text-slate-500">
+                  لا توجد فترات عمل مسجلة لهذا اليوم.
+                </div>
+              )}
+              <Button type="button" size="sm" variant="ghost" onClick={() => addInterval(day.weekday)}>
+                <Plus size={13} /> إضافة فترة
+              </Button>
             </div>
-            <div className="flex flex-wrap gap-3">
-              {dayIntervals.length > 0 && activeDevices.map((device) => (
-                <label key={device.device_key} className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" checked={!(excluded[day.weekday] || []).includes(device.device_key)}
-                    onChange={(event) => {
-                      const checked = event.target.checked;
-                      setOverrides((current) => {
-                        const next = new Set(current[day.weekday] || excluded[day.weekday] || []);
-                        if (checked) next.delete(device.device_key); else next.add(device.device_key);
-                        return { ...current, [day.weekday]: [...next] };
-                      });
-                    }} />
-                  {device.name}
-                </label>
-              ))}
-            </div>
-          </div>
+
+            {devices != null ? (
+              <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-3">
+                <div className="mb-2 text-[11px] font-black text-slate-600">أجهزة الليزر لهذا اليوم</div>
+                {dayIntervals.length ? activeDevices.length ? (
+                  <div className="flex flex-wrap gap-x-4 gap-y-2">
+                    {activeDevices.map((device) => (
+                      <label key={device.device_key} className="flex min-h-7 items-center gap-2 text-xs font-semibold text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={!(excluded[day.weekday] || []).includes(device.device_key)}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            setOverrides((current) => {
+                              const next = new Set(current[day.weekday] || excluded[day.weekday] || []);
+                              if (checked) next.delete(device.device_key); else next.add(device.device_key);
+                              return { ...current, [day.weekday]: [...next] };
+                            });
+                          }}
+                          className="size-4 accent-teal-700"
+                        />
+                        {device.name}
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-500">لا توجد أجهزة ليزر نشطة.</div>
+                ) : (
+                  <div className="text-xs text-slate-500">أضف فترة عمل لعرض أجهزة هذا اليوم.</div>
+                )}
+                <div className="mt-2 text-[10px] text-slate-400">الأجهزة النشطة محددة افتراضياً، ويمكن إلغاء غير المستخدم.</div>
+              </div>
+            ) : null}
+          </section>
         );
       })}
     </div>
@@ -281,10 +338,21 @@ function DoctorEditorCard({
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className="w-full cursor-pointer text-start text-sm font-black text-slate-950"
+        className="flex w-full cursor-pointer items-center justify-between gap-3 text-start"
         aria-expanded={open}
       >
-        {doctor.name || "دكتور"}
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-black text-slate-950">{doctor.name || "دكتور"}</span>
+          <span className="mt-1 block text-[11px] font-semibold text-slate-500">
+            {doctor.specialization || doctor.service_categories.map((category) => categoryOptions.find((item) => item.value === category)?.label).filter(Boolean).join(" · ") || "لم يتم تحديد التخصص"}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          <span className={"rounded-full px-2.5 py-1 text-[10px] font-black " + (doctor.booking_enabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500")}>
+            {doctor.booking_enabled ? "متاح للحجز" : "غير متاح"}
+          </span>
+          <ChevronDown size={17} className={"text-slate-500 transition-transform " + (open ? "rotate-180" : "")} />
+        </span>
       </button>
       {open && (
         <div className="mt-5 space-y-5">
@@ -320,9 +388,19 @@ export function DoctorManagementPanel({
             تعذر تحميل إعدادات أجهزة الليزر. لا يزال بإمكانك عرض الدكاترة وتعديل بياناتهم ومواعيدهم.
           </div>
         ) : null}
-        {activeDoctors.map((doctor) => (
-          <DoctorEditorCard key={doctor.id} doctor={doctor} laserRows={laserRows} laserDevices={laserDevices} />
-        ))}
+        {activeDoctors.length ? (
+          <div className="grid gap-3 2xl:grid-cols-2">
+            {activeDoctors.map((doctor) => (
+              <DoctorEditorCard key={doctor.id} doctor={doctor} laserRows={laserRows} laserDevices={laserDevices} />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center">
+            <Stethoscope className="mx-auto text-slate-300" size={28} />
+            <div className="mt-2 text-sm font-black text-slate-800">لا يوجد أطباء نشطون</div>
+            <div className="mt-1 text-xs text-slate-500">أضف طبيباً لبدء تنظيم جدول العمل.</div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
