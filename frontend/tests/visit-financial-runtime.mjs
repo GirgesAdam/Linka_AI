@@ -20,6 +20,7 @@ const modules = new Map([
   ["@/lib/tia/api", apiModule],
   ["@/lib/tia/operation-idempotency", operation],
   ["./financial-intent", helper],
+  ["./patient-phone-lookup", new URL("../src/app/(dashboard)/appointments/patient-phone-lookup.ts", import.meta.url).href],
 ]);
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -38,7 +39,7 @@ class TestApiError extends Error {
 }
 globalThis.__VisitApiError = TestApiError;
 globalThis.__visitApi = async (path, opts = {}) => {
-  assert.ok(path === "/booking/appointments/" + appointmentId + "/operations" || path.startsWith("/payments/appointments/" + appointmentId));
+  assert.ok(path === "/booking/appointments/" + appointmentId + "/operations" || path.startsWith("/payments/appointments/" + appointmentId) || (scenario === "phone" && path.startsWith("/crm/patients?q=")));
   if (opts.method === "POST") {
     posts.push({ path, key: opts.headers["Idempotency-Key"], body: JSON.parse(opts.body) });
     if (fault === "before") { fault = ""; throw Error("simulated loss before HTTP dispatch"); }
@@ -125,6 +126,22 @@ if (scenario === "standard") {
   const count = posts.length;
   await expectStatus(refundAppointmentPayment, await refundForm("10.00", s.payments.transactions[0].id), "rejected");
   assert.equal(posts.length, count);
+} else if (scenario === "phone") {
+  const { lookupBookingPatient } = await import(new URL("../src/app/(dashboard)/appointments/patient-phone-lookup.ts", import.meta.url).href);
+  const unique = await lookupBookingPatient("01500000001", api);
+  assert.equal(unique.state, "matched");
+  assert.equal(unique.patient.first_name, "Formatted Synthetic");
+  assert.equal((await lookupBookingPatient("01000000002", api)).state, "ambiguous");
+  assert.equal((await lookupBookingPatient("01100000003", api)).state, "new");
+  assert.equal((await lookupBookingPatient("01500000001", async () => { throw Error("offline"); })).state, "unavailable");
+  const { createManualAppointment } = await import(new URL("../src/app/(dashboard)/appointments/actions.ts", import.meta.url).href);
+  const f = new FormData();
+  f.set("customer_mode", "new");
+  f.set("first_name", "Duplicate synthetic attempt");
+  f.set("phone", "01500000001");
+  const rejected = await createManualAppointment({ ok: false, message: "" }, f);
+  assert.equal(rejected.ok, false);
+  assert.equal(posts.length, 0, "duplicate patient must not reach POST");
 } else if (scenario === "denied") {
   await expectStatus(recordAppointmentPayment, await form("100.00"), "rejected");
   assert.equal((await current()).payments.net_paid_minor, 0);

@@ -33,7 +33,7 @@ import {
 } from "./availability-block-controls";
 import { buildSchedulePeriods, isBookableFreePeriod } from "./schedule-periods";
 import { ResourceFilter } from "./resource-filter";
-import { classifyPhoneLookup, phoneSearchVariants, type PhoneLookupResult } from "./patient-phone-lookup";
+import { classifyPhoneLookup, lookupBookingPatient, type PhoneLookupResult } from "./patient-phone-lookup";
 import { PhoneLookupSurface, PhoneLookupFeedback } from "./phone-lookup-surface";
 
 type SearchParams = {
@@ -77,20 +77,7 @@ const scheduleStatuses = new Set([
 ]);
 
 async function findPatientByPhone(value: string): Promise<PhoneLookupResult> {
-  const initial = classifyPhoneLookup(value, []);
-  if (initial.state === "idle" || initial.state === "invalid") return initial;
-  try {
-    const resultSets = await Promise.all(
-      phoneSearchVariants(value).map((variant) =>
-        tiaRequest<AppointmentPatientLookup[]>(
-          "/crm/patients/lookup?q=" + encodeURIComponent(variant) + "&limit=100&include_phone=true",
-        ),
-      ),
-    );
-    return classifyPhoneLookup(value, resultSets);
-  } catch {
-    return classifyPhoneLookup(value, null);
-  }
+  return lookupBookingPatient(value, (path) => tiaRequest<AppointmentPatientLookup[]>(path));
 }
 
 function lookupPatientsByIds(patientIds: string[], includePhone = false) {

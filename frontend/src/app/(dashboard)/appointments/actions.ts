@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { TiaApiError, tiaRequest } from "@/lib/tia/api";
 import { operationIdempotencyKey } from "@/lib/tia/operation-idempotency";
-import type { Appointment, Patient } from "@/lib/types";
+import type { Appointment, AppointmentPatientLookup, Patient } from "@/lib/types";
+import { lookupBookingPatient } from "./patient-phone-lookup";
 
 export type ManualAppointmentState = { ok: boolean; message: string };
 
@@ -263,6 +264,8 @@ export async function createManualAppointment(previous: ManualAppointmentState, 
       const phone = String(formData.get("phone") || "").trim();
       if (!firstName || !phone) return { ok: false, message: "اكتب اسم العميل ورقم الهاتف." };
       if (!RECEPTION_EGYPTIAN_MOBILE_PATTERN.test(phone)) return { ok: false, message: "رقم الهاتف لازم يكون 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015." };
+      const lookup = await lookupBookingPatient(phone, (path) => tiaRequest<AppointmentPatientLookup[]>(path));
+      if (lookup.state !== "new") return { ok: false, message: "تغيّرت نتيجة البحث أو تعذر التأكد منها. أعد البحث قبل تسجيل العميل." };
       const patient = await tiaRequest<Patient>("/crm/patients", {
         method: "POST",
         body: JSON.stringify({ first_name: firstName, last_name: lastName || null, phone, source: "phone", status: "active", preferred_language: "ar" }),

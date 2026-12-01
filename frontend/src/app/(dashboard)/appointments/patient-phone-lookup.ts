@@ -32,3 +32,21 @@ export function classifyPhoneLookup(value: string, resultSets: AppointmentPatien
   if (exact.length === 1) return { state: "matched", patient: exact[0] };
   return { state: "new", patient: null };
 }
+
+
+// The CRM list route searches normalized stored phone numbers as well as raw
+// display values. The narrow appointment lookup route only searches raw values.
+// Keep returned fields minimal and never send the full CRM objects to the UI.
+export async function lookupBookingPatient(value: string, request: (path: string) => Promise<AppointmentPatientLookup[]>): Promise<PhoneLookupResult> {
+  const initial = classifyPhoneLookup(value, []);
+  if (initial.state === "idle" || initial.state === "invalid") return initial;
+  try {
+    const resultSets = await Promise.all(phoneSearchVariants(value).map(async (variant) => {
+      const patients = await request("/crm/patients?q=" + encodeURIComponent(variant) + "&limit=100");
+      return patients.map(({ id, first_name, last_name, phone }) => ({ id, first_name, last_name, phone }));
+    }));
+    return classifyPhoneLookup(value, resultSets);
+  } catch {
+    return classifyPhoneLookup(value, null);
+  }
+}

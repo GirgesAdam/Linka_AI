@@ -14,8 +14,8 @@ from sqlalchemy import select, text
 from test_appointment_checkout_completion_pg17 import checkout_tables, make_standard, visit
 from test_existing_package_additional_service_pg17 import ctx, engine
 
-from app.api.routes import booking
-from app.models import Appointment, PackageUsage, PaymentTransaction
+from app.api.routes import booking, crm
+from app.models import Appointment, PackageUsage, Patient, PaymentTransaction
 from app.models.vault import VaultAccount, VaultLedgerEntry
 
 pytestmark = pytest.mark.skipif(
@@ -34,6 +34,7 @@ pytestmark = pytest.mark.skipif(
     ("future", "cash", [10000]),
     ("reception", "cash", [10000]),
     ("denied", "cash", []),
+    ("phone", "cash", []),
 ])
 def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
     # The imported fixture verifies the exact disposable localhost DSN.
@@ -48,6 +49,18 @@ def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
             future = datetime.now(UTC) + timedelta(days=3)
             a.start_at = a.busy_start_at = future
             a.end_at = a.busy_end_at = future + timedelta(minutes=30)
+    if scenario == "phone":
+        with visit["sessions"].begin() as db:
+            wid = visit["workspace"].id
+            db.add_all([
+                Patient(workspace_id=wid, first_name="Formatted Synthetic",
+                        phone="+20 (150) 000-0001", phone_normalized="+201500000001"),
+                Patient(workspace_id=wid, first_name="Local Synthetic",
+                        phone="01000000002", phone_normalized="01000000002"),
+                Patient(workspace_id=wid, first_name="International Synthetic",
+                        phone="+201000000002", phone_normalized="+201000000002"),
+            ])
+        visit["app"].include_router(crm.router, prefix="/crm")
     if scenario in {"reception", "denied"}:
         visit["member"].role = "member"
         visit["member"].section_access = {
@@ -69,7 +82,7 @@ def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
             pass
 
         def forward(self):
-            if self.path not in allowed:
+            if self.path not in allowed and not (scenario == "phone" and self.path.startswith("/crm/patients?q=")):
                 self.send_error(403)
                 return
             headers = {"Content-Type": "application/json"}

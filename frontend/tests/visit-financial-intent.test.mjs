@@ -162,3 +162,17 @@ test("server actions recheck freshness on initial and uncertain checkout/refund,
   assert.equal(posts.at(-1).key, "dashboard-refund:" + token);
   assert.equal(posts.at(-1).body.payment_transaction_id, "txn-1");
 });
+
+
+test("booking lookup searches normalized CRM data, strips unneeded fields, and fails closed on any failed query", async () => {
+  const { lookupBookingPatient } = await import("../src/app/(dashboard)/appointments/patient-phone-lookup.ts");
+  const paths = [];
+  const result = await lookupBookingPatient("01500000001", async (path) => {
+    paths.push(path);
+    return [{ id: "a", first_name: "Test", last_name: null, phone: "+20 (150) 000-0001", birth_date: "1990-01-01" }];
+  });
+  assert.equal(result.state, "matched");
+  assert.deepEqual(result.patient, { id: "a", first_name: "Test", last_name: null, phone: "+20 (150) 000-0001" });
+  assert.ok(paths.every((path) => path.startsWith("/crm/patients?q=")));
+  assert.equal((await lookupBookingPatient("01500000001", async () => { throw Error("offline"); })).state, "unavailable");
+});
