@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { TiaApiError, tiaRequest } from "@/lib/tia/api";
-import type { Appointment } from "@/lib/types";
+import type { Appointment, AppointmentOperationsDetail, AppointmentPaymentSummary } from "@/lib/types";
+import { checkoutReviewKey, type FinancialOutcome } from "./financial-intent";
 import { operationIdempotencyKey } from "@/lib/tia/operation-idempotency";
 
 function refreshAppointmentViews(appointmentId: string, patientId?: string) {
@@ -200,7 +201,17 @@ function moneyToMinor(raw: string) {
   return Number(whole) * 100 + Number((fraction + "00").slice(0, 2));
 }
 
-export async function recordAppointmentPayment(formData: FormData) {
+function financialFailure(error: unknown, replay: boolean): FinancialOutcome {
+  // A replay with no confirmed success stays unresolved: authentication, transport,
+  // idempotency mismatches and other errors cannot prove the earlier attempt failed.
+  if (!replay && error instanceof TiaApiError && [400, 401, 403, 404, 409, 422].includes(error.status)
+      && !/idempotency|different checkout|different refund/i.test(error.technicalMessage || "")) {
+    return { status: "rejected", message: error.message };
+  }
+  return { status: "uncertain", message: "لم نتأكد من نتيجة العملية. تحقق من نفس الطلب قبل تسجيل عملية جديدة." };
+}
+
+export async function recordAppointmentPayment(formData: FormData): Promise<FinancialOutcome> {
   const appointmentId = String(formData.get("appointment_id") || "");
   const patientId = String(formData.get("patient_id") || "");
   const amount = String(formData.get("amount") || "0");
@@ -209,12 +220,30 @@ export async function recordAppointmentPayment(formData: FormData) {
   const externalReference = String(formData.get("external_reference") || "").trim();
   const pulseMode = String(formData.get("pulse_mode") || "none");
   const pulsePackOfferId = String(formData.get("pulse_pack_offer_id") || "").trim();
-  if (!appointmentId || !paymentMethod) {
-    throw new Error("لا يمكن تسجيل الحساب دون موعد وطريقة حساب صالحة.");
+  const replay = formData.get("replay_uncertain") === "true";
+  if (!appointmentId || !["cash", "visa", "instapay"].includes(paymentMethod)) {
+    return { status: replay ? "uncertain" : "rejected", message: "لا يمكن تسجيل الحساب دون موعد وطريقة حساب صالحة." };
+  }
+
+  // Read the latest backend amounts and eligibility before the first POST.
+  // Do not rerun this guard on replay: a committed original operation may have
+  // already changed the balance/status. The backend verifies the exact intent.
+  if (!replay) {
+    try {
+      const [payments, detail] = await Promise.all([
+        tiaRequest<AppointmentPaymentSummary>("/payments/appointments/" + appointmentId),
+        tiaRequest<AppointmentOperationsDetail>("/booking/appointments/" + appointmentId + "/operations"),
+      ]);
+      if (checkoutReviewKey(payments, detail) !== String(formData.get("expected_review") || "")) {
+        return { status: "rejected", message: "تغيّر الحساب أو حالة الموعد. راجع البيانات المحدّثة قبل التحصيل." };
+      }
+    } catch {
+      return { status: "rejected", message: "تعذر تحديث الحساب قبل التحصيل. لم يُرسل طلب الدفع." };
+    }
   }
 
   try {
-    await tiaRequest(`/payments/appointments/${appointmentId}/checkout`, {
+    await tiaRequest("/payments/appointments/" + appointmentId + "/checkout", {
       method: "POST",
       headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-checkout") },
       body: JSON.stringify({
@@ -227,13 +256,10 @@ export async function recordAppointmentPayment(formData: FormData) {
       }),
     });
   } catch (error) {
-    const message =
-      error instanceof TiaApiError
-        ? error.message
-        : "تعذر تسجيل الحساب وإنهاء الموعد. لم تكتمل العملية؛ حاول مرة أخرى.";
-    throw new Error(message);
+    return financialFailure(error, replay);
   }
   refreshAppointmentViews(appointmentId, patientId || undefined);
+  return { status: "success", message: "تم تأكيد العملية المالية." };
 }
 
 export async function addAppointmentProduct(formData: FormData) {
@@ -369,23 +395,31 @@ export async function purchasePackageForAdditionalService(formData: FormData) {
   refreshAppointmentViews(appointmentId, patientId || undefined);
 }
 
-export async function refundAppointmentPayment(formData: FormData) {
+export async function refundAppointmentPayment(formData: FormData): Promise<FinancialOutcome> {
   const appointmentId = String(formData.get("appointment_id") || "");
   const patientId = String(formData.get("patient_id") || "");
   const paymentTransactionId = String(formData.get("payment_transaction_id") || "");
   const amount = String(formData.get("amount") || "");
   const reason = String(formData.get("reason") || "").trim();
-  if (!appointmentId || !paymentTransactionId || !amount || !reason) return;
-  await tiaRequest(`/payments/appointments/${appointmentId}/refunds`, {
-    method: "POST",
-    headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-refund") },
-    body: JSON.stringify({
-      payment_transaction_id: paymentTransactionId,
-      amount_minor: moneyToMinor(amount),
-      reason,
-    }),
-  });
+  const replay = formData.get("replay_uncertain") === "true";
+  if (!appointmentId || !paymentTransactionId || !amount || !reason) {
+    return { status: replay ? "uncertain" : "rejected", message: "حدد الدفعة والمبلغ وسبب الاسترداد." };
+  }
+  try {
+    await tiaRequest("/payments/appointments/" + appointmentId + "/refunds", {
+      method: "POST",
+      headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-refund") },
+      body: JSON.stringify({
+        payment_transaction_id: paymentTransactionId,
+        amount_minor: moneyToMinor(amount),
+        reason,
+      }),
+    });
+  } catch (error) {
+    return financialFailure(error, replay);
+  }
   refreshAppointmentViews(appointmentId, patientId || undefined);
+  return { status: "success", message: "تم تأكيد الاسترداد." };
 }
 
 export async function rescheduleAppointment(formData: FormData) {

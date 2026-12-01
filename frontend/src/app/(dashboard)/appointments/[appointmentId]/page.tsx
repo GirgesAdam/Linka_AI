@@ -48,6 +48,8 @@ import {
 } from "./actions";
 import { AdditionalServiceForm } from "./additional-service-form";
 import { AppointmentPaymentForm } from "./appointment-payment-form";
+import { FinancialMutationForm, VisitFinancialRecovery } from "./financial-operation-form";
+import { checkoutReviewKey } from "./financial-intent";
 import { PatientPackageBalances } from "./patient-package-balances";
 import {
   AppointmentServiceEditor,
@@ -249,9 +251,10 @@ export default async function AppointmentOperationsPage({
         title={detail.patient.name}
         description={`${detail.service.name} · ${formatDateTime(appointment.start_at)}`}
         action={
-          <Link href="/appointments" className={buttonVariants({ variant: "outline" })}>
-            <ArrowRight size={15} /> المواعيد
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <a href="#visit-checkout" className={buttonVariants({ variant: "outline" })}>الحساب والتحصيل</a>
+            <Link href="/appointments" className={buttonVariants({ variant: "outline" })}><ArrowRight size={15} /> المواعيد</Link>
+          </div>
         }
       />
 
@@ -278,12 +281,15 @@ export default async function AppointmentOperationsPage({
                       ? "تم تسجيل الحساب وإنهاء الموعد بنجاح. حالة الموعد الآن: تم."
                     : feedback.visit_saved === "payment"
                       ? "تم تسجيل الدفعة بنجاح."
-                      : "تم تحديث خدمات الزيارة والحساب."}
+                      : feedback.visit_saved === "financial_verified"
+                        ? "تم تأكيد العملية المالية. الحساب أدناه يعكس أحدث بيانات النظام."
+                        : "تم تحديث خدمات الزيارة والحساب."}
         </div>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-5">
+      <VisitFinancialRecovery appointmentId={appointment.id} currency={payments.currency} />
+      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]">
+        <div className="min-w-0 space-y-5">
           <Card>
             <CardHeader className="flex-row items-start justify-between gap-3">
               <div>
@@ -437,13 +443,13 @@ export default async function AppointmentOperationsPage({
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between gap-3">
-                <CardTitle className="flex items-center gap-2"><CircleDollarSign size={17} /> المدفوعات</CardTitle>
+                <CardTitle className="flex items-center gap-2"><CircleDollarSign size={17} /> بنود الزيارة</CardTitle>
                 {payments.balance_minor > 0 && <Badge tone="yellow">متبقي {formatMoney(payments.balance_minor, payments.currency)}</Badge>}
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4">
-                  <div className="text-sm font-black text-slate-900">رصيد العميل وقت الحساب</div>
+              <details className="rounded-xl border border-[var(--border)] p-3" open={prepaidBacked || packageLoadFailed ? true : undefined}>
+                  <summary className="cursor-pointer text-sm font-bold text-slate-900">رصيد الباقات والنبضات</summary>
                   <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                     {visiblePulseBalances.map((balance) => (
                       <div key={balance.device_key} className="rounded-lg bg-white p-3">
@@ -460,7 +466,7 @@ export default async function AppointmentOperationsPage({
                     ))}
                     <PatientPackageBalances packages={patientPackages} loadFailed={packageLoadFailed} />
                   </div>
-                </div>
+                </details>
 
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 <div className="rounded-xl bg-[var(--surface-2)] p-3">
@@ -473,11 +479,11 @@ export default async function AppointmentOperationsPage({
                         : formatMoney(payments.service_price_minor ?? appointment.price_minor, payments.currency)}
                   </b>
                 </div>
-                <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">خدمات إضافية</div><b className="mt-1 block">{formatMoney(payments.additional_services_total_minor ?? 0, payments.currency)}</b></div>
-                <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">باكيدجات الجلسات</div><b className="mt-1 block">{formatMoney(payments.package_sales_total_minor ?? 0, payments.currency)}</b></div>
-                <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">باقات Pulses</div><b className="mt-1 block">{formatMoney(payments.pulse_pack_sales_total_minor ?? 0, payments.currency)}</b></div>
-                <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">Pulses إضافية</div><b className="mt-1 block">{formatMoney(payments.pulse_overage_total_minor ?? 0, payments.currency)}</b></div>
-                <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">المنتجات</div><b className="mt-1 block">{formatMoney(payments.products_total_minor ?? 0, payments.currency)}</b></div>
+                {(payments.additional_services_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">خدمات إضافية</div><b className="mt-1 block">{formatMoney(payments.additional_services_total_minor ?? 0, payments.currency)}</b></div>}
+                {(payments.package_sales_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">باكيدجات الجلسات</div><b className="mt-1 block">{formatMoney(payments.package_sales_total_minor ?? 0, payments.currency)}</b></div>}
+                {(payments.pulse_pack_sales_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">باقات Pulses</div><b className="mt-1 block">{formatMoney(payments.pulse_pack_sales_total_minor ?? 0, payments.currency)}</b></div>}
+                {(payments.pulse_overage_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">Pulses إضافية</div><b className="mt-1 block">{formatMoney(payments.pulse_overage_total_minor ?? 0, payments.currency)}</b></div>}
+                {(payments.products_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">المنتجات</div><b className="mt-1 block">{formatMoney(payments.products_total_minor ?? 0, payments.currency)}</b></div>}
                 <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">قبل الخصم</div><b className="mt-1 block">{formatMoney(payments.subtotal_minor ?? payments.price_minor, payments.currency)}</b></div>
                 <div className="rounded-xl bg-[var(--accent-soft)] p-3"><div className="text-xs text-[var(--accent-strong)]">الخصم</div><b className="mt-1 block text-[var(--accent-strong)]">{formatMoney(payments.discount_minor ?? 0, payments.currency)}</b></div>
                 <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">الإجمالي بعد الخصم</div><b className="mt-1 block">{formatMoney(payments.price_minor, payments.currency)}</b></div>
@@ -646,8 +652,50 @@ export default async function AppointmentOperationsPage({
 
               {payments.refunded_minor > 0 && <div className="text-xs text-[var(--muted)]">تم استرداد {formatMoney(payments.refunded_minor, payments.currency)} من المدفوعات المسجلة.</div>}
 
+              {payments.transactions.length > 0 && (
+                <details className="rounded-xl border border-[var(--border)] p-3">
+                  <summary className="cursor-pointer text-sm font-bold text-slate-800">سجل المدفوعات والاستردادات</summary>
+                  <div className="mt-4 space-y-3">
+                    {payments.transactions.slice().reverse().map((transaction) => (
+                      <div key={transaction.id} className="rounded-xl bg-[var(--surface-2)] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><ReceiptText size={15} /><b>{transaction.transaction_type === "refund" ? "استرداد" : "دفعة"}</b><Badge tone={transaction.transaction_type === "refund" ? "yellow" : "green"}>{formatMoney(transaction.allocated_amount_minor ?? transaction.amount_minor, transaction.currency)}</Badge></div><span className="text-xs text-[var(--muted)]">{formatDateTime(transaction.created_at)}</span></div>
+                        <div className="mt-2 text-xs text-[var(--muted)]">{paymentMethodLabels[transaction.payment_method] || "غير محدد"}{transaction.external_reference ? ` · مرجع ${transaction.external_reference}` : ""}</div>
+                        {transaction.reason && <div className="mt-2 text-sm">{transaction.reason}</div>}
+                        {payments.can_refund && transaction.transaction_type === "payment" && transaction.refundable_minor > 0 && (
+                          <details className="mt-3 rounded-lg border border-red-100 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-red-700">استرداد من هذه الدفعة</summary><FinancialMutationForm action={refundAppointmentPayment} kind="refund" appointmentId={appointment.id} storageKey={`linka:operation:appointment-refund:${transaction.id}`} className="mt-3 grid gap-2 sm:grid-cols-[140px_1fr_auto]"><input type="hidden" name="appointment_id" value={appointment.id} /><input type="hidden" name="patient_id" value={appointment.patient_id} /><input type="hidden" name="payment_transaction_id" value={transaction.id} /><input type="hidden" name="refund_method" value={transaction.payment_method} /><input name="amount" inputMode="decimal" required defaultValue={minorInput(transaction.refundable_minor)} className="form-control h-9 min-h-9 px-2 text-sm" aria-label="قيمة الاسترداد" /><input name="reason" required maxLength={500} placeholder="سبب الاسترداد" className="form-control h-9 min-h-9 px-2 text-sm" /><PendingSubmitButton variant="danger" size="sm" pendingLabel="جارٍ الاسترداد...">استرداد</PendingSubmitButton></FinancialMutationForm></details>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              {!payments.transactions.length && <div className="text-sm text-[var(--muted)]">لا توجد دفعات مسجلة لهذا الموعد حتى الآن.</div>}
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="min-w-0 space-y-5">
+          <section id="visit-checkout" tabIndex={-1} className="scroll-mt-24 space-y-3" aria-label="الحساب والتحصيل">
+            <Card>
+              <CardHeader><CardTitle>الحساب والتحصيل</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <div className="rounded-xl bg-[var(--accent-soft)] p-4">
+                  <div className="text-xs font-bold text-[var(--accent-strong)]">المبلغ المتبقي</div>
+                  <div className="mt-1 text-2xl font-black text-[var(--accent-strong)]">{formatMoney(payments.balance_minor, payments.currency)}</div>
+                </div>
+                <dl className="space-y-2 text-sm">
+                  <div className="flex justify-between gap-2"><dt>إجمالي الحساب</dt><dd className="font-bold">{formatMoney(payments.price_minor, payments.currency)}</dd></div>
+                  {payments.discount_minor > 0 && <div className="flex justify-between gap-2"><dt>الخصم</dt><dd>{formatMoney(payments.discount_minor, payments.currency)}</dd></div>}
+                  {payments.gross_paid_minor > 0 && <div className="flex justify-between gap-2"><dt>المدفوع</dt><dd>{formatMoney(payments.gross_paid_minor, payments.currency)}</dd></div>}
+                  {payments.refunded_minor > 0 && <div className="flex justify-between gap-2"><dt>المسترد</dt><dd>{formatMoney(payments.refunded_minor, payments.currency)}</dd></div>}
+                  {payments.gross_paid_minor > 0 && <div className="flex justify-between gap-2"><dt>صافي المدفوع</dt><dd>{formatMoney(payments.net_paid_minor, payments.currency)}</dd></div>}
+                </dl>
+                {overpaidMinor > 0 && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">زيادة مدفوعة: {formatMoney(overpaidMinor, payments.currency)}. راجع سجل الاستردادات.</p>}
               {(canCompleteCheckout || canAcceptFuturePrepayment || canAcceptCompletedPayment) && (
                 <AppointmentPaymentForm
+                  key={checkoutReviewKey(payments, detail)}
+                  expectedReview={checkoutReviewKey(payments, detail)}
                   completesVisit={canCompleteCheckout}
                   alreadyCompleted={appointment.status === "completed"}
                   appointmentId={appointment.id}
@@ -682,30 +730,11 @@ export default async function AppointmentOperationsPage({
                 />
               )}
 
-              {payments.transactions.length > 0 && (
-                <details className="rounded-xl border border-[var(--border)] p-3">
-                  <summary className="cursor-pointer text-sm font-bold text-slate-800">سجل المدفوعات والاستردادات</summary>
-                  <div className="mt-4 space-y-3">
-                    {payments.transactions.slice().reverse().map((transaction) => (
-                      <div key={transaction.id} className="rounded-xl bg-[var(--surface-2)] p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><ReceiptText size={15} /><b>{transaction.transaction_type === "refund" ? "استرداد" : "دفعة"}</b><Badge tone={transaction.transaction_type === "refund" ? "yellow" : "green"}>{formatMoney(transaction.allocated_amount_minor ?? transaction.amount_minor, transaction.currency)}</Badge></div><span className="text-xs text-[var(--muted)]">{formatDateTime(transaction.created_at)}</span></div>
-                        <div className="mt-2 text-xs text-[var(--muted)]">{paymentMethodLabels[transaction.payment_method] || "غير محدد"}{transaction.external_reference ? ` · مرجع ${transaction.external_reference}` : ""}</div>
-                        {transaction.reason && <div className="mt-2 text-sm">{transaction.reason}</div>}
-                        {payments.can_refund && transaction.transaction_type === "payment" && transaction.refundable_minor > 0 && (
-                          <details className="mt-3 rounded-lg border border-red-100 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-red-700">استرداد من هذه الدفعة</summary><IdempotentMutationForm action={refundAppointmentPayment} storageKey={`linka:operation:appointment-refund:${transaction.id}`} className="mt-3 grid gap-2 sm:grid-cols-[140px_1fr_auto]"><input type="hidden" name="appointment_id" value={appointment.id} /><input type="hidden" name="patient_id" value={appointment.patient_id} /><input type="hidden" name="payment_transaction_id" value={transaction.id} /><input name="amount" inputMode="decimal" required defaultValue={minorInput(transaction.refundable_minor)} className="form-control h-9 min-h-9 px-2 text-sm" aria-label="قيمة الاسترداد" /><input name="reason" required maxLength={500} placeholder="سبب الاسترداد" className="form-control h-9 min-h-9 px-2 text-sm" /><PendingSubmitButton variant="danger" size="sm" pendingLabel="???? ?????????...">استرداد</PendingSubmitButton></IdempotentMutationForm></details>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
 
-              {!payments.transactions.length && <div className="text-sm text-[var(--muted)]">لا توجد دفعات مسجلة لهذا الموعد حتى الآن.</div>}
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="space-y-5">
+                {!(canCompleteCheckout || canAcceptFuturePrepayment || canAcceptCompletedPayment) && <p className="text-sm text-[var(--muted)]">لا يوجد إجراء تحصيل متاح الآن وفق حالة الموعد والحساب.</p>}
+              </CardContent>
+            </Card>
+          </section>
           <Card>
             <CardHeader><CardTitle>متابعة الموعد</CardTitle></CardHeader>
             <CardContent className="space-y-3">
