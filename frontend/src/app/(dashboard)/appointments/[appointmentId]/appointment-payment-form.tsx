@@ -144,7 +144,7 @@ export function AppointmentPaymentForm({
       canSubmit={canSubmit}
       appointmentId={appointmentId}
       storageKey={`linka:operation:appointment-payment:${appointmentId}`}
-      className="min-w-0 space-y-4 rounded-xl border border-[var(--border)] p-4"
+      className="min-w-0 space-y-3 border-t border-[var(--border)] pt-3"
     >
       <input type="hidden" name="expected_review" value={expectedReview} />
       <input type="hidden" name="appointment_id" value={appointmentId} />
@@ -275,7 +275,7 @@ export function AppointmentPaymentForm({
         </div>
       )}
 
-      <div className="space-y-3">
+      <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <label htmlFor="visit-amount" className="text-sm font-bold">المبلغ المحصل ({currency})</label>
           <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-bold text-[var(--accent-strong)]" onClick={() => resetAmount(billingChoice)}>كامل المتبقي</button>
@@ -286,7 +286,7 @@ export function AppointmentPaymentForm({
             <input name="discount" inputMode="decimal" required value={discount} onChange={(event) => { setReviewed(""); updateDiscount(event.target.value); }} className="form-control mt-1 min-h-11" />
           </label>
         ) : (
-          <details className="rounded-lg border border-[var(--border)] p-3">
+          <details className="rounded-lg border border-[var(--border)] px-3 py-2">
             <summary className="cursor-pointer text-sm font-bold">إضافة خصم</summary>
             <label className="mt-2 block text-sm">الخصم ({currency})
               <input name="discount" inputMode="decimal" required value={discount} onChange={(event) => { setReviewed(""); updateDiscount(event.target.value); }} className="form-control mt-1 min-h-11" />
@@ -317,7 +317,7 @@ export function AppointmentPaymentForm({
       </div>
 
       {preview ? (
-        <div className="space-y-2 rounded-xl bg-[var(--surface-2)] p-3 text-sm" aria-live="polite">
+        <div className="space-y-1.5 rounded-xl bg-[var(--surface-2)] p-3 text-sm" aria-live="polite">
           <div className="flex justify-between gap-2"><span>سيتم تحصيل</span><b>{formatMoney(preview.amount, currency)}</b></div>
           {preview.amount > 0 && <div className="flex justify-between gap-2"><span>وسيلة الدفع</span><b>{methodLabel}</b></div>}
           <div className="flex justify-between gap-2"><span>المتبقي بعد العملية (تقديري)</span><b>{formatMoney(preview.remaining, currency)}</b></div>

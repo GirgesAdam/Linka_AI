@@ -39,9 +39,9 @@ class TestApiError extends Error {
 }
 globalThis.__VisitApiError = TestApiError;
 globalThis.__visitApi = async (path, opts = {}) => {
+  if (opts.method === "POST") posts.push({ path, key: opts.headers?.["Idempotency-Key"], body: JSON.parse(opts.body || "{}") });
   assert.ok(path === "/booking/appointments/" + appointmentId + "/operations" || path.startsWith("/payments/appointments/" + appointmentId) || (scenario === "phone" && path.startsWith("/crm/patients?q=")));
   if (opts.method === "POST") {
-    posts.push({ path, key: opts.headers["Idempotency-Key"], body: JSON.parse(opts.body) });
     if (fault === "before") { fault = ""; throw Error("simulated loss before HTTP dispatch"); }
   }
   const response = await fetch(origin + path, { ...opts, headers: { "Content-Type": "application/json", ...opts.headers } });

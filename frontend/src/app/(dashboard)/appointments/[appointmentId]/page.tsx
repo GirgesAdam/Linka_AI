@@ -444,7 +444,6 @@ export default async function AppointmentOperationsPage({
             <CardHeader>
               <div className="flex items-center justify-between gap-3">
                 <CardTitle className="flex items-center gap-2"><CircleDollarSign size={17} /> بنود الزيارة</CardTitle>
-                {payments.balance_minor > 0 && <Badge tone="yellow">متبقي {formatMoney(payments.balance_minor, payments.currency)}</Badge>}
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -468,26 +467,23 @@ export default async function AppointmentOperationsPage({
                   </div>
                 </details>
 
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                <div className="rounded-xl bg-[var(--surface-2)] p-3">
-                  <div className="text-xs text-[var(--muted)]">الخدمة الأساسية</div>
-                  <b className="mt-1 block">
-                    {packageBacked
-                      ? "ضمن الباكيدج"
-                      : pulseBacked
-                        ? "من رصيد الـPulses"
-                        : formatMoney(payments.service_price_minor ?? appointment.price_minor, payments.currency)}
-                  </b>
+              <dl className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] text-sm">
+                <div className="flex items-center justify-between gap-3 p-3">
+                  <dt><span className="block font-bold">{detail.service.name}</span><span className="text-xs text-[var(--muted)]">الخدمة الأساسية</span></dt>
+                  <dd className="text-end font-bold">
+                    {packageBacked ? "ضمن الباكيدج" : pulseBacked ? "من رصيد الـPulses" : formatMoney(payments.service_price_minor ?? appointment.price_minor, payments.currency)}
+                  </dd>
                 </div>
-                {(payments.additional_services_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">خدمات إضافية</div><b className="mt-1 block">{formatMoney(payments.additional_services_total_minor ?? 0, payments.currency)}</b></div>}
-                {(payments.package_sales_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">باكيدجات الجلسات</div><b className="mt-1 block">{formatMoney(payments.package_sales_total_minor ?? 0, payments.currency)}</b></div>}
-                {(payments.pulse_pack_sales_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">باقات Pulses</div><b className="mt-1 block">{formatMoney(payments.pulse_pack_sales_total_minor ?? 0, payments.currency)}</b></div>}
-                {(payments.pulse_overage_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">Pulses إضافية</div><b className="mt-1 block">{formatMoney(payments.pulse_overage_total_minor ?? 0, payments.currency)}</b></div>}
-                {(payments.products_total_minor ?? 0) > 0 && <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">المنتجات</div><b className="mt-1 block">{formatMoney(payments.products_total_minor ?? 0, payments.currency)}</b></div>}
-                <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">قبل الخصم</div><b className="mt-1 block">{formatMoney(payments.subtotal_minor ?? payments.price_minor, payments.currency)}</b></div>
-                <div className="rounded-xl bg-[var(--accent-soft)] p-3"><div className="text-xs text-[var(--accent-strong)]">الخصم</div><b className="mt-1 block text-[var(--accent-strong)]">{formatMoney(payments.discount_minor ?? 0, payments.currency)}</b></div>
-                <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">الإجمالي بعد الخصم</div><b className="mt-1 block">{formatMoney(payments.price_minor, payments.currency)}</b></div>
-              </div>
+                {[
+                  ["خدمات إضافية", payments.additional_services_total_minor],
+                  ["باكيدجات الجلسات", payments.package_sales_total_minor],
+                  ["باقات Pulses", payments.pulse_pack_sales_total_minor],
+                  ["Pulses إضافية", payments.pulse_overage_total_minor],
+                  ["المنتجات", payments.products_total_minor],
+                ].map(([label, minor]) => typeof minor === "number" && minor > 0 ? (
+                  <div key={String(label)} className="flex justify-between gap-3 p-3"><dt>{label}</dt><dd className="font-bold">{formatMoney(minor, payments.currency)}</dd></div>
+                ) : null)}
+              </dl>
 
               <details className="rounded-xl border border-slate-200 p-3" open={additionalServices.length > 0 ? true : undefined}>
                 <summary className="flex cursor-pointer items-center gap-2 text-sm font-black text-slate-900"><Stethoscope size={16} /> خدمات إضافية أثناء الزيارة</summary>
@@ -645,13 +641,6 @@ export default async function AppointmentOperationsPage({
                   سعر الجلسة الأساسية غير محسوب مرة ثانية لأنها من رصيد الـPulses. أي باقة Pulses جديدة أو Pulses إضافية تظهر كبند مستقل في الحساب.
                 </div>
               )}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">صافي المدفوع</div><b className="mt-1 block">{formatMoney(payments.net_paid_minor, payments.currency)}</b></div>
-                <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs text-[var(--muted)]">المتبقي</div><b className="mt-1 block">{formatMoney(payments.balance_minor, payments.currency)}</b></div>
-              </div>
-
-              {payments.refunded_minor > 0 && <div className="text-xs text-[var(--muted)]">تم استرداد {formatMoney(payments.refunded_minor, payments.currency)} من المدفوعات المسجلة.</div>}
-
               {payments.transactions.length > 0 && (
                 <details className="rounded-xl border border-[var(--border)] p-3">
                   <summary className="cursor-pointer text-sm font-bold text-slate-800">سجل المدفوعات والاستردادات</summary>
@@ -680,13 +669,13 @@ export default async function AppointmentOperationsPage({
             <Card>
               <CardHeader><CardTitle>الحساب والتحصيل</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                <div className="rounded-xl bg-[var(--accent-soft)] p-4">
+                <div className="rounded-xl bg-[var(--accent-soft)] p-3">
                   <div className="text-xs font-bold text-[var(--accent-strong)]">المبلغ المتبقي</div>
                   <div className="mt-1 text-2xl font-black text-[var(--accent-strong)]">{formatMoney(payments.balance_minor, payments.currency)}</div>
                 </div>
                 <dl className="space-y-2 text-sm">
+                  {payments.discount_minor > 0 && <><div className="flex justify-between gap-2"><dt>قبل الخصم</dt><dd>{formatMoney(payments.subtotal_minor, payments.currency)}</dd></div><div className="flex justify-between gap-2"><dt>الخصم</dt><dd>{formatMoney(payments.discount_minor, payments.currency)}</dd></div></>}
                   <div className="flex justify-between gap-2"><dt>إجمالي الحساب</dt><dd className="font-bold">{formatMoney(payments.price_minor, payments.currency)}</dd></div>
-                  {payments.discount_minor > 0 && <div className="flex justify-between gap-2"><dt>الخصم</dt><dd>{formatMoney(payments.discount_minor, payments.currency)}</dd></div>}
                   {payments.gross_paid_minor > 0 && <div className="flex justify-between gap-2"><dt>المدفوع</dt><dd>{formatMoney(payments.gross_paid_minor, payments.currency)}</dd></div>}
                   {payments.refunded_minor > 0 && <div className="flex justify-between gap-2"><dt>المسترد</dt><dd>{formatMoney(payments.refunded_minor, payments.currency)}</dd></div>}
                   {payments.gross_paid_minor > 0 && <div className="flex justify-between gap-2"><dt>صافي المدفوع</dt><dd>{formatMoney(payments.net_paid_minor, payments.currency)}</dd></div>}
