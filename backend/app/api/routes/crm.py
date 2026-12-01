@@ -63,6 +63,7 @@ from app.schemas.crm import (
     PatientTagRead,
     PatientUpdate,
     normalize_phone,
+    patient_phone_search_variants,
 )
 from app.schemas.crm_cohort import (
     AnalyticsAudienceActionConfirmRequest,
@@ -451,14 +452,21 @@ def list_patients(
         stmt = stmt.where(Patient.source == source)
     if q:
         term = f"%{q.strip()}%"
-        stmt = stmt.where(
-            or_(
-                Patient.first_name.ilike(term),
-                Patient.last_name.ilike(term),
-                (Patient.first_name + " " + func.coalesce(Patient.last_name, "")).ilike(term),
-                Patient.phone.ilike(term),
+        search_conditions = [
+            Patient.first_name.ilike(term),
+            Patient.last_name.ilike(term),
+            (Patient.first_name + " " + func.coalesce(Patient.last_name, "")).ilike(term),
+            Patient.phone.ilike(term),
+        ]
+        for phone_term in patient_phone_search_variants(q):
+            phone_pattern = f"%{phone_term}%"
+            search_conditions.extend(
+                [
+                    Patient.phone.ilike(phone_pattern),
+                    Patient.phone_normalized.ilike(phone_pattern),
+                ]
             )
-        )
+        stmt = stmt.where(or_(*search_conditions))
     stmt = stmt.order_by(Patient.created_at.desc()).limit(limit).offset(offset)
     return list(db.scalars(stmt))
 

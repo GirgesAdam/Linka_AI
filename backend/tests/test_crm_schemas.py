@@ -8,6 +8,7 @@ from app.schemas.crm import (
     PatientRegistrationCreate,
     normalize_patient_identity_phone,
     normalize_phone,
+    patient_phone_search_variants,
 )
 
 
@@ -28,6 +29,26 @@ def test_phone_normalization_canonicalizes_egyptian_mobile_variants() -> None:
     ]
     normalized = {normalize_patient_identity_phone(value)[1] for value in variants}
     assert normalized == {"+201012345678"}
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("01012345678", {"01012345678", "+201012345678"}),
+        ("+20 101 234 5678", {"+201012345678", "201012345678", "01012345678"}),
+        ("00201012345678", {"00201012345678", "201012345678", "+201012345678", "01012345678"}),
+        ("201012345678", {"201012345678", "+201012345678", "01012345678"}),
+        ("+20 10", {"+2010", "2010", "010"}),
+    ],
+)
+def test_patient_phone_search_variants_cover_egyptian_representations(
+    query: str, expected: set[str]
+) -> None:
+    assert expected.issubset(set(patient_phone_search_variants(query)))
+
+
+def test_patient_phone_search_variants_ignore_non_phone_text() -> None:
+    assert patient_phone_search_variants("Mona Ali") == ()
+
 
 def test_patient_rejects_invalid_phone() -> None:
     with pytest.raises(ValidationError):

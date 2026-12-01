@@ -224,24 +224,46 @@ export default async function DoctorsPage({ searchParams }: { searchParams: Prom
         <Card>
           <CardContent className="p-0 sm:p-0">
             {calendar.events.length ? (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-right text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
-                    <tr><th className="px-4 py-3 font-bold">الوقت</th><th className="px-4 py-3 font-bold">الدكتور</th><th className="px-4 py-3 font-bold">العميل</th><th className="px-4 py-3 font-bold">الخدمة</th><th className="px-4 py-3 font-bold">الحالة</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {calendar.events.map((event) => (
-                      <tr key={event.appointment_id} className="transition hover:bg-slate-50/80">
-                        <td className="whitespace-nowrap px-4 py-3 font-black text-teal-800"><Link href={`/appointments/${event.appointment_id}`} className="hover:underline">{eventTime(event.start_at, calendar.timezone)} – {eventTime(event.end_at, calendar.timezone)}</Link></td>
-                        <td className="px-4 py-3"><div className="font-bold text-slate-900">{event.doctor_name}</div></td>
-                        <td className="px-4 py-3"><Link href={`/patients/${event.patient_id}`} className="font-bold text-slate-900 hover:text-teal-800 hover:underline">{event.patient_name}</Link></td>
-                        <td className="px-4 py-3"><div className="font-semibold text-slate-800">{event.service_name}</div>{event.laser_device_name && <div className="mt-1 text-[11px] font-bold text-teal-700">{event.laser_device_name}</div>}</td>
-                        <td className="px-4 py-3"><Badge tone={toneForStatus(event.status)}>{appointmentLabels[event.status] || event.status}</Badge></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="space-y-2 p-3 lg:hidden">
+                  {calendar.events.map((event) => (
+                    <article key={event.appointment_id} className="rounded-xl border border-slate-200 bg-white p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <Link href={`/appointments/${event.appointment_id}`} className="text-sm font-black text-teal-800">
+                          {eventTime(event.start_at, calendar.timezone)} – {eventTime(event.end_at, calendar.timezone)}
+                        </Link>
+                        <Badge tone={toneForStatus(event.status)}>{appointmentLabels[event.status] || event.status}</Badge>
+                      </div>
+                      <div className="mt-2 text-sm font-black text-slate-900">{event.doctor_name}</div>
+                      <Link href={`/patients/${event.patient_id}`} className="mt-1 block text-xs font-semibold text-[var(--interactive)]">
+                        {event.patient_name}
+                      </Link>
+                      <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+                        {event.service_name}
+                        {event.laser_device_name ? <span className="mr-2 text-teal-700">· {event.laser_device_name}</span> : null}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+                <div className="hidden overflow-x-auto lg:block">
+                  <table className="w-full min-w-[760px] text-right text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                      <tr><th className="px-4 py-3 font-bold">الوقت</th><th className="px-4 py-3 font-bold">الدكتور</th><th className="px-4 py-3 font-bold">العميل</th><th className="px-4 py-3 font-bold">الخدمة</th><th className="px-4 py-3 font-bold">الحالة</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {calendar.events.map((event) => (
+                        <tr key={event.appointment_id} className="transition hover:bg-slate-50/80">
+                          <td className="whitespace-nowrap px-4 py-3 font-black text-teal-800"><Link href={`/appointments/${event.appointment_id}`} className="hover:underline">{eventTime(event.start_at, calendar.timezone)} – {eventTime(event.end_at, calendar.timezone)}</Link></td>
+                          <td className="px-4 py-3"><div className="font-bold text-slate-900">{event.doctor_name}</div></td>
+                          <td className="px-4 py-3"><Link href={`/patients/${event.patient_id}`} className="font-bold text-slate-900 hover:text-teal-800 hover:underline">{event.patient_name}</Link></td>
+                          <td className="px-4 py-3"><div className="font-semibold text-slate-800">{event.service_name}</div>{event.laser_device_name && <div className="mt-1 text-[11px] font-bold text-teal-700">{event.laser_device_name}</div>}</td>
+                          <td className="px-4 py-3"><Badge tone={toneForStatus(event.status)}>{appointmentLabels[event.status] || event.status}</Badge></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             ) : (
               <div className="p-10 text-center"><Stethoscope className="mx-auto text-slate-300" size={32} /><div className="mt-3 font-black text-slate-900">لا توجد مواعيد في اليوم ده</div><div className="mt-1 text-sm text-slate-500">غيّر اليوم أو اختار دكتور تاني.</div></div>
             )}
@@ -250,32 +272,68 @@ export default async function DoctorsPage({ searchParams }: { searchParams: Prom
       ) : (
         <Card>
           <CardContent className="p-0 sm:p-0">
-            <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-[11px] font-black text-slate-500">
-              {weekdayLabels.map((day) => <div key={day} className="border-l border-slate-100 px-1 py-2 last:border-l-0">{day}</div>)}
-            </div>
-            <div className="grid grid-cols-7">
-              {monthCells.map((day) => {
-                const key = dateKey(day);
-                const inMonth = day.getUTCMonth() === selectedDate.getUTCMonth();
-                const dayEvents = eventsByDay.get(key) || [];
-                const isToday = key === cairoToday();
-                return (
-                  <div key={key} className={cn("min-h-32 border-b border-l border-slate-100 p-2 last:border-l-0", !inMonth && "bg-slate-50/60 text-slate-400")}>
-                    <div className="flex items-center justify-between gap-1">
-                      <Link href={hrefFor(currentParams, { view: "day", date: key })} className={cn("flex h-7 w-7 items-center justify-center rounded-full text-xs font-black", isToday && "bg-teal-700 text-white", !isToday && inMonth && "text-slate-800 hover:bg-teal-50 hover:text-teal-800")}>{day.getUTCDate().toLocaleString("ar-EG")}</Link>
-                      {dayEvents.length > 0 && <span className="text-[10px] font-bold text-slate-400">{dayEvents.length.toLocaleString("ar-EG")}</span>}
-                    </div>
-                    <div className="mt-2 space-y-1">
-                      {dayEvents.slice(0, 4).map((event) => (
-                        <Link key={event.appointment_id} href={`/appointments/${event.appointment_id}`} className="block rounded-md border border-teal-100 bg-teal-50/70 px-1.5 py-1 text-[10px] leading-4 text-teal-950 transition hover:border-teal-300 hover:bg-teal-50">
-                          <span className="font-black">{eventTime(event.start_at, calendar.timezone)}</span><span className="mx-1 text-teal-500">·</span><span className="font-bold">{event.doctor_name}</span><span className="block truncate text-slate-600">{event.service_name} · {event.patient_name}</span>
+            <div className="space-y-3 p-3 lg:hidden">
+              {monthCells
+                .filter((day) => day.getUTCMonth() === selectedDate.getUTCMonth() && (eventsByDay.get(dateKey(day)) || []).length > 0)
+                .map((day) => {
+                  const key = dateKey(day);
+                  const dayEvents = eventsByDay.get(key) || [];
+                  return (
+                    <section key={key} className="rounded-xl border border-slate-200 bg-white p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <Link href={hrefFor(currentParams, { view: "day", date: key })} className="text-sm font-black text-slate-900">
+                          {new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "long", timeZone: "UTC" }).format(day)}
                         </Link>
-                      ))}
-                      {dayEvents.length > 4 && <Link href={hrefFor(currentParams, { view: "day", date: key })} className="block text-center text-[10px] font-black text-teal-700 hover:underline">+{(dayEvents.length - 4).toLocaleString("ar-EG")} مواعيد</Link>}
+                        <span className="text-[11px] font-bold text-slate-500">{dayEvents.length.toLocaleString("ar-EG")} مواعيد</span>
+                      </div>
+                      <div className="space-y-2">
+                        {dayEvents.map((event) => (
+                          <Link key={event.appointment_id} href={`/appointments/${event.appointment_id}`} className="block rounded-lg bg-teal-50/70 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-black text-teal-800">{eventTime(event.start_at, calendar.timezone)}</span>
+                              <Badge tone={toneForStatus(event.status)}>{appointmentLabels[event.status] || event.status}</Badge>
+                            </div>
+                            <div className="mt-1 text-xs font-bold text-slate-900">{event.doctor_name}</div>
+                            <div className="mt-1 text-[11px] text-slate-600">{event.service_name} · {event.patient_name}</div>
+                          </Link>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+              {monthCells.every((day) => day.getUTCMonth() !== selectedDate.getUTCMonth() || !(eventsByDay.get(dateKey(day)) || []).length) ? (
+                <div className="py-12 text-center text-sm text-slate-500">لا توجد مواعيد مسجلة في هذا الشهر.</div>
+              ) : null}
+            </div>
+
+            <div className="hidden lg:block">
+              <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-[11px] font-black text-slate-500">
+                {weekdayLabels.map((day) => <div key={day} className="border-l border-slate-100 px-1 py-2 last:border-l-0">{day}</div>)}
+              </div>
+              <div className="grid grid-cols-7">
+                {monthCells.map((day) => {
+                  const key = dateKey(day);
+                  const inMonth = day.getUTCMonth() === selectedDate.getUTCMonth();
+                  const dayEvents = eventsByDay.get(key) || [];
+                  const isToday = key === cairoToday();
+                  return (
+                    <div key={key} className={cn("min-h-32 border-b border-l border-slate-100 p-2 last:border-l-0", !inMonth && "bg-slate-50/60 text-slate-400")}>
+                      <div className="flex items-center justify-between gap-1">
+                        <Link href={hrefFor(currentParams, { view: "day", date: key })} className={cn("flex h-7 w-7 items-center justify-center rounded-full text-xs font-black", isToday && "bg-teal-700 text-white", !isToday && inMonth && "text-slate-800 hover:bg-teal-50 hover:text-teal-800")}>{day.getUTCDate().toLocaleString("ar-EG")}</Link>
+                        {dayEvents.length > 0 && <span className="text-[10px] font-bold text-slate-400">{dayEvents.length.toLocaleString("ar-EG")}</span>}
+                      </div>
+                      <div className="mt-2 space-y-1">
+                        {dayEvents.slice(0, 4).map((event) => (
+                          <Link key={event.appointment_id} href={`/appointments/${event.appointment_id}`} className="block rounded-md border border-teal-100 bg-teal-50/70 px-1.5 py-1 text-[10px] leading-4 text-teal-950 transition hover:border-teal-300 hover:bg-teal-50">
+                            <span className="font-black">{eventTime(event.start_at, calendar.timezone)}</span><span className="mx-1 text-teal-500">·</span><span className="font-bold">{event.doctor_name}</span><span className="block truncate text-slate-600">{event.service_name} · {event.patient_name}</span>
+                          </Link>
+                        ))}
+                        {dayEvents.length > 4 && <Link href={hrefFor(currentParams, { view: "day", date: key })} className="block text-center text-[10px] font-black text-teal-700 hover:underline">+{(dayEvents.length - 4).toLocaleString("ar-EG")} مواعيد</Link>}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </CardContent>
         </Card>
