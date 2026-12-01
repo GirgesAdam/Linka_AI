@@ -266,6 +266,25 @@ function scheduleHref(current: SearchParams, date: string, branchId: string) {
   return `/appointments?${query.toString()}`;
 }
 
+function ScheduleViewToggle({ currentParams, date, branchId }: { currentParams: SearchParams; date: string; branchId: string }) {
+  const groups = currentParams.view
+    ? [{ active: currentParams.view, visibility: "flex" }]
+    : [{ active: "agenda", visibility: "flex lg:hidden" }, { active: "grid", visibility: "hidden lg:flex" }];
+  return (
+    <>
+      {groups.map(({ active, visibility }) => (
+        <nav key={active} className={visibility + " flex-wrap gap-2"} aria-label="طريقة عرض المواعيد">
+          {(["agenda", "grid"] as const).map((view) => (
+            <Link key={view} href={scheduleHref({ ...currentParams, view }, date, branchId)} aria-current={active === view ? "true" : undefined} className={"inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-bold focus-visible:outline-2 focus-visible:outline-[var(--accent)] " + (active === view ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-slate-200 text-slate-700")}>
+              {view === "agenda" ? "قائمة" : "جدول الموارد"}
+            </Link>
+          ))}
+        </nav>
+      ))}
+    </>
+  );
+}
+
 function resourceFilterHref(current: SearchParams, date: string, branchId: string, column?: ScheduleColumnId) {
   const query = new URLSearchParams({ date, branch_id: branchId });
   if (current.patient_id) query.set("patient_id", current.patient_id);
@@ -984,13 +1003,7 @@ export default async function AppointmentsPage({
             <div className="grid min-w-0 gap-2 border-t border-slate-100 pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-bold text-slate-700">التخصص / الجهاز</span>
-                <div className="flex flex-wrap gap-2" aria-label="طريقة عرض المواعيد">
-                  {(["agenda", "grid"] as const).map((view) => (
-                    <Link key={view} href={scheduleHref({ ...currentParams, view }, selectedDate, selectedBranch.id)} aria-current={currentParams.view === view ? "true" : undefined} className={"inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-bold focus-visible:outline-2 focus-visible:outline-[var(--accent)] " + (currentParams.view === view ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-slate-200 text-slate-700")}>
-                      {view === "agenda" ? "قائمة" : "جدول الموارد"}
-                    </Link>
-                  ))}
-                </div>
+                <ScheduleViewToggle currentParams={currentParams} date={selectedDate} branchId={selectedBranch.id} />
               </div>
               <div className="flex flex-wrap gap-2" aria-label="اختيارات الموارد السريعة">
                 <Link href={resourceFilterHref(currentParams, selectedDate, selectedBranch.id)} aria-current={visibleColumns.length === scheduleColumns.length ? "true" : undefined} className={"inline-flex min-h-11 items-center rounded-xl border px-3 text-xs font-bold focus-visible:outline-2 focus-visible:outline-[var(--accent)] " + (visibleColumns.length === scheduleColumns.length ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-slate-200 text-slate-700")}>الكل</Link>

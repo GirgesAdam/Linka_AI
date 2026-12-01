@@ -16,17 +16,17 @@ function load(sourceText, mocks = {}) {
   const output = ts.transpileModule(sourceText, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 }
   }).outputText;
-  const module = { exports: {} };
+  const loaded = { exports: {} };
   const known = { react: React, "react/jsx-runtime": require("react/jsx-runtime"), ...mocks };
   new Function("require", "module", "exports", output)((key) => {
     if (Object.hasOwn(known, key)) return known[key];
     throw new Error("Unexpected import: " + key);
-  }, module, module.exports);
-  return module.exports;
+  }, loaded, loaded.exports);
+  return loaded.exports;
 }
 
 const { ResourceFilter } = load(source("resource-filter.tsx"), {
-  "@/components/ui/button": { Button: ({ children, variant: _variant, size: _size, ...props }) => React.createElement("button", props, children) },
+  "@/components/ui/button": { Button: ({ children, type, disabled, onClick }) => React.createElement("button", { type, disabled, onClick }, children) },
   "@/components/ui/input": { Input: (props) => React.createElement("input", props) },
 });
 const fixture = {
@@ -64,7 +64,7 @@ test("actual page retains responsive defaults, explicit override and query conte
   assert.match(page, /scheduleHref\(\{ \.\.\.currentParams, view \}/);
   assert.match(page, /aria-label="جدول المواعيد حسب الموارد"/);
   const functions = page.slice(page.indexOf("function scheduleHref("), page.indexOf("function quickBookingHref("));
-  const { scheduleHref, resourceFilterHref } = load(functions + "\nexport { scheduleHref, resourceFilterHref };");
+  const { scheduleHref, resourceFilterHref } = load(functions + "\nexport { scheduleHref, resourceFilterHref };", { "react/jsx-runtime": require("react/jsx-runtime") });
   const current = { patient_id: "patient-test", view: "agenda", column: ["device:1", "device:7"] };
   const day = new URL(scheduleHref(current, "2026-12-02", "branch-test"), "http://localhost").searchParams;
   assert.equal(day.get("view"), "agenda");
@@ -77,4 +77,32 @@ test("actual page retains responsive defaults, explicit override and query conte
   const all = new URL(resourceFilterHref(current, "2026-12-01", "branch-test"), "http://localhost").searchParams;
   assert.equal(all.has("column"), false);
   assert.equal(all.get("patient_id"), "patient-test");
+});
+
+test("default view toggle marks Agenda on mobile and Grid on desktop; explicit selection has one active link", () => {
+  const page = source("page.tsx");
+  const functions = page.slice(page.indexOf("function scheduleHref("), page.indexOf("function resourceFilterHref("));
+  const { ScheduleViewToggle } = load('const Link = require("test-link");\n' + functions + "\nexport { ScheduleViewToggle };", {
+    "test-link": ({ children, ...props }) => React.createElement("a", props, children),
+  });
+  const html = (view) => renderToStaticMarkup(React.createElement(ScheduleViewToggle, {
+    currentParams: { view, patient_id: "patient-test", column: ["device:1", "device:7"] },
+    date: "2026-12-01", branchId: "branch-test",
+  }));
+  const groups = html(undefined).match(/<nav[\s\S]*?<\/nav>/g);
+  assert.equal(groups.length, 2);
+  assert.match(groups[0], /class="flex lg:hidden flex-wrap gap-2"/);
+  assert.match(groups[0], /view=agenda[^"]*" aria-current="true"/);
+  assert.match(groups[1], /class="hidden lg:flex flex-wrap gap-2"/);
+  assert.match(groups[1], /view=grid[^"]*" aria-current="true"/);
+  for (const view of ["agenda", "grid"]) {
+    const markup = html(view);
+    assert.equal((markup.match(/<nav/g) || []).length, 1);
+    assert.equal((markup.match(/aria-current="true"/g) || []).length, 1);
+    assert.match(markup, new RegExp("view=" + view + '[^"]*" aria-current="true"'));
+    assert.match(markup, /patient_id=patient-test/);
+    assert.match(markup, /branch_id=branch-test/);
+    assert.match(markup, /date=2026-12-01/);
+    assert.match(markup, /column=device%3A7/);
+  }
 });
