@@ -50,6 +50,7 @@ import { AdditionalServiceForm } from "./additional-service-form";
 import { AppointmentPaymentForm } from "./appointment-payment-form";
 import { FinancialMutationForm, VisitFinancialRecovery } from "./financial-operation-form";
 import { checkoutReviewKey } from "./financial-intent";
+import { getAppContext } from "@/lib/tia/workspace";
 import { PatientPackageBalances } from "./patient-package-balances";
 import {
   AppointmentServiceEditor,
@@ -140,6 +141,8 @@ export default async function AppointmentOperationsPage({
 }) {
   const { appointmentId } = await params;
   const feedback = await searchParams;
+  const { me, workspace } = await getAppContext();
+  const recoveryScope = workspace.workspace_id + ":" + me.user.id;
   const [
     detail,
     payments,
@@ -287,7 +290,7 @@ export default async function AppointmentOperationsPage({
         </div>
       )}
 
-      <VisitFinancialRecovery appointmentId={appointment.id} currency={payments.currency} />
+      <VisitFinancialRecovery appointmentId={appointment.id} currency={payments.currency} recoveryScope={recoveryScope} />
       <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]">
         <div className="min-w-0 space-y-5">
           <Card>
@@ -651,7 +654,7 @@ export default async function AppointmentOperationsPage({
                         <div className="mt-2 text-xs text-[var(--muted)]">{paymentMethodLabels[transaction.payment_method] || "غير محدد"}{transaction.external_reference ? ` · مرجع ${transaction.external_reference}` : ""}</div>
                         {transaction.reason && <div className="mt-2 text-sm">{transaction.reason}</div>}
                         {payments.can_refund && transaction.transaction_type === "payment" && transaction.refundable_minor > 0 && (
-                          <details className="mt-3 rounded-lg border border-red-100 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-red-700">استرداد من هذه الدفعة</summary><FinancialMutationForm action={refundAppointmentPayment} kind="refund" appointmentId={appointment.id} storageKey={`linka:operation:appointment-refund:${transaction.id}`} className="mt-3 grid gap-2 sm:grid-cols-[140px_1fr_auto]"><input type="hidden" name="appointment_id" value={appointment.id} /><input type="hidden" name="patient_id" value={appointment.patient_id} /><input type="hidden" name="payment_transaction_id" value={transaction.id} /><input type="hidden" name="refund_method" value={transaction.payment_method} /><input type="hidden" name="expected_review" value={checkoutReviewKey(payments, detail)} /><input name="amount" inputMode="decimal" required defaultValue={minorInput(transaction.refundable_minor)} className="form-control h-9 min-h-9 px-2 text-sm" aria-label="قيمة الاسترداد" /><input name="reason" required maxLength={500} placeholder="سبب الاسترداد" className="form-control h-9 min-h-9 px-2 text-sm" /><PendingSubmitButton variant="danger" size="sm" pendingLabel="جارٍ الاسترداد...">استرداد</PendingSubmitButton></FinancialMutationForm></details>
+                          <details className="mt-3 rounded-lg border border-red-100 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-red-700">استرداد من هذه الدفعة</summary><FinancialMutationForm action={refundAppointmentPayment} kind="refund" appointmentId={appointment.id} recoveryScope={recoveryScope} canSubmit={Boolean(payments.financial_review)} storageKey={`linka:operation:appointment-refund:${transaction.id}`} className="mt-3 grid gap-2 sm:grid-cols-[140px_1fr_auto]"><input type="hidden" name="appointment_id" value={appointment.id} /><input type="hidden" name="patient_id" value={appointment.patient_id} /><input type="hidden" name="payment_transaction_id" value={transaction.id} /><input type="hidden" name="refund_method" value={transaction.payment_method} /><input type="hidden" name="expected_review" value={checkoutReviewKey(payments, detail)} /><input type="hidden" name="financial_review" value={payments.financial_review ?? ""} /><input name="amount" inputMode="decimal" required defaultValue={minorInput(transaction.refundable_minor)} className="form-control h-9 min-h-9 px-2 text-sm" aria-label="قيمة الاسترداد" /><input name="reason" required maxLength={500} placeholder="سبب الاسترداد" className="form-control h-9 min-h-9 px-2 text-sm" /><PendingSubmitButton variant="danger" size="sm" pendingLabel="جارٍ الاسترداد...">استرداد</PendingSubmitButton></FinancialMutationForm></details>
                         )}
                       </div>
                     ))}
@@ -665,7 +668,7 @@ export default async function AppointmentOperationsPage({
         </div>
 
         <div className="min-w-0 space-y-5">
-          <section id="visit-checkout" tabIndex={-1} className="scroll-mt-24 space-y-3" aria-label="الحساب والتحصيل">
+          <section id="visit-checkout" tabIndex={-1} className="scroll-mt-24 space-y-2" aria-label="الحساب والتحصيل">
             <Card>
               <CardHeader><CardTitle>الحساب والتحصيل</CardTitle></CardHeader>
               <CardContent className="space-y-3">
@@ -683,8 +686,10 @@ export default async function AppointmentOperationsPage({
                 {overpaidMinor > 0 && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">زيادة مدفوعة: {formatMoney(overpaidMinor, payments.currency)}. راجع سجل الاستردادات.</p>}
               {(canCompleteCheckout || canAcceptFuturePrepayment || canAcceptCompletedPayment) && (
                 <AppointmentPaymentForm
-                  key={checkoutReviewKey(payments, detail)}
+                  key={checkoutReviewKey(payments, detail) + payments.financial_review}
                   expectedReview={checkoutReviewKey(payments, detail)}
+                  financialReview={payments.financial_review ?? ""}
+                  recoveryScope={recoveryScope}
                   completesVisit={canCompleteCheckout}
                   alreadyCompleted={appointment.status === "completed"}
                   appointmentId={appointment.id}

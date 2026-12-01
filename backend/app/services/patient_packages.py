@@ -21,7 +21,7 @@ from app.models.payment_transaction import PAYMENT_METHODS, PaymentAllocation, P
 from app.models.service import Service
 from app.schemas.patient_packages import PatientPackageRead
 from app.services.activity import ActivityActorType, record_activity_event
-from app.services.payments import refresh_appointment_payment_snapshots
+from app.services.payments import lock_linked_appointment, refresh_appointment_payment_snapshots
 
 
 class PackageOperationError(ValueError):
@@ -708,6 +708,11 @@ def record_package_payment(
             )
             return existing
 
+    origin = db.scalar(select(PatientPackage.origin_appointment_id).where(
+        PatientPackage.workspace_id == workspace_id, PatientPackage.id == package_id,
+    ))
+    if origin is not None:
+        lock_linked_appointment(db, workspace_id=workspace_id, appointment_id=origin)
     package = _locked_package(db, workspace_id=workspace_id, package_id=package_id)
     if _effective_status(package) != "active":
         raise PackageOperationError("Payments can only be added to an active package.")
@@ -798,7 +803,23 @@ def cancel_patient_package_with_refund(
     reason = reason.strip()
     if not reason:
         raise PackageOperationError("Refund reason cannot be empty.")
+    def affected_visits() -> set[UUID]:
+        ids = set(db.scalars(select(PackageUsage.appointment_id).where(
+            PackageUsage.workspace_id == workspace_id, PackageUsage.patient_package_id == package_id,
+        )))
+        origin = db.scalar(select(PatientPackage.origin_appointment_id).where(
+            PatientPackage.workspace_id == workspace_id, PatientPackage.id == package_id,
+        ))
+        if origin is not None:
+            ids.add(origin)
+        return ids
+
+    locked_ids = affected_visits()
+    for appointment_id in sorted(locked_ids, key=str):
+        lock_linked_appointment(db, workspace_id=workspace_id, appointment_id=appointment_id)
     package = _locked_package(db, workspace_id=workspace_id, package_id=package_id)
+    if not affected_visits().issubset(locked_ids):
+        raise PackageOperationError("Package visits changed concurrently. Refresh and try again.")
     if idempotency_key:
         prior_event = _package_cancellation_event_by_key(
             db, workspace_id=workspace_id, idempotency_key=idempotency_key

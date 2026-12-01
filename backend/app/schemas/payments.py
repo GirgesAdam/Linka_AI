@@ -28,6 +28,14 @@ class PaymentCreate(BaseModel):
 
 
 
+class ReviewedPulseQuote(BaseModel):
+    deficit_pulses: int = Field(ge=0)
+    subtotal_minor: int = Field(ge=0)
+    offer_pulses: int | None = Field(default=None, gt=0)
+    offer_price_minor: int | None = Field(default=None, ge=0)
+    overage_price_minor: int | None = Field(default=None, gt=0)
+
+
 class AppointmentCheckoutCreate(BaseModel):
     amount_minor: int = Field(ge=0)
     payment_method: PaymentMethod = "cash"
@@ -35,6 +43,7 @@ class AppointmentCheckoutCreate(BaseModel):
     external_reference: str | None = Field(default=None, max_length=128)
     pulse_mode: Literal["none", "use_balance", "purchase_pack", "overage"] = "none"
     pulse_pack_offer_id: UUID | None = None
+    reviewed_pulse: ReviewedPulseQuote | None = None
 
     @field_validator("external_reference", mode="before")
     @classmethod
@@ -119,3 +128,4 @@ class AppointmentPaymentSummaryRead(BaseModel):
     package_external_id: str | None = None
     transactions: list[PaymentTransactionRead]
     can_refund: bool = False
+    financial_review: str | None = None

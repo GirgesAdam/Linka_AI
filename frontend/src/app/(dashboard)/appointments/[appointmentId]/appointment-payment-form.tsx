@@ -50,6 +50,8 @@ export function AppointmentPaymentForm({
   completesVisit,
   alreadyCompleted,
   expectedReview,
+  financialReview,
+  recoveryScope,
 }: {
   appointmentId: string;
   patientId: string;
@@ -63,6 +65,8 @@ export function AppointmentPaymentForm({
   completesVisit: boolean;
   alreadyCompleted: boolean;
   expectedReview: string;
+  financialReview: string;
+  recoveryScope: string;
 }) {
   const [discount, setDiscount] = useState(major(discountMinor));
   const [amount, setAmount] = useState(major(balanceMinor));
@@ -134,7 +138,7 @@ export function AppointmentPaymentForm({
   const preview = checkoutPreview(subtotalFor(billingChoice), requestedDiscount, netPaidMinor, amountMinor, completesVisit, paymentMethod);
   const complex = billingChoice !== "standard" || requestedDiscount !== discountMinor;
   const reviewSignature = JSON.stringify([expectedReview, billingChoice, selectedOfferId, amount, discount, paymentMethod]);
-  const canSubmit = Boolean(preview && !pulseSelectionRequired && !packSelectionRequired && (!complex || reviewed === reviewSignature));
+  const canSubmit = Boolean(financialReview && preview && !pulseSelectionRequired && !packSelectionRequired && (!complex || reviewed === reviewSignature));
   const actionLabel = completesVisit ? (amountMinor === 0 ? "إتمام الزيارة دون دفعة جديدة" : "تحصيل وإتمام الزيارة") : alreadyCompleted ? "تحصيل دفعة إضافية" : "تحصيل دفعة مقدمة";
   const methodLabel = ({ cash: "Cash", visa: "Visa", instapay: "InstaPay" } as Record<string, string>)[paymentMethod];
   return (
@@ -143,14 +147,23 @@ export function AppointmentPaymentForm({
       kind="checkout"
       canSubmit={canSubmit}
       appointmentId={appointmentId}
+      recoveryScope={recoveryScope}
       storageKey={`linka:operation:appointment-payment:${appointmentId}`}
-      className="min-w-0 space-y-3 border-t border-[var(--border)] pt-3"
+      className="min-w-0 space-y-2 border-t border-[var(--border)] pt-2"
     >
       <input type="hidden" name="expected_review" value={expectedReview} />
+      <input type="hidden" name="financial_review" value={financialReview} />
       <input type="hidden" name="appointment_id" value={appointmentId} />
       <input type="hidden" name="patient_id" value={patientId} />
       <input type="hidden" name="pulse_mode" value={pulseMode} />
       <input type="hidden" name="pulse_pack_offer_id" value={billingChoice === "pulse_pack" ? selectedOfferId : ""} />
+      <input type="hidden" name="reviewed_pulse" value={pulseMode !== "none" && pulseCheckout ? JSON.stringify({
+        deficit_pulses: pulseCheckout.deficitPulses,
+        subtotal_minor: subtotalFor(billingChoice),
+        offer_pulses: billingChoice === "pulse_pack" ? pulseCheckout.offers.find(o => o.id === selectedOfferId)?.pulses_count ?? null : null,
+        offer_price_minor: billingChoice === "pulse_pack" ? pulseCheckout.offers.find(o => o.id === selectedOfferId)?.price_minor ?? null : null,
+        overage_price_minor: billingChoice === "pulse_overage" ? pulseCheckout.overagePriceMinor : null,
+      }) : ""} />
 
       {pulseCheckout && (
         <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4">
@@ -333,6 +346,7 @@ export function AppointmentPaymentForm({
         </label>
       )}
 
+      {!financialReview && <p role="alert" className="text-sm text-amber-900">خدمة تأكيد الحساب غير متاحة الآن. حدّث الصفحة قبل التحصيل.</p>}
       <PendingSubmitButton pendingLabel="جارٍ تنفيذ العملية..." disabled={!canSubmit} className="min-h-11 w-full">
         <CircleDollarSign size={15} />
         {actionLabel}{preview && preview.amount > 0 ? " / " + formatMoney(preview.amount, currency) + " / " + methodLabel : ""}

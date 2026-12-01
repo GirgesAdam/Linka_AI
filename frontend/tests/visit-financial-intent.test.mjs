@@ -80,7 +80,7 @@ test("patient phone lookup selects only one exact identity and distinguishes loo
 
 // Exercise the real server action with controlled HTTP outcomes; no database or
 // production calls. PostgreSQL regression jobs separately exercise the backend.
-test("server actions recheck freshness on initial and uncertain checkout/refund, preserve identity and never POST stale intents", async () => {
+test("server actions verify receipts read-only and require atomic review for new or uncertain requests", async () => {
   const { readFileSync } = await import("node:fs");
   const { createRequire } = await import("node:module");
   const require = createRequire(import.meta.url);
@@ -89,22 +89,30 @@ test("server actions recheck freshness on initial and uncertain checkout/refund,
   const intentHelpers = await import("../src/app/(dashboard)/appointments/[appointmentId]/financial-intent.ts");
   const src = readFileSync(new URL("../src/app/(dashboard)/appointments/[appointmentId]/actions.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const p = { can_refund: true, currency: "EGP", subtotal_minor: 50000, discount_minor: 0, price_minor: 50000, balance_minor: 50000, gross_paid_minor: 0, refunded_minor: 0, net_paid_minor: 0, transactions: [] };
+  const review = "a".repeat(64);
+  const p = { financial_review: review, can_refund: true, currency: "EGP", subtotal_minor: 50000, discount_minor: 0, price_minor: 50000, balance_minor: 50000, gross_paid_minor: 0, refunded_minor: 0, net_paid_minor: 0, transactions: [] };
   const d = { appointment: { id: "visit-1", status: "confirmed", service_id: "service-a", updated_at: "1" }, allowed_actions: ["complete"] };
   let payments = p;
-  let detail = d;
   let fail = "";
-  const posts = [];
-  class TiaApiError extends Error { constructor(status) { super("definite rejection"); this.status = status; this.technicalMessage = ""; } }
+  let receipt = "unknown";
+  const posts = [], reads = [];
+  class TiaApiError extends Error { constructor(status, message = "") { super("definite rejection"); this.status = status; this.technicalMessage = message; } }
   const api = async (path, opts) => {
+    if (path.endsWith("/recovery")) {
+      reads.push({ path, key: opts.headers["Idempotency-Key"], body: JSON.parse(opts.body) });
+      if (fail === "read") throw Error("read failed");
+      if (fail === "denied") throw new TiaApiError(403);
+      return { status: receipt };
+    }
     if (opts?.method === "POST") {
-      posts.push({ path, body: JSON.parse(opts.body), key: opts.headers["Idempotency-Key"] });
+      posts.push({ path, body: JSON.parse(opts.body), key: opts.headers["Idempotency-Key"], review: opts.headers["Financial-Review"] });
       if (fail === "transport") throw Error("network");
       if (fail === "rejected") throw new TiaApiError(409);
+      if (opts.headers["Financial-Review"] !== payments.financial_review) throw new TiaApiError(409, "financial_review_stale");
       return {};
     }
     if (fail === "read") throw Error("read failed");
-    if (path.endsWith("/operations")) return detail;
+    if (path.endsWith("/operations")) return d;
     return payments;
   };
   const mocks = {
@@ -123,44 +131,50 @@ test("server actions recheck freshness on initial and uncertain checkout/refund,
   const data = initial();
   data.set("operation_token", token);
   data.set("expected_review", checkoutReviewKey(p, d));
+  data.set("financial_review", review);
   fail = "transport";
   assert.equal((await recordAppointmentPayment(data)).status, "uncertain");
   assert.equal(posts.length, 1);
   const first = posts[0];
   data.set("replay_uncertain", "true");
-  payments = { ...p, balance_minor: 40000, net_paid_minor: 10000 };
-  assert.equal((await recordAppointmentPayment(data)).status, "uncertain");
-  assert.equal(posts.length, 1, "stale retry must never POST");
-  data.delete("replay_uncertain");
-  assert.equal((await recordAppointmentPayment(data)).status, "rejected");
-  assert.equal(posts.length, 1, "stale first attempt must never POST");
-  data.set("replay_uncertain", "true");
-  payments = p;
-  fail = "read";
-  assert.equal((await recordAppointmentPayment(data)).status, "uncertain");
-  assert.equal(posts.length, 1);
+  data.set("verify_only", "true");
   fail = "";
+  assert.equal((await recordAppointmentPayment(data)).status, "unknown");
+  assert.equal(posts.length, 1);
+  assert.equal(reads[0].key, first.key);
+  assert.deepEqual(reads[0].body, first.body);
+  receipt = "committed";
+  payments = { ...p, balance_minor: 40000, financial_review: "b".repeat(64) };
   assert.equal((await recordAppointmentPayment(data)).status, "success");
+  assert.equal(posts.length, 1);
+  receipt = "unknown";
+  data.delete("verify_only");
+  assert.equal((await recordAppointmentPayment(data)).status, "rejected");
+  assert.equal(posts.length, 2);
   assert.deepEqual(posts[1], first);
   data.delete("replay_uncertain");
+  assert.equal((await recordAppointmentPayment(data)).status, "rejected");
+  assert.equal(posts.length, 2);
+  payments = p;
   fail = "rejected";
   assert.equal((await recordAppointmentPayment(data)).status, "rejected");
+  const count = posts.length;
   data.set("payment_transaction_id", "txn-1");
   data.set("reason", "synthetic");
   data.set("replay_uncertain", "true");
-  const count = posts.length;
-  payments = { ...p, can_refund: false };
+  fail = "denied";
   assert.equal((await refundAppointmentPayment(data)).status, "uncertain");
-  assert.equal(posts.length, count, "refund permission change blocks replay");
-  payments = p;
-  detail = { ...d, appointment: { ...d.appointment, updated_at: "2" } };
-  assert.equal((await refundAppointmentPayment(data)).status, "uncertain");
-  assert.equal(posts.length, count, "refund snapshot change blocks replay");
-  detail = d;
+  assert.equal(posts.length, count);
   fail = "";
+  receipt = "committed";
   assert.equal((await refundAppointmentPayment(data)).status, "success");
-  assert.equal(posts.at(-1).key, "dashboard-refund:" + token);
-  assert.equal(posts.at(-1).body.payment_transaction_id, "txn-1");
+  assert.equal(posts.length, count);
+  assert.equal(reads.at(-1).key, "dashboard-refund:" + token);
+  assert.equal(reads.at(-1).body.payment_transaction_id, "txn-1");
+  data.delete("replay_uncertain");
+  data.delete("financial_review");
+  assert.equal((await refundAppointmentPayment(data)).status, "rejected");
+  assert.equal(posts.length, count, "old backend contract must fail closed");
 });
 
 

@@ -88,6 +88,7 @@ function checkoutMarkup({ balanceMinor = 0, completesVisit = true, alreadyComple
     completesVisit,
     alreadyCompleted,
     expectedReview: "synthetic-review",
+    financialReview: "a".repeat(64), recoveryScope: "fixture:fixture",
   }));
 }
 
@@ -258,6 +259,7 @@ async function appointmentPageMarkup({ packages = [], pulses = [], packageError 
       toneForStatus: () => "neutral",
     },
     "@/lib/tia/api": { tiaRequest: requests },
+    "@/lib/tia/workspace": { getAppContext: async () => ({ me: { user: { id: "fixture" } }, workspace: { workspace_id: "fixture" } }) },
     "./actions": actionExports,
     "./additional-service-form": { AdditionalServiceForm: ui },
     "./appointment-payment-form": { AppointmentPaymentForm: ui },

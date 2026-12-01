@@ -1,7 +1,7 @@
 import type { AppointmentOperationsDetail, AppointmentPaymentSummary } from "@/lib/types";
 
 export type FinancialOutcome = {
-  status: "success" | "rejected" | "uncertain";
+  status: "success" | "rejected" | "uncertain" | "unknown";
   message: string;
 };
 export type FinancialKind = "checkout" | "refund";
@@ -15,9 +15,9 @@ export type FinancialIntent = {
 const tokenPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const checkoutFields = [
   "appointment_id", "patient_id", "amount", "discount", "payment_method",
-  "external_reference", "pulse_mode", "pulse_pack_offer_id", "expected_review",
+  "external_reference", "pulse_mode", "pulse_pack_offer_id", "expected_review", "financial_review", "reviewed_pulse",
 ];
-const refundFields = ["appointment_id", "patient_id", "payment_transaction_id", "amount", "reason", "refund_method", "expected_review"];
+const refundFields = ["appointment_id", "patient_id", "payment_transaction_id", "amount", "reason", "refund_method", "expected_review", "financial_review"];
 
 export function captureFinancialIntent(kind: FinancialKind, data: FormData, token: string, operationKey: string): FinancialIntent {
   return {
@@ -45,11 +45,12 @@ export function parseFinancialIntent(raw: string, appointmentId: string): Financ
   }
 }
 
-export function financialIntentData(intent: FinancialIntent, replay = false): FormData {
+export function financialIntentData(intent: FinancialIntent, replay = false, verifyOnly = false): FormData {
   const data = new FormData();
   for (const [key, value] of intent.fields) data.set(key, value);
   data.set("operation_token", intent.token);
   if (replay) data.set("replay_uncertain", "true");
+  if (verifyOnly) data.set("verify_only", "true");
   return data;
 }
 

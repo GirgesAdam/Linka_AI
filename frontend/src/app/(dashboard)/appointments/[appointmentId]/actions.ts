@@ -202,6 +202,9 @@ function moneyToMinor(raw: string) {
 }
 
 function financialFailure(error: unknown, replay: boolean): FinancialOutcome {
+  if (error instanceof TiaApiError && error.status === 409 && /financial_review_stale/.test(error.technicalMessage || "")) {
+    return { status: "rejected", message: "تغيّر الحساب ولم تُسجّل العملية القديمة. راجع الحساب المحدّث." };
+  }
   // A replay with no confirmed success stays unresolved: authentication, transport,
   // idempotency mismatches and other errors cannot prove the earlier attempt failed.
   if (!replay && error instanceof TiaApiError && [400, 401, 403, 404, 409, 422].includes(error.status)
@@ -209,6 +212,50 @@ function financialFailure(error: unknown, replay: boolean): FinancialOutcome {
     return { status: "rejected", message: error.message };
   }
   return { status: "uncertain", message: "لم نتأكد من نتيجة العملية. تحقق من نفس الطلب قبل تسجيل عملية جديدة." };
+}
+
+async function submitFinancialOperation(formData: FormData, path: string, prefix: string, payload: object, appointmentId: string, patientId: string, refund: boolean): Promise<FinancialOutcome> {
+  const replay = formData.get("replay_uncertain") === "true";
+  const verifyOnly = formData.get("verify_only") === "true";
+  const key = operationIdempotencyKey(formData, prefix);
+  const body = JSON.stringify(payload);
+  const review = String(formData.get("financial_review") || "");
+  const summaryPath = "/payments/appointments/" + appointmentId;
+  try {
+    if (replay || verifyOnly) {
+      const receipt = await tiaRequest<{ status: "committed" | "unknown" }>(path + "/recovery", {
+        method: "POST", headers: { "Idempotency-Key": key }, body,
+      });
+      if (receipt.status === "committed") {
+        refreshAppointmentViews(appointmentId, patientId || undefined);
+        return { status: "success", message: "تم تأكيد تسجيل العملية السابقة دون تكرارها." };
+      }
+      if (receipt.status !== "unknown") return { status: "uncertain", message: "تعذر التأكد من نتيجة العملية." };
+      if (verifyOnly) return { status: "unknown", message: "لم يظهر تأكيد بعد. قد يكون الطلب قيد التنفيذ. يمكنك إعادة المحاولة بنفس البيانات بأمان." };
+    } else {
+      const [payments, detail] = await Promise.all([
+        tiaRequest<AppointmentPaymentSummary>(summaryPath),
+        tiaRequest<AppointmentOperationsDetail>("/booking/appointments/" + appointmentId + "/operations"),
+      ]);
+      if ((refund && !payments.can_refund) || checkoutReviewKey(payments, detail) !== String(formData.get("expected_review") || "") || payments.financial_review !== review) {
+        return { status: "rejected", message: "تغيّر الحساب أو الصلاحيات. راجع البيانات المحدّثة." };
+      }
+    }
+    // Never dispatch a new financial write against an older backend contract.
+    // A legacy pending intent may still be verified read-only.
+    if (!/^[a-f0-9]{64}$/.test(review)) {
+      return { status: replay ? "uncertain" : "rejected", message: "تعذر الحصول على نسخة الحساب الآمنة. حدّث الصفحة أو راجع الإدارة." };
+    }
+    await tiaRequest(path, {
+      method: "POST",
+      headers: { "Idempotency-Key": key, "Financial-Review": review },
+      body,
+    });
+  } catch (error) {
+    return financialFailure(error, replay || verifyOnly);
+  }
+  refreshAppointmentViews(appointmentId, patientId || undefined);
+  return { status: "success", message: "تم تأكيد العملية المالية." };
 }
 
 export async function recordAppointmentPayment(formData: FormData): Promise<FinancialOutcome> {
@@ -225,40 +272,16 @@ export async function recordAppointmentPayment(formData: FormData): Promise<Fina
     return { status: replay ? "uncertain" : "rejected", message: "لا يمكن تسجيل الحساب دون موعد وطريقة حساب صالحة." };
   }
 
-  // Check on every attempt, including an uncertain retry. A missing backend receipt
-  // makes a POST capable of executing a previously uncommitted operation.
-  {
-    try {
-      const [payments, detail] = await Promise.all([
-        tiaRequest<AppointmentPaymentSummary>("/payments/appointments/" + appointmentId),
-        tiaRequest<AppointmentOperationsDetail>("/booking/appointments/" + appointmentId + "/operations"),
-      ]);
-      if (checkoutReviewKey(payments, detail) !== String(formData.get("expected_review") || "")) {
-        return { status: replay ? "uncertain" : "rejected", message: replay ? "تغيّر الحساب منذ الطلب السابق. لم نعد إرسال الطلب؛ راجع الإدارة للتحقق من نتيجته." : "تغيّر الحساب أو حالة الموعد. راجع البيانات المحدّثة قبل التحصيل." };
-      }
-    } catch {
-      return { status: replay ? "uncertain" : "rejected", message: "تعذر تحديث الحساب قبل التحصيل. لم يُرسل طلب دفع جديد." };
-    }
-  }
-
   try {
-    await tiaRequest("/payments/appointments/" + appointmentId + "/checkout", {
-      method: "POST",
-      headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-checkout") },
-      body: JSON.stringify({
-        amount_minor: moneyToMinor(amount),
-        discount_minor: moneyToMinor(discount),
-        payment_method: paymentMethod,
-        external_reference: externalReference || null,
-        pulse_mode: pulseMode,
-        pulse_pack_offer_id: pulsePackOfferId || null,
-      }),
-    });
+    return await submitFinancialOperation(formData, "/payments/appointments/" + appointmentId + "/checkout", "dashboard-checkout", {
+      amount_minor: moneyToMinor(amount), discount_minor: moneyToMinor(discount),
+      payment_method: paymentMethod, external_reference: externalReference || null,
+      pulse_mode: pulseMode, pulse_pack_offer_id: pulsePackOfferId || null,
+      reviewed_pulse: formData.get("reviewed_pulse") ? JSON.parse(String(formData.get("reviewed_pulse"))) : null,
+    }, appointmentId, patientId, false);
   } catch (error) {
     return financialFailure(error, replay);
   }
-  refreshAppointmentViews(appointmentId, patientId || undefined);
-  return { status: "success", message: "تم تأكيد العملية المالية." };
 }
 
 export async function addAppointmentProduct(formData: FormData) {
@@ -405,31 +428,12 @@ export async function refundAppointmentPayment(formData: FormData): Promise<Fina
     return { status: replay ? "uncertain" : "rejected", message: "حدد الدفعة والمبلغ وسبب الاسترداد." };
   }
   try {
-    const [payments, detail] = await Promise.all([
-      tiaRequest<AppointmentPaymentSummary>("/payments/appointments/" + appointmentId),
-      tiaRequest<AppointmentOperationsDetail>("/booking/appointments/" + appointmentId + "/operations"),
-    ]);
-    if (!payments.can_refund || checkoutReviewKey(payments, detail) !== String(formData.get("expected_review") || "")) {
-      return { status: replay ? "uncertain" : "rejected", message: "تغيّر الحساب أو صلاحية الاسترداد. لم يُرسل طلب استرداد جديد." };
-    }
-  } catch {
-    return { status: replay ? "uncertain" : "rejected", message: "تعذر تحديث الحساب قبل الاسترداد. لم يُرسل طلب استرداد جديد." };
-  }
-  try {
-    await tiaRequest("/payments/appointments/" + appointmentId + "/refunds", {
-      method: "POST",
-      headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-refund") },
-      body: JSON.stringify({
-        payment_transaction_id: paymentTransactionId,
-        amount_minor: moneyToMinor(amount),
-        reason,
-      }),
-    });
+    return await submitFinancialOperation(formData, "/payments/appointments/" + appointmentId + "/refunds", "dashboard-refund", {
+      payment_transaction_id: paymentTransactionId, amount_minor: moneyToMinor(amount), reason,
+    }, appointmentId, patientId, true);
   } catch (error) {
     return financialFailure(error, replay);
   }
-  refreshAppointmentViews(appointmentId, patientId || undefined);
-  return { status: "success", message: "تم تأكيد الاسترداد." };
 }
 
 export async function rescheduleAppointment(formData: FormData) {

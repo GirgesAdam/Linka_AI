@@ -37,13 +37,13 @@ function useFinancialState(id: string) {
   return { ready, busy: state.startsWith("1:"), raw, blocked: !ready || state.startsWith("1:") || !!raw };
 }
 
-async function dispatch(id: string, intent: FinancialIntent, replay: boolean, action: Action) {
+async function dispatch(id: string, appointmentId: string, intent: FinancialIntent, replay: boolean, action: Action, verifyOnly = false) {
   if (running.has(id)) return;
   running.add(id);
   notify();
   let result: FinancialOutcome;
   try {
-    result = await action(financialIntentData(intent, replay));
+    result = await action(financialIntentData(intent, replay, verifyOnly));
   } catch {
     result = { status: "uncertain", message: "تعذر التأكد من نتيجة العملية. تحقق من نفس العملية قبل تسجيل دفعة جديدة." };
   }
@@ -59,7 +59,7 @@ async function dispatch(id: string, intent: FinancialIntent, replay: boolean, ac
     const params = new URLSearchParams(
       result.status === "success" ? { visit_saved: "financial_verified" } : { visit_error: result.message },
     );
-    window.location.replace("/appointments/" + encodeURIComponent(id) + "?" + params);
+    window.location.replace("/appointments/" + encodeURIComponent(appointmentId) + "?" + params);
     return result;
   }
   running.delete(id);
@@ -77,24 +77,25 @@ async function withVisitLock<T>(id: string, task: () => Promise<T>): Promise<T |
   });
 }
 
-export function FinancialMutationForm({ action, kind, appointmentId, storageKey, className, canSubmit = true, children }: {
-  action: Action; kind: FinancialKind; appointmentId: string; storageKey: string; className?: string; canSubmit?: boolean; children: ReactNode;
+export function FinancialMutationForm({ action, kind, appointmentId, recoveryScope, storageKey, className, canSubmit = true, children }: {
+  action: Action; kind: FinancialKind; appointmentId: string; recoveryScope: string; storageKey: string; className?: string; canSubmit?: boolean; children: ReactNode;
 }) {
-  const state = useFinancialState(appointmentId);
+  const scopedId = recoveryScope + ":" + appointmentId;
+  const state = useFinancialState(scopedId);
   async function submit(formData: FormData) {
-    if (!canSubmit || snapshot(appointmentId) !== "0:") return;
-    await withVisitLock(appointmentId, async () => {
+    if (!canSubmit || snapshot(scopedId) !== "0:") return;
+    await withVisitLock(scopedId, async () => {
       // Recheck after acquiring the cross-tab lock, not just on the rendered UI.
-      if (snapshot(appointmentId) !== "0:") return;
+      if (snapshot(scopedId) !== "0:") return;
       let intent: FinancialIntent;
       try {
         intent = captureFinancialIntent(kind, formData, createClientRequestId(), storageKey);
-        window.localStorage.setItem(keyFor(appointmentId), JSON.stringify(intent));
+        window.localStorage.setItem(keyFor(scopedId), JSON.stringify(intent));
       } catch {
         notify();
         return;
       }
-      await dispatch(appointmentId, intent, false, action);
+      await dispatch(scopedId, appointmentId, intent, false, action);
     });
 
   }
@@ -111,11 +112,13 @@ const methods: Record<string, string> = { cash: "Cash", visa: "Visa", instapay: 
 
 // Always mounted on the visit, even if a successful but unacknowledged checkout
 // removed the payment form or reduced the original transaction's refundable balance to zero.
-export function VisitFinancialRecovery({ appointmentId, currency }: { appointmentId: string; currency: string }) {
-  const state = useFinancialState(appointmentId);
+export function VisitFinancialRecovery({ appointmentId, currency, recoveryScope }: { appointmentId: string; currency: string; recoveryScope: string }) {
+  const scopedId = recoveryScope + ":" + appointmentId;
+  const state = useFinancialState(scopedId);
   const [notice, setNotice] = useState("");
+  const [unknownRaw, setUnknownRaw] = useState("");
   if (!state.ready) {
-    return state.blocked && typeof window !== "undefined" && snapshot(appointmentId) === "unavailable"
+    return state.blocked && typeof window !== "undefined" && snapshot(scopedId) === "unavailable"
       ? <p role="alert" className="rounded-xl border border-amber-300 p-3">التخزين المؤقت غير متاح. لا يمكن تأمين إعادة محاولة العملية المالية في هذا المتصفح.</p>
       : null;
   }
@@ -128,15 +131,23 @@ export function VisitFinancialRecovery({ appointmentId, currency }: { appointmen
     <section aria-live="polite" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
       <h2 className="font-bold">{state.busy ? "جارٍ التحقق من العملية المالية" : "نتيجة العملية السابقة غير مؤكدة"}</h2>
       <p>{intent.kind === "refund" ? "استرداد" : "تحصيل"}: {fields.get("amount")} {currency}{method ? " / " + (methods[method] || method) : ""}</p>
-      <p>لن يتم تسجيل عملية جديدة حتى يتم التحقق من الطلب السابق. إعادة المحاولة بنفس البيانات والمفتاح متاحة فقط إذا لم يتغير الحساب؛ إذا تغير، راجع الإدارة للتحقق من سجل العملية.</p>
-      {notice && <p role="alert">{notice}</p>}
-      <Button type="button" variant="outline" disabled={state.busy} onClick={() => void withVisitLock(appointmentId, async () => {
-        if (snapshot(appointmentId) !== "0:" + state.raw) return;
-        const result = await dispatch(appointmentId, intent, true, intent.kind === "checkout" ? recordAppointmentPayment : refundAppointmentPayment);
-        if (result?.status === "uncertain") setNotice(result.message);
-      })}>
-        {state.busy ? "جارٍ التحقق..." : "إعادة محاولة الطلب السابق"}
-      </Button>
+      <p>تحقق أولًا من سجل العملية. إذا لم يظهر تأكيد، يمكن إعادة إرسال نفس الطلب دون تكرار العملية أو تنفيذ حساب قديم.</p>
+      {notice && <p role="status">{notice}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={state.busy} onClick={() => void withVisitLock(scopedId, async () => {
+          if (snapshot(scopedId) !== "0:" + state.raw) return;
+          const result = await dispatch(scopedId, appointmentId, intent, true, intent.kind === "checkout" ? recordAppointmentPayment : refundAppointmentPayment, true);
+          if (result?.status === "unknown") setUnknownRaw(state.raw);
+          if (result?.status === "uncertain" || result?.status === "unknown") setNotice(result.message);
+        })}>
+          {state.busy ? "جارٍ التحقق..." : "التحقق من العملية السابقة"}
+        </Button>
+        {unknownRaw === state.raw && <Button type="button" variant="outline" disabled={state.busy} onClick={() => void withVisitLock(scopedId, async () => {
+          if (snapshot(scopedId) !== "0:" + state.raw) return;
+          const result = await dispatch(scopedId, appointmentId, intent, true, intent.kind === "checkout" ? recordAppointmentPayment : refundAppointmentPayment);
+          if (result?.status === "uncertain" || result?.status === "unknown") setNotice(result.message);
+        })}>إعادة المحاولة بنفس البيانات</Button>}
+      </div>
     </section>
   );
 }

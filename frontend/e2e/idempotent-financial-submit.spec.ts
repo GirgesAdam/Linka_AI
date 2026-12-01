@@ -41,8 +41,9 @@ test("same logical attempt maps repeated submissions to the same backend idempot
 });
 
 test("server actions consume the form operation token instead of generating invocation UUIDs", () => {
-  expect(appointmentActions).toContain('operationIdempotencyKey(formData, "dashboard-checkout")');
-  expect(appointmentActions).toContain('operationIdempotencyKey(formData, "dashboard-refund")');
+  expect(appointmentActions).toContain('operationIdempotencyKey(formData, prefix)');
+  expect(appointmentActions).toContain('"/checkout", "dashboard-checkout"');
+  expect(appointmentActions).toContain('"/refunds", "dashboard-refund"');
   expect(patientActions).toContain('operationIdempotencyKey(formData, "dashboard-package-purchase")');
   expect(patientActions).toContain('operationIdempotencyKey(formData, "dashboard-package-payment")');
   expect(patientActions).toContain('operationIdempotencyKey(formData, "patient-pulse-pack")');
@@ -86,9 +87,9 @@ test("operation token is identity only and rejects malformed client values befor
 
 test("visit mutation uses a durable pending intent and shared lock before dispatch", () => {
   expect(financialForm).toContain("navigator.locks.request");
-  expect(financialForm).toContain("window.localStorage.setItem(keyFor(appointmentId), JSON.stringify(intent))");
-  expect(financialForm).toContain('if (snapshot(appointmentId) !== "0:") return');
-  const dispatch = financialForm.indexOf("await action(financialIntentData(intent, replay))");
+  expect(financialForm).toContain("window.localStorage.setItem(keyFor(scopedId), JSON.stringify(intent))");
+  expect(financialForm).toContain('if (snapshot(scopedId) !== "0:") return');
+  const dispatch = financialForm.indexOf("await action(financialIntentData(intent, replay, verifyOnly))");
   const removal = financialForm.indexOf("window.localStorage.removeItem(keyFor(id))");
   expect(dispatch).toBeGreaterThan(-1);
   expect(removal).toBeGreaterThan(dispatch);

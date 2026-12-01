@@ -34,20 +34,20 @@ class TestApiError extends Error {
   constructor(status, detail) {
     super(String(detail));
     this.status = status;
-    this.technicalMessage = String(detail);
+    this.technicalMessage = JSON.stringify(detail);
   }
 }
 globalThis.__VisitApiError = TestApiError;
 globalThis.__visitApi = async (path, opts = {}) => {
-  if (opts.method === "POST") posts.push({ path, key: opts.headers?.["Idempotency-Key"], body: JSON.parse(opts.body || "{}") });
+  if (opts.method === "POST" && !path.endsWith("/recovery")) posts.push({ path, key: opts.headers?.["Idempotency-Key"], body: JSON.parse(opts.body || "{}") });
   assert.ok(path === "/booking/appointments/" + appointmentId + "/operations" || path.startsWith("/payments/appointments/" + appointmentId) || (scenario === "phone" && path.startsWith("/crm/patients?q=")));
-  if (opts.method === "POST") {
+  if (opts.method === "POST" && !path.endsWith("/recovery")) {
     if (fault === "before") { fault = ""; throw Error("simulated loss before HTTP dispatch"); }
   }
   const response = await fetch(origin + path, { ...opts, headers: { "Content-Type": "application/json", ...opts.headers } });
   const body = await response.json();
   if (!response.ok) throw new TestApiError(response.status, body.detail);
-  if (opts.method === "POST" && fault === "after") { fault = ""; throw Error("simulated loss after actual API commit"); }
+  if (opts.method === "POST" && !path.endsWith("/recovery") && fault === "after") { fault = ""; throw Error("simulated loss after actual API commit"); }
   return body;
 };
 const { checkoutReviewKey } = await import(helper);
@@ -61,7 +61,7 @@ async function current() {
 async function form(amount, type = method) {
   const { payments, review } = await current();
   const f = new FormData();
-  for (const [key, value] of Object.entries({ appointment_id: appointmentId, patient_id: payments.patient_id, amount, discount: (payments.discount_minor / 100).toFixed(2), payment_method: type, pulse_mode: "none", expected_review: review, operation_token: randomUUID() })) f.set(key, value);
+  for (const [key, value] of Object.entries({ appointment_id: appointmentId, patient_id: payments.patient_id, amount, discount: (payments.discount_minor / 100).toFixed(2), payment_method: type, pulse_mode: "none", expected_review: review, financial_review: payments.financial_review, operation_token: randomUUID() })) f.set(key, value);
   return f;
 }
 async function refundForm(amount, transactionId) {
@@ -79,6 +79,10 @@ if (scenario === "standard") {
   fault = "before";
   await expectStatus(recordAppointmentPayment, first, "uncertain");
   first.set("replay_uncertain", "true");
+  first.set("verify_only", "true");
+  await expectStatus(recordAppointmentPayment, first, "unknown");
+  assert.equal(posts.length, 1);
+  first.delete("verify_only");
   await expectStatus(recordAppointmentPayment, first, "success");
   assert.deepEqual(posts[0], posts[1]);
   let s = await current();
@@ -100,20 +104,60 @@ if (scenario === "standard") {
   await expectStatus(recordAppointmentPayment, f, "uncertain");
   assert.equal((await current()).payments.net_paid_minor, 10000);
   f.set("replay_uncertain", "true");
+  f.set("verify_only", "true");
+  await expectStatus(recordAppointmentPayment, f, "success");
+  assert.equal(posts.length, 1, "committed recovery must not dispatch a retry");
+  f.set("amount", "101.00");
   await expectStatus(recordAppointmentPayment, f, "uncertain");
-  assert.equal(posts.length, 1, "changed account must not dispatch a retry");
+  assert.equal(posts.length, 1);
 } else if (scenario === "stale") {
   const f = await form("100.00");
   await expectStatus(recordAppointmentPayment, await form("50.00"), "success");
   await expectStatus(recordAppointmentPayment, f, "rejected");
   f.set("replay_uncertain", "true");
-  await expectStatus(recordAppointmentPayment, f, "uncertain");
+  f.set("verify_only", "true");
+  await expectStatus(recordAppointmentPayment, f, "unknown");
   assert.equal(posts.length, 1);
+  f.delete("verify_only");
+  await expectStatus(recordAppointmentPayment, f, "rejected");
+  assert.equal(posts.length, 2, "backend must reject stale protected mutation");
+  assert.equal((await current()).payments.net_paid_minor, 5000);
 } else if (scenario === "package") {
-  await expectStatus(recordAppointmentPayment, await form("0.00"), "success");
+  const f = await form("0.00");
+  fault = "after";
+  await expectStatus(recordAppointmentPayment, f, "uncertain");
+  f.set("replay_uncertain", "true"); f.set("verify_only", "true");
+  await expectStatus(recordAppointmentPayment, f, "success");
+  assert.equal(posts.length, 1);
   const s = await current();
   assert.equal(s.detail.appointment.status, "completed");
   assert.equal(s.payments.transactions.length, 0);
+} else if (scenario === "refund_lost") {
+  await expectStatus(recordAppointmentPayment, await form("100.00"), "success");
+  const txn = (await current()).payments.transactions[0];
+  const f = await refundForm("30.00", txn.id);
+  fault = "after";
+  await expectStatus(refundAppointmentPayment, f, "uncertain");
+  f.set("replay_uncertain", "true"); f.set("verify_only", "true");
+  await expectStatus(refundAppointmentPayment, f, "success");
+  assert.equal(posts.length, 2);
+  f.set("reason", "different reason");
+  await expectStatus(refundAppointmentPayment, f, "uncertain");
+  assert.equal(posts.length, 2);
+} else if (scenario === "pulse") {
+  const f = await form("40.00");
+  f.set("pulse_mode", "overage");
+  f.set("reviewed_pulse", JSON.stringify({ deficit_pulses: 40, subtotal_minor: 4000, overage_price_minor: 100 }));
+  const wrong = new FormData();
+  for (const [k,v] of f.entries()) wrong.set(k,v);
+  wrong.set("reviewed_pulse", JSON.stringify({ deficit_pulses: 41, subtotal_minor: 4100, overage_price_minor: 100 }));
+  await expectStatus(recordAppointmentPayment, wrong, "rejected");
+  assert.equal((await current()).payments.net_paid_minor, 0);
+  fault = "after";
+  await expectStatus(recordAppointmentPayment, f, "uncertain");
+  f.set("replay_uncertain", "true"); f.set("verify_only", "true");
+  await expectStatus(recordAppointmentPayment, f, "success");
+  assert.equal((await current()).payments.net_paid_minor, 4000);
 } else if (scenario === "future") {
   await expectStatus(recordAppointmentPayment, await form("100.00"), "success");
   const s = await current();
