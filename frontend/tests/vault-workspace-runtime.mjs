@@ -43,7 +43,7 @@ fault="before";assert.equal((await call(a.recordReceptionExpense,expense)).outco
 await ok(a.recordReceptionExpense,expense);await ok(a.recordReceptionExpense,expense);assert.equal(await balance(),8800);
 const bad=await call(a.recordReceptionExpense,form({branch_id:branch,amount:"999.00",description:"Overbalance"}));assert.equal(bad.outcome,"rejected");
 const stale=form({branch_id:branch,expected_balance_minor:10000});
-const before=posts.length;assert.equal((await call(a.transferReceptionBalance,stale)).outcome,"rejected");assert.equal(posts.length,before);
+const before=posts.length;const staleResult=await call(a.transferReceptionBalance,stale);assert.equal(staleResult.outcome,"rejected");assert.equal(posts.length,before+1);assert.equal(posts.at(-1).body.expected_balance_minor,10000);
 const transferIntent=form({branch_id:branch,expected_balance_minor:8800});fault="after";assert.equal((await call(a.transferReceptionBalance,transferIntent)).outcome,"uncertain");await ok(a.transferReceptionBalance,transferIntent);const recoveredTransfer=await call(a.transferReceptionBalance,transferIntent);assert.ok(recoveredTransfer.notice);assert.equal(await balance(),0);
 assert.equal((await call(a.transferReceptionBalance,form({branch_id:branch,review_balance_minor:0}))).outcome,"rejected");
 const cash=form({kind:"main_cash",amount:"25.00"}),bank=form({kind:"main_bank",amount:"30.00"});
