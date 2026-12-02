@@ -263,6 +263,7 @@ PRODUCTION_SECRET = re.compile(
 APPROVED_PRODUCTION_JOBS = {
     "database-migrate.yml": ("migrate-production", "preflight"),
     "database-migrate-0098.yml": ("migrate-production-0098", "source-preflight"),
+    "database-migrate-0102.yml": ("migrate-production-0102", "source-preflight"),
     "production-0098-existing-credential-compatibility.yml": (
         "read-only-compatibility", "source-guard"
     ),
@@ -331,6 +332,13 @@ def _assert_production_secret_allowlist(
         elif path.name == "database-migrate-0098.yml":
             assert "database-migration-global" in workflow
             assert "python .github/scripts/production_migration_0098.py execute" in jobs[permitted]
+        elif path.name == "database-migrate-0102.yml":
+            assert "database-migration-global" in workflow
+            assert "python .github/scripts/production_migration_0102.py source" in jobs[preflight]
+            assert "python .github/scripts/production_migration_0102.py execute" in jobs[permitted]
+            assert "PRODUCTION_MIGRATION_DB_CA_CERT" in jobs[permitted]
+            assert "0102_package_branch_vault" in jobs[permitted]
+            assert not re.search(r"\balembic\s+(upgrade|stamp|downgrade)\b", workflow)
         else:
             assert "python .github/scripts/production_migration_0098_credential_probe.py probe" in jobs[permitted]
             assert "python .github/scripts/production_migration_0098_credential_probe.py source" in jobs[permitted]
@@ -338,7 +346,7 @@ def _assert_production_secret_allowlist(
     if check_all:
         assert seen == {
             (name, job) for name, (job, _preflight) in APPROVED_PRODUCTION_JOBS.items()
-        }, "only the three approved protected consumers may reference the secret"
+        }, "only the approved protected consumers may reference the secret"
 
 
 def test_production_secret_name_is_not_referenced_by_other_workflows() -> None:
