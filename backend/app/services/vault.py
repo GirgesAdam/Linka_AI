@@ -213,6 +213,11 @@ def record_manual_funding(
         _branch(db, workspace_id, branch_id)
     account = _account(db, workspace_id, kind, branch_id)
     _lock_accounts(db, workspace_id, [account.id])
+    if db.scalar(select(VaultTransfer.id).where(
+        VaultTransfer.workspace_id == workspace_id,
+        VaultTransfer.idempotency_key == idempotency_key,
+    )) is not None:
+        raise VaultError("Idempotency key already belongs to a transfer operation.")
     previous = db.scalar(select(VaultLedgerEntry).where(
         VaultLedgerEntry.workspace_id == workspace_id,
         VaultLedgerEntry.idempotency_key == idempotency_key,
@@ -408,6 +413,11 @@ def record_cash_expense(
         return expense
     account = _account(db, workspace_id, "reception", branch.id)
     _lock_accounts(db, workspace_id, [account.id])
+    if db.scalar(select(VaultTransfer.id).where(
+        VaultTransfer.workspace_id == workspace_id,
+        VaultTransfer.idempotency_key == idempotency_key,
+    )) is not None:
+        raise VaultError("Idempotency key already belongs to a transfer operation.")
     previous = db.scalar(select(VaultLedgerEntry).where(
         VaultLedgerEntry.workspace_id == workspace_id,
         VaultLedgerEntry.idempotency_key == idempotency_key,

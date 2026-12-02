@@ -19,7 +19,7 @@ from test_existing_package_additional_service_pg17 import ctx, engine
 from app.api.routes import vault
 from app.models import Branch, PaymentAllocation, PaymentTransaction
 from app.models.vault import VaultAccount, VaultLedgerEntry, VaultPendingPayment, VaultTransfer
-from app.services.vault import VaultError, activate_account, record_manual_funding, transfer_full_balance, record_bank_deposit
+from app.services.vault import VaultError, record_manual_funding, transfer_full_balance, record_bank_deposit
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("VISIT_RUNTIME_PG17_REQUIRED") != "1",
@@ -208,11 +208,11 @@ def test_vault_transfer_atomic_idempotency_and_concurrent_devices(visit):
         other_branch = Branch(workspace_id=wid, name="Atomic other branch", code="atomic-" + uuid4().hex[:8])
         db.add(other_branch)
         db.flush()
-        activate_account(
-            db, workspace_id=wid, actor_user_id=uid, kind="reception",
-            branch_id=other_branch.id, opening_balance_minor=0, currency="EGP",
-        )
         other_branch_id = other_branch.id
+        assert db.scalar(select(VaultAccount.id).where(
+            VaultAccount.workspace_id == wid, VaultAccount.kind == "reception",
+            VaultAccount.branch_id == other_branch_id,
+        )) is not None
     with pytest.raises(VaultError, match="different transfer details"):
         transfer(same_key, 200, branch_id=other_branch_id)
     with pytest.raises(VaultError, match="different transfer"):

@@ -457,24 +457,9 @@ def review_preactivation_electronic(
     if outcome not in ("included_in_opening", "requires_accounting_decision"):
         raise VaultError("Unsupported opening balance reconciliation outcome.")
     explanation = _review_note(explanation)
-    previous = _previous_electronic_post(
+    _, payment = _verified_electronic_receipt(
         db, workspace_id=workspace_id, pending_id=pending_id,
-        actor_user_id=actor_user_id, explanation=explanation,
     )
-    if previous is not None:
-        return previous
-    try:
-        _, payment = _verified_electronic_receipt(
-            db, workspace_id=workspace_id, pending_id=pending_id,
-        )
-    except VaultError:
-        previous = _previous_electronic_post(
-            db, workspace_id=workspace_id, pending_id=pending_id,
-            actor_user_id=actor_user_id, explanation=explanation,
-        )
-        if previous is not None:
-            return previous
-        raise
     account = _electronic_channel_account(
         db, workspace_id=workspace_id,
         payment_method=payment.payment_method, lock=True,
@@ -572,9 +557,24 @@ def post_eligible_pending_electronic(
 ) -> VaultLedgerEntry:
     """Explicit recovery for receipts dated after activation but still pending."""
     explanation = _review_note(explanation)
-    _, payment = _verified_electronic_receipt(
+    previous = _previous_electronic_post(
         db, workspace_id=workspace_id, pending_id=pending_id,
+        actor_user_id=actor_user_id, explanation=explanation,
     )
+    if previous is not None:
+        return previous
+    try:
+        _, payment = _verified_electronic_receipt(
+            db, workspace_id=workspace_id, pending_id=pending_id,
+        )
+    except VaultError:
+        previous = _previous_electronic_post(
+            db, workspace_id=workspace_id, pending_id=pending_id,
+            actor_user_id=actor_user_id, explanation=explanation,
+        )
+        if previous is not None:
+            return previous
+        raise
     account = _electronic_channel_account(
         db, workspace_id=workspace_id,
         payment_method=payment.payment_method, lock=True,
