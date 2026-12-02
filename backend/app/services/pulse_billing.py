@@ -30,7 +30,7 @@ from app.schemas.pulse_billing import (
     PulsePackOfferRead,
 )
 from app.services.activity import ActivityActorType, record_activity_event
-from app.services.payments import refresh_appointment_payment_snapshots
+from app.services.payments import lock_linked_appointment, refresh_appointment_payment_snapshots
 
 
 class PulseBillingError(ValueError):
@@ -736,6 +736,11 @@ def record_pulse_pack_payment(
                 external_reference=external_reference,
             )
             return existing
+    origin = db.scalar(select(PatientPulsePack.origin_appointment_id).where(
+        PatientPulsePack.workspace_id == workspace_id, PatientPulsePack.id == pack_id,
+    ))
+    if origin is not None:
+        lock_linked_appointment(db, workspace_id=workspace_id, appointment_id=origin)
     pack = db.scalar(
         select(PatientPulsePack)
         .where(

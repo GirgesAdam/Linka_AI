@@ -8,6 +8,7 @@ const root = resolve(__dirname, "..");
 const mutationForm = readFileSync(resolve(root, "src/components/idempotent-mutation-form.tsx"), "utf8");
 const appointmentActions = readFileSync(resolve(root, "src/app/(dashboard)/appointments/[appointmentId]/actions.ts"), "utf8");
 const appointmentPayment = readFileSync(resolve(root, "src/app/(dashboard)/appointments/[appointmentId]/appointment-payment-form.tsx"), "utf8");
+const financialForm = readFileSync(resolve(root, "src/app/(dashboard)/appointments/[appointmentId]/financial-operation-form.tsx"), "utf8");
 const appointmentPage = readFileSync(resolve(root, "src/app/(dashboard)/appointments/[appointmentId]/page.tsx"), "utf8");
 const patientActions = readFileSync(resolve(root, "src/app/(dashboard)/patients/actions.ts"), "utf8");
 const packagePanel = readFileSync(resolve(root, "src/app/(dashboard)/patients/[patientId]/package-panel.tsx"), "utf8");
@@ -40,8 +41,9 @@ test("same logical attempt maps repeated submissions to the same backend idempot
 });
 
 test("server actions consume the form operation token instead of generating invocation UUIDs", () => {
-  expect(appointmentActions).toContain('operationIdempotencyKey(formData, "dashboard-checkout")');
-  expect(appointmentActions).toContain('operationIdempotencyKey(formData, "dashboard-refund")');
+  expect(appointmentActions).toContain('operationIdempotencyKey(formData, prefix)');
+  expect(appointmentActions).toContain('"/checkout", "dashboard-checkout"');
+  expect(appointmentActions).toContain('"/refunds", "dashboard-refund"');
   expect(patientActions).toContain('operationIdempotencyKey(formData, "dashboard-package-purchase")');
   expect(patientActions).toContain('operationIdempotencyKey(formData, "dashboard-package-payment")');
   expect(patientActions).toContain('operationIdempotencyKey(formData, "patient-pulse-pack")');
@@ -80,4 +82,18 @@ test("all required financial and entitlement forms use persistent operation iden
 test("operation token is identity only and rejects malformed client values before API dispatch", () => {
   expect(() => operationIdempotencyKey(formWithToken("predictable"), "dashboard-checkout")).toThrow("Invalid operation identity");
   expect(operationIdempotencyKey(formWithToken(tokenA), "dashboard-checkout")).toHaveLength("dashboard-checkout:".length + tokenA.length);
+});
+
+
+test("visit mutation uses a durable pending intent and shared lock before dispatch", () => {
+  expect(financialForm).toContain("navigator.locks.request");
+  expect(financialForm).toContain("window.localStorage.setItem(keyFor(scopedId), JSON.stringify(intent))");
+  expect(financialForm).toContain('if (snapshot(scopedId) !== "0:") return');
+  const dispatch = financialForm.indexOf("await action(financialIntentData(intent, replay, verifyOnly))");
+  const removal = financialForm.indexOf("window.localStorage.removeItem(keyFor(id))");
+  expect(dispatch).toBeGreaterThan(-1);
+  expect(removal).toBeGreaterThan(dispatch);
+  expect(financialForm.slice(dispatch, removal)).toContain('result.status === "success" || result.status === "rejected"');
+  expect(appointmentPayment).toContain("<FinancialMutationForm");
+  expect(appointmentPage).toContain("<VisitFinancialRecovery");
 });

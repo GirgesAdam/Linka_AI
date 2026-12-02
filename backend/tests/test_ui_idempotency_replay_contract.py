@@ -69,7 +69,7 @@ def test_same_refund_operation_key_replays_without_second_mutation(monkeypatch) 
         amount_minor=50_000,
         reason="duplicate submit replay",
     )
-    db = ReplayDb(existing)
+    db = ReplayDb(SimpleNamespace(id=appointment_id), existing)
     monkeypatch.setattr(payments, "require_tia_workspace_domain_write", lambda *args, **kwargs: None)
     monkeypatch.setattr(payments, "_transaction_has_allocation", lambda *args, **kwargs: True)
 

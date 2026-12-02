@@ -29,6 +29,9 @@ class ScalarRows:
     def all(self):
         return list(self._rows)
 
+    def __iter__(self):
+        return iter(self._rows)
+
 
 class ReplayDb:
     def __init__(self, *scalar_results, scalar_rows=()):
@@ -252,7 +255,7 @@ def test_refund_exact_replay_and_changed_target_amount_reason_conflict(monkeypat
     monkeypatch.setattr(payments, "require_tia_workspace_domain_write", lambda *a, **k: None)
     monkeypatch.setattr(payments, "_transaction_has_allocation", lambda *a, **k: True)
 
-    exact_db = ReplayDb(existing)
+    exact_db = ReplayDb(SimpleNamespace(id=appointment_id), existing)
     assert (
         payments.record_refund(
             exact_db,
@@ -273,7 +276,7 @@ def test_refund_exact_replay_and_changed_target_amount_reason_conflict(monkeypat
         (payment_id, 30_000, "duplicate charge"),
         (payment_id, 25_000, "different reason"),
     ):
-        db = ReplayDb(existing)
+        db = ReplayDb(SimpleNamespace(id=appointment_id), existing)
         with pytest.raises(PaymentOperationError, match="different refund operation"):
             payments.record_refund(
                 db,
@@ -394,7 +397,7 @@ def test_package_payment_changed_method_conflicts_and_new_key_operation_is_allow
         status="active",
         expires_at=None,
     )
-    new_db = ReplayDb(None)
+    new_db = ReplayDb(None, None)  # No prior payment and no linked appointment.
     monkeypatch.setattr(packages, "_locked_package", lambda *a, **k: package)
     monkeypatch.setattr(packages, "_package_financial_rows", lambda *a, **k: ([], []))
     monkeypatch.setattr(packages, "record_activity_event", lambda *a, **k: None)
@@ -440,7 +443,7 @@ def test_package_cancellation_exact_replay_and_changed_meaning_conflict(monkeypa
     event = _cancellation_event(package_id, reason)
     monkeypatch.setattr(packages, "_locked_package", lambda *a, **k: package)
 
-    exact_db = ReplayDb(event)
+    exact_db = ReplayDb(None, None, scalar_rows=([], []))
     monkeypatch.setattr(packages, "_package_cancellation_event_by_key", lambda *a, **k: event)
     result = packages.cancel_patient_package_with_refund(
         exact_db,
@@ -454,7 +457,7 @@ def test_package_cancellation_exact_replay_and_changed_meaning_conflict(monkeypa
     assert result[1:7] == (300_000, 100_000, 100_000, 0, 0, 200_000)
     assert exact_db.added == []
 
-    mismatch_db = ReplayDb(event)
+    mismatch_db = ReplayDb(None, None, scalar_rows=([], []))
     with pytest.raises(PackageOperationError, match="different package cancellation"):
         packages.cancel_patient_package_with_refund(
             mismatch_db,
@@ -722,7 +725,7 @@ def test_package_cancellation_changed_settlement_payment_method_conflicts(monkey
     event.metadata_json["payment_method"] = "cash"
     monkeypatch.setattr(packages, "_locked_package", lambda *a, **k: package)
     monkeypatch.setattr(packages, "_package_cancellation_event_by_key", lambda *a, **k: event)
-    db = ReplayDb()
+    db = ReplayDb(None, None, scalar_rows=([], []))
 
     with pytest.raises(PackageOperationError, match="different package cancellation"):
         packages.cancel_patient_package_with_refund(

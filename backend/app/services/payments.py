@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from uuid import UUID
 
 from sqlalchemy import func, select, update
@@ -15,7 +17,7 @@ from app.models.activity_event import ActivityEvent
 from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
 from app.models.clinic_inventory import AppointmentProductLine
-from app.models.patient_package import PatientPackage
+from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.payment_transaction import PAYMENT_METHODS, PaymentAllocation, PaymentTransaction
 from app.models.pulse_billing import AppointmentPulseSettlement, PatientPulsePack
 from app.schemas.payments import AppointmentPaymentSummaryRead, PaymentTransactionRead
@@ -75,6 +77,12 @@ def _locked_appointment(db: Session, *, workspace_id: UUID, appointment_id: UUID
     if appointment is None:
         raise PaymentOperationNotFound("Appointment not found.")
     return appointment
+
+
+def lock_linked_appointment(db: Session, *, workspace_id: UUID, appointment_id: UUID) -> None:
+    db.scalar(select(Appointment.id).where(
+        Appointment.workspace_id == workspace_id, Appointment.id == appointment_id,
+    ).with_for_update())
 
 
 def _ledger_rows(
@@ -447,6 +455,7 @@ def get_appointment_payment_summary(
     workspace_id: UUID,
     appointment_id: UUID,
     can_refund: bool = False,
+    include_review: bool = False,
 ) -> AppointmentPaymentSummaryRead:
     appointment = db.scalar(
         select(Appointment).where(
@@ -473,7 +482,7 @@ def get_appointment_payment_summary(
     discount = int(getattr(appointment, "discount_minor", 0) or 0)
     subtotal = due + discount
     totals = _payment_totals(appointment=appointment, rows=list(rows), due_minor=due)
-    return AppointmentPaymentSummaryRead(
+    summary = AppointmentPaymentSummaryRead(
         appointment_id=appointment.id,
         patient_id=appointment.patient_id,
         currency=appointment.currency,
@@ -496,6 +505,43 @@ def get_appointment_payment_summary(
         transactions=_transaction_reads(rows),
         can_refund=can_refund,
     )
+    if not include_review:
+        return summary
+    # Include financial facts and appointment identity/state, not viewer permissions.
+    # UTC epoch avoids differences in session timezone formatting.
+    def reviewed_rows(model, fields):
+        return [tuple(str(value) for value in row) for row in db.execute(
+            select(*fields).where(model.workspace_id == workspace_id, model.appointment_id == appointment_id)
+            .order_by(model.id)
+        ).all()]
+
+    product_state = reviewed_rows(AppointmentProductLine, (
+        AppointmentProductLine.id, AppointmentProductLine.product_id,
+        AppointmentProductLine.quantity, AppointmentProductLine.unit_price_minor,
+    ))
+    service_state = reviewed_rows(AppointmentAdditionalService, (
+        AppointmentAdditionalService.id, AppointmentAdditionalService.service_id,
+        AppointmentAdditionalService.unit_price_minor, AppointmentAdditionalService.billing_context,
+        AppointmentAdditionalService.patient_package_id, AppointmentAdditionalService.laser_pulses_used,
+        AppointmentAdditionalService.pulse_resolution, AppointmentAdditionalService.pulse_overage_charge_minor,
+    ))
+    usage_state = reviewed_rows(PackageUsage, (
+        PackageUsage.id, PackageUsage.patient_package_id, PackageUsage.sessions_used, PackageUsage.status,
+    ))
+    settlement_state = reviewed_rows(AppointmentPulseSettlement, (
+        AppointmentPulseSettlement.id, AppointmentPulseSettlement.pulses_used,
+        AppointmentPulseSettlement.pulses_from_balance, AppointmentPulseSettlement.deficit_pulses,
+        AppointmentPulseSettlement.resolution, AppointmentPulseSettlement.resolution_pulse_pack_id,
+        AppointmentPulseSettlement.overage_unit_price_minor, AppointmentPulseSettlement.overage_charge_minor,
+    ))
+    state = [product_state, service_state, usage_state, settlement_state, str(appointment.id), str(appointment.patient_id), str(appointment.branch_id),
+             str(appointment.service_id), str(appointment.doctor_id), str(appointment.status),
+             appointment.start_at.timestamp(), appointment.updated_at.timestamp() if appointment.updated_at else None,
+             str(appointment.patient_package_id), appointment.laser_device_key, appointment.laser_pulses_used,
+             appointment.start_at.timestamp() <= datetime.now(UTC).timestamp(),
+             summary.model_dump(mode="json", exclude={"can_refund", "financial_review"})]
+    summary.financial_review = sha256(json.dumps(state, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return summary
 
 
 
@@ -704,15 +750,13 @@ def _assert_same_refund_replay(
     payment_transaction_id: UUID,
     amount_minor: int,
     reason: str,
+    original_appointment: bool = False,
 ) -> None:
     if (
         existing.transaction_type != "refund"
-        or not _transaction_has_allocation(
-            db,
-            workspace_id=workspace_id,
-            transaction_id=existing.id,
-            appointment_id=appointment_id,
-        )
+        or (existing.origin_appointment_id != appointment_id if original_appointment else not _transaction_has_allocation(
+            db, workspace_id=workspace_id, transaction_id=existing.id, appointment_id=appointment_id,
+        ))
         or existing.reference_transaction_id != payment_transaction_id
         or int(existing.amount_minor) != amount_minor
         or (existing.reason or "") != reason[:500]
@@ -1121,6 +1165,12 @@ def record_refund(
     if not reason:
         raise PaymentOperationError("Refund reason cannot be empty.")
 
+    appointment = _locked_appointment(
+        db,
+        workspace_id=workspace_id,
+        appointment_id=appointment_id,
+    )
+
     if idempotency_key:
         existing = db.scalar(
             select(PaymentTransaction).where(
@@ -1140,11 +1190,6 @@ def record_refund(
             )
             return existing
 
-    appointment = _locked_appointment(
-        db,
-        workspace_id=workspace_id,
-        appointment_id=appointment_id,
-    )
     if appointment.status == "rescheduled":
         raise PaymentOperationError(
             "Refunds must be recorded on the replacement appointment."

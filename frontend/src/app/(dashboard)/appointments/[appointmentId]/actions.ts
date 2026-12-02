@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { TiaApiError, tiaRequest } from "@/lib/tia/api";
-import type { Appointment } from "@/lib/types";
+import type { Appointment, AppointmentOperationsDetail, AppointmentPaymentSummary } from "@/lib/types";
+import { checkoutReviewKey, type FinancialOutcome } from "./financial-intent";
 import { operationIdempotencyKey } from "@/lib/tia/operation-idempotency";
 
 function refreshAppointmentViews(appointmentId: string, patientId?: string) {
@@ -200,7 +201,64 @@ function moneyToMinor(raw: string) {
   return Number(whole) * 100 + Number((fraction + "00").slice(0, 2));
 }
 
-export async function recordAppointmentPayment(formData: FormData) {
+function financialFailure(error: unknown, replay: boolean): FinancialOutcome {
+  if (error instanceof TiaApiError && error.status === 409 && /financial_review_stale/.test(error.technicalMessage || "")) {
+    return { status: "rejected", message: "تغيّر الحساب ولم تُسجّل العملية القديمة. راجع الحساب المحدّث." };
+  }
+  // A replay with no confirmed success stays unresolved: authentication, transport,
+  // idempotency mismatches and other errors cannot prove the earlier attempt failed.
+  if (!replay && error instanceof TiaApiError && [400, 401, 403, 404, 409, 422].includes(error.status)
+      && !/idempotency|different checkout|different refund/i.test(error.technicalMessage || "")) {
+    return { status: "rejected", message: error.message };
+  }
+  return { status: "uncertain", message: "لم نتأكد من نتيجة العملية. تحقق من نفس الطلب قبل تسجيل عملية جديدة." };
+}
+
+async function submitFinancialOperation(formData: FormData, path: string, prefix: string, payload: object, appointmentId: string, patientId: string, refund: boolean): Promise<FinancialOutcome> {
+  const replay = formData.get("replay_uncertain") === "true";
+  const verifyOnly = formData.get("verify_only") === "true";
+  const key = operationIdempotencyKey(formData, prefix);
+  const body = JSON.stringify(payload);
+  const review = String(formData.get("financial_review") || "");
+  const summaryPath = "/payments/appointments/" + appointmentId;
+  try {
+    if (replay || verifyOnly) {
+      const receipt = await tiaRequest<{ status: "committed" | "unknown" }>(path + "/recovery", {
+        method: "POST", headers: { "Idempotency-Key": key }, body,
+      });
+      if (receipt.status === "committed") {
+        refreshAppointmentViews(appointmentId, patientId || undefined);
+        return { status: "success", message: "تم تأكيد تسجيل العملية السابقة دون تكرارها." };
+      }
+      if (receipt.status !== "unknown") return { status: "uncertain", message: "تعذر التأكد من نتيجة العملية." };
+      if (verifyOnly) return { status: "unknown", message: "لم يظهر تأكيد بعد. قد يكون الطلب قيد التنفيذ. يمكنك إعادة المحاولة بنفس البيانات بأمان." };
+    } else {
+      const [payments, detail] = await Promise.all([
+        tiaRequest<AppointmentPaymentSummary>(summaryPath),
+        tiaRequest<AppointmentOperationsDetail>("/booking/appointments/" + appointmentId + "/operations"),
+      ]);
+      if ((refund && !payments.can_refund) || checkoutReviewKey(payments, detail) !== String(formData.get("expected_review") || "") || payments.financial_review !== review) {
+        return { status: "rejected", message: "تغيّر الحساب أو الصلاحيات. راجع البيانات المحدّثة." };
+      }
+    }
+    // Never dispatch a new financial write against an older backend contract.
+    // A legacy pending intent may still be verified read-only.
+    if (!/^[a-f0-9]{64}$/.test(review)) {
+      return { status: replay ? "uncertain" : "rejected", message: "تعذر الحصول على نسخة الحساب الآمنة. حدّث الصفحة أو راجع الإدارة." };
+    }
+    await tiaRequest(path, {
+      method: "POST",
+      headers: { "Idempotency-Key": key, "Financial-Review": review },
+      body,
+    });
+  } catch (error) {
+    return financialFailure(error, replay || verifyOnly);
+  }
+  refreshAppointmentViews(appointmentId, patientId || undefined);
+  return { status: "success", message: "تم تأكيد العملية المالية." };
+}
+
+export async function recordAppointmentPayment(formData: FormData): Promise<FinancialOutcome> {
   const appointmentId = String(formData.get("appointment_id") || "");
   const patientId = String(formData.get("patient_id") || "");
   const amount = String(formData.get("amount") || "0");
@@ -209,31 +267,21 @@ export async function recordAppointmentPayment(formData: FormData) {
   const externalReference = String(formData.get("external_reference") || "").trim();
   const pulseMode = String(formData.get("pulse_mode") || "none");
   const pulsePackOfferId = String(formData.get("pulse_pack_offer_id") || "").trim();
-  if (!appointmentId || !paymentMethod) {
-    throw new Error("لا يمكن تسجيل الحساب دون موعد وطريقة حساب صالحة.");
+  const replay = formData.get("replay_uncertain") === "true";
+  if (!appointmentId || !["cash", "visa", "instapay"].includes(paymentMethod)) {
+    return { status: replay ? "uncertain" : "rejected", message: "لا يمكن تسجيل الحساب دون موعد وطريقة حساب صالحة." };
   }
 
   try {
-    await tiaRequest(`/payments/appointments/${appointmentId}/checkout`, {
-      method: "POST",
-      headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-checkout") },
-      body: JSON.stringify({
-        amount_minor: moneyToMinor(amount),
-        discount_minor: moneyToMinor(discount),
-        payment_method: paymentMethod,
-        external_reference: externalReference || null,
-        pulse_mode: pulseMode,
-        pulse_pack_offer_id: pulsePackOfferId || null,
-      }),
-    });
+    return await submitFinancialOperation(formData, "/payments/appointments/" + appointmentId + "/checkout", "dashboard-checkout", {
+      amount_minor: moneyToMinor(amount), discount_minor: moneyToMinor(discount),
+      payment_method: paymentMethod, external_reference: externalReference || null,
+      pulse_mode: pulseMode, pulse_pack_offer_id: pulsePackOfferId || null,
+      reviewed_pulse: formData.get("reviewed_pulse") ? JSON.parse(String(formData.get("reviewed_pulse"))) : null,
+    }, appointmentId, patientId, false);
   } catch (error) {
-    const message =
-      error instanceof TiaApiError
-        ? error.message
-        : "تعذر تسجيل الحساب وإنهاء الموعد. لم تكتمل العملية؛ حاول مرة أخرى.";
-    throw new Error(message);
+    return financialFailure(error, replay);
   }
-  refreshAppointmentViews(appointmentId, patientId || undefined);
 }
 
 export async function addAppointmentProduct(formData: FormData) {
@@ -369,23 +417,23 @@ export async function purchasePackageForAdditionalService(formData: FormData) {
   refreshAppointmentViews(appointmentId, patientId || undefined);
 }
 
-export async function refundAppointmentPayment(formData: FormData) {
+export async function refundAppointmentPayment(formData: FormData): Promise<FinancialOutcome> {
   const appointmentId = String(formData.get("appointment_id") || "");
   const patientId = String(formData.get("patient_id") || "");
   const paymentTransactionId = String(formData.get("payment_transaction_id") || "");
   const amount = String(formData.get("amount") || "");
   const reason = String(formData.get("reason") || "").trim();
-  if (!appointmentId || !paymentTransactionId || !amount || !reason) return;
-  await tiaRequest(`/payments/appointments/${appointmentId}/refunds`, {
-    method: "POST",
-    headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-refund") },
-    body: JSON.stringify({
-      payment_transaction_id: paymentTransactionId,
-      amount_minor: moneyToMinor(amount),
-      reason,
-    }),
-  });
-  refreshAppointmentViews(appointmentId, patientId || undefined);
+  const replay = formData.get("replay_uncertain") === "true";
+  if (!appointmentId || !paymentTransactionId || !amount || !reason) {
+    return { status: replay ? "uncertain" : "rejected", message: "حدد الدفعة والمبلغ وسبب الاسترداد." };
+  }
+  try {
+    return await submitFinancialOperation(formData, "/payments/appointments/" + appointmentId + "/refunds", "dashboard-refund", {
+      payment_transaction_id: paymentTransactionId, amount_minor: moneyToMinor(amount), reason,
+    }, appointmentId, patientId, true);
+  } catch (error) {
+    return financialFailure(error, replay);
+  }
 }
 
 export async function rescheduleAppointment(formData: FormData) {

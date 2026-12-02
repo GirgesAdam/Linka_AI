@@ -35,6 +35,16 @@ function component(filename, mocks = {}) {
   return exports.exports;
 }
 
+// Exercise the real financial form wrapper and intent helpers. Only framework
+// navigation/server actions and cosmetic primitives are substituted for SSR.
+const financialIntent = component("financial-intent.ts");
+const financialComponents = component("financial-operation-form.tsx", {
+  react: React,
+  "@/components/ui/button": { Button: ({ children, ...props }) => React.createElement("button", props, children) },
+  "@/lib/utils": { createClientRequestId: () => { throw Error("SSR must not generate an operation"); } },
+  "./financial-intent": financialIntent,
+  "./actions": { recordAppointmentPayment: async () => { throw Error("SSR must not execute checkout"); }, refundAppointmentPayment: async () => { throw Error("SSR must not execute refund"); } },
+});
 const defaultPackage = {
   id: "full", name: "Full Body Synthetic", service_id: "full-service",
   laser_device_key: "candela", laser_device_name: "Candela",
@@ -52,20 +62,16 @@ function packageMarkup(packages, loadFailed = false) {
 }
 
 function checkoutMarkup({ balanceMinor = 0, completesVisit = true, alreadyCompleted = false } = {}) {
-  const form = ({ children, successHref, successMessage }) => React.createElement(
-    "form",
-    { "data-success-href": successHref, "data-success-message": successMessage },
-    children,
-  );
   const button = ({ children, disabled }) => React.createElement("button", { disabled }, children);
-  const icon = () => React.createElement("span");
+  const icon = () => null;
   const { AppointmentPaymentForm } = component("appointment-payment-form.tsx", {
     react: React,
     "lucide-react": { CircleDollarSign: icon, Zap: icon },
     "@/components/idempotent-mutation-form": {
-      IdempotentMutationForm: form,
       PendingSubmitButton: button,
     },
+    "./financial-operation-form": financialComponents,
+    "./financial-intent": financialIntent,
     "@/lib/format": { formatMoney: (n) => String(n / 100) },
     "./actions": { recordAppointmentPayment: () => undefined },
   });
@@ -81,6 +87,8 @@ function checkoutMarkup({ balanceMinor = 0, completesVisit = true, alreadyComple
     pulseCheckout: null,
     completesVisit,
     alreadyCompleted,
+    expectedReview: "synthetic-review",
+    financialReview: "a".repeat(64), recoveryScope: "fixture:fixture",
   }));
 }
 
@@ -146,26 +154,28 @@ test("API load failure cannot masquerade as no customer packages", () => {
 
 test("zero-balance checkout has completion button and no payment-method prompt", () => {
   const html = checkoutMarkup({ balanceMinor: 0, completesVisit: true });
-  assert.match(html, /تسجيل الحساب وإنهاء الموعد/);
-  assert.match(html, /visit_saved=checkout_complete/);
+  assert.match(html, /إتمام الزيارة دون دفعة جديدة/);
+  assert.match(html, /ستصبح الزيارة مكتملة عند نجاح العملية/);
   assert.match(html, /name="payment_method" value="cash"/);
-  assert.doesNotMatch(html, /<select name="payment_method"/);
-  assert.match(html, /تم تسجيل الحساب وإنهاء الموعد بنجاح/);
+  assert.doesNotMatch(html, /type="radio" name="payment_method"/);
+  assert.match(html, /name="expected_review" value="synthetic-review"/);
+  assert.match(html, /<button>إتمام الزيارة دون دفعة جديدة/);
 });
 
 test("future prepayment does not claim completion", () => {
   const html = checkoutMarkup({ balanceMinor: 50000, completesVisit: false, alreadyCompleted: false });
-  assert.match(html, /تسجيل دفعة مقدمة دون إتمام الموعد/);
-  assert.match(html, /سيظل الموعد مفتوحاً/);
-  assert.doesNotMatch(html, /visit_saved=checkout_complete/);
-  assert.match(html, /<select name="payment_method"/);
+  assert.match(html, /تحصيل دفعة مقدمة/);
+  assert.doesNotMatch(html, /تحصيل وإتمام الزيارة/);
+  assert.match(html, /<button disabled="">تحصيل دفعة مقدمة/);
+  for (const method of ["cash", "visa", "instapay"]) assert.match(html, new RegExp('value="' + method + '"'));
+  assert.doesNotMatch(html, /checked=""/);
 });
 
 test("already completed visit can collect outstanding balance without completing again", () => {
   const html = checkoutMarkup({ balanceMinor: 20000, completesVisit: false, alreadyCompleted: true });
-  assert.match(html, /تسجيل دفعة إضافية/);
-  assert.match(html, /تم تسجيل الدفعة الإضافية بنجاح/);
-  assert.doesNotMatch(html, /visit_saved=checkout_complete/);
+  assert.match(html, /تحصيل دفعة إضافية/);
+  assert.doesNotMatch(html, /تحصيل وإتمام الزيارة/);
+  assert.match(html, /<button disabled="">تحصيل دفعة إضافية/);
 });
 
 /*
@@ -174,7 +184,7 @@ test("already completed visit can collect outstanding balance without completing
  */
 async function appointmentPageMarkup({ packages = [], pulses = [], packageError = false } = {}) {
   const ui = ({ children }) => React.createElement("div", null, children);
-  const icon = () => React.createElement("span");
+  const icon = () => null;
   const link = ({ children, href }) => React.createElement("a", { href }, children);
   const { PatientPackageBalances } = component("patient-package-balances.tsx");
 
@@ -249,9 +259,12 @@ async function appointmentPageMarkup({ packages = [], pulses = [], packageError 
       toneForStatus: () => "neutral",
     },
     "@/lib/tia/api": { tiaRequest: requests },
+    "@/lib/tia/workspace": { getAppContext: async () => ({ me: { user: { id: "fixture" } }, workspace: { workspace_id: "fixture" } }) },
     "./actions": actionExports,
     "./additional-service-form": { AdditionalServiceForm: ui },
     "./appointment-payment-form": { AppointmentPaymentForm: ui },
+    "./financial-operation-form": financialComponents,
+    "./financial-intent": financialIntent,
     "./patient-package-balances": { PatientPackageBalances },
     "./service-editor": { AppointmentServiceEditor: ui },
   });
@@ -263,14 +276,14 @@ async function appointmentPageMarkup({ packages = [], pulses = [], packageError 
 
 test("actual appointment page: no packages and no pulses retains empty-state section", async () => {
   const html = await appointmentPageMarkup();
-  assert.match(html, /رصيد العميل وقت الحساب/);
+  assert.match(html, /رصيد الباقات والنبضات/);
   assert.match(html, /لا توجد باكيدجات مسجلة لهذا العميل/);
   assert.doesNotMatch(html, /Pulse متبقية/);
 });
 
 test("actual appointment page: packages only are shown without pulse balance", async () => {
   const html = await appointmentPageMarkup({ packages: [defaultPackage] });
-  assert.match(html, /رصيد العميل وقت الحساب/);
+  assert.match(html, /رصيد الباقات والنبضات/);
   assert.match(html, /Full Body Synthetic/);
   assert.match(html, /المتبقي: ١/);
   assert.doesNotMatch(html, /Pulse متبقية/);
@@ -284,7 +297,7 @@ test("actual appointment page: pulse-only balance remains visible with package e
       pulses_remaining: 1500, active_pack_count: 1,
     }],
   });
-  assert.match(html, /رصيد العميل وقت الحساب/);
+  assert.match(html, /رصيد الباقات والنبضات/);
   assert.match(html, /Candela Synthetic/);
   assert.match(html, /١٬٥٠٠ Pulse متبقية/);
   assert.match(html, /لا توجد باكيدجات مسجلة لهذا العميل/);
@@ -292,7 +305,7 @@ test("actual appointment page: pulse-only balance remains visible with package e
 
 test("actual appointment page: packages API error shows error without pretending list is empty", async () => {
   const html = await appointmentPageMarkup({ packageError: true });
-  assert.match(html, /رصيد العميل وقت الحساب/);
+  assert.match(html, /رصيد الباقات والنبضات/);
   assert.match(html, /تعذر تحميل أرصدة باكيدجات العميل/);
   assert.match(html, /role="alert"/);
   assert.doesNotMatch(html, /لا توجد باكيدجات مسجلة لهذا العميل/);

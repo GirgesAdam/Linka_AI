@@ -12,6 +12,8 @@ from app.integrations.clinic.authority import (
 )
 from app.models.activity_event import ActivityEvent
 from app.models.appointment import Appointment
+from app.models.pulse_billing import PulsePackOffer
+from app.schemas.payments import ReviewedPulseQuote
 from app.services.activity import record_activity_event
 from app.services.appointment_operations import (
     AppointmentOperationError,
@@ -34,6 +36,41 @@ class AppointmentCheckoutError(ValueError):
     pass
 
 
+class FinancialReviewStale(AppointmentCheckoutError):
+    pass
+
+
+def checkout_intent(*, amount_minor: int, payment_method: str, discount_minor: int,
+                    external_reference: str | None, pulse_mode: str,
+                    pulse_pack_offer_id: UUID | None) -> dict:
+    return {
+        "amount_minor": amount_minor,
+        "payment_method": payment_method,
+        "discount_minor": discount_minor,
+        "external_reference": external_reference,
+        "pulse_mode": pulse_mode,
+        "pulse_pack_offer_id": str(pulse_pack_offer_id) if pulse_pack_offer_id else None,
+    }
+
+
+def checkout_receipt_matches(db: Session, *, workspace_id: UUID, appointment_id: UUID,
+                             idempotency_key: str, intent: dict) -> bool:
+    previous = db.scalar(
+        select(ActivityEvent).where(
+            ActivityEvent.workspace_id == workspace_id,
+            ActivityEvent.action == "appointment.checkout",
+            ActivityEvent.entity_type == "appointment",
+            ActivityEvent.entity_id == appointment_id,
+            ActivityEvent.metadata_json["idempotency_key"].astext == idempotency_key,
+        )
+    )
+    if previous is None:
+        return False
+    if any((previous.metadata_json or {}).get(key) != value for key, value in intent.items()):
+        raise AppointmentCheckoutError("Idempotency key was already used for a different checkout.")
+    return True
+
+
 def checkout_appointment(
     db: Session,
     *,
@@ -47,6 +84,8 @@ def checkout_appointment(
     pulse_pack_offer_id: UUID | None,
     created_by_user_id: UUID | None,
     idempotency_key: str | None,
+    reviewed_pulse: ReviewedPulseQuote | None = None,
+    reviewed_at: str | None = None,
 ) -> None:
     if amount_minor < 0:
         raise AppointmentCheckoutError("Checkout amount cannot be negative.")
@@ -76,30 +115,15 @@ def checkout_appointment(
     # The appointment FOR UPDATE serializes concurrent checkout retries.
     # The existing activity-events table stores the intent receipt in the same
     # transaction as payments, entitlement consumption, and status history.
-    intent = {
-        "amount_minor": amount_minor,
-        "payment_method": payment_method,
-        "discount_minor": discount_minor,
-        "external_reference": external_reference,
-        "pulse_mode": pulse_mode,
-        "pulse_pack_offer_id": str(pulse_pack_offer_id) if pulse_pack_offer_id else None,
-    }
-    if idempotency_key:
-        previous = db.scalar(
-            select(ActivityEvent).where(
-                ActivityEvent.workspace_id == workspace_id,
-                ActivityEvent.action == "appointment.checkout",
-                ActivityEvent.entity_type == "appointment",
-                ActivityEvent.entity_id == appointment_id,
-                ActivityEvent.metadata_json["idempotency_key"].astext == idempotency_key,
-            )
-        )
-        if previous is not None:
-            if any((previous.metadata_json or {}).get(key) != value for key, value in intent.items()):
-                raise AppointmentCheckoutError(
-                    "Idempotency key was already used for a different checkout."
-                )
-            return
+    intent = checkout_intent(
+        amount_minor=amount_minor, payment_method=payment_method, discount_minor=discount_minor,
+        external_reference=external_reference, pulse_mode=pulse_mode, pulse_pack_offer_id=pulse_pack_offer_id,
+    )
+    if idempotency_key and checkout_receipt_matches(
+        db, workspace_id=workspace_id, appointment_id=appointment_id,
+        idempotency_key=idempotency_key, intent=intent,
+    ):
+        return
 
     if appointment.status not in {"pending", "confirmed", "checked_in", "in_progress", "completed"}:
         raise AppointmentCheckoutError(
@@ -122,8 +146,10 @@ def checkout_appointment(
         )
 
     if pulse_mode != "none":
+        if reviewed_at is not None and reviewed_pulse is None:
+            raise FinancialReviewStale("Pulse quote is required.")
         try:
-            checkout_appointment_pulses(
+            settlement = checkout_appointment_pulses(
                 db,
                 workspace_id=workspace_id,
                 appointment_id=appointment_id,
@@ -134,6 +160,22 @@ def checkout_appointment(
             )
         except PulseBillingError as exc:
             raise AppointmentCheckoutError(str(exc)) from exc
+        if reviewed_pulse is not None and pulse_mode == "purchase_pack":
+            offer = db.scalar(select(PulsePackOffer).where(
+                PulsePackOffer.workspace_id == workspace_id,
+                PulsePackOffer.id == pulse_pack_offer_id,
+                PulsePackOffer.is_active.is_(True),
+            ))
+            if (offer is None or offer.pulses_count != reviewed_pulse.offer_pulses
+                    or offer.price_minor != reviewed_pulse.offer_price_minor):
+                raise FinancialReviewStale("Pulse offer changed.")
+        if reviewed_pulse is not None:
+            settled = get_appointment_payment_summary(db, workspace_id=workspace_id, appointment_id=appointment_id)
+            if (settlement.deficit_pulses != reviewed_pulse.deficit_pulses
+                    or settled.subtotal_minor != reviewed_pulse.subtotal_minor
+                    or (pulse_mode == "overage" and settlement.deficit_pulses > 0
+                        and settlement.overage_unit_price_minor != reviewed_pulse.overage_price_minor)):
+                raise FinancialReviewStale("Pulse settlement differs from the reviewed quote.")
     elif appointment.billing_context == "pulse_prepaid":
         settlement = get_appointment_pulse_settlement(
             db,

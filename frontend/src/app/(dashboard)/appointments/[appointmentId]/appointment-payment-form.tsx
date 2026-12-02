@@ -4,7 +4,9 @@ import { useState } from "react";
 
 import { CircleDollarSign, Zap } from "lucide-react";
 
-import { IdempotentMutationForm, PendingSubmitButton } from "@/components/idempotent-mutation-form";
+import { PendingSubmitButton } from "@/components/idempotent-mutation-form";
+import { FinancialMutationForm } from "./financial-operation-form";
+import { checkoutPreview, parseCheckoutMinor } from "./financial-intent";
 import { formatMoney } from "@/lib/format";
 import type { PulsePackOffer } from "@/lib/types";
 
@@ -47,6 +49,9 @@ export function AppointmentPaymentForm({
   pulseCheckout,
   completesVisit,
   alreadyCompleted,
+  expectedReview,
+  financialReview,
+  recoveryScope,
 }: {
   appointmentId: string;
   patientId: string;
@@ -59,6 +64,9 @@ export function AppointmentPaymentForm({
   pulseCheckout?: PulseCheckout | null;
   completesVisit: boolean;
   alreadyCompleted: boolean;
+  expectedReview: string;
+  financialReview: string;
+  recoveryScope: string;
 }) {
   const [discount, setDiscount] = useState(major(discountMinor));
   const [amount, setAmount] = useState(major(balanceMinor));
@@ -66,6 +74,8 @@ export function AppointmentPaymentForm({
     pulseCheckout?.lockedToPulse ? "pulse_pending" : "standard",
   );
   const [selectedOfferId, setSelectedOfferId] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("");
+  const [reviewed, setReviewed] = useState("");
 
   function subtotalFor(choice: BillingChoice, offerId = selectedOfferId) {
     if (!pulseCheckout || choice === "standard" || choice === "pulse_pending") {
@@ -87,8 +97,7 @@ export function AppointmentPaymentForm({
   function resetAmount(choice: BillingChoice, offerId = selectedOfferId, nextDiscount = discount) {
     const subtotal = subtotalFor(choice, offerId);
     const requestedDiscount = parseMinor(nextDiscount);
-    const discountValue = Math.min(requestedDiscount, subtotal);
-    if (requestedDiscount > subtotal) setDiscount(major(subtotal));
+    const discountValue = requestedDiscount;
     const nextBalance = Math.max(subtotal - discountValue - netPaidMinor, 0);
     setAmount(major(nextBalance));
   }
@@ -124,22 +133,37 @@ export function AppointmentPaymentForm({
     ? Math.max(pulseCheckout.pulsesUsed - pulseCheckout.deficitPulses, 0)
     : 0;
 
+  const amountMinor = parseCheckoutMinor(amount);
+  const requestedDiscount = parseCheckoutMinor(discount);
+  const preview = checkoutPreview(subtotalFor(billingChoice), requestedDiscount, netPaidMinor, amountMinor, completesVisit, paymentMethod);
+  const complex = billingChoice !== "standard" || requestedDiscount !== discountMinor;
+  const reviewSignature = JSON.stringify([expectedReview, billingChoice, selectedOfferId, amount, discount, paymentMethod]);
+  const canSubmit = Boolean(financialReview && preview && !pulseSelectionRequired && !packSelectionRequired && (!complex || reviewed === reviewSignature));
+  const actionLabel = completesVisit ? (amountMinor === 0 ? "إتمام الزيارة دون دفعة جديدة" : "تحصيل وإتمام الزيارة") : alreadyCompleted ? "تحصيل دفعة إضافية" : "تحصيل دفعة مقدمة";
+  const methodLabel = ({ cash: "Cash", visa: "Visa", instapay: "InstaPay" } as Record<string, string>)[paymentMethod];
   return (
-    <IdempotentMutationForm
+    <FinancialMutationForm
       action={recordAppointmentPayment}
+      kind="checkout"
+      canSubmit={canSubmit}
+      appointmentId={appointmentId}
+      recoveryScope={recoveryScope}
       storageKey={`linka:operation:appointment-payment:${appointmentId}`}
-      successHref={"/appointments/" + appointmentId + "?visit_saved=" + (completesVisit ? "checkout_complete" : "payment")}
-      successMessage={completesVisit
-        ? "تم تسجيل الحساب وإنهاء الموعد بنجاح."
-        : alreadyCompleted
-          ? "تم تسجيل الدفعة الإضافية بنجاح."
-          : "تم تسجيل الدفعة المقدمة، وسيظل الموعد مفتوحاً حتى موعده."}
-      className="space-y-4 rounded-xl border border-[var(--border)] p-4"
+      className="min-w-0 space-y-2 border-t border-[var(--border)] pt-2"
     >
+      <input type="hidden" name="expected_review" value={expectedReview} />
+      <input type="hidden" name="financial_review" value={financialReview} />
       <input type="hidden" name="appointment_id" value={appointmentId} />
       <input type="hidden" name="patient_id" value={patientId} />
       <input type="hidden" name="pulse_mode" value={pulseMode} />
       <input type="hidden" name="pulse_pack_offer_id" value={billingChoice === "pulse_pack" ? selectedOfferId : ""} />
+      <input type="hidden" name="reviewed_pulse" value={pulseMode !== "none" && pulseCheckout ? JSON.stringify({
+        deficit_pulses: pulseCheckout.deficitPulses,
+        subtotal_minor: subtotalFor(billingChoice),
+        offer_pulses: billingChoice === "pulse_pack" ? pulseCheckout.offers.find(o => o.id === selectedOfferId)?.pulses_count ?? null : null,
+        offer_price_minor: billingChoice === "pulse_pack" ? pulseCheckout.offers.find(o => o.id === selectedOfferId)?.price_minor ?? null : null,
+        overage_price_minor: billingChoice === "pulse_overage" ? pulseCheckout.overagePriceMinor : null,
+      }) : ""} />
 
       {pulseCheckout && (
         <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4">
@@ -264,60 +288,69 @@ export function AppointmentPaymentForm({
         </div>
       )}
 
-      <div className="grid gap-3 md:grid-cols-2">
-        <label className="text-sm font-bold">
-          الخصم ({currency})
-          <input
-            name="discount"
-            inputMode="decimal"
-            required
-            value={discount}
-            onChange={(event) => updateDiscount(event.target.value)}
-            className="form-control mt-2 h-10 min-h-10"
-          />
-          <span className="mt-1 block text-[11px] font-medium text-[var(--muted)]">
-            الخصم يقلل إجمالي الزيارة قبل تسجيل الدفعة.
-          </span>
-        </label>
-        <label className="text-sm font-bold">
-          المبلغ المحصل ({currency})
-          <input
-            name="amount"
-            inputMode="decimal"
-            required
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            className="form-control mt-2 h-10 min-h-10"
-          />
-        </label>
-        {parseMinor(amount) > 0 ? (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor="visit-amount" className="text-sm font-bold">المبلغ المحصل ({currency})</label>
+          <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-bold text-[var(--accent-strong)]" onClick={() => resetAmount(billingChoice)}>كامل المتبقي</button>
+        </div>
+        <input id="visit-amount" name="amount" inputMode="decimal" required value={amount} onChange={(event) => { setReviewed(""); setAmount(event.target.value); }} className="form-control min-h-11 text-lg font-bold" />
+        {(discountMinor > 0 || requestedDiscount !== discountMinor) ? (
+          <label className="block text-sm font-bold">الخصم ({currency})
+            <input name="discount" inputMode="decimal" required value={discount} onChange={(event) => { setReviewed(""); updateDiscount(event.target.value); }} className="form-control mt-1 min-h-11" />
+          </label>
+        ) : (
+          <details className="rounded-lg border border-[var(--border)] px-3 py-2">
+            <summary className="cursor-pointer text-sm font-bold">إضافة خصم</summary>
+            <label className="mt-2 block text-sm">الخصم ({currency})
+              <input name="discount" inputMode="decimal" required value={discount} onChange={(event) => { setReviewed(""); updateDiscount(event.target.value); }} className="form-control mt-1 min-h-11" />
+            </label>
+          </details>
+        )}
+        {amountMinor !== null && amountMinor > 0 ? (
           <>
-            <label className="text-sm font-bold">
-              طريقة الدفع
-              <select name="payment_method" defaultValue="cash" className="form-control mt-2 h-10 min-h-10">
-                <option value="cash">Cash</option>
-                <option value="visa">Visa</option>
-                <option value="instapay">InstaPay</option>
-              </select>
-            </label>
-            <label className="text-sm font-bold">
-              رقم الإيصال أو المرجع - اختياري
-              <input name="external_reference" maxLength={128} placeholder="مثال: رقم الإيصال" className="form-control mt-2 h-10 min-h-10" />
-            </label>
+            <fieldset className="min-w-0 space-y-2">
+              <legend className="text-sm font-bold">طريقة الدفع</legend>
+              <div className="grid grid-cols-3 gap-2">
+                {["cash", "visa", "instapay"].map((method) => (
+                  <label key={method} className={"flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-lg border px-1 text-sm font-bold " + (method === paymentMethod ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-[var(--border)]")}>
+                    <input type="radio" name="payment_method" value={method} checked={method === paymentMethod} required onChange={() => { setReviewed(""); setPaymentMethod(method); }} />
+                    {({ cash: "Cash", visa: "Visa", instapay: "InstaPay" } as Record<string, string>)[method]}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <details className="rounded-lg border border-[var(--border)] p-3">
+              <summary className="cursor-pointer text-sm font-bold">رقم الإيصال أو المرجع (اختياري)</summary>
+              <input aria-label="رقم الإيصال أو المرجع" name="external_reference" maxLength={128} onChange={() => setReviewed("")} className="form-control mt-2 min-h-11" />
+            </details>
           </>
         ) : (
           <input type="hidden" name="payment_method" value="cash" />
         )}
       </div>
 
-      <PendingSubmitButton pendingLabel="???? ?????..." disabled={pulseSelectionRequired || packSelectionRequired}>
+      {preview ? (
+        <div className="space-y-1.5 rounded-xl bg-[var(--surface-2)] p-3 text-sm" aria-live="polite">
+          <div className="flex justify-between gap-2"><span>سيتم تحصيل</span><b>{formatMoney(preview.amount, currency)}</b></div>
+          {preview.amount > 0 && <div className="flex justify-between gap-2"><span>وسيلة الدفع</span><b>{methodLabel}</b></div>}
+          <div className="flex justify-between gap-2"><span>المتبقي بعد العملية (تقديري)</span><b>{formatMoney(preview.remaining, currency)}</b></div>
+          <p className="border-t border-[var(--border)] pt-2 font-semibold">{completesVisit ? "ستصبح الزيارة مكتملة عند نجاح العملية." : alreadyCompleted ? "ستظل الزيارة مكتملة." : "دفعة مقدمة؛ لن يكتمل الموعد قبل وقته."}</p>
+          {complex && <p className="text-xs text-[var(--muted)]">يتضمن الحساب تغيير خصم أو تسوية نبضات. راجع القيمة المعروضة؛ النظام يؤكد الحساب النهائي.</p>}
+        </div>
+      ) : <p role="status" className="text-sm text-amber-800">حدد وسيلة الدفع ومبلغًا صحيحًا ضمن المستحق. لا يجوز أن يجعل الخصم المدفوع أعلى من الإجمالي.</p>}
+
+      {complex && preview && !pulseSelectionRequired && !packSelectionRequired && (
+        <label className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] p-3 text-sm">
+          <input type="checkbox" checked={reviewed === reviewSignature} onChange={(event) => setReviewed(event.target.checked ? reviewSignature : "")} />
+          راجعت المبلغ والتسوية ونتيجة العملية أعلاه
+        </label>
+      )}
+
+      {!financialReview && <p role="alert" className="text-sm text-amber-900">خدمة تأكيد الحساب غير متاحة الآن. حدّث الصفحة قبل التحصيل.</p>}
+      <PendingSubmitButton pendingLabel="جارٍ تنفيذ العملية..." disabled={!canSubmit} className="min-h-11 w-full">
         <CircleDollarSign size={15} />
-        {completesVisit
-          ? "تسجيل الحساب وإنهاء الموعد"
-          : alreadyCompleted
-            ? "تسجيل دفعة إضافية"
-            : "تسجيل دفعة مقدمة دون إتمام الموعد"}
+        {actionLabel}{preview && preview.amount > 0 ? " / " + formatMoney(preview.amount, currency) + " / " + methodLabel : ""}
       </PendingSubmitButton>
-    </IdempotentMutationForm>
+    </FinancialMutationForm>
   );
 }

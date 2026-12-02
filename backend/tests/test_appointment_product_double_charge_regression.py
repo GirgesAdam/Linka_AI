@@ -57,7 +57,7 @@ def local_pg_engine():
         "appointments", "appointment_product_lines", "clinic_products",
         "users", "workspaces", "workspace_members", "patients",
         "payment_transactions", "payment_allocations",
-        "appointment_additional_services", "patient_packages",
+        "appointment_additional_services", "patient_packages", "package_usages",
         "patient_pulse_packs", "appointment_pulse_settlements",
     }
     while True:

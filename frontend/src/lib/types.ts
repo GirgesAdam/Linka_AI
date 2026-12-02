@@ -206,7 +206,7 @@ export interface PaymentTransaction {
 }
 export interface AppointmentPaymentSummary {
   appointment_id:string; patient_id:string; currency:string; price_minor:number; subtotal_minor:number; discount_minor:number; service_price_minor:number; products_total_minor:number; additional_services_total_minor:number; package_sales_total_minor:number; pulse_pack_sales_total_minor:number; pulse_overage_total_minor:number; gross_paid_minor:number; refunded_minor:number;
-  net_paid_minor:number; balance_minor:number; payment_status:string; billing_context:string; package_external_id:string|null; transactions:PaymentTransaction[]; can_refund:boolean;
+  net_paid_minor:number; balance_minor:number; payment_status:string; billing_context:string; package_external_id:string|null; transactions:PaymentTransaction[]; can_refund:boolean; financial_review?:string|null;
 }
 export interface PatientPackage {
   id:string; workspace_id:string; patient_id:string; service_id:string; purchase_transaction_id:string|null; external_id:string|null;
