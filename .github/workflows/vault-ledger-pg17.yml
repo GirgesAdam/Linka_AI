@@ -210,11 +210,14 @@ jobs:
           set -euo pipefail
           # The application ORM now maps nullable branch attribution from 0102.
           # Keep the dedicated Finance compatibility database at 0099, but add
-          # this nullable column so legacy 0099 financial tests can instantiate
-          # the current ORM without prematurely running the package migration.
+          # both nullable ORM columns so legacy 0099 tests can instantiate the
+          # current models without prematurely running the package migration.
           PGPASSWORD=ci_vault_disposable_password psql \
             -h 127.0.0.1 -p 55443 -U postgres -d vault_0099_financial_test \
-            -v ON_ERROR_STOP=1 -c "ALTER TABLE public.payment_transactions ADD COLUMN branch_id uuid;"
+            -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER TABLE public.payment_transactions ADD COLUMN branch_id uuid;
+          ALTER TABLE public.patient_packages ADD COLUMN branch_id uuid;
+          SQL
 
       - name: Grant minimal CI Finance privileges to actual tia_backend_runtime
         run: |
