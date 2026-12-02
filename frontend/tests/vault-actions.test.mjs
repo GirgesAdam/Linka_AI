@@ -484,6 +484,23 @@ test("stale workspace context is withheld and reviewed balance is sent for atomi
   assert.deepEqual(h.requests,[{path:"/vault/reception/"+BRANCH+"/transfer",method:"POST",body:{idempotency_key:UUID,expected_balance_minor:2000}}]);
 });
 
+test("forbidden initial actions are rejected but forbidden recovery preserves the original intent", async () => {
+  const ApiError = class extends Error {};
+  const actions = compileSource("src/app/(dashboard)/vault-actions.ts", {
+    "next/cache": { revalidatePath: () => {} },
+    "@/lib/action-feedback": { actionFeedbackFailure: (error, fallback) => ({ error: error.message || fallback, notice: null }) },
+    "@/lib/tia/workspace": { getAppContext: async () => ({ me: { user: { id: UUID } }, workspace: { workspace_id: BRANCH } }) },
+    "@/lib/format": { formatMoney: (n,c) => `${n} ${c}` },
+    "@/lib/tia/api": { TiaApiError: ApiError, tiaRequest: async () => { const error = new ApiError("Access denied"); error.status = 403; throw error; } },
+  });
+  const initial = await actions.recordVaultFunding({}, data({ kind: "main_cash", amount: "10", idempotency_key: UUID }));
+  assert.equal(initial.outcome, "rejected");
+  const recovery = data({ kind: "main_cash", amount: "10", idempotency_key: UUID, vault_recovery_attempt: "1" });
+  const deniedRecovery = await actions.recordVaultFunding({}, recovery);
+  assert.equal(deniedRecovery.outcome, "uncertain");
+  assert.match(deniedRecovery.error, /ليس لديك صلاحية لاستعادة هذه العملية/);
+});
+
 test("a transfer without the reviewed expected balance is rejected before API call", async () => {
   const h = actionHarness();
   const result = await h.actions.transferReceptionBalance(
@@ -522,6 +539,9 @@ test("vault intent survives reload, is scoped per tenant/user/account/action and
   assert.equal(store.readVaultIntent("workspace-b:user-a:reception:"+BRANCH+":full-transfer"), null);
   assert.equal(store.readVaultIntent("workspace-a:user-b:reception:"+BRANCH+":full-transfer"), null);
   assert.equal(store.readVaultIntent("workspace-a:user-a:reception:"+PENDING+":full-transfer"), null);
+  const reloadedStore = await import("../src/lib/vault-intents.ts?simulated-reload");
+  assert.equal(reloadedStore.readVaultIntent(scope)?.fields.find(([k]) => k === "idempotency_key")?.[1], UUID);
+  assert.equal(store.readVaultIntent("workspace-a:user-a:reception:"+BRANCH+":expense"), null);
   const replay = store.vaultIntentFormData(store.readVaultIntent(scope));
   assert.equal(replay.get("idempotency_key"), UUID);
   assert.equal(replay.get("expected_balance_minor"), "123456");
