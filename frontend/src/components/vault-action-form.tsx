@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { initialActionFeedbackState, type ActionFeedbackState } from "@/lib/action-feedback";
@@ -73,6 +73,8 @@ export function VaultActionForm({
 
   useEffect(() => {
     intent.current = null;
+    setStale(false);
+    setAmount("");
     setIntentRecord(null);
     setHasIntent(false);
     setUncertain(false);
@@ -107,7 +109,7 @@ export function VaultActionForm({
     dialog.current?.close();
     trigger.current?.querySelector("button")?.focus();
   }
-  async function dispatch(saved: VaultIntent, replay: boolean) {
+  async function dispatch(saved: VaultIntent) {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
@@ -123,7 +125,7 @@ export function VaultActionForm({
         closeAfterSuccess();
         router.refresh();
       } else {
-        const unknown = replay || result.outcome !== "rejected";
+        const unknown = result.outcome !== "rejected";
         setUncertain(unknown);
         if (!unknown) {
           clearVaultIntent(saved.scope, String(saved.fields.find(([name]) => name === "idempotency_key")?.[1] || ""));
@@ -176,7 +178,7 @@ export function VaultActionForm({
     intent.current = saved;
     setIntentRecord(saved);
     setHasIntent(true);
-    void dispatch(saved, false);
+    void dispatch(saved);
   }
   return (
     <div className="min-w-0" ref={trigger}>
@@ -210,7 +212,7 @@ export function VaultActionForm({
             <p className="break-all text-xs text-[var(--muted-strong)]">مرجع الطلب: {String(savedFields.idempotency_key || "").slice(-8)}</p>
             <p className="text-sm">لم تتأكد النتيجة. الاستعادة تعيد نفس البيانات والمفتاح؛ الخادم يفحص السجلات تحت أقفال الحساب قبل أي كتابة. عدم ظهور سجل في قراءة منفصلة لا يُعد دليل فشل.</p>
             <Button type="button" variant="outline" disabled={pending} onClick={() => router.refresh()}>تحديث الأرصدة والسجل</Button>
-            {replayable && <Button type="button" disabled={pending || !hasIntent} onClick={() => { if (intent.current) void dispatch(intent.current, true); }}>التحقق واستعادة نفس العملية</Button>}
+            {replayable && <Button type="button" disabled={pending || !hasIntent} onClick={() => { if (intent.current) void dispatch(intent.current); }}>التحقق واستعادة نفس العملية</Button>}
           </div> : <Button type="submit" size="lg" className="mt-3 w-full bg-[var(--accent-strong)]" disabled={pending || stale || insufficient || (effect !== undefined && (amountMinor === null || amountMinor <= 0))}>
             {pending ? pendingLabel : submitLabel}
           </Button>}

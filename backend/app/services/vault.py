@@ -339,9 +339,14 @@ def record_bank_deposit(
     ))
     if previous is not None:
         if (previous.branch_id is None and previous.amount_minor == amount_minor
-                and previous.actor_user_id == actor_user_id):
+                and previous.actor_user_id == actor_user_id and previous.currency == "EGP"):
             return previous
         raise VaultError("Idempotency key already used for a different transfer.")
+    if db.scalar(select(VaultLedgerEntry.id).where(
+        VaultLedgerEntry.workspace_id == workspace_id,
+        VaultLedgerEntry.idempotency_key == idempotency_key,
+    )) is not None:
+        raise VaultError("Idempotency key already belongs to another vault operation.")
     if _balance(db, workspace_id=workspace_id, account_id=cash.id) < amount_minor:
         raise VaultError("Insufficient main cash balance for this bank deposit.")
     transfer = VaultTransfer(

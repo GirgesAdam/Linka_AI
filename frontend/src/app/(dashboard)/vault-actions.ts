@@ -43,7 +43,7 @@ function moneyMinor(value: FormDataEntryValue | null): number {
 
 function expectedBalanceMinor(formData: FormData) {
   const raw = String(formData.get("expected_balance_minor") || "");
-  if (!/^\\d+$/.test(raw)) throw new VaultInputError("راجع الرصيد الذي وافقت على توريده.");
+  if (!/^\d+$/.test(raw)) throw new VaultInputError("راجع الرصيد الذي وافقت على توريده.");
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value <= 0 || value > 1_000_000_000_000) {
     throw new VaultInputError("رصيد التوريد غير صالح. حدّث الصفحة وراجع الرصيد.");

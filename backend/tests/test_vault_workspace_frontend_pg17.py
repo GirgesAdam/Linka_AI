@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from test_appointment_checkout_completion_pg17 import checkout_tables, visit
 from test_existing_package_additional_service_pg17 import ctx, engine
 
@@ -161,6 +161,20 @@ def test_vault_transfer_atomic_idempotency_and_concurrent_devices(visit):
         transfer("atomic-stale-" + uuid4().hex, 1000)
     assert balance() == 1050
 
+    # A request whose DB transaction rolls back before commit leaves no
+    # financial effects; the same persisted intent can then be submitted.
+    before_transfer_key = "atomic-before-commit-" + uuid4().hex
+    with pytest.raises(RuntimeError, match="simulated process exit"):
+        with sessions.begin() as db:
+            transfer_full_balance(
+                db, workspace_id=wid, branch_id=branch, actor_user_id=uid,
+                idempotency_key=before_transfer_key, expected_balance_minor=1050,
+            )
+            raise RuntimeError("simulated process exit")
+    assert balance() == 1050
+    assert transfer(before_transfer_key, 1050)
+    assert balance() == 0
+
     # Two devices replay the same intent concurrently. Both receive the same
     # committed transfer; the unique VaultTransfer and two ledger sides remain singular.
     same_key = "atomic-same-" + uuid4().hex
@@ -175,10 +189,13 @@ def test_vault_transfer_atomic_idempotency_and_concurrent_devices(visit):
     assert len(transfer_ids) == 1
     transfer_id = next(iter(transfer_ids))
     assert balance() == 0
+    with sessions() as db:
+        assert db.scalar(select(func.count(VaultTransfer.id)).where(
+            VaultTransfer.workspace_id == wid, VaultTransfer.branch_id == branch,
+        )) == 2
 
     # Simulate a committed transfer whose HTTP response was lost. Freshness
     # must not reject replay because the idempotency receipt is checked first.
-    fund(200, uuid4().hex)
     assert transfer(same_key, 1050) == transfer_id
     with pytest.raises(VaultError, match="different transfer details"):
         transfer(same_key, 1049)
@@ -225,15 +242,15 @@ def test_vault_transfer_atomic_idempotency_and_concurrent_devices(visit):
         rows = list(db.scalars(select(VaultTransfer).where(
             VaultTransfer.workspace_id == wid, VaultTransfer.branch_id == branch,
         )))
-        assert len(rows) == 2
-        assert sorted(row.amount_minor for row in rows) == [500, 1050]
+        assert len(rows) == 3
+        assert sorted(row.amount_minor for row in rows) == [500, 1050, 1050]
         sides = list(db.scalars(select(VaultLedgerEntry).where(
             VaultLedgerEntry.workspace_id == wid,
             VaultLedgerEntry.transfer_id.is_not(None),
         )))
-        assert len(sides) == 4
+        assert len(sides) == 6
         assert sum(row.amount_minor for row in sides) == 0
-        assert len({row.transfer_id for row in sides}) == 2
+        assert len({row.transfer_id for row in sides}) == 3
 
 
 def test_vault_transfer_serializes_with_real_cash_collection_trigger(visit):
