@@ -357,10 +357,26 @@ def record_bank_deposit(
         VaultTransfer.idempotency_key == idempotency_key,
     ))
     if previous is not None:
-        if (previous.branch_id is None and previous.amount_minor == amount_minor
-                and previous.actor_user_id == actor_user_id and previous.currency == "EGP"):
-            return previous
-        raise VaultError("Idempotency key already used for a different transfer.")
+        if not (
+            previous.branch_id is None and previous.amount_minor == amount_minor
+            and previous.actor_user_id == actor_user_id and previous.currency == "EGP"
+        ):
+            raise VaultError("Idempotency key already used for a different transfer.")
+        previous_sides = list(db.scalars(select(VaultLedgerEntry).where(
+            VaultLedgerEntry.workspace_id == workspace_id,
+            VaultLedgerEntry.transfer_id == previous.id,
+        )))
+        if (
+            len(previous_sides) != 2
+            or not any(e.account_id == cash.id and e.kind == "transfer_out"
+                       and e.amount_minor == -amount_minor and e.actor_user_id == actor_user_id
+                       for e in previous_sides)
+            or not any(e.account_id == bank.id and e.kind == "transfer_in"
+                       and e.amount_minor == amount_minor and e.actor_user_id == actor_user_id
+                       for e in previous_sides)
+        ):
+            raise VaultError("The previous bank deposit has no complete matching ledger evidence.")
+        return previous
     if db.scalar(select(VaultLedgerEntry.id).where(
         VaultLedgerEntry.workspace_id == workspace_id,
         VaultLedgerEntry.idempotency_key == idempotency_key,
