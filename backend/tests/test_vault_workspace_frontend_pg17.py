@@ -763,16 +763,16 @@ def test_package_cancellation_cash_settlement_posts_to_selected_reception_branch
         appointment_row.patient_package_id = package_id
         appointment_row.billing_context = "package_prepaid"
         appointment_row.status = "completed"
-        db.add(
-            PackageUsage(
-                workspace_id=wid,
-                patient_package_id=package_id,
-                appointment_id=appointment.id,
-                sessions_used=1,
-                status="consumed",
-                used_at=datetime.now(UTC),
-            )
-        )
+        usage = db.scalar(select(PackageUsage).where(
+            PackageUsage.workspace_id == wid,
+            PackageUsage.appointment_id == appointment.id,
+            PackageUsage.appointment_additional_service_id.is_(None),
+        ))
+        assert usage is not None, "visit fixture must provide its primary package usage"
+        usage.patient_package_id = package_id
+        usage.sessions_used = 1
+        usage.status = "consumed"
+        usage.used_at = datetime.now(UTC)
         db.flush()
 
         settlement_key = "pkg-cancel-settlement-" + uuid4().hex
@@ -899,16 +899,16 @@ def test_package_cash_refund_returns_to_the_original_receiving_vault_without_app
         appointment_row.patient_package_id = package_id
         appointment_row.billing_context = "package_prepaid"
         appointment_row.status = "completed"
-        db.add(
-            PackageUsage(
-                workspace_id=wid,
-                patient_package_id=package_id,
-                appointment_id=appointment.id,
-                sessions_used=1,
-                status="consumed",
-                used_at=datetime.now(UTC),
-            )
-        )
+        usage = db.scalar(select(PackageUsage).where(
+            PackageUsage.workspace_id == wid,
+            PackageUsage.appointment_id == appointment.id,
+            PackageUsage.appointment_additional_service_id.is_(None),
+        ))
+        assert usage is not None, "visit fixture must provide its primary package usage"
+        usage.patient_package_id = package_id
+        usage.sessions_used = 1
+        usage.status = "consumed"
+        usage.used_at = datetime.now(UTC)
         db.flush()
 
         cancellation_key = "pkg-refund-cancel-" + uuid4().hex
