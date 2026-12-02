@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class PatientPackageCreate(BaseModel):
     patient_id: UUID
     service_id: UUID
+    branch_id: UUID | None = None
+    payment_branch_id: UUID | None = None
     name: str = Field(min_length=1, max_length=200)
     sessions_purchased: int = Field(ge=1, le=1000)
     sale_price_minor: int = Field(ge=0)
@@ -42,6 +44,7 @@ class PatientPackageRead(BaseModel):
     workspace_id: UUID
     patient_id: UUID
     service_id: UUID
+    branch_id: UUID | None = None
     purchase_transaction_id: UUID | None
     package_offer_id: UUID | None = None
     opening_sessions_remaining: int | None = None
@@ -56,6 +59,13 @@ class PatientPackageRead(BaseModel):
     amount_paid_minor: int = 0
     amount_refunded_minor: int = 0
     balance_due_minor: int = 0
+    pending_vault_payment_count: int = 0
+    pending_vault_payment_reasons: list[str] = Field(default_factory=list)
+    latest_payment_transaction_id: UUID | None = None
+    latest_payment_branch_id: UUID | None = None
+    latest_payment_method: str | None = None
+    latest_payment_vault_status: str | None = None
+    latest_payment_vault_pending_reason: str | None = None
     cancellation_consumed_sessions: int = 0
     cancellation_default_charge_minor: int | None = None
     standalone_session_price_minor_at_purchase: int | None = None
@@ -76,6 +86,7 @@ class PatientPackageRead(BaseModel):
 class PatientPackagePaymentCreate(BaseModel):
     amount_minor: int = Field(gt=0)
     payment_method: str
+    branch_id: UUID | None = None
     external_reference: str | None = Field(default=None, max_length=128)
 
 
@@ -83,6 +94,7 @@ class PatientPackageCancelRefundCreate(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
     settlement_target_minor: int | None = Field(default=None, ge=0)
     payment_method: str = Field(default="cash", min_length=1, max_length=20)
+    branch_id: UUID | None = None
     standalone_session_price_minor_at_purchase: int | None = Field(default=None, ge=0)
 
     @field_validator("reason")

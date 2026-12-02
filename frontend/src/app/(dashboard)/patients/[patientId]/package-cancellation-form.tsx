@@ -27,6 +27,8 @@ export function PackageCancellationForm({
   defaultChargeMinor,
   amountPaidMinor,
   amountRefundedMinor,
+  branches,
+  defaultBranchId,
 }: {
   patientId: string;
   packageId: string;
@@ -35,6 +37,8 @@ export function PackageCancellationForm({
   defaultChargeMinor: number;
   amountPaidMinor: number;
   amountRefundedMinor: number;
+  branches: { id: string; name: string }[];
+  defaultBranchId: string | null;
 }) {
   const [target, setTarget] = useState(major(defaultChargeMinor));
   const netPaid = Math.max(amountPaidMinor - amountRefundedMinor, 0);
@@ -81,18 +85,33 @@ export function PackageCancellationForm({
         </div>
 
         {difference > 0 && (
-          <label className="block text-xs font-bold text-slate-700">
-            طريقة تحصيل الفرق
-            <select name="payment_method" defaultValue="cash" className="form-control mt-1 h-10 min-h-10">
-              <option value="cash">Cash</option>
-              <option value="visa">Visa</option>
-              <option value="instapay">InstaPay</option>
-            </select>
-          </label>
+          <>
+            <label className="block text-xs font-bold text-slate-700">
+              طريقة تحصيل الفرق
+              <select name="payment_method" defaultValue="cash" className="form-control mt-1 h-10 min-h-10">
+                <option value="cash">Cash</option>
+                <option value="visa">Visa</option>
+                <option value="instapay">InstaPay</option>
+              </select>
+            </label>
+            <label className="block text-xs font-bold text-slate-700">
+              فرع استلام الفرق النقدي (لو طريقة الدفع Cash)
+              <select name="branch_id" defaultValue={defaultBranchId || ""} className="form-control mt-1 h-10 min-h-10">
+                <option value="" disabled>اختار الفرع</option>
+                {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+              </select>
+            </label>
+          </>
         )}
-        {difference <= 0 && <input type="hidden" name="payment_method" value="cash" />}
+        {difference <= 0 && (
+          <>
+            <input type="hidden" name="payment_method" value="cash" />
+            <input type="hidden" name="branch_id" value={defaultBranchId || ""} />
+          </>
+        )}
 
-        <PendingSubmitButton type="submit" variant="danger" pendingLabel="???? ???????...">تأكيد إلغاء الباكيدج</PendingSubmitButton>
+        {difference > 0 && <p className="text-[11px] text-[var(--muted)]">اختيار الفرع مطلوب للكاش فقط؛ Visa وInstaPay يذهبان للخزنة الرئيسية.</p>}
+        <PendingSubmitButton type="submit" variant="danger" pendingLabel="جارٍ الإلغاء...">تأكيد إلغاء الباكيدج</PendingSubmitButton>
       </IdempotentMutationForm>
     </details>
   );

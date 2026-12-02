@@ -37,7 +37,7 @@ from app.services.patient_packages import PackageOperationError, package_read
 from app.services.payments import PaymentOperationError
 
 
-@pytest.fixture(scope="module", autouse=True)
+@pytest.fixture(autouse=True)
 def checkout_tables(engine):
     """Install only extra fixture tables on the disposable package test DB."""
     names = {"appointment_status_history", "automation_jobs", "clinic_integrations"}

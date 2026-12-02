@@ -94,6 +94,8 @@ def buy_package_offer(
             external_reference=payload.external_reference,
             idempotency_key=idempotency_key,
             actor_type="staff",
+            branch_id=payload.branch_id,
+            payment_branch_id=payload.payment_branch_id,
         )
         db.commit()
         db.refresh(package)

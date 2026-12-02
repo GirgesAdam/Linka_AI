@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
+from app.models.branch import Branch
 from app.models.patient import Patient
 from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.payment_transaction import PaymentTransaction
@@ -21,6 +22,7 @@ def _engine():
     engine = create_engine("sqlite+pysqlite:///:memory:")
     Patient.__table__.create(engine)
     Service.__table__.create(engine)
+    Branch.__table__.create(engine)
     PaymentTransaction.__table__.create(engine)
     PatientPackage.__table__.create(engine)
     PackageUsage.__table__.create(engine)
@@ -79,6 +81,18 @@ def _seed_patient_service(db: Session, *, service_price_minor: int = 250_000):
     )
     db.flush()
     return workspace_id, patient_id, service_id
+
+
+def _seed_branch(db: Session, *, workspace_id):
+    branch = Branch(
+        workspace_id=workspace_id,
+        name="Test branch",
+        code=f"test-{uuid4().hex[:8]}",
+        is_active=True,
+    )
+    db.add(branch)
+    db.flush()
+    return branch.id
 
 
 def _appointment(*, workspace_id, patient_id, service_id):
@@ -266,6 +280,7 @@ def test_partial_collection_refunds_only_collected_cash_after_consumed_value(mon
         workspace_id, patient_id, service_id = _seed_patient_service(
             db, service_price_minor=250_000
         )
+        branch_id = _seed_branch(db, workspace_id=workspace_id)
         package = package_service.create_patient_package(
             db,
             workspace_id=workspace_id,
@@ -276,6 +291,7 @@ def test_partial_collection_refunds_only_collected_cash_after_consumed_value(mon
             sale_price_minor=1_200_000,
             amount_paid_minor=600_000,
             payment_method="cash",
+            branch_id=branch_id,
             created_by_user_id=None,
         )
         consumed = _appointment(
@@ -303,6 +319,7 @@ def test_package_cancellation_collects_missing_consumed_session_value(monkeypatc
         workspace_id, patient_id, service_id = _seed_patient_service(
             db, service_price_minor=250_000
         )
+        branch_id = _seed_branch(db, workspace_id=workspace_id)
         package = package_service.create_patient_package(
             db,
             workspace_id=workspace_id,
@@ -313,6 +330,7 @@ def test_package_cancellation_collects_missing_consumed_session_value(monkeypatc
             sale_price_minor=1_200_000,
             amount_paid_minor=100_000,
             payment_method="cash",
+            branch_id=branch_id,
             created_by_user_id=None,
         )
         consumed = _appointment(
@@ -351,6 +369,7 @@ def test_package_cancellation_accepts_admin_settlement_override(monkeypatch) -> 
         workspace_id, patient_id, service_id = _seed_patient_service(
             db, service_price_minor=250_000
         )
+        branch_id = _seed_branch(db, workspace_id=workspace_id)
         package = package_service.create_patient_package(
             db,
             workspace_id=workspace_id,
@@ -361,6 +380,7 @@ def test_package_cancellation_accepts_admin_settlement_override(monkeypatch) -> 
             sale_price_minor=1_200_000,
             amount_paid_minor=600_000,
             payment_method="cash",
+            branch_id=branch_id,
             created_by_user_id=None,
         )
         consumed = _appointment(

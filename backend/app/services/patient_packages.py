@@ -4,9 +4,10 @@ from datetime import UTC, date, datetime
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 
+from app.database.schema_capabilities import vault_ledger_schema_available
 from app.integrations.clinic.authority import (
     ClinicIntegrationAuthorityError,
     require_tia_workspace_domain_write,
@@ -14,11 +15,13 @@ from app.integrations.clinic.authority import (
 from app.models.activity_event import ActivityEvent
 from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
+from app.models.branch import Branch
 from app.models.clinic_inventory import ServiceDevicePrice
 from app.models.patient import Patient
 from app.models.patient_package import PackageUsage, PatientPackage
-from app.models.payment_transaction import PAYMENT_METHODS, PaymentAllocation, PaymentTransaction
+from app.models.payment_transaction import PAYMENT_METHODS, PaymentTransaction
 from app.models.service import Service
+from app.models.vault import VaultAccount, VaultLedgerEntry, VaultPendingPayment
 from app.schemas.patient_packages import PatientPackageRead
 from app.services.activity import ActivityActorType, record_activity_event
 from app.services.payments import lock_linked_appointment, refresh_appointment_payment_snapshots
@@ -30,6 +33,49 @@ class PackageOperationError(ValueError):
 
 class PackageNotFound(PackageOperationError):
     pass
+
+
+def _active_package_branch(
+    db: Session, *, workspace_id: UUID, branch_id: UUID
+) -> UUID:
+    branch = db.scalar(
+        select(Branch).where(
+            Branch.workspace_id == workspace_id,
+            Branch.id == branch_id,
+            Branch.is_active.is_(True),
+        )
+    )
+    if branch is None:
+        raise PackageOperationError("Selected package branch is unavailable or inactive.")
+    return branch.id
+
+
+def _resolve_package_sale_branch(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    patient_id: UUID,
+    branch_id: UUID | None,
+    origin_appointment_id: UUID | None,
+) -> UUID | None:
+    resolved = branch_id
+    if origin_appointment_id is not None:
+        appointment = db.scalar(
+            select(Appointment).where(
+                Appointment.workspace_id == workspace_id,
+                Appointment.id == origin_appointment_id,
+            )
+        )
+        if appointment is None or appointment.patient_id != patient_id:
+            raise PackageOperationError(
+                "Package origin appointment does not belong to the selected patient."
+            )
+        if resolved is not None and resolved != appointment.branch_id:
+            raise PackageOperationError(
+                "Package sale branch must match its linked appointment branch."
+            )
+        resolved = appointment.branch_id
+    return resolved
 
 
 def _package_purchase_transaction(
@@ -71,6 +117,8 @@ def _assert_same_package_sale_replay(
     external_id: str | None,
     package_offer_id: UUID | None,
     origin_appointment_id: UUID | None,
+    branch_id: UUID | None,
+    payment_branch_id: UUID | None,
     laser_device_key: str | None,
     laser_device_name: str | None,
     opening_sessions_remaining: int | None,
@@ -87,6 +135,7 @@ def _assert_same_package_sale_replay(
         or existing.external_id != external_id
         or existing.package_offer_id != package_offer_id
         or existing.origin_appointment_id != origin_appointment_id
+        or getattr(existing, "branch_id", None) != branch_id
         or existing.laser_device_key != laser_device_key
         or existing.laser_device_name != laser_device_name
         or existing.opening_sessions_remaining != opening_sessions_remaining
@@ -114,6 +163,7 @@ def _assert_same_package_sale_replay(
             purchase_transaction is None
             or purchase_transaction.payment_method != payment_method
             or purchase_transaction.external_reference != external_reference
+            or getattr(purchase_transaction, "branch_id", None) != payment_branch_id
         )
     if mismatch:
         raise PackageOperationError(
@@ -128,6 +178,8 @@ def _assert_same_package_payment_replay(
     amount_minor: int,
     payment_method: str,
     external_reference: str | None,
+    branch_id: UUID | None,
+    source: str,
 ) -> None:
     if (
         existing.transaction_type != "payment"
@@ -135,6 +187,16 @@ def _assert_same_package_payment_replay(
         or int(existing.amount_minor) != amount_minor
         or existing.payment_method != payment_method
         or existing.external_reference != external_reference
+        or getattr(existing, "source", "staff") != source
+        or (
+            payment_method == "cash"
+            and branch_id is not None
+            and getattr(existing, "branch_id", None) != branch_id
+        )
+        or (
+            payment_method != "cash"
+            and getattr(existing, "branch_id", None) is not None
+        )
     ):
         raise PackageOperationError(
             "Idempotency key was already used for a different package payment."
@@ -170,6 +232,7 @@ def _replay_package_cancellation(
     reason: str,
     settlement_target_minor: int | None,
     payment_method: str,
+    branch_id: UUID | None,
     standalone_session_price_minor_at_purchase: int | None,
     require_reversible_unpaid: bool,
     expected_patient_id: UUID | None,
@@ -198,7 +261,16 @@ def _replay_package_cancellation(
             standalone_session_price_minor_at_purchase
         )
     if not mismatch and int(metadata.get("collected_now_minor", 0)) > 0:
-        mismatch = metadata.get("payment_method") != payment_method
+        expected_branch_id = (
+            (branch_id or getattr(package, "branch_id", None))
+            if payment_method == "cash"
+            else None
+        )
+        mismatch = (
+            metadata.get("payment_method") != payment_method
+            or metadata.get("settlement_branch_id")
+            != (str(expected_branch_id) if expected_branch_id is not None else None)
+        )
     if mismatch:
         raise PackageOperationError(
             "Idempotency key was already used for a different package cancellation."
@@ -358,6 +430,13 @@ def package_read(
     amount_paid_minor = 0
     amount_refunded_minor = 0
     balance_due_minor = 0
+    pending_vault_payment_count = 0
+    pending_vault_payment_reasons: list[str] = []
+    latest_payment_transaction_id: UUID | None = None
+    latest_payment_branch_id: UUID | None = None
+    latest_payment_method: str | None = None
+    latest_payment_vault_status: str | None = None
+    latest_payment_vault_pending_reason: str | None = None
     if include_financials:
         payments, refunds = _package_financial_rows(
             db, workspace_id=package.workspace_id, package=package, for_update=False
@@ -369,11 +448,90 @@ def package_read(
             if effective == "active"
             else 0
         )
+        bind = db.get_bind() if hasattr(db, "get_bind") else None
+        if bind is not None and bind.dialect.name == "postgresql":
+            has_alembic_version = bool(
+                db.scalar(text("SELECT to_regclass('public.alembic_version') IS NOT NULL"))
+            )
+            if has_alembic_version:
+                has_vault_schema = vault_ledger_schema_available(db)
+            else:
+                # Lightweight create_all-based test/embedded databases may not
+                # carry Alembic metadata. Use Vault only when its pending table
+                # is actually present; production Alembic databases are checked
+                # against the complete Vault schema marker above.
+                has_vault_schema = bool(
+                    db.scalar(
+                        text("SELECT to_regclass('public.vault_pending_payments') IS NOT NULL")
+                    )
+                )
+
+            if has_vault_schema:
+                pending_rows = db.execute(
+                    select(VaultPendingPayment.id, VaultPendingPayment.reason)
+                    .join(
+                        PaymentTransaction,
+                        PaymentTransaction.id == VaultPendingPayment.payment_transaction_id,
+                    )
+                    .where(
+                        VaultPendingPayment.workspace_id == package.workspace_id,
+                        PaymentTransaction.workspace_id == package.workspace_id,
+                        PaymentTransaction.patient_package_id == package.id,
+                    )
+                ).all()
+                pending_vault_payment_count = len(pending_rows)
+                pending_vault_payment_reasons = sorted(
+                    {str(row.reason) for row in pending_rows}
+                )
+
+            latest_payment = db.scalar(
+                select(PaymentTransaction)
+                .where(
+                    PaymentTransaction.workspace_id == package.workspace_id,
+                    PaymentTransaction.patient_package_id == package.id,
+                    PaymentTransaction.transaction_type == "payment",
+                )
+                .order_by(PaymentTransaction.created_at.desc(), PaymentTransaction.id.desc())
+                .limit(1)
+            )
+            if latest_payment is not None:
+                latest_payment_transaction_id = latest_payment.id
+                latest_payment_branch_id = latest_payment.branch_id
+                latest_payment_method = latest_payment.payment_method
+                if latest_payment.source == "legacy_backfill":
+                    latest_payment_vault_status = "not_applicable"
+                elif has_vault_schema:
+                    latest_ledger = db.scalar(
+                        select(VaultLedgerEntry).where(
+                            VaultLedgerEntry.workspace_id == package.workspace_id,
+                            VaultLedgerEntry.payment_transaction_id == latest_payment.id,
+                        )
+                    )
+                    if latest_ledger is not None:
+                        latest_payment_vault_status = "posted"
+                        if latest_payment_branch_id is None:
+                            latest_payment_branch_id = db.scalar(
+                                select(VaultAccount.branch_id).where(
+                                    VaultAccount.workspace_id == package.workspace_id,
+                                    VaultAccount.id == latest_ledger.account_id,
+                                )
+                            )
+                    else:
+                        latest_payment_vault_pending_reason = db.scalar(
+                            select(VaultPendingPayment.reason).where(
+                                VaultPendingPayment.workspace_id == package.workspace_id,
+                                VaultPendingPayment.payment_transaction_id == latest_payment.id,
+                            )
+                        )
+                        latest_payment_vault_status = (
+                            "pending" if latest_payment_vault_pending_reason else "unresolved"
+                        )
     return PatientPackageRead(
         id=package.id,
         workspace_id=package.workspace_id,
         patient_id=package.patient_id,
         service_id=package.service_id,
+        branch_id=getattr(package, "branch_id", None),
         purchase_transaction_id=package.purchase_transaction_id,
         package_offer_id=package.package_offer_id,
         external_id=package.external_id,
@@ -388,6 +546,13 @@ def package_read(
         amount_paid_minor=amount_paid_minor,
         amount_refunded_minor=amount_refunded_minor,
         balance_due_minor=balance_due_minor,
+        pending_vault_payment_count=pending_vault_payment_count,
+        pending_vault_payment_reasons=pending_vault_payment_reasons,
+        latest_payment_transaction_id=latest_payment_transaction_id,
+        latest_payment_branch_id=latest_payment_branch_id,
+        latest_payment_method=latest_payment_method,
+        latest_payment_vault_status=latest_payment_vault_status,
+        latest_payment_vault_pending_reason=latest_payment_vault_pending_reason,
         cancellation_consumed_sessions=cancellation_consumed,
         cancellation_default_charge_minor=cancellation_default_charge,
         standalone_session_price_minor_at_purchase=(
@@ -457,6 +622,8 @@ def create_patient_package(
     actor_type: ActivityActorType = "staff",
     package_offer_id: UUID | None = None,
     origin_appointment_id: UUID | None = None,
+    branch_id: UUID | None = None,
+    payment_branch_id: UUID | None = None,
     laser_device_key: str | None = None,
     laser_device_name: str | None = None,
     opening_sessions_remaining: int | None = None,
@@ -486,6 +653,18 @@ def create_patient_package(
     if expires_at is not None and expires_at < purchased_at.date():
         raise PackageOperationError("Package expiry cannot be before the purchase date.")
 
+    resolved_branch_id = _resolve_package_sale_branch(
+        db,
+        workspace_id=workspace_id,
+        patient_id=patient_id,
+        branch_id=branch_id,
+        origin_appointment_id=origin_appointment_id,
+    )
+    resolved_payment_branch_id = (
+        (payment_branch_id or resolved_branch_id)
+        if effective_initial_payment > 0 and payment_method == "cash"
+        else None
+    )
     if idempotency_key:
         existing = db.scalar(
             select(PatientPackage).where(
@@ -511,6 +690,8 @@ def create_patient_package(
                 external_id=external_id,
                 package_offer_id=package_offer_id,
                 origin_appointment_id=origin_appointment_id,
+                branch_id=resolved_branch_id,
+                payment_branch_id=resolved_payment_branch_id,
                 laser_device_key=laser_device_key,
                 laser_device_name=laser_device_name,
                 opening_sessions_remaining=opening_sessions_remaining,
@@ -520,6 +701,17 @@ def create_patient_package(
                 ),
             )
             return existing
+
+    if branch_id is not None:
+        _active_package_branch(db, workspace_id=workspace_id, branch_id=branch_id)
+    if effective_initial_payment > 0 and payment_method == "cash":
+        if resolved_payment_branch_id is None:
+            raise PackageOperationError(
+                "Select the branch that receives the initial cash package payment."
+            )
+        resolved_payment_branch_id = _active_package_branch(
+            db, workspace_id=workspace_id, branch_id=resolved_payment_branch_id
+        )
 
     patient = db.scalar(
         select(Patient)
@@ -539,37 +731,12 @@ def create_patient_package(
         if standalone_session_price_minor_at_purchase is not None
         else int(service.price_minor)
     )
-    transaction = None
-    if effective_initial_payment > 0:
-        try:
-            require_tia_workspace_domain_write(db, workspace_id=workspace_id, domain="payments")
-        except ClinicIntegrationAuthorityError as exc:
-            raise PackageOperationError(str(exc)) from exc
-        transaction = PaymentTransaction(
-            workspace_id=workspace_id,
-            appointment_id=None,
-            origin_appointment_id=None,
-            patient_id=patient_id,
-            created_by_user_id=created_by_user_id,
-            reference_transaction_id=None,
-            transaction_type="payment",
-            amount_minor=effective_initial_payment,
-            currency="EGP",
-            payment_method=payment_method,
-            source="staff",
-            external_reference=external_reference,
-            reason="Prepaid package purchase",
-            idempotency_key=(f"package-payment:{idempotency_key}"[:128] if idempotency_key else None),
-            created_at=purchased_at,
-        )
-        db.add(transaction)
-        db.flush()
-
     package = PatientPackage(
         workspace_id=workspace_id,
         patient_id=patient_id,
         service_id=service_id,
-        purchase_transaction_id=transaction.id if transaction else None,
+        branch_id=resolved_branch_id,
+        purchase_transaction_id=None,
         package_offer_id=package_offer_id,
         origin_appointment_id=origin_appointment_id,
         created_by_user_id=created_by_user_id,
@@ -591,8 +758,36 @@ def create_patient_package(
     )
     db.add(package)
     db.flush()
-    if transaction is not None:
-        transaction.patient_package_id = package.id
+
+    transaction = None
+    if effective_initial_payment > 0:
+        try:
+            require_tia_workspace_domain_write(db, workspace_id=workspace_id, domain="payments")
+        except ClinicIntegrationAuthorityError as exc:
+            raise PackageOperationError(str(exc)) from exc
+        transaction = PaymentTransaction(
+            workspace_id=workspace_id,
+            branch_id=resolved_payment_branch_id,
+            appointment_id=None,
+            origin_appointment_id=None,
+            patient_id=patient_id,
+            created_by_user_id=created_by_user_id,
+            reference_transaction_id=None,
+            patient_package_id=package.id,
+            transaction_type="payment",
+            amount_minor=effective_initial_payment,
+            currency="EGP",
+            payment_method=payment_method,
+            source="staff",
+            external_reference=external_reference,
+            reason="Prepaid package purchase",
+            idempotency_key=(f"package-payment:{idempotency_key}"[:128] if idempotency_key else None),
+            created_at=purchased_at,
+        )
+        db.add(transaction)
+        db.flush()
+        package.purchase_transaction_id = transaction.id
+        db.flush()
     record_activity_event(
         db,
         workspace_id=workspace_id,
@@ -613,6 +808,8 @@ def create_patient_package(
         metadata={
             "service_id": service_id,
             "package_offer_id": package_offer_id,
+            "branch_id": resolved_branch_id,
+            "payment_branch_id": resolved_payment_branch_id,
             "laser_device_key": laser_device_key,
             "sessions_purchased": sessions_purchased,
             "sale_price_minor": sale_price_minor,
@@ -678,14 +875,18 @@ def record_package_payment(
     amount_minor: int,
     payment_method: str,
     created_by_user_id: UUID | None,
+    branch_id: UUID | None = None,
     external_reference: str | None = None,
     idempotency_key: str | None = None,
+    source: str = "staff",
     actor_type: ActivityActorType = "staff",
 ) -> PaymentTransaction:
     if amount_minor <= 0:
         raise PackageOperationError("Package payment amount must be positive.")
     if payment_method not in PAYMENT_METHODS or payment_method == "unknown":
         raise PackageOperationError("A package payment requires a supported payment method.")
+    if source not in {"staff", "legacy_backfill"}:
+        raise PackageOperationError("Unsupported package payment source.")
     try:
         require_tia_workspace_domain_write(db, workspace_id=workspace_id, domain="payments")
     except ClinicIntegrationAuthorityError as exc:
@@ -705,17 +906,15 @@ def record_package_payment(
                 amount_minor=amount_minor,
                 payment_method=payment_method,
                 external_reference=external_reference,
+                branch_id=branch_id if payment_method == "cash" else None,
+                source=source,
             )
             return existing
 
-    origin = db.scalar(select(PatientPackage.origin_appointment_id).where(
-        PatientPackage.workspace_id == workspace_id, PatientPackage.id == package_id,
-    ))
-    if origin is not None:
-        lock_linked_appointment(db, workspace_id=workspace_id, appointment_id=origin)
     package = _locked_package(db, workspace_id=workspace_id, package_id=package_id)
     if _effective_status(package) != "active":
         raise PackageOperationError("Payments can only be added to an active package.")
+
     payments, _refunds = _package_financial_rows(
         db, workspace_id=workspace_id, package=package, for_update=True
     )
@@ -725,10 +924,25 @@ def record_package_payment(
         raise PackageOperationError(
             f"Package payment exceeds remaining package balance of {remaining_due} minor units."
         )
+
+    payment_branch_id = (
+        (branch_id or getattr(package, "branch_id", None))
+        if payment_method == "cash" and source != "legacy_backfill"
+        else None
+    )
+    if payment_method == "cash" and source != "legacy_backfill":
+        if payment_branch_id is None:
+            raise PackageOperationError(
+                "Select the branch that physically receives this cash package payment."
+            )
+        payment_branch_id = _active_package_branch(
+            db, workspace_id=workspace_id, branch_id=payment_branch_id
+        )
     transaction = PaymentTransaction(
         workspace_id=workspace_id,
-        appointment_id=package.origin_appointment_id,
-        origin_appointment_id=package.origin_appointment_id,
+        branch_id=payment_branch_id,
+        appointment_id=None,
+        origin_appointment_id=None,
         patient_id=package.patient_id,
         created_by_user_id=created_by_user_id,
         reference_transaction_id=None,
@@ -737,30 +951,14 @@ def record_package_payment(
         amount_minor=amount_minor,
         currency=package.currency,
         payment_method=payment_method,
-        source="staff",
+        source=source,
         external_reference=external_reference,
-        reason="Prepaid package payment",
+        reason="Prepaid package opening balance" if source == "legacy_backfill" else "Prepaid package payment",
         idempotency_key=idempotency_key,
         created_at=datetime.now(UTC),
     )
     db.add(transaction)
     db.flush()
-    if package.origin_appointment_id is not None:
-        db.add(
-            PaymentAllocation(
-                workspace_id=workspace_id,
-                transaction_id=transaction.id,
-                appointment_id=package.origin_appointment_id,
-                amount_minor=amount_minor,
-                created_at=transaction.created_at,
-            )
-        )
-        db.flush()
-        refresh_appointment_payment_snapshots(
-            db,
-            workspace_id=workspace_id,
-            appointment_ids={package.origin_appointment_id},
-        )
     if package.purchase_transaction_id is None:
         package.purchase_transaction_id = transaction.id
     record_activity_event(
@@ -772,7 +970,12 @@ def record_package_payment(
         entity_type="patient_package",
         entity_id=package.id,
         summary="Package payment recorded",
-        metadata={"amount_minor": amount_minor, "payment_method": payment_method},
+        metadata={
+            "amount_minor": amount_minor,
+            "payment_method": payment_method,
+            "branch_id": payment_branch_id,
+            "source": source,
+        },
     )
     return transaction
 
@@ -787,6 +990,7 @@ def cancel_patient_package_with_refund(
     standalone_session_price_minor_at_purchase: int | None = None,
     settlement_target_minor: int | None = None,
     payment_method: str = "cash",
+    branch_id: UUID | None = None,
     idempotency_key: str | None = None,
     actor_type: ActivityActorType = "staff",
     require_reversible_unpaid: bool = False,
@@ -833,6 +1037,7 @@ def cancel_patient_package_with_refund(
                 reason=reason,
                 settlement_target_minor=settlement_target_minor,
                 payment_method=payment_method,
+                branch_id=branch_id,
                 standalone_session_price_minor_at_purchase=(
                     standalone_session_price_minor_at_purchase
                 ),
@@ -934,12 +1139,25 @@ def cancel_patient_package_with_refund(
     )
     net_collected_before = max(collected_minor - previously_refunded_minor, 0)
     collected_now_minor = 0
+    settlement_branch_id = (
+        (branch_id or getattr(package, "branch_id", None))
+        if payment_method == "cash"
+        else None
+    )
     if settlement_target > net_collected_before:
         if payment_method not in PAYMENT_METHODS or payment_method == "unknown":
             raise PackageOperationError(
                 "A supported payment method is required to collect the package settlement."
             )
         collected_now_minor = settlement_target - net_collected_before
+        if settlement_branch_id is not None:
+            settlement_branch_id = _active_package_branch(
+                db, workspace_id=workspace_id, branch_id=settlement_branch_id
+            )
+        if payment_method == "cash" and settlement_branch_id is None:
+            raise PackageOperationError(
+                "Select the branch that physically receives the package cancellation settlement."
+            )
         settlement_key = (
             f"package-settlement:{idempotency_key}"[:128]
             if idempotency_key
@@ -958,6 +1176,7 @@ def cancel_patient_package_with_refund(
                 or settlement_payment.patient_package_id != package.id
                 or int(settlement_payment.amount_minor) != collected_now_minor
                 or settlement_payment.payment_method != payment_method
+                or getattr(settlement_payment, "branch_id", None) != settlement_branch_id
                 or settlement_payment.reason
                 != f"Package cancellation settlement: {reason}"[:500]
             ):
@@ -967,8 +1186,9 @@ def cancel_patient_package_with_refund(
         if settlement_payment is None:
             settlement_payment = PaymentTransaction(
                 workspace_id=workspace_id,
+                branch_id=settlement_branch_id,
                 appointment_id=None,
-                origin_appointment_id=package.origin_appointment_id,
+                origin_appointment_id=None,
                 patient_id=package.patient_id,
                 created_by_user_id=created_by_user_id,
                 reference_transaction_id=None,
@@ -985,17 +1205,6 @@ def cancel_patient_package_with_refund(
             )
             db.add(settlement_payment)
             db.flush()
-            if package.origin_appointment_id is not None:
-                db.add(
-                    PaymentAllocation(
-                        workspace_id=workspace_id,
-                        transaction_id=settlement_payment.id,
-                        appointment_id=package.origin_appointment_id,
-                        amount_minor=collected_now_minor,
-                        created_at=settlement_payment.created_at,
-                    )
-                )
-                db.flush()
         else:
             collected_now_minor = int(settlement_payment.amount_minor)
         collected_minor += collected_now_minor
@@ -1050,6 +1259,7 @@ def cancel_patient_package_with_refund(
                 continue
         refund = PaymentTransaction(
             workspace_id=workspace_id,
+            branch_id=getattr(payment, "branch_id", None),
             appointment_id=None,
             origin_appointment_id=None,
             patient_id=package.patient_id,
@@ -1068,17 +1278,6 @@ def cancel_patient_package_with_refund(
         )
         db.add(refund)
         db.flush()
-        if package.origin_appointment_id is not None:
-            db.add(
-                PaymentAllocation(
-                    workspace_id=workspace_id,
-                    transaction_id=refund.id,
-                    appointment_id=package.origin_appointment_id,
-                    amount_minor=amount,
-                    created_at=refund.created_at,
-                )
-            )
-            db.flush()
         created_refunds.append(refund)
         remaining_to_refund -= amount
 
@@ -1171,6 +1370,9 @@ def cancel_patient_package_with_refund(
                 standalone_session_price_minor_at_purchase
             ),
             "payment_method": payment_method,
+            "settlement_branch_id": (
+                str(settlement_branch_id) if settlement_branch_id is not None else None
+            ),
             "require_reversible_unpaid": require_reversible_unpaid,
             "expected_patient_id": expected_patient_id,
             "collected_minor": collected_minor,

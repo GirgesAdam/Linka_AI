@@ -8,6 +8,12 @@ import { getAppContext } from "@/lib/tia/workspace";
 import { purchasePatientPackage, recordPatientPackagePayment } from "../actions";
 import { PackageCancellationForm } from "./package-cancellation-form";
 
+type BranchOption = {
+  id: string;
+  name: string;
+  is_active: boolean;
+};
+
 type PackageOffer = {
   id: string;
   service_name: string;
@@ -23,6 +29,7 @@ type PatientPackage = {
   package_offer_id: string | null;
   id: string;
   name: string;
+  branch_id: string | null;
   sessions_purchased: number;
   opening_sessions_remaining: number | null;
   sessions_total_known: boolean;
@@ -33,6 +40,13 @@ type PatientPackage = {
   amount_paid_minor: number;
   amount_refunded_minor: number;
   balance_due_minor: number;
+  pending_vault_payment_count: number;
+  pending_vault_payment_reasons: string[];
+  latest_payment_transaction_id: string | null;
+  latest_payment_branch_id: string | null;
+  latest_payment_method: string | null;
+  latest_payment_vault_status: string | null;
+  latest_payment_vault_pending_reason: string | null;
   cancellation_consumed_sessions: number;
   cancellation_default_charge_minor: number | null;
   laser_device_name: string | null;
@@ -58,12 +72,35 @@ function majorAmount(minor: number) {
   return (Math.max(0, minor) / 100).toFixed(2);
 }
 
+function pendingVaultReasonLabel(reason: string) {
+  const labels: Record<string, string> = {
+    awaiting_posting: "لم تكتمل محاولة ترحيل العملية إلى الخزنة",
+    incomplete_payment_allocations: "لم يتم تحديد توزيع مالي مكتمل للدفعة",
+    allocation_patient_mismatch: "الدفعة مرتبطة بعميل مختلف عن الزيارة",
+    ambiguous_branch: "توزيع الدفعة يشمل أكثر من فرع",
+    package_payment_branch_unassigned: "لم يتم تحديد فرع استلام الدفعة النقدية",
+    package_payment_branch_inactive: "فرع استلام الدفعة غير نشط",
+    package_payment_branch_unavailable: "فرع استلام الدفعة غير متاح",
+    package_payment_package_mismatch: "الدفعة غير مرتبطة بالباكيدج الصحيح",
+    reception_not_activated: "خزنة الاستقبال غير مفعلة في الفرع",
+    main_channel_not_activated: "قناة التحصيل الرئيسية غير مفعلة",
+    payment_predates_vault_activation: "تاريخ الدفعة يسبق تفعيل الخزنة",
+    electronic_payment_predates_activation: "تاريخ التحصيل الإلكتروني يسبق تفعيل الخزنة",
+    backdated_receipt_requires_review: "توقيت الدفعة يحتاج مراجعة مالية",
+    unposted_original_payment: "عملية الاسترداد مرتبطة بدفعة أصلية غير مرحلة",
+  };
+  return labels[reason] || "تحتاج الدفعة إلى مراجعة مالية";
+}
+
 export async function PatientPackagePanel({ patientId }: { patientId: string }) {
-  const [ctx, packages, offers] = await Promise.all([
+  const [ctx, packages, offers, branchRows] = await Promise.all([
     getAppContext(),
     tiaRequest<PatientPackage[]>(`/booking/patients/${patientId}/packages`),
     tiaRequest<PackageOffer[]>("/booking/package-offers?active_only=true"),
+    tiaRequest<BranchOption[]>("/clinic/branches").catch(() => [] as BranchOption[]),
   ]);
+  const activeBranches = branchRows.filter((branch) => branch.is_active);
+  const branchNames = new Map(activeBranches.map((branch) => [branch.id, branch.name]));
   const canCancelPackages = ctx.workspace.role === "admin";
 
   return (
@@ -85,11 +122,41 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
                     <div className="mt-1 text-xs text-[var(--muted)]">
                       {item.laser_device_name || "بدون جهاز محدد"}
                     </div>
+                    <div className="mt-1 text-xs text-[var(--muted)]">
+                      فرع البيع: {item.branch_id ? branchNames.get(item.branch_id) || "فرع غير متاح" : "غير محدد"}
+                    </div>
+                    {item.latest_payment_transaction_id && item.latest_payment_vault_status !== "not_applicable" && (
+                      <div className="mt-1 text-xs text-[var(--muted)]">
+                        آخر فرع تحصيل: {item.latest_payment_branch_id ? branchNames.get(item.latest_payment_branch_id) || "فرع غير متاح" : item.latest_payment_method === "visa" || item.latest_payment_method === "instapay" ? "الخزنة الرئيسية" : "غير محدد"}
+                      </div>
+                    )}
                   </div>
                   <Badge tone={statusTone[item.effective_status] || "gray"}>
                     {statusLabels[item.effective_status] || item.effective_status}
                   </Badge>
                 </div>
+
+                {(item.pending_vault_payment_count > 0 || item.latest_payment_vault_status === "pending" || item.latest_payment_vault_status === "unresolved") && (
+                  <div role="alert" className="mt-3 rounded-lg border border-amber-300 p-3 text-xs text-amber-900">
+                    <strong>تنبيه مالي:</strong>{" "}
+                    {item.pending_vault_payment_count > 0
+                      ? `توجد ${item.pending_vault_payment_count} عمليات مالية مسجلة لم تُرحّل إلى الخزنة بعد.`
+                      : "آخر دفعة مسجلة لا يظهر لها قيد في الخزنة أو سبب انتظار محفوظ."}
+                    {item.pending_vault_payment_reasons.length > 0 && (
+                      <ul className="mt-1 list-inside list-disc">
+                        {item.pending_vault_payment_reasons.map((reason) => (
+                          <li key={reason}>{pendingVaultReasonLabel(reason)}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {item.latest_payment_vault_status === "pending" && (
+                      <p className="mt-1 font-semibold">آخر دفعة ما زالت معلقة ولم تُحتسب في رصيد الخزنة.</p>
+                    )}
+                    {item.latest_payment_vault_status === "unresolved" && (
+                      <p className="mt-1 font-semibold">لا تعِد تسجيل الدفعة قبل مراجعة العملية وسجل الخزنة لتجنب التكرار.</p>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                   <div className="rounded-lg bg-[var(--surface-2)] p-2">
@@ -121,25 +188,34 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
                 {item.effective_status === "active" && item.balance_due_minor > 0 && (
                   <details className="mt-3 rounded-lg border border-[var(--border)] p-2">
                     <summary className="flex min-h-10 cursor-pointer items-center text-xs font-bold text-[var(--interactive)]">تسجيل دفعة للباكيدج</summary>
-                    <IdempotentMutationForm action={recordPatientPackagePayment} storageKey={`linka:operation:package-payment:${item.id}`} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                      <input type="hidden" name="patient_id" value={patientId} />
-                      <input type="hidden" name="package_id" value={item.id} />
-                      <Input
-                        name="amount"
-                        type="number"
-                        min="0.01"
-                        max={majorAmount(item.balance_due_minor)}
-                        step="0.01"
-                        defaultValue={majorAmount(item.balance_due_minor)}
-                        required
-                        aria-label="قيمة الدفعة"
-                      />
-                      <select name="payment_method" defaultValue="cash" className="form-control h-10 min-h-10" aria-label="طريقة الدفع">
-                        <option value="cash">Cash</option>
-                        <option value="visa">Visa</option>
-                        <option value="instapay">InstaPay</option>
-                      </select>
-                      <PendingSubmitButton pendingLabel="???? ?????..." type="submit">حفظ الدفعة</PendingSubmitButton>
+                    <IdempotentMutationForm action={recordPatientPackagePayment} storageKey={`linka:operation:package-payment:${item.id}`} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                        <input type="hidden" name="patient_id" value={patientId} />
+                        <input type="hidden" name="package_id" value={item.id} />
+                        <Input
+                          name="amount"
+                          type="number"
+                          min="0.01"
+                          max={majorAmount(item.balance_due_minor)}
+                          step="0.01"
+                          defaultValue={majorAmount(item.balance_due_minor)}
+                          required
+                          aria-label="قيمة الدفعة"
+                        />
+                        <select name="payment_method" defaultValue="cash" className="form-control h-10 min-h-10" aria-label="طريقة الدفع">
+                          <option value="cash">Cash</option>
+                          <option value="visa">Visa</option>
+                          <option value="instapay">InstaPay</option>
+                        </select>
+                        <select name="branch_id" defaultValue={item.branch_id || ""} className="form-control h-10 min-h-10" aria-label="فرع استلام الدفعة النقدية">
+                          <option value="" disabled>فرع استلام الدفعة</option>
+                          {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                        </select>
+                        <p className="text-[11px] text-[var(--muted)] sm:col-span-4">
+                          {activeBranches.length
+                            ? "اختيار الفرع مطلوب للكاش فقط؛ Visa وInstaPay يُسجلان في الخزنة الرئيسية."
+                            : "لا يوجد فرع نشط؛ تحصيل الكاش غير متاح حاليًا، ويمكن استخدام Visa أو InstaPay."}
+                        </p>
+                        <PendingSubmitButton pendingLabel="جارٍ الحفظ..." type="submit">حفظ الدفعة</PendingSubmitButton>
                     </IdempotentMutationForm>
                   </details>
                 )}
@@ -153,6 +229,8 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
                     defaultChargeMinor={item.cancellation_default_charge_minor}
                     amountPaidMinor={item.amount_paid_minor}
                     amountRefundedMinor={item.amount_refunded_minor}
+                    branches={activeBranches}
+                    defaultBranchId={item.branch_id}
                   />
                 )}
                 {canCancelPackages && item.effective_status === "active" && item.cancellation_default_charge_minor == null && (
@@ -171,9 +249,23 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
 
         <details className="rounded-xl border border-[var(--border)] p-3">
           <summary className="flex min-h-10 cursor-pointer items-center text-sm font-bold text-slate-800">بيع باكيدج جديدة</summary>
-          {offers.length ? (
+          {offers.length && activeBranches.length ? (
             <IdempotentMutationForm action={purchasePatientPackage} storageKey={`linka:operation:package-purchase:${patientId}`} className="mt-4 space-y-3">
               <input type="hidden" name="patient_id" value={patientId} />
+              <label className="block text-xs font-bold text-slate-700">
+                فرع البيع
+                <select name="branch_id" required className="form-control mt-1 h-10 min-h-10" defaultValue="">
+                  <option value="" disabled>اختار الفرع</option>
+                  {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                فرع استلام الدفعة النقدية الأولى (لو الدفع كاش)
+                <select name="payment_branch_id" className="form-control mt-1 h-10 min-h-10" defaultValue="">
+                  <option value="">نفس فرع البيع</option>
+                  {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                </select>
+              </label>
               <label className="block text-xs font-bold text-slate-700">
                 العرض
                 <select name="offer_id" required className="form-control mt-1 h-10 min-h-10" defaultValue="">
@@ -189,7 +281,7 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
                 <label className="block text-xs font-bold text-slate-700">
                   دفعة الآن
                   <Input name="initial_payment" type="number" min="0" step="0.01" defaultValue="0" className="mt-1" />
-                  <span className="mt-1 block font-normal leading-5 text-[var(--muted)]">اكتب 0 لو الدفع هيتسجل بعدين.</span>
+                  <span className="mt-1 block font-normal leading-5 text-[var(--muted)]">اكتب 0 لو الدفع هيتسجل بعدين. فرع التحصيل يُستخدم للكاش فقط؛ Visa وInstaPay يذهبان للخزنة الرئيسية.</span>
                 </label>
                 <label className="block text-xs font-bold text-slate-700">
                   طريقة الدفع
@@ -200,11 +292,13 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
                   </select>
                 </label>
               </div>
-              <PendingSubmitButton pendingLabel="???? ???????..." type="submit" className="w-full">تسجيل الباكيدج</PendingSubmitButton>
+              <PendingSubmitButton pendingLabel="جارٍ التسجيل..." type="submit" className="w-full">تسجيل الباكيدج</PendingSubmitButton>
             </IdempotentMutationForm>
           ) : (
             <p className="mt-3 text-xs leading-5 text-[var(--muted)]">
-              مفيش عروض باكيدجات مفعلة. أضف باكيدج بعدد الجلسات والسعر المناسب من صفحة الخدمات أولًا.
+              {activeBranches.length
+                ? "مفيش عروض باكيدجات مفعلة. أضف باكيدج بعدد الجلسات والسعر المناسب من صفحة الخدمات أولًا."
+                : "لا يمكن بيع باكيدج قبل تفعيل فرع نشط وتحديد فرع البيع."}
             </p>
           )}
         </details>

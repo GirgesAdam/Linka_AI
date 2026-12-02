@@ -63,7 +63,9 @@ jobs:
       FINANCE_COMPAT_0099_MIGRATION_DATABASE_URL: postgresql+psycopg://tia_migrator:ci_only_migrator_password@127.0.0.1:55443/vault_0099_financial_test
       VAULT_PG17_BACKEND_DATABASE_URL: postgresql+psycopg://vault_ci_backend:ci_vault_backend_password@127.0.0.1:55443/vault_0099_financial_test
       EXISTING_PACKAGE_TEST_DATABASE_URL: postgresql+psycopg://package_ci_user:ci_package_disposable_password@127.0.0.1:55432/package_service_ci
-      # The application and migration URLs are the same 0099 database with distinct roles.
+      EXISTING_PACKAGE_MIGRATION_TEST_DATABASE_URL: postgresql+psycopg://package_ci_user:ci_package_disposable_password@127.0.0.1:55432/package_migration_ci
+      VAULT_0100_TEST_DATABASE_URL: postgresql+psycopg://package_ci_user:ci_package_disposable_password@127.0.0.1:55432/package_migration_ci
+      # Main Vault runtime/migrator URLs share the 0099 database; package app and migration rehearsal DBs are separate.
       DATABASE_URL: postgresql+psycopg://tia_backend_runtime:ci_only_runtime_password@127.0.0.1:55443/vault_0099_financial_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://tia_migrator:ci_only_migrator_password@127.0.0.1:55443/vault_0099_financial_test
       SUPABASE_URL: https://example.supabase.co
@@ -97,9 +99,13 @@ jobs:
           done
 
           export PGPASSWORD=ci_package_disposable_password
+          createdb -h 127.0.0.1 -p 55432 -U package_ci_user package_migration_ci
+          for database in package_service_ci package_migration_ci; do
+            psql -h 127.0.0.1 -p 55432 -U package_ci_user -d "$database" \
+              -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
+          done
           psql -h 127.0.0.1 -p 55432 -U package_ci_user -d package_service_ci \
             -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE EXTENSION IF NOT EXISTS btree_gist;
           DO $$
           BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'anon') THEN
@@ -127,10 +133,11 @@ jobs:
               ("FINANCE_COMPAT_0098_MIGRATION_DATABASE_URL", "tia_migrator", "vault_finance_0098_test"),
               ("FINANCE_COMPAT_0099_MIGRATION_DATABASE_URL", "tia_migrator", "vault_0099_financial_test"),
               ("EXISTING_PACKAGE_TEST_DATABASE_URL", "package_ci_user", "package_service_ci"),
+              ("EXISTING_PACKAGE_MIGRATION_TEST_DATABASE_URL", "package_ci_user", "package_migration_ci"),
           )
           for key, user, database in cfg:
               url = make_url(os.environ[key])
-              port = 55432 if database == "package_service_ci" else 55443
+              port = 55432 if database in {"package_service_ci", "package_migration_ci"} else 55443
               if (url.host, url.port, url.database, url.username) != ("127.0.0.1", port, database, user):
                   raise SystemExit(f"Unsafe or missing disposable PostgreSQL connection: {key}")
               with create_engine(url, connect_args={"connect_timeout": 5}).connect() as conn:
@@ -143,7 +150,7 @@ jobs:
       - name: Bootstrap actual pre-0098 schema on both Finance databases
         run: |
           set -euo pipefail
-          test "$(python -m alembic heads)" = "0101_vault_manual_funding (head)"
+          test "$(python -m alembic heads)" = "0102_package_branch_vault (head)"
           DATABASE_URL="$FINANCE_COMPAT_0098_DATABASE_URL" \
             MIGRATION_DATABASE_URL="$FINANCE_COMPAT_0098_DATABASE_URL" \
             python -m alembic upgrade 0097_member_page_permissions
@@ -198,6 +205,23 @@ jobs:
             MIGRATION_DATABASE_URL="$FINANCE_COMPAT_0099_MIGRATION_DATABASE_URL" \
             python -m alembic upgrade 0099_reception_main_vault_ledger
 
+      - name: Additive ORM compatibility columns for historical Finance regression tests
+        run: |
+          set -euo pipefail
+          # The current ORM maps nullable package/payment branch attribution from
+          # 0102. Preserve the real 0098/0099 Alembic revisions and Finance
+          # artifacts, while adding only those nullable ORM columns to the two
+          # isolated compatibility databases so historical Finance tests can
+          # instantiate current models without applying package migration 0102.
+          for database in vault_finance_0098_test vault_0099_financial_test; do
+            PGPASSWORD=ci_vault_disposable_password psql \
+              -h 127.0.0.1 -p 55443 -U postgres -d "$database" \
+              -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER TABLE public.payment_transactions ADD COLUMN branch_id uuid;
+          ALTER TABLE public.patient_packages ADD COLUMN branch_id uuid;
+          SQL
+          done
+
       - name: Grant minimal CI Finance privileges to actual tia_backend_runtime
         run: |
           set -euo pipefail
@@ -212,21 +236,48 @@ jobs:
           set -euo pipefail
           python tests/integration/finance_pg17_role_gate.py
 
-      - name: Apply existing package-service migration in its separate disposable database
+      - name: Prepare separate package application and migration rehearsal databases
+        run: |
+          set -euo pipefail
+          for database_url in "$EXISTING_PACKAGE_TEST_DATABASE_URL" "$EXISTING_PACKAGE_MIGRATION_TEST_DATABASE_URL"; do
+            DATABASE_URL="$database_url" MIGRATION_DATABASE_URL="$database_url" \
+              python -m alembic upgrade 0099_reception_main_vault_ledger
+          done
+          # The 0100/0101 rehearsal database needs the new nullable ORM fields
+          # for shared fixtures, but deliberately does not install 0102 triggers.
+          PGPASSWORD=ci_package_disposable_password psql \
+            -h 127.0.0.1 -p 55432 -U package_ci_user -d package_migration_ci \
+            -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER TABLE public.patient_packages ADD COLUMN branch_id uuid;
+          ALTER TABLE public.payment_transactions ADD COLUMN branch_id uuid;
+          SQL
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          for key in ("EXISTING_PACKAGE_TEST_DATABASE_URL", "EXISTING_PACKAGE_MIGRATION_TEST_DATABASE_URL"):
+              engine = create_engine(os.environ[key])
+              with engine.connect() as db:
+                  current = db.scalar(text("SELECT version_num FROM public.alembic_version"))
+                  assert current == "0099_reception_main_vault_ledger", (key, current)
+                  assert db.scalar(text("SELECT to_regclass('public.vault_ledger_entries')")) is not None
+                  print(f"PACKAGE_SERVICE_CI_ALEMBIC_0099_PASS: {key}")
+              engine.dispose()
+          PY
+
+      - name: Apply 0102 package branch attribution to the application test database
         run: |
           set -euo pipefail
           DATABASE_URL="$EXISTING_PACKAGE_TEST_DATABASE_URL" \
             MIGRATION_DATABASE_URL="$EXISTING_PACKAGE_TEST_DATABASE_URL" \
-            python -m alembic upgrade 0099_reception_main_vault_ledger
+            python -m alembic upgrade 0102_package_branch_vault
           python - <<'PY'
           import os
           from sqlalchemy import create_engine, text
           engine = create_engine(os.environ["EXISTING_PACKAGE_TEST_DATABASE_URL"])
           with engine.connect() as db:
               current = db.scalar(text("SELECT version_num FROM public.alembic_version"))
-              assert current == "0099_reception_main_vault_ledger", current
-              assert db.scalar(text("SELECT to_regclass('public.vault_ledger_entries')")) is not None
-              print("PACKAGE_SERVICE_CI_ALEMBIC_HEAD_PASS")
+              assert current == "0102_package_branch_vault", current
+              print("PACKAGE_BRANCH_VAULT_0102_MIGRATION_PASS")
           engine.dispose()
           PY
 
@@ -274,7 +325,7 @@ jobs:
           set -euo pipefail
           python tests/integration/vault_0099_runtime_role.py
 
-      - name: Verify actual Checkout, Refund and Package regression under Migration 0099
+      - name: Verify actual Checkout, Refund and Package regression on additive 0102 schema
         run: |
           set -euo pipefail
           python -m pytest -q \
@@ -312,14 +363,15 @@ jobs:
       - name: Rehearse 0099 to 0100 on actual PostgreSQL 17.6 and verify new vault operations
         run: |
           set -euo pipefail
-          VAULT_0100_TEST_DATABASE_URL="$EXISTING_PACKAGE_TEST_DATABASE_URL" \
-            python -m pytest -q tests/test_vault_0100_pg17.py --junitxml="$RUNNER_TEMP/vault-0100.xml"
+          python -m pytest -q tests/test_vault_0100_pg17.py --junitxml="$RUNNER_TEMP/vault-0100.xml"
           python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/vault-0100.xml" 1
 
       - name: Rehearse 0100 to 0101 and verify automatic funding on actual PostgreSQL 17.6
         run: |
           set -euo pipefail
-          VAULT_0101_REQUIRED=1 python -m pytest -q tests/test_vault_0101_pg17.py --junitxml="$RUNNER_TEMP/vault-0101.xml"
+          VAULT_0101_REQUIRED=1 \
+            VAULT_MIGRATION_TEST_DATABASE_URL="$EXISTING_PACKAGE_MIGRATION_TEST_DATABASE_URL" \
+            python -m pytest -q tests/test_vault_0101_pg17.py --junitxml="$RUNNER_TEMP/vault-0101.xml"
           python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/vault-0101.xml" 1
 
       - uses: actions/setup-node@v4
@@ -332,8 +384,22 @@ jobs:
           VISIT_RUNTIME_PG17_REQUIRED=1 python -m pytest -q tests/test_visit_financial_frontend_pg17.py --junitxml="$RUNNER_TEMP/visit-runtime.xml"
           python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/visit-runtime.xml" 16
 
+      - name: Verify package application database remains on 0102 after migration rehearsals
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          engine = create_engine(os.environ["EXISTING_PACKAGE_TEST_DATABASE_URL"])
+          with engine.connect() as db:
+              current = db.scalar(text("SELECT version_num FROM public.alembic_version"))
+              assert current == "0102_package_branch_vault", current
+              print("PACKAGE_BRANCH_VAULT_0102_MIGRATION_PASS")
+          engine.dispose()
+          PY
+
       - name: Verify Vault Workspace server actions, permissions and ledger on current PostgreSQL 17.6
         run: |
           set -euo pipefail
           VISIT_RUNTIME_PG17_REQUIRED=1 python -m pytest -q tests/test_vault_workspace_frontend_pg17.py --junitxml="$RUNNER_TEMP/vault-workspace.xml"
-          python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/vault-workspace.xml" 4
+          python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/vault-workspace.xml" 10

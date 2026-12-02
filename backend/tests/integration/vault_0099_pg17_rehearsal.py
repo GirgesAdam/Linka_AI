@@ -63,6 +63,17 @@ with engine.connect() as _c:
     _rev = _c.scalar(text("SELECT version_num FROM public.alembic_version"))
     if _version // 10000 != 17 or _rev != "0099_reception_main_vault_ledger":
         raise RuntimeError("Requires local PostgreSQL 17 at exactly Migration 0099.")
+    # The 0099 vault rehearsal intentionally remains on its historical Alembic
+    # revision. The current ORM includes nullable branch attribution columns
+    # introduced by 0102, so add only those compatibility columns to this
+    # disposable CI database without installing 0102 constraints or triggers.
+    _c.execute(text(
+        "ALTER TABLE public.payment_transactions ADD COLUMN IF NOT EXISTS branch_id uuid"
+    ))
+    _c.execute(text(
+        "ALTER TABLE public.patient_packages ADD COLUMN IF NOT EXISTS branch_id uuid"
+    ))
+    _c.commit()
 
 
 def require(condition, message):

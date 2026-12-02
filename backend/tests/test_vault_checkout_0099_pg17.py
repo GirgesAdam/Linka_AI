@@ -2,9 +2,10 @@
 # ruff: noqa: F811, F401
 """Actual FastAPI Checkout + Migration 0099 ledger integration on disposable PG17.
 
-Reuses the repository's existing synthetic Checkout fixture, but runs only
-when its exact localhost-only PostgreSQL test database is supplied. The
-dedicated database MUST be upgraded to 0099 before running these tests.
+Reuses the repository's existing synthetic Checkout fixture. The dedicated
+package database is upgraded through the additive 0102 branch-attribution
+migration; these tests assert that the original 0099 checkout/ledger behavior
+remains unchanged on that schema.
 """
 from __future__ import annotations
 
@@ -28,13 +29,13 @@ from app.models.payment_transaction import PaymentAllocation, PaymentTransaction
 from app.models.vault import VaultAccount, VaultLedgerEntry, VaultPendingPayment
 from app.services.vault import activate_account, transfer_full_balance
 
-# These six cases require a clean, fully migrated 0099 PostgreSQL database.
-# The normal backend job's separate package regression DB uses create_all()
-# and deliberately has no Alembic version; ONLY the mandatory PG17 workflow
-# may run this module. That job asserts 63 executed cases and zero skips.
+# These six cases require the 0099 ledger baseline plus the additive 0102
+# package-branch schema on a clean PostgreSQL 17.6 database. The normal backend
+# job's package regression DB deliberately has no Alembic version; ONLY the
+# mandatory PG17 workflow may run this module. It asserts 63 cases and zero skips.
 pytestmark = pytest.mark.skipif(
     os.environ.get("VAULT_PG17_REQUIRED") != "1",
-    reason="Mandatory Vault PG17 job runs these six cases with migration 0099 active",
+    reason="Mandatory Vault PG17 job runs these six cases on the 0099-compatible 0102 schema",
 )
 
 
@@ -42,7 +43,10 @@ pytestmark = pytest.mark.skipif(
 def require_vault_migration(engine):
     with engine.connect() as conn:
         version = conn.scalar(text("SELECT version_num FROM public.alembic_version"))
-        assert version == "0099_reception_main_vault_ledger", version
+        assert version in {
+            "0099_reception_main_vault_ledger",
+            "0102_package_branch_vault",
+        }, version
         assert conn.scalar(text("SELECT to_regclass('public.vault_ledger_entries')")) is not None
 
 
@@ -51,15 +55,20 @@ def active_vault_visit(visit):
     with visit["sessions"]() as db:
         ws = visit["workspace"].id
         branch = db.get(Appointment, visit["appointment"].id).branch_id
+        # Workspace and branch creation activate the vault accounts by default.
+        # Reuse those zero-opening accounts; do not simulate a second activation.
         for kind, branch_id in (
             ("reception", branch), ("main_cash", None),
             ("main_visa", None), ("main_instapay", None),
         ):
-            activate_account(
-                db, workspace_id=ws, actor_user_id=visit["user"].id,
-                kind=kind, branch_id=branch_id,
-                opening_balance_minor=0, currency="EGP",
-            )
+            account = db.scalar(select(VaultAccount).where(
+                VaultAccount.workspace_id == ws,
+                VaultAccount.kind == kind,
+                VaultAccount.branch_id == branch_id if branch_id is not None
+                else VaultAccount.branch_id.is_(None),
+                VaultAccount.currency == "EGP",
+            ))
+            assert account is not None, f"{kind} vault must be active by default"
         db.commit()
     return visit
 

@@ -279,6 +279,8 @@ def test_opening_package_balance_defaults_to_full_offer_price_and_records_one_pa
         assert len(transactions) == 1
         assert transactions[0].amount_minor == 600_000
         assert transactions[0].payment_method == "cash"
+        assert transactions[0].source == "legacy_backfill"
+        assert transactions[0].branch_id is None
         assert transactions[0].patient_package_id == package.id
         assert financial_read.amount_paid_minor == 600_000
         assert financial_read.balance_due_minor == 0
@@ -365,6 +367,8 @@ def test_registration_records_partial_package_payment_and_multiple_independent_p
         assert len(transactions) == 1
         assert transactions[0].amount_minor == 400_000
         assert transactions[0].payment_method == "visa"
+        assert transactions[0].source == "legacy_backfill"
+        assert transactions[0].branch_id is None
         assert transactions[0].patient_package_id == package.id
 
 

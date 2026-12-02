@@ -37,6 +37,8 @@ def _existing_package_offer_purchase(
     external_reference: str | None,
     idempotency_key: str | None,
     origin_appointment_id: UUID | None,
+    branch_id: UUID | None,
+    payment_branch_id: UUID | None,
 ) -> PatientPackage | None:
     if not idempotency_key:
         return None
@@ -72,7 +74,14 @@ def _existing_package_offer_purchase(
         package.patient_id != patient_id
         or package.package_offer_id != offer_id
         or package.origin_appointment_id != origin_appointment_id
+        or getattr(package, "branch_id", None) != branch_id
         or recorded_initial_payment != amount_paid_minor
+        or (
+            amount_paid_minor > 0
+            and purchase_transaction is not None
+            and getattr(purchase_transaction, "branch_id", None)
+            != ((payment_branch_id or branch_id) if payment_method == "cash" else None)
+        )
     )
     if not mismatch and amount_paid_minor > 0:
         mismatch = (
@@ -272,6 +281,8 @@ def purchase_package_offer(
     idempotency_key: str | None = None,
     actor_type: str = "staff",
     origin_appointment_id: UUID | None = None,
+    branch_id: UUID | None = None,
+    payment_branch_id: UUID | None = None,
 ):
     """Create a patient package from one verified offer snapshot.
 
@@ -288,6 +299,8 @@ def purchase_package_offer(
         external_reference=external_reference,
         idempotency_key=idempotency_key,
         origin_appointment_id=origin_appointment_id,
+        branch_id=branch_id,
+        payment_branch_id=payment_branch_id,
     )
     if existing is not None:
         return existing
@@ -348,6 +361,8 @@ def purchase_package_offer(
         actor_type=actor_type,
         package_offer_id=offer.id,
         origin_appointment_id=origin_appointment_id,
+        branch_id=branch_id,
+        payment_branch_id=payment_branch_id,
         laser_device_key=offer.device_key,
         laser_device_name=offer.device_name,
         standalone_session_price_minor_at_purchase=standalone_price_minor,
@@ -452,5 +467,6 @@ def create_patient_package_opening_balance(
             amount_minor=effective_payment,
             payment_method=payment_method,
             created_by_user_id=created_by_user_id,
+            source="legacy_backfill",
         )
     return package
