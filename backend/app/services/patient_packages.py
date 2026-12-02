@@ -4,9 +4,10 @@ from datetime import UTC, date, datetime
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 
+from app.database.schema_capabilities import vault_ledger_schema_available
 from app.integrations.clinic.authority import (
     ClinicIntegrationAuthorityError,
     require_tia_workspace_domain_write,
@@ -449,22 +450,40 @@ def package_read(
         )
         bind = db.get_bind() if hasattr(db, "get_bind") else None
         if bind is not None and bind.dialect.name == "postgresql":
-            pending_rows = db.execute(
-                select(VaultPendingPayment.id, VaultPendingPayment.reason)
-                .join(
-                    PaymentTransaction,
-                    PaymentTransaction.id == VaultPendingPayment.payment_transaction_id,
-                )
-                .where(
-                    VaultPendingPayment.workspace_id == package.workspace_id,
-                    PaymentTransaction.workspace_id == package.workspace_id,
-                    PaymentTransaction.patient_package_id == package.id,
-                )
-            ).all()
-            pending_vault_payment_count = len(pending_rows)
-            pending_vault_payment_reasons = sorted(
-                {str(row.reason) for row in pending_rows}
+            has_alembic_version = bool(
+                db.scalar(text("SELECT to_regclass('public.alembic_version') IS NOT NULL"))
             )
+            if has_alembic_version:
+                has_vault_schema = vault_ledger_schema_available(db)
+            else:
+                # Lightweight create_all-based test/embedded databases may not
+                # carry Alembic metadata. Use Vault only when its pending table
+                # is actually present; production Alembic databases are checked
+                # against the complete Vault schema marker above.
+                has_vault_schema = bool(
+                    db.scalar(
+                        text("SELECT to_regclass('public.vault_pending_payments') IS NOT NULL")
+                    )
+                )
+
+            if has_vault_schema:
+                pending_rows = db.execute(
+                    select(VaultPendingPayment.id, VaultPendingPayment.reason)
+                    .join(
+                        PaymentTransaction,
+                        PaymentTransaction.id == VaultPendingPayment.payment_transaction_id,
+                    )
+                    .where(
+                        VaultPendingPayment.workspace_id == package.workspace_id,
+                        PaymentTransaction.workspace_id == package.workspace_id,
+                        PaymentTransaction.patient_package_id == package.id,
+                    )
+                ).all()
+                pending_vault_payment_count = len(pending_rows)
+                pending_vault_payment_reasons = sorted(
+                    {str(row.reason) for row in pending_rows}
+                )
+
             latest_payment = db.scalar(
                 select(PaymentTransaction)
                 .where(
@@ -481,7 +500,7 @@ def package_read(
                 latest_payment_method = latest_payment.payment_method
                 if latest_payment.source == "legacy_backfill":
                     latest_payment_vault_status = "not_applicable"
-                else:
+                elif has_vault_schema:
                     latest_ledger = db.scalar(
                         select(VaultLedgerEntry).where(
                             VaultLedgerEntry.workspace_id == package.workspace_id,
