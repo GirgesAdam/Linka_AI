@@ -12,7 +12,7 @@ function vaultFailure(error: unknown, fallback: string): ActionFeedbackState {
   const detail = error instanceof TiaApiError ? error.technicalMessage || error.message : "";
   const ambiguous = /could not confirm|already posted|no longer|already resolved|already reviewed|audited reconciliation outcome|existing review|existing electronic posting/i.test(detail);
   const rejected = error instanceof VaultInputError && !(error instanceof VaultContextError)
-    || (error instanceof TiaApiError && [400, 409, 422].includes(error.status) && !ambiguous);
+    || (error instanceof TiaApiError && [400, 401, 403, 404, 409, 422].includes(error.status) && !ambiguous);
   return rejected ? { ...actionFeedbackFailure(error, fallback), outcome: "rejected" } : { notice: null, error: fallback, outcome: "uncertain" };
 }
 
