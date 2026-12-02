@@ -638,6 +638,7 @@ def validate_after_locked(
         ("payment_allocations", "SELECT"),
         ("vault_accounts", "SELECT"),
         ("vault_accounts", "UPDATE"),
+        ("vault_ledger_entries", "SELECT"),
         ("vault_ledger_entries", "INSERT"),
         ("vault_pending_payments", "SELECT"),
         ("vault_pending_payments", "INSERT"),
