@@ -35,7 +35,7 @@ function compileSource(relative, mocked) {
   return mod.exports;
 }
 
-function actionHarness() {
+function actionHarness({ balance = 1234 } = {}) {
   const requests = [];
   const validations = [];
   const actions = compileSource("src/app/(dashboard)/vault-actions.ts", {
@@ -49,7 +49,8 @@ function actionHarness() {
     "@/lib/format": {formatMoney:(n,c)=>`${n/100} ${c}`},
     "@/lib/tia/api": {
       TiaApiError: class extends Error {},
-      tiaRequest: async (path, opts) => {
+      tiaRequest: async (path, opts = {}) => {
+        if (path === "/vault/reception" && !opts.method) { requests.push({path,method:"GET"}); return [{branch_id:BRANCH,activated:true,balance_minor:balance}]; }
         requests.push({ path, method: opts.method, body: JSON.parse(opts.body) });
         return {};
       },
@@ -151,7 +152,7 @@ test("funding uses explicit account, exact minor units, note and idempotency key
 
 const displayStub = (tag) => function Stub({ children, ...props }) {
   const stripped = Object.fromEntries(
-    Object.entries(props).filter(([k]) => !k.startsWith("on") && !["action", "confirmMessage", "submitLabel", "pendingLabel", "refreshAfterSuccess"].includes(k)),
+    Object.entries(props).filter(([k]) => !k.startsWith("on") && !["action", "confirmMessage", "submitLabel", "pendingLabel", "refreshAfterSuccess", "scope", "context", "effect", "balance", "bankBalance", "currency", "primary"].includes(k)),
   );
   const submit = props.submitLabel
     ? React.createElement("button", { type: "submit" }, props.submitLabel)
@@ -478,4 +479,10 @@ test("stale context and stale full-balance review do not submit a financial writ
   const denied = await h.actions.transferReceptionBalance({}, data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:"wrong"}));
   assert.equal(denied.outcome,"rejected");
   assert.equal(h.requests.length,0);
+  const stale = await h.actions.transferReceptionBalance({},data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:BRANCH+":"+UUID,review_balance_minor:2000}));
+  assert.equal(stale.outcome,"rejected");
+  assert.deepEqual(h.requests,[{path:"/vault/reception",method:"GET"}]);
+  const valid = await h.actions.transferReceptionBalance({},data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:BRANCH+":"+UUID,review_balance_minor:1234}));
+  assert.ok(valid.notice);
+  assert.deepEqual(h.requests.at(-1).body,{idempotency_key:UUID});
 });

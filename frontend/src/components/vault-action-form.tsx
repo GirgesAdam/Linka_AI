@@ -47,7 +47,8 @@ export function VaultActionForm({
   const [state, setState] = useState<ActionFeedbackState>(initialActionFeedbackState);
   const [uncertain, setUncertain] = useState(false);
   const [stale, setStale] = useState(false);
-  const amountMinor = effect === "transfer" ? balance ?? null : parseAmount(amount);
+  const displayedBalance = uncertain ? reviewedBalance.current : balance;
+  const amountMinor = effect === "transfer" ? displayedBalance ?? null : parseAmount(amount);
   const insufficient = amountMinor !== null && balance !== undefined &&
     (effect === "expense" || effect === "deposit") && amountMinor > balance;
   const after = amountMinor === null || balance === undefined ? null :
@@ -134,7 +135,7 @@ export function VaultActionForm({
           <fieldset disabled={pending || uncertain || stale} className="space-y-3">
             {children}
             <p className="text-sm text-[var(--muted-strong)]">{confirmMessage}</p>
-            {balance !== undefined && <dl className="space-y-2 rounded-xl bg-[var(--surface-2)] p-3 text-sm">
+            {!uncertain && balance !== undefined && <dl className="space-y-2 rounded-xl bg-[var(--surface-2)] p-3 text-sm">
               <div className="flex justify-between gap-2"><dt>الرصيد الحالي</dt><dd className="font-bold tabular-nums">{formatMoney(balance, currency)}</dd></div>
               {amountMinor !== null && <div className="flex justify-between gap-2"><dt>المبلغ</dt><dd className="font-bold tabular-nums">{formatMoney(amountMinor, currency)}</dd></div>}
               {after !== null && !insufficient && <div className="flex justify-between gap-2 border-t border-[var(--border)] pt-2"><dt>الرصيد المتوقع بعد النجاح</dt><dd className="font-bold tabular-nums">{formatMoney(after, currency)}</dd></div>}
@@ -145,6 +146,7 @@ export function VaultActionForm({
           </fieldset>
           {state.error && <p role="alert" className="my-2 rounded-lg bg-[var(--status-warning-soft)] p-3 text-sm text-[var(--status-warning)]">{state.error}</p>}
           {uncertain ? <div className="space-y-2">
+            <p className="text-sm font-bold">الطلب الأصلي: {submitLabel}{amountMinor !== null ? " · " + formatMoney(amountMinor, currency) : ""}</p>
             <p className="text-sm">لم تتأكد النتيجة. راجع سجل الحركات مع الإدارة قبل تسجيل حركة أخرى مماثلة. لا توجد واجهة استعادة مؤكدة لهذه الحركة.</p>
             <Button type="button" variant="outline" disabled={pending} onClick={() => router.refresh()}>تحديث الأرصدة والسجل</Button>
             {replayable && <Button type="button" disabled={pending || !intent.current} onClick={() => { if (intent.current) void dispatch(intent.current, true); }}>إعادة نفس الطلب بالمفتاح الأصلي</Button>}

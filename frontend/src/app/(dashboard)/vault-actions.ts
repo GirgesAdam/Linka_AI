@@ -12,7 +12,7 @@ function vaultFailure(error: unknown, fallback: string): ActionFeedbackState {
   const rejected = error instanceof VaultInputError || (error instanceof TiaApiError &&
     [400, 401, 403, 404, 409, 422].includes(error.status) &&
     !/could not confirm/i.test(error.technicalMessage || ""));
-  return { ...actionFeedbackFailure(error, fallback), outcome: rejected ? "rejected" : "uncertain" };
+  return rejected ? { ...actionFeedbackFailure(error, fallback), outcome: "rejected" } : { notice: null, error: fallback, outcome: "uncertain" };
 }
 
 // A stale browser must not send an operation in a newly selected workspace.

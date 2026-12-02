@@ -30,7 +30,7 @@ export function PendingVaultPayments({
   return (
     <details className="rounded-xl border border-amber-200 p-4" aria-label="المدفوعات المعلقة">
       <summary className="cursor-pointer text-sm font-bold text-slate-900">
-        <AlertTriangle size={17} className="inline" /> المراجعات المالية {unavailable ? "— تعذر التحميل" : "· " + payments.filter(eligible).length + " لها إجراء متاح · " + payments.length + " سجل"}
+        <AlertTriangle size={17} className="inline" /> المراجعات المالية {unavailable ? "— تعذر التحميل" : "· " + (isDemo ? 0 : payments.filter(eligible).length) + " لها إجراء متاح · " + payments.length + " سجل"}
       </summary>
       <p className="mt-2 text-xs text-slate-600">
         لا تُضاف الدفعات غير الموثقة لخزنة أي فرع. الحركات التي تحتوي على أدلة متعارضة أو مدفوعات تسبق التفعيل تتطلب مراجعة مستقلة، وليس اختيارًا عشوائيًا للفرع.
@@ -50,9 +50,7 @@ export function PendingVaultPayments({
                     {payment.payment_method.toUpperCase()} · {payment.transaction_type === "refund" ? "استرداد" : payment.transaction_type === "payment" ? "دفعة" : payment.transaction_type} · {payment.source} · {new Date(payment.created_at).toLocaleString("ar-EG")}
                   </p>
                   <p className="mt-1 text-xs font-semibold">{payment.review_outcome ? "تمت المراجعة" : eligible(payment) ? "إجراء متاح" : payment.reason === "reception_not_activated" || payment.reason === "unposted_original_payment" ? "حركة تاريخية غير مؤهلة للترحيل" : "تحتاج أدلة أو تحقيقًا"}</p>
-                  {payment.external_reference && (
-                    <p className="mt-1 break-words text-xs text-slate-500">مرجع خارجي: {payment.external_reference}</p>
-                  )}
+
                 </div>
                 <span className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-900">
                   {reasons[payment.reason] || payment.reason}
@@ -61,6 +59,7 @@ export function PendingVaultPayments({
               <details className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
                 <summary className="cursor-pointer font-bold">دليل إسناد الفرع ومراجع الحركة</summary>
                 <p className="mt-2 break-all">مرجع الدفعة: {payment.transaction_id}</p>
+                {payment.external_reference && <p className="break-words">مرجع خارجي: {payment.external_reference}</p>}
                 {payment.allocations.length === 0 ? (
                   <p className="mt-1">لا توجد تخصيصات موثقة لهذه الدفعة.</p>
                 ) : (

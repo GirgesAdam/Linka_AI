@@ -226,6 +226,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
       {isWorkspaceAdmin && treasury && (
         <MainTreasurySection
+          key={workspace.workspace_id + ":" + me.user.id}
           scope={workspace.workspace_id + ":" + me.user.id}
           treasury={treasury}
           vaults={vaults}
