@@ -97,25 +97,54 @@ def test_transfer_rejects_empty_cash_without_posting(monkeypatch):
     assert db.added == []
 
 
-def test_duplicate_transfer_key_return_original_only_for_matching_branch():
-    workspace_id, branch_id = uuid4(), uuid4()
+def test_duplicate_transfer_key_requires_matching_branch_user_amount_and_ledger(monkeypatch):
+    workspace_id, branch_id, actor_id = uuid4(), uuid4(), uuid4()
+    reception, main_cash = _accounts(branch_id)
     previous = VaultTransfer(
         id=uuid4(), workspace_id=workspace_id, branch_id=branch_id,
         amount_minor=700, currency="EGP", idempotency_key="retry",
+        actor_user_id=actor_id,
     )
+    sides = [
+        SimpleNamespace(
+            account_id=reception.id, kind="transfer_out", amount_minor=-700,
+            actor_user_id=actor_id,
+        ),
+        SimpleNamespace(
+            account_id=main_cash.id, kind="transfer_in", amount_minor=700,
+            actor_user_id=actor_id,
+        ),
+    ]
+    monkeypatch.setattr(
+        vault_service, "_account",
+        lambda _db, _ws, kind, _branch=None: reception if kind == "reception" else main_cash,
+    )
+    monkeypatch.setattr(vault_service, "_lock_accounts", lambda *_args: None)
+
     db = FakeSession([previous])
+    db.scalars = lambda _stmt: iter(sides)
     actual = vault_service.transfer_full_balance(
         db, workspace_id=workspace_id, branch_id=branch_id,
-        actor_user_id=uuid4(), idempotency_key="retry",
+        actor_user_id=actor_id, idempotency_key="retry",
+        expected_balance_minor=700,
     )
     assert actual is previous
     assert db.added == []
-    db2 = FakeSession([previous])
-    with pytest.raises(vault_service.VaultError, match="another branch"):
-        vault_service.transfer_full_balance(
-            db2, workspace_id=workspace_id, branch_id=uuid4(),
-            actor_user_id=uuid4(), idempotency_key="retry",
-        )
+
+    for branch, actor, expected in (
+        (uuid4(), actor_id, 700),
+        (branch_id, uuid4(), 700),
+        (branch_id, actor_id, 701),
+    ):
+        rejected = FakeSession([previous])
+        rejected.scalars = lambda _stmt: iter(sides)
+        with pytest.raises(vault_service.VaultError, match="different transfer details"):
+            vault_service.transfer_full_balance(
+                rejected, workspace_id=workspace_id, branch_id=branch,
+                actor_user_id=actor, idempotency_key="retry",
+                expected_balance_minor=expected,
+            )
+        assert rejected.added == []
 
 
 def test_cash_expense_posts_one_existing_finance_expense_and_one_debit(monkeypatch):
