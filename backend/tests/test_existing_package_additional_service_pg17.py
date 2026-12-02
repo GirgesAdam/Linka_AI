@@ -47,7 +47,7 @@ from app.services import appointment_commerce as commerce
 from app.services.patient_packages import consume_visit_package_usages, package_read
 
 
-@pytest.fixture()
+@pytest.fixture(scope="module")
 def engine():
     migration_raw = os.environ.get("VAULT_MIGRATION_TEST_DATABASE_URL")
     raw = migration_raw or os.environ.get("EXISTING_PACKAGE_TEST_DATABASE_URL")
