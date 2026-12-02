@@ -163,6 +163,8 @@ test("service, pulse, team and finance edits return user-facing confirmations", 
   const teamActions = read("../src/app/(dashboard)/team/actions.ts");
   const financeActions = read("../src/app/(dashboard)/finance/actions.ts");
   const financePage = read("../src/app/(dashboard)/finance/page.tsx");
+  const financeExpensesPage = read("../src/app/(dashboard)/finance/expenses/page.tsx");
+  const financePeriod = read("../src/app/(dashboard)/finance/finance-period.tsx");
 
   assert.match(serviceActions, /تم حفظ بيانات الباقة بنجاح/);
   assert.match(serviceActions, /تم حفظ سعر الـPulse بنجاح/);
@@ -171,8 +173,9 @@ test("service, pulse, team and finance edits return user-facing confirmations", 
   assert.match(pulsePanel, /ActionFeedbackForm/);
   assert.match(teamActions, /تم تحديث صلاحية العضو بنجاح/);
   assert.match(financeActions, /تم تسجيل المصروف بنجاح/);
-  assert.match(financePage, /تم حذف المصروف بنجاح/);
-  assert.match(financePage, /ConfirmActionForm/);
+  assert.match(financePage, /نظرة عامة على المالية/);
+  assert.match(financePeriod, /تم حذف المصروف بنجاح/);
+  assert.match(financeExpensesPage, /ConfirmActionForm/);
 });
 
 test("persisted historical batch summary restores detailed preview after action state is lost", () => {

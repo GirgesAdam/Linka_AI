@@ -67,6 +67,7 @@ export async function createExpense(
       body: JSON.stringify(payload),
     });
     revalidatePath("/finance");
+    revalidatePath("/finance/expenses");
     return { notice: "تم تسجيل المصروف بنجاح.", error: null };
   } catch (error) {
     return actionFeedbackFailure(error, "تعذرت إضافة المصروف. حاول مرة أخرى.");
@@ -86,6 +87,7 @@ export async function updateExpense(
       body: JSON.stringify(payload),
     });
     revalidatePath("/finance");
+    revalidatePath("/finance/expenses");
     return { notice: "تم حفظ تعديل المصروف بنجاح.", error: null };
   } catch (error) {
     return actionFeedbackFailure(error, "تعذر حفظ تعديل المصروف. حاول مرة أخرى.");
@@ -102,15 +104,16 @@ export async function deleteExpense(formData: FormData): Promise<void> {
 
   if (!expenseId) {
     query.set("notice", "delete_failed");
-    redirect("/finance?" + query.toString());
+    redirect("/finance/expenses?" + query.toString());
   }
   try {
     await tiaRequest("/finance/expenses/" + expenseId, { method: "DELETE" });
   } catch {
     query.set("notice", "delete_failed");
-    redirect("/finance?" + query.toString());
+    redirect("/finance/expenses?" + query.toString());
   }
   revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
   query.set("notice", "expense_deleted");
-  redirect("/finance?" + query.toString());
+  redirect("/finance/expenses?" + query.toString());
 }
