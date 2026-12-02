@@ -47,9 +47,10 @@ from app.services import appointment_commerce as commerce
 from app.services.patient_packages import consume_visit_package_usages, package_read
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture()
 def engine():
-    raw = os.environ.get("EXISTING_PACKAGE_TEST_DATABASE_URL")
+    migration_raw = os.environ.get("VAULT_MIGRATION_TEST_DATABASE_URL")
+    raw = migration_raw or os.environ.get("EXISTING_PACKAGE_TEST_DATABASE_URL")
     if not raw:
         if os.environ.get("CI"):
             pytest.fail("CI must provision a disposable PG17 package-service database; skipping is forbidden")
@@ -57,7 +58,8 @@ def engine():
     url = make_url(raw)
     assert url.host in {"127.0.0.1", "localhost"}
     assert url.port == 55432
-    assert url.database == "package_service_ci"
+    expected_database = "package_migration_ci" if migration_raw else "package_service_ci"
+    assert url.database == expected_database
     assert url.username == "package_ci_user"
     db_engine = create_engine(raw, pool_pre_ping=True)
     tables = {

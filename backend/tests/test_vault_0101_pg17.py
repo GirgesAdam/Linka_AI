@@ -52,10 +52,10 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_0101_upgrade_and_manual_funding_actual_api(visit):
-    raw = os.environ["EXISTING_PACKAGE_TEST_DATABASE_URL"]
+    raw = os.environ["VAULT_MIGRATION_TEST_DATABASE_URL"]
     url = make_url(raw)
     assert (url.host, url.port, url.database, url.username) == (
-        "127.0.0.1", 55432, "package_service_ci", "package_ci_user",
+        "127.0.0.1", 55432, "package_migration_ci", "package_ci_user",
     )
     sessions = visit["sessions"]
     workspace, admin = visit["workspace"], visit["user"]

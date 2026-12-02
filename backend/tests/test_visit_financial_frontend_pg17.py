@@ -1,5 +1,5 @@
 # ruff: noqa: F401, F811
-"""Actual frontend server actions through FastAPI on the existing 0101 PG17 CI DB."""
+"""Actual frontend server actions through FastAPI on the additive 0102 PG17 CI DB."""
 from __future__ import annotations
 
 import json
@@ -48,7 +48,7 @@ from app.models.vault import VaultAccount, VaultLedgerEntry
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("VISIT_RUNTIME_PG17_REQUIRED") != "1",
-    reason="Dedicated 0101 vault workflow runs this against its disposable migrated database.",
+    reason="Dedicated 0102 vault workflow runs this against its disposable migrated database.",
 )
 
 
@@ -72,7 +72,7 @@ def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
     # The imported fixture verifies the exact disposable localhost DSN.
     with visit["sessions"]() as db:
         assert db.scalar(text("SELECT current_setting('server_version_num')")) == "170006"
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0101_vault_manual_funding"
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0102_package_branch_vault"
     if scenario != "package":
         make_standard(visit)
     extras = {}

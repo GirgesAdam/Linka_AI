@@ -39,6 +39,8 @@ class ServicePackageOfferRead(BaseModel):
 class PatientPackageOfferPurchase(BaseModel):
     patient_id: UUID
     offer_id: UUID
+    branch_id: UUID
+    payment_branch_id: UUID | None = None
     amount_paid_minor: int = Field(default=0, ge=0)
     payment_method: str = "unknown"
     external_reference: str | None = Field(default=None, max_length=128)

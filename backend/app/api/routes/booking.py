@@ -1074,11 +1074,15 @@ def create_package_sale(
     ] = None,
 ) -> PatientPackageRead:
     try:
+        if payload.branch_id is None:
+            raise PackageOperationError("Select the branch where this package is being sold.")
         package = create_patient_package(
             db,
             workspace_id=access.workspace.id,
             patient_id=payload.patient_id,
             service_id=payload.service_id,
+            branch_id=payload.branch_id,
+            payment_branch_id=payload.payment_branch_id,
             name=payload.name,
             sessions_purchased=payload.sessions_purchased,
             sale_price_minor=payload.sale_price_minor,
@@ -1120,6 +1124,7 @@ def create_package_payment(
             package_id=package_id,
             amount_minor=payload.amount_minor,
             payment_method=payload.payment_method,
+            branch_id=payload.branch_id,
             external_reference=payload.external_reference,
             created_by_user_id=access.user.id,
             idempotency_key=idempotency_key,
@@ -1171,6 +1176,7 @@ def cancel_package_and_refund(
             ),
             settlement_target_minor=payload.settlement_target_minor,
             payment_method=payload.payment_method,
+            branch_id=payload.branch_id,
             idempotency_key=idempotency_key,
         )
         db.commit()

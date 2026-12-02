@@ -1,5 +1,6 @@
 # ruff: noqa: F401, F811
-"""Exercise actual Vault Server Actions on the isolated 0101 CI database."""
+"""Exercise actual Vault Server Actions and package receipt posting on isolated 0102 PostgreSQL."""
+
 from __future__ import annotations
 
 import os
@@ -14,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
 from test_appointment_checkout_completion_pg17 import checkout_tables, visit
 from test_existing_package_additional_service_pg17 import ctx, engine
 
@@ -21,7 +23,10 @@ from app.api.routes import vault
 from app.models import Branch, PaymentAllocation, PaymentTransaction
 from app.models.activity_event import ActivityEvent
 from app.models.expense import Expense
+from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.vault import VaultAccount, VaultLedgerEntry, VaultPendingPayment, VaultTransfer
+from app.services import patient_packages as package_service
+from app.services.patient_packages import PackageOperationError
 from app.services.vault import (
     VaultError,
     record_bank_deposit,
@@ -31,7 +36,7 @@ from app.services.vault import (
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("VISIT_RUNTIME_PG17_REQUIRED") != "1",
-    reason="Dedicated disposable 0101 PostgreSQL workflow only.",
+    reason="Dedicated disposable 0102 PostgreSQL workflow only.",
 )
 
 
@@ -42,7 +47,7 @@ def test_vault_workspace_server_actions(visit, role):
     branch = appointment.branch_id
     with visit["sessions"].begin() as db:
         assert db.scalar(text("SELECT current_setting('server_version_num')")) == "170006"
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0101_vault_manual_funding"
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0102_package_branch_vault"
         if role == "admin":
             # Reproduce historical/incomplete-posting fixtures on the disposable DB.
             # Turn off only the auto-posting triggers during fixture insertion;
@@ -360,3 +365,608 @@ def test_vault_transfer_serializes_with_real_cash_collection_trigger(visit):
         )))
         assert len(transfer_entries) == (2 if transfers else 0)
         assert sum(row.amount_minor for row in transfer_entries) == 0
+
+
+def test_package_cash_payments_post_to_the_actual_receiving_branch_and_preserve_balance(
+    visit, monkeypatch
+):
+    monkeypatch.setattr(package_service, "require_tia_workspace_domain_write", lambda *a, **k: None)
+    monkeypatch.setattr(package_service, "record_activity_event", lambda *a, **k: None)
+    wid, uid = visit["workspace"].id, visit["user"].id
+    appointment = visit["appointment"]
+    sale_branch_id = appointment.branch_id
+    sessions = visit["sessions"]
+
+    with sessions.begin() as db:
+        other_branch = Branch(
+            workspace_id=wid,
+            name="Package collection branch",
+            code="pkg-" + uuid4().hex[:8],
+            is_active=True,
+        )
+        db.add(other_branch)
+        db.flush()
+        collection_branch_id = other_branch.id
+        collection_account = db.scalar(
+            select(VaultAccount).where(
+                VaultAccount.workspace_id == wid,
+                VaultAccount.kind == "reception",
+                VaultAccount.branch_id == collection_branch_id,
+                VaultAccount.currency == "EGP",
+            )
+        )
+        assert collection_account is not None, "new active branch must activate its reception vault"
+
+        package = package_service.create_patient_package(
+            db,
+            workspace_id=wid,
+            patient_id=appointment.patient_id,
+            service_id=appointment.service_id,
+            branch_id=sale_branch_id,
+            payment_branch_id=collection_branch_id,
+            name="Vault branch attribution · 3 sessions",
+            sessions_purchased=3,
+            sale_price_minor=400_000,
+            amount_paid_minor=100_000,
+            payment_method="cash",
+            created_by_user_id=uid,
+            idempotency_key="pkg-vault-sale-" + uuid4().hex,
+        )
+        package_id = package.id
+        initial_payment_id = package.purchase_transaction_id
+
+        payment = package_service.record_package_payment(
+            db,
+            workspace_id=wid,
+            package_id=package_id,
+            amount_minor=100_000,
+            payment_method="cash",
+            branch_id=sale_branch_id,
+            created_by_user_id=uid,
+            idempotency_key="pkg-vault-partial-" + uuid4().hex,
+        )
+        payment_id = payment.id
+        replay = package_service.record_package_payment(
+            db,
+            workspace_id=wid,
+            package_id=package_id,
+            amount_minor=100_000,
+            payment_method="cash",
+            branch_id=sale_branch_id,
+            created_by_user_id=uid,
+            idempotency_key=payment.idempotency_key,
+        )
+        assert replay.id == payment_id
+        with pytest.raises(PackageOperationError, match="different package payment"):
+            package_service.record_package_payment(
+                db,
+                workspace_id=wid,
+                package_id=package_id,
+                amount_minor=100_000,
+                payment_method="cash",
+                branch_id=collection_branch_id,
+                created_by_user_id=uid,
+                idempotency_key=payment.idempotency_key,
+            )
+
+    with sessions() as db:
+        package = db.get(PatientPackage, package_id)
+        assert package is not None and package.branch_id == sale_branch_id
+        transactions = list(
+            db.scalars(
+                select(PaymentTransaction).where(
+                    PaymentTransaction.workspace_id == wid,
+                    PaymentTransaction.patient_package_id == package_id,
+                    PaymentTransaction.transaction_type == "payment",
+                )
+            )
+        )
+        by_id = {row.id: row for row in transactions}
+        assert set(by_id) == {initial_payment_id, payment_id}
+        assert by_id[initial_payment_id].branch_id == collection_branch_id
+        assert by_id[payment_id].branch_id == sale_branch_id
+        assert by_id[initial_payment_id].appointment_id is None
+        assert by_id[payment_id].appointment_id is None
+        assert db.scalar(
+            select(func.count()).select_from(PaymentAllocation).where(
+                PaymentAllocation.workspace_id == wid,
+                PaymentAllocation.transaction_id.in_([initial_payment_id, payment_id]),
+            )
+        ) == 0
+
+        entries = list(
+            db.scalars(
+                select(VaultLedgerEntry).where(
+                    VaultLedgerEntry.workspace_id == wid,
+                    VaultLedgerEntry.payment_transaction_id.in_([initial_payment_id, payment_id]),
+                )
+            )
+        )
+        assert len(entries) == 2
+        account_by_id = {
+            account.id: account
+            for account in db.scalars(
+                select(VaultAccount).where(VaultAccount.workspace_id == wid)
+            )
+        }
+        entry_by_payment = {entry.payment_transaction_id: entry for entry in entries}
+        assert account_by_id[entry_by_payment[initial_payment_id].account_id].branch_id == collection_branch_id
+        assert account_by_id[entry_by_payment[payment_id].account_id].branch_id == sale_branch_id
+        assert all(entry.kind == "payment" and entry.amount_minor == 100_000 for entry in entries)
+        assert db.scalar(
+            select(func.count()).select_from(VaultPendingPayment).where(
+                VaultPendingPayment.workspace_id == wid,
+                VaultPendingPayment.payment_transaction_id.in_([initial_payment_id, payment_id]),
+            )
+        ) == 0
+
+        package_read = package_service.package_read(db, package, include_financials=True)
+        assert package_read.amount_paid_minor == 200_000
+        assert package_read.balance_due_minor == 200_000
+        assert package_read.pending_vault_payment_count == 0
+        assert package_read.latest_payment_vault_status == "posted"
+        assert package_read.latest_payment_branch_id == sale_branch_id
+
+    with pytest.raises(DBAPIError, match="PATIENT_PACKAGE_SALE_BRANCH_IMMUTABLE"):
+        with sessions.begin() as db:
+            package = db.get(PatientPackage, package_id)
+            assert package is not None
+            package.branch_id = collection_branch_id
+            db.flush()
+
+    with pytest.raises(DBAPIError, match="PAYMENT_TRANSACTION_BRANCH_IMMUTABLE"):
+        with sessions.begin() as db:
+            payment = db.get(PaymentTransaction, payment_id)
+            assert payment is not None
+            payment.branch_id = collection_branch_id
+            db.flush()
+
+
+def test_package_cash_payment_without_receiving_branch_fails_closed(visit, monkeypatch):
+    monkeypatch.setattr(package_service, "require_tia_workspace_domain_write", lambda *a, **k: None)
+    monkeypatch.setattr(package_service, "record_activity_event", lambda *a, **k: None)
+    wid, uid = visit["workspace"].id, visit["user"].id
+    appointment = visit["appointment"]
+    sessions = visit["sessions"]
+
+    with sessions.begin() as db:
+        package = package_service.create_patient_package(
+            db,
+            workspace_id=wid,
+            patient_id=appointment.patient_id,
+            service_id=appointment.service_id,
+            name="Unassigned branch package",
+            sessions_purchased=2,
+            sale_price_minor=200_000,
+            amount_paid_minor=0,
+            payment_method="unknown",
+            created_by_user_id=uid,
+        )
+        package_id = package.id
+        with pytest.raises(PackageOperationError, match="physically receives"):
+            package_service.record_package_payment(
+                db,
+                workspace_id=wid,
+                package_id=package_id,
+                amount_minor=25_000,
+                payment_method="cash",
+                created_by_user_id=uid,
+            )
+
+        # Exercise the database trigger's fail-closed path as a defence-in-depth
+        # check against a writer that bypasses the package service validation.
+        transaction = PaymentTransaction(
+            workspace_id=wid,
+            patient_id=appointment.patient_id,
+            patient_package_id=package_id,
+            transaction_type="payment",
+            amount_minor=25_000,
+            currency="EGP",
+            payment_method="cash",
+            source="staff",
+            created_by_user_id=uid,
+            idempotency_key="pkg-no-branch-" + uuid4().hex,
+            created_at=datetime.now(UTC),
+        )
+        db.add(transaction)
+        db.flush()
+        transaction_id = transaction.id
+
+    with sessions() as db:
+        pending = db.scalar(
+            select(VaultPendingPayment).where(
+                VaultPendingPayment.workspace_id == wid,
+                VaultPendingPayment.payment_transaction_id == transaction_id,
+            )
+        )
+        assert pending is not None
+        assert pending.reason == "package_payment_branch_unassigned"
+        assert db.scalar(
+            select(func.count()).select_from(VaultLedgerEntry).where(
+                VaultLedgerEntry.workspace_id == wid,
+                VaultLedgerEntry.payment_transaction_id == transaction_id,
+            )
+        ) == 0
+        package = db.get(PatientPackage, package_id)
+        assert package is not None
+        package_read = package_service.package_read(db, package, include_financials=True)
+        assert package_read.pending_vault_payment_count == 1
+        assert package_read.latest_payment_vault_status == "pending"
+        assert package_read.latest_payment_vault_pending_reason == "package_payment_branch_unassigned"
+
+
+@pytest.mark.parametrize(
+    ("payment_method", "expected_account_kind"),
+    [("visa", "main_visa"), ("instapay", "main_instapay")],
+)
+def test_package_electronic_payments_use_main_treasury_accounts(
+    visit, monkeypatch, payment_method, expected_account_kind
+):
+    monkeypatch.setattr(package_service, "require_tia_workspace_domain_write", lambda *a, **k: None)
+    monkeypatch.setattr(package_service, "record_activity_event", lambda *a, **k: None)
+    wid, uid = visit["workspace"].id, visit["user"].id
+    appointment = visit["appointment"]
+    branch_id = appointment.branch_id
+    sessions = visit["sessions"]
+
+    with sessions.begin() as db:
+        package = package_service.create_patient_package(
+            db,
+            workspace_id=wid,
+            patient_id=appointment.patient_id,
+            service_id=appointment.service_id,
+            branch_id=branch_id,
+            name=f"Electronic package · {payment_method}",
+            sessions_purchased=2,
+            sale_price_minor=200_000,
+            amount_paid_minor=0,
+            payment_method="unknown",
+            created_by_user_id=uid,
+        )
+        payment_key = "pkg-electronic-" + uuid4().hex
+        payment = package_service.record_package_payment(
+            db,
+            workspace_id=wid,
+            package_id=package.id,
+            amount_minor=50_000,
+            payment_method=payment_method,
+            branch_id=branch_id,
+            created_by_user_id=uid,
+            idempotency_key=payment_key,
+        )
+        payment_id = payment.id
+        package_id = package.id
+        assert payment.branch_id is None
+        replay = package_service.record_package_payment(
+            db,
+            workspace_id=wid,
+            package_id=package.id,
+            amount_minor=50_000,
+            payment_method=payment_method,
+            branch_id=branch_id,
+            created_by_user_id=uid,
+            idempotency_key=payment_key,
+        )
+        assert replay.id == payment_id
+        cancellation_key = "pkg-electronic-cancel-" + uuid4().hex
+        (
+            _cancelled_package,
+            _collected_minor,
+            _consumed_value_minor,
+            _settlement_target_minor,
+            _previously_refunded_minor,
+            collected_now_minor,
+            refundable_minor,
+            created_refunds,
+        ) = package_service.cancel_patient_package_with_refund(
+            db,
+            workspace_id=wid,
+            package_id=package.id,
+            reason="Electronic package refund test",
+            created_by_user_id=uid,
+            settlement_target_minor=0,
+            payment_method=payment_method,
+            branch_id=branch_id,
+            idempotency_key=cancellation_key,
+        )
+        assert collected_now_minor == 0
+        assert refundable_minor == 50_000
+        assert len(created_refunds) == 1
+        refund_payment_id = created_refunds[0].id
+
+    with sessions() as db:
+        entry = db.scalar(
+            select(VaultLedgerEntry).where(
+                VaultLedgerEntry.workspace_id == wid,
+                VaultLedgerEntry.payment_transaction_id == payment_id,
+            )
+        )
+        assert entry is not None and entry.amount_minor == 50_000
+        account = db.get(VaultAccount, entry.account_id)
+        assert account is not None and account.kind == expected_account_kind
+        assert db.scalar(
+            select(func.count()).select_from(VaultPendingPayment).where(
+                VaultPendingPayment.workspace_id == wid,
+                VaultPendingPayment.payment_transaction_id == payment_id,
+            )
+        ) == 0
+        package = db.get(PatientPackage, package_id)
+        assert package is not None
+        package_read = package_service.package_read(db, package, include_financials=True)
+        assert package_read.latest_payment_vault_status == "posted"
+        assert package_read.latest_payment_method == payment_method
+        assert package_read.latest_payment_branch_id is None
+        assert package_read.pending_vault_payment_count == 0
+
+        refund_entry = db.scalar(
+            select(VaultLedgerEntry).where(
+                VaultLedgerEntry.workspace_id == wid,
+                VaultLedgerEntry.payment_transaction_id == refund_payment_id,
+            )
+        )
+        refund_transaction = db.get(PaymentTransaction, refund_payment_id)
+        assert refund_transaction is not None and refund_transaction.branch_id is None
+        assert refund_entry is not None and refund_entry.kind == "refund"
+        assert refund_entry.amount_minor == -50_000
+        assert refund_entry.account_id == entry.account_id
+
+
+def test_package_cancellation_cash_settlement_posts_to_selected_reception_branch(
+    visit, monkeypatch
+):
+    monkeypatch.setattr(package_service, "require_tia_workspace_domain_write", lambda *a, **k: None)
+    monkeypatch.setattr(package_service, "record_activity_event", lambda *a, **k: None)
+    wid, uid = visit["workspace"].id, visit["user"].id
+    appointment = visit["appointment"]
+    sale_branch_id = appointment.branch_id
+    sessions = visit["sessions"]
+
+    with sessions.begin() as db:
+        package = package_service.create_patient_package(
+            db,
+            workspace_id=wid,
+            patient_id=appointment.patient_id,
+            service_id=appointment.service_id,
+            branch_id=sale_branch_id,
+            name="Cancellation settlement branch test",
+            sessions_purchased=3,
+            sale_price_minor=400_000,
+            amount_paid_minor=100_000,
+            payment_method="cash",
+            standalone_session_price_minor_at_purchase=250_000,
+            created_by_user_id=uid,
+            idempotency_key="pkg-cancel-sale-" + uuid4().hex,
+        )
+        package_id = package.id
+        initial_payment_id = package.purchase_transaction_id
+
+        collection_branch = Branch(
+            workspace_id=wid,
+            name="Cancellation collection branch",
+            code="cancel-" + uuid4().hex[:8],
+            is_active=True,
+        )
+        db.add(collection_branch)
+        db.flush()
+        collection_branch_id = collection_branch.id
+        assert db.scalar(
+            select(VaultAccount.id).where(
+                VaultAccount.workspace_id == wid,
+                VaultAccount.kind == "reception",
+                VaultAccount.branch_id == collection_branch_id,
+                VaultAccount.currency == "EGP",
+            )
+        ) is not None
+
+        appointment_row = db.get(type(appointment), appointment.id)
+        assert appointment_row is not None
+        appointment_row.patient_package_id = package_id
+        appointment_row.billing_context = "package_prepaid"
+        appointment_row.status = "completed"
+        db.add(
+            PackageUsage(
+                workspace_id=wid,
+                patient_package_id=package_id,
+                appointment_id=appointment.id,
+                sessions_used=1,
+                status="consumed",
+                used_at=datetime.now(UTC),
+            )
+        )
+        db.flush()
+
+        settlement_key = "pkg-cancel-settlement-" + uuid4().hex
+        settlement_payment_key = f"package-settlement:{settlement_key}"[:128]
+        (
+            _cancelled_package,
+            _collected_minor,
+            _consumed_value_minor,
+            _settlement_target_minor,
+            _previously_refunded_minor,
+            collected_now_minor,
+            _refundable_minor,
+            _created_refunds,
+        ) = package_service.cancel_patient_package_with_refund(
+            db,
+            workspace_id=wid,
+            package_id=package_id,
+            reason="PostgreSQL package cash settlement test",
+            created_by_user_id=uid,
+            settlement_target_minor=250_000,
+            payment_method="cash",
+            branch_id=collection_branch_id,
+            idempotency_key=settlement_key,
+        )
+        assert collected_now_minor == 150_000
+        settlement_payment = db.scalar(
+            select(PaymentTransaction).where(
+                PaymentTransaction.workspace_id == wid,
+                PaymentTransaction.idempotency_key == settlement_payment_key,
+            )
+        )
+        assert settlement_payment is not None
+        settlement_payment_id = settlement_payment.id
+
+    with sessions() as db:
+        entries = list(
+            db.scalars(
+                select(VaultLedgerEntry).where(
+                    VaultLedgerEntry.workspace_id == wid,
+                    VaultLedgerEntry.payment_transaction_id.in_(
+                        [initial_payment_id, settlement_payment_id]
+                    ),
+                )
+            )
+        )
+        assert len(entries) == 2
+        accounts = {
+            account.id: account
+            for account in db.scalars(
+                select(VaultAccount).where(VaultAccount.workspace_id == wid)
+            )
+        }
+        by_payment = {entry.payment_transaction_id: entry for entry in entries}
+        assert accounts[by_payment[initial_payment_id].account_id].branch_id == sale_branch_id
+        assert accounts[by_payment[settlement_payment_id].account_id].branch_id == collection_branch_id
+        assert by_payment[initial_payment_id].amount_minor == 100_000
+        assert by_payment[settlement_payment_id].amount_minor == 150_000
+        assert db.scalar(
+            select(func.count()).select_from(PaymentAllocation).where(
+                PaymentAllocation.workspace_id == wid,
+                PaymentAllocation.transaction_id.in_(
+                    [initial_payment_id, settlement_payment_id]
+                ),
+            )
+        ) == 0
+        assert db.scalar(
+            select(func.count()).select_from(VaultPendingPayment).where(
+                VaultPendingPayment.workspace_id == wid,
+                VaultPendingPayment.payment_transaction_id.in_(
+                    [initial_payment_id, settlement_payment_id]
+                ),
+            )
+        ) == 0
+        package = db.get(PatientPackage, package_id)
+        assert package is not None
+        package_read = package_service.package_read(db, package, include_financials=True)
+        assert package_read.pending_vault_payment_count == 0
+        assert package_read.latest_payment_vault_status == "posted"
+        assert package_read.latest_payment_branch_id == collection_branch_id
+
+
+def test_package_cash_refund_returns_to_the_original_receiving_vault_without_appointment_allocation(
+    visit, monkeypatch
+):
+    monkeypatch.setattr(package_service, "require_tia_workspace_domain_write", lambda *a, **k: None)
+    monkeypatch.setattr(package_service, "record_activity_event", lambda *a, **k: None)
+    wid, uid = visit["workspace"].id, visit["user"].id
+    appointment = visit["appointment"]
+    sale_branch_id = appointment.branch_id
+    sessions = visit["sessions"]
+
+    with sessions.begin() as db:
+        collection_branch = Branch(
+            workspace_id=wid,
+            name="Package refund receiving branch",
+            code="refund-" + uuid4().hex[:8],
+            is_active=True,
+        )
+        db.add(collection_branch)
+        db.flush()
+        payment_branch_id = collection_branch.id
+
+        package = package_service.create_patient_package(
+            db,
+            workspace_id=wid,
+            patient_id=appointment.patient_id,
+            service_id=appointment.service_id,
+            branch_id=sale_branch_id,
+            payment_branch_id=payment_branch_id,
+            name="Package cash refund branch test",
+            sessions_purchased=3,
+            sale_price_minor=400_000,
+            amount_paid_minor=300_000,
+            payment_method="cash",
+            standalone_session_price_minor_at_purchase=250_000,
+            created_by_user_id=uid,
+            idempotency_key="pkg-refund-sale-" + uuid4().hex,
+        )
+        package_id = package.id
+        initial_payment_id = package.purchase_transaction_id
+
+        appointment_row = db.get(type(appointment), appointment.id)
+        assert appointment_row is not None
+        appointment_row.patient_package_id = package_id
+        appointment_row.billing_context = "package_prepaid"
+        appointment_row.status = "completed"
+        db.add(
+            PackageUsage(
+                workspace_id=wid,
+                patient_package_id=package_id,
+                appointment_id=appointment.id,
+                sessions_used=1,
+                status="consumed",
+                used_at=datetime.now(UTC),
+            )
+        )
+        db.flush()
+
+        cancellation_key = "pkg-refund-cancel-" + uuid4().hex
+        (
+            _cancelled_package,
+            _collected_minor,
+            _consumed_value_minor,
+            _settlement_target_minor,
+            _previously_refunded_minor,
+            collected_now_minor,
+            refundable_minor,
+            created_refunds,
+        ) = package_service.cancel_patient_package_with_refund(
+            db,
+            workspace_id=wid,
+            package_id=package_id,
+            reason="PostgreSQL package cash refund test",
+            created_by_user_id=uid,
+            settlement_target_minor=250_000,
+            payment_method="cash",
+            idempotency_key=cancellation_key,
+        )
+        assert collected_now_minor == 0
+        assert refundable_minor == 50_000
+        assert len(created_refunds) == 1
+        refund_payment_id = created_refunds[0].id
+
+    with sessions() as db:
+        initial_entry = db.scalar(
+            select(VaultLedgerEntry).where(
+                VaultLedgerEntry.workspace_id == wid,
+                VaultLedgerEntry.payment_transaction_id == initial_payment_id,
+            )
+        )
+        refund_entry = db.scalar(
+            select(VaultLedgerEntry).where(
+                VaultLedgerEntry.workspace_id == wid,
+                VaultLedgerEntry.payment_transaction_id == refund_payment_id,
+            )
+        )
+        refund_transaction = db.get(PaymentTransaction, refund_payment_id)
+        assert refund_transaction is not None
+        assert refund_transaction.branch_id == payment_branch_id
+        assert initial_entry is not None and initial_entry.amount_minor == 300_000
+        assert refund_entry is not None and refund_entry.kind == "refund"
+        assert refund_entry.amount_minor == -50_000
+        assert refund_entry.account_id == initial_entry.account_id
+        account = db.get(VaultAccount, initial_entry.account_id)
+        assert account is not None and account.branch_id == payment_branch_id
+        assert db.scalar(
+            select(func.count()).select_from(PaymentAllocation).where(
+                PaymentAllocation.workspace_id == wid,
+                PaymentAllocation.transaction_id.in_([initial_payment_id, refund_payment_id]),
+            )
+        ) == 0
+        assert db.scalar(
+            select(func.count()).select_from(VaultPendingPayment).where(
+                VaultPendingPayment.workspace_id == wid,
+                VaultPendingPayment.payment_transaction_id.in_([initial_payment_id, refund_payment_id]),
+            )
+        ) == 0

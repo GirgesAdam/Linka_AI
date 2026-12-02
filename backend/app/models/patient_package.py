@@ -89,6 +89,12 @@ class PatientPackage(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="fk_patient_packages_origin_appointment",
         ),
         ForeignKeyConstraint(
+            ["workspace_id", "branch_id"],
+            ["branches.workspace_id", "branches.id"],
+            ondelete="RESTRICT",
+            name="fk_patient_packages_branch",
+        ),
+        ForeignKeyConstraint(
             ["workspace_id", "purchase_transaction_id"],
             ["payment_transactions.workspace_id", "payment_transactions.id"],
             ondelete="RESTRICT",
@@ -125,10 +131,16 @@ class PatientPackage(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "workspace_id",
             "origin_appointment_id",
         ),
+        Index(
+            "ix_patient_packages_workspace_branch",
+            "workspace_id",
+            "branch_id",
+        ),
     )
 
     workspace_id: Mapped[UUID] = mapped_column(index=True, nullable=False)
     patient_id: Mapped[UUID] = mapped_column(index=True, nullable=False)
+    branch_id: Mapped[UUID | None] = mapped_column(nullable=True)
     service_id: Mapped[UUID] = mapped_column(index=True, nullable=False)
     purchase_transaction_id: Mapped[UUID | None] = mapped_column(index=True, nullable=True)
     package_offer_id: Mapped[UUID | None] = mapped_column(index=True, nullable=True)

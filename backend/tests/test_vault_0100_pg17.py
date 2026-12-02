@@ -35,7 +35,7 @@ def test_actual_0099_to_0100_reception_and_bank_deposits():
         pytest.skip("Dedicated 0100 CI gate provides the disposable migration target.")
     url = make_url(raw)
     assert (url.host, url.port, url.database, url.username) == (
-        "127.0.0.1", 55432, "package_service_ci", "package_ci_user",
+        "127.0.0.1", 55432, "package_migration_ci", "package_ci_user",
     )
     engine = create_engine(raw)
     sessions = sessionmaker(engine, expire_on_commit=False, autoflush=False)

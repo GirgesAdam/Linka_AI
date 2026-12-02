@@ -128,25 +128,38 @@ export async function createPatientTask(
 export async function purchasePatientPackage(formData: FormData) {
   const patientId = String(formData.get("patient_id") || "").trim();
   const offerId = String(formData.get("offer_id") || "").trim();
+  const branchId = String(formData.get("branch_id") || "").trim();
+  const paymentBranchId = String(formData.get("payment_branch_id") || "").trim();
   const initialPayment = String(formData.get("initial_payment") || "0").trim() || "0";
   const requestedPaymentMethod = String(formData.get("payment_method") || "").trim();
-  if (!patientId || !offerId) return;
+  if (!patientId || !offerId || !branchId) return;
 
   const amountPaidMinor = moneyToMinor(initialPayment);
   const paymentMethod = amountPaidMinor > 0 ? requestedPaymentMethod : "unknown";
   if (amountPaidMinor > 0 && !paymentMethod) return;
 
-  await tiaRequest("/booking/package-offers/purchase", {
+  const result = await tiaRequest<{
+    latest_payment_vault_status: string | null;
+    pending_vault_payment_count: number;
+  }>("/booking/package-offers/purchase", {
     method: "POST",
     headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-package-purchase") },
     body: JSON.stringify({
       patient_id: patientId,
       offer_id: offerId,
+      branch_id: branchId,
+      payment_branch_id: paymentMethod === "cash" ? paymentBranchId || null : null,
       amount_paid_minor: amountPaidMinor,
       payment_method: paymentMethod,
     }),
   });
   revalidatePackageViews(patientId);
+  if (
+    amountPaidMinor > 0 &&
+    (result.latest_payment_vault_status !== "posted" || result.pending_vault_payment_count > 0)
+  ) {
+    throw new Error("تم إنشاء الباكيدج، لكن توجد عمليات مالية لم تُرحّل إلى الخزنة. راجع التنبيه المالي في ملف العميل.");
+  }
 }
 
 export async function recordPatientPackagePayment(formData: FormData) {
@@ -154,18 +167,29 @@ export async function recordPatientPackagePayment(formData: FormData) {
   const packageId = String(formData.get("package_id") || "").trim();
   const amount = String(formData.get("amount") || "").trim();
   const paymentMethod = String(formData.get("payment_method") || "").trim();
+  const branchId = String(formData.get("branch_id") || "").trim();
   if (!patientId || !packageId || !amount || !paymentMethod) return;
+  if (paymentMethod === "cash" && !branchId) {
+    throw new Error("اختار فرع استلام المبلغ النقدي.");
+  }
 
-  await tiaRequest(`/booking/patient-packages/${packageId}/payments`, {
+  const result = await tiaRequest<{
+    latest_payment_vault_status: string | null;
+    pending_vault_payment_count: number;
+  }>(`/booking/patient-packages/${packageId}/payments`, {
     method: "POST",
     headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-package-payment") },
     body: JSON.stringify({
       amount_minor: moneyToMinor(amount),
       payment_method: paymentMethod,
+      branch_id: paymentMethod === "cash" ? branchId : null,
       external_reference: null,
     }),
   });
   revalidatePackageViews(patientId);
+  if (result.latest_payment_vault_status !== "posted" || result.pending_vault_payment_count > 0) {
+    throw new Error("تم تسجيل الدفعة، لكن توجد عمليات مالية لم تُرحّل إلى الخزنة بعد. راجع التنبيه المالي في ملف العميل.");
+  }
 }
 
 
@@ -174,19 +198,33 @@ export async function cancelPatientPackage(formData: FormData) {
   const packageId = String(formData.get("package_id") || "").trim();
   const settlementTarget = String(formData.get("settlement_target") || "0").trim() || "0";
   const paymentMethod = String(formData.get("payment_method") || "cash").trim() || "cash";
+  const branchId = String(formData.get("branch_id") || "").trim();
   const reason = "تم إلغاء الباكيدج من ملف العميل";
   if (!patientId || !packageId) return;
 
-  await tiaRequest(`/booking/patient-packages/${packageId}/cancel-refund`, {
+  const result = await tiaRequest<{
+    collected_now_minor: number;
+    package: {
+      latest_payment_vault_status: string | null;
+      pending_vault_payment_count: number;
+    };
+  }>(`/booking/patient-packages/${packageId}/cancel-refund`, {
     method: "POST",
     headers: { "Idempotency-Key": operationIdempotencyKey(formData, "dashboard-package-cancel") },
     body: JSON.stringify({
       reason,
       settlement_target_minor: moneyToMinor(settlementTarget),
       payment_method: paymentMethod,
+      branch_id: paymentMethod === "cash" ? branchId || null : null,
     }),
   });
   revalidatePackageViews(patientId);
+  if (
+    result.package.pending_vault_payment_count > 0 ||
+    (result.collected_now_minor > 0 && result.package.latest_payment_vault_status !== "posted")
+  ) {
+    throw new Error("تم تنفيذ إلغاء الباكيدج، لكن توجد عمليات مالية لم تُرحّل إلى الخزنة بعد. راجع التنبيه المالي في ملف العميل.");
+  }
 }
 
 export async function purchasePatientPulsePack(formData: FormData) {

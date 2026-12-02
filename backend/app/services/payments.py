@@ -992,6 +992,7 @@ def record_payment(
             created_by_user_id=created_by_user_id,
             reference_transaction_id=None,
             patient_package_id=package.id,
+            branch_id=appointment.branch_id if payment_method == "cash" else None,
             transaction_type="payment",
             amount_minor=allocated,
             currency=appointment.currency,

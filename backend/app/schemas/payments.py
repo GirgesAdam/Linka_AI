@@ -83,6 +83,7 @@ class RefundCreate(BaseModel):
 class PaymentTransactionRead(BaseModel):
     id: UUID
     workspace_id: UUID
+    branch_id: UUID | None = None
     appointment_id: UUID | None
     origin_appointment_id: UUID | None
     patient_id: UUID

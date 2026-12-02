@@ -91,6 +91,12 @@ class PaymentTransaction(UUIDPrimaryKeyMixin, Base):
             name="fk_payment_transactions_patient",
         ),
         ForeignKeyConstraint(
+            ["workspace_id", "branch_id"],
+            ["branches.workspace_id", "branches.id"],
+            ondelete="RESTRICT",
+            name="fk_payment_transactions_branch",
+        ),
+        ForeignKeyConstraint(
             ["workspace_id", "reference_transaction_id"],
             ["payment_transactions.workspace_id", "payment_transactions.id"],
             ondelete="RESTRICT",
@@ -138,9 +144,16 @@ class PaymentTransaction(UUIDPrimaryKeyMixin, Base):
             "workspace_id",
             "reference_transaction_id",
         ),
+        Index(
+            "ix_payment_transactions_workspace_branch_created",
+            "workspace_id",
+            "branch_id",
+            "created_at",
+        ),
     )
 
     workspace_id: Mapped[UUID] = mapped_column(index=True, nullable=False)
+    branch_id: Mapped[UUID | None] = mapped_column(nullable=True)
     appointment_id: Mapped[UUID | None] = mapped_column(index=True, nullable=True)
     origin_appointment_id: Mapped[UUID | None] = mapped_column(index=True, nullable=True)
     patient_id: Mapped[UUID] = mapped_column(index=True, nullable=False)
