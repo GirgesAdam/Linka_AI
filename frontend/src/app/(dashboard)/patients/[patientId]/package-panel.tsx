@@ -108,7 +108,7 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
       <CardHeader>
         <CardTitle>الباكيدجات</CardTitle>
         <p className="text-xs leading-5 text-[var(--muted)]">
-          الجلسات المتاحة مستقلة عن حالة الدفع. هنا الفريق يسجل البيع والدفعات كحقائق مالية فقط.
+          الباكيدج ملك للعميل ويمكن استخدام جلساتها في أي فرع تابع للعيادة. فرع البيع والتحصيل بيانات مالية فقط ولا يقيّدان مكان الاستخدام.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -206,8 +206,8 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
                           <option value="visa">Visa</option>
                           <option value="instapay">InstaPay</option>
                         </select>
-                        <select name="branch_id" defaultValue={item.branch_id || ""} className="form-control h-10 min-h-10" aria-label="فرع استلام الدفعة النقدية">
-                          <option value="" disabled>فرع استلام الدفعة</option>
+                        <select name="branch_id" defaultValue="" className="form-control h-10 min-h-10" aria-label="فرع استلام الدفعة النقدية">
+                          <option value="" disabled>اختار فرع استلام الدفعة النقدية</option>
                           {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                         </select>
                         <p className="text-[11px] text-[var(--muted)] sm:col-span-4">
@@ -230,7 +230,6 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
                     amountPaidMinor={item.amount_paid_minor}
                     amountRefundedMinor={item.amount_refunded_minor}
                     branches={activeBranches}
-                    defaultBranchId={item.branch_id}
                   />
                 )}
                 {canCancelPackages && item.effective_status === "active" && item.cancellation_default_charge_minor == null && (
@@ -253,7 +252,7 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
             <IdempotentMutationForm action={purchasePatientPackage} storageKey={`linka:operation:package-purchase:${patientId}`} className="mt-4 space-y-3">
               <input type="hidden" name="patient_id" value={patientId} />
               <label className="block text-xs font-bold text-slate-700">
-                فرع البيع
+                فرع تسجيل البيع (للتقارير فقط)
                 <select name="branch_id" required className="form-control mt-1 h-10 min-h-10" defaultValue="">
                   <option value="" disabled>اختار الفرع</option>
                   {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
@@ -262,7 +261,7 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
               <label className="block text-xs font-bold text-slate-700">
                 فرع استلام الدفعة النقدية الأولى (لو الدفع كاش)
                 <select name="payment_branch_id" className="form-control mt-1 h-10 min-h-10" defaultValue="">
-                  <option value="">نفس فرع البيع</option>
+                  <option value="">اختار فرع استلام الدفعة النقدية</option>
                   {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                 </select>
               </label>
@@ -281,7 +280,7 @@ export async function PatientPackagePanel({ patientId }: { patientId: string }) 
                 <label className="block text-xs font-bold text-slate-700">
                   دفعة الآن
                   <Input name="initial_payment" type="number" min="0" step="0.01" defaultValue="0" className="mt-1" />
-                  <span className="mt-1 block font-normal leading-5 text-[var(--muted)]">اكتب 0 لو الدفع هيتسجل بعدين. فرع التحصيل يُستخدم للكاش فقط؛ Visa وInstaPay يذهبان للخزنة الرئيسية.</span>
+                  <span className="mt-1 block font-normal leading-5 text-[var(--muted)]">اكتب 0 لو الدفع هيتسجل بعدين. لو هتسجل Cash الآن اختار فرع استلام الفلوس بشكل مستقل عن فرع البيع. Visa وInstaPay يذهبان للخزنة الرئيسية.</span>
                 </label>
                 <label className="block text-xs font-bold text-slate-700">
                   طريقة الدفع

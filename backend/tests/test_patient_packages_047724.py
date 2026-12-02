@@ -73,6 +73,52 @@ def _appointment(*, workspace_id, patient_id, service_id):
     )
 
 
+def test_package_can_be_used_at_a_different_branch_than_sale_branch(monkeypatch) -> None:
+    monkeypatch.setattr(package_service, "record_activity_event", lambda *args, **kwargs: None)
+    engine = _package_engine()
+    workspace_id, patient_id, service_id = uuid4(), uuid4(), uuid4()
+    sale_branch_id, usage_branch_id = uuid4(), uuid4()
+
+    with Session(engine) as db:
+        package = _package(
+            workspace_id=workspace_id,
+            patient_id=patient_id,
+            service_id=service_id,
+        )
+        package.branch_id = sale_branch_id
+        db.add(package)
+        db.flush()
+
+        selected = package_service.validate_package_for_booking(
+            db,
+            workspace_id=workspace_id,
+            package_id=package.id,
+            patient_id=patient_id,
+            service_id=service_id,
+            appointment_start_at=datetime.now(UTC) + timedelta(days=2),
+        )
+        appointment = _appointment(
+            workspace_id=workspace_id,
+            patient_id=patient_id,
+            service_id=service_id,
+        )
+        appointment.branch_id = usage_branch_id
+
+        usage = package_service.reserve_package_usage(
+            db,
+            appointment=appointment,
+            package=selected,
+        )
+
+        assert package.branch_id == sale_branch_id
+        assert appointment.branch_id == usage_branch_id
+        assert package.branch_id != appointment.branch_id
+        assert usage.patient_package_id == package.id
+        assert usage.appointment_id == appointment.id
+        assert usage.status == "reserved"
+        assert package_service.package_read(db, package).sessions_reserved == 1
+
+
 def test_six_session_package_blocks_seventh_future_reservation_and_cancel_returns_credit(monkeypatch) -> None:
     monkeypatch.setattr(package_service, "record_activity_event", lambda *args, **kwargs: None)
     engine = _package_engine()
@@ -246,7 +292,7 @@ def test_package_wrong_patient_service_or_expired_is_rejected(monkeypatch) -> No
                 service_id=uuid4(),
                 appointment_start_at=future,
             )
-        package.expires_at = date.today()
+        package.expires_at = date.today() - timedelta(days=1)
         with pytest.raises(PackageOperationError, match="not active"):
             package_service.validate_package_for_booking(
                 db,
@@ -332,6 +378,113 @@ def test_new_package_sale_records_one_patient_level_payment_and_is_idempotent(mo
         assert payments[0].origin_appointment_id is None
         assert package.purchase_transaction_id == payments[0].id
         assert db.scalar(select(func.count()).select_from(PackageUsage)) == 0
+
+
+def test_cash_package_receipts_use_the_actual_receiving_branch_not_sale_branch(monkeypatch) -> None:
+    monkeypatch.setattr(package_service, "record_activity_event", lambda *args, **kwargs: None)
+    monkeypatch.setattr(package_service, "require_tia_workspace_domain_write", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        package_service,
+        "_active_package_branch",
+        lambda db, *, workspace_id, branch_id: branch_id,
+    )
+    engine = _package_engine(with_commercial_tables=True)
+    workspace_id, patient_id, service_id = uuid4(), uuid4(), uuid4()
+    sale_branch_id, first_cash_branch_id, later_cash_branch_id = uuid4(), uuid4(), uuid4()
+
+    with Session(engine) as db:
+        db.add(
+            Patient(
+                id=patient_id,
+                workspace_id=workspace_id,
+                first_name="Mona",
+                last_name="Ali",
+                phone="01012345678",
+                phone_normalized="01012345678",
+                preferred_language="ar",
+                source="other",
+                status="active",
+                marketing_consent=False,
+            )
+        )
+        db.add(
+            Service(
+                id=service_id,
+                workspace_id=workspace_id,
+                name="Laser Bikini",
+                slug="laser-bikini",
+                duration_minutes=30,
+                buffer_before_minutes=0,
+                buffer_after_minutes=0,
+                price_minor=100_000,
+                currency="EGP",
+                requires_medical_review=False,
+                is_active=True,
+            )
+        )
+        db.flush()
+
+        with pytest.raises(PackageOperationError, match="branch that receives the initial cash"):
+            package_service.create_patient_package(
+                db,
+                workspace_id=workspace_id,
+                patient_id=patient_id,
+                service_id=service_id,
+                name="6 sessions - Laser Bikini",
+                sessions_purchased=6,
+                sale_price_minor=480_000,
+                amount_paid_minor=10_000,
+                payment_method="cash",
+                created_by_user_id=None,
+                branch_id=sale_branch_id,
+            )
+
+        package = package_service.create_patient_package(
+            db,
+            workspace_id=workspace_id,
+            patient_id=patient_id,
+            service_id=service_id,
+            name="6 sessions - Laser Bikini",
+            sessions_purchased=6,
+            sale_price_minor=480_000,
+            amount_paid_minor=10_000,
+            payment_method="cash",
+            created_by_user_id=None,
+            branch_id=sale_branch_id,
+            payment_branch_id=first_cash_branch_id,
+        )
+        first_receipt = db.scalar(
+            select(PaymentTransaction).where(
+                PaymentTransaction.patient_package_id == package.id,
+                PaymentTransaction.transaction_type == "payment",
+            )
+        )
+        assert package.branch_id == sale_branch_id
+        assert first_receipt is not None
+        assert first_receipt.branch_id == first_cash_branch_id
+        assert first_receipt.branch_id != package.branch_id
+
+        with pytest.raises(PackageOperationError, match="physically receives this cash"):
+            package_service.record_package_payment(
+                db,
+                workspace_id=workspace_id,
+                package_id=package.id,
+                amount_minor=5_000,
+                payment_method="cash",
+                created_by_user_id=None,
+            )
+
+        later_receipt = package_service.record_package_payment(
+            db,
+            workspace_id=workspace_id,
+            package_id=package.id,
+            amount_minor=5_000,
+            payment_method="cash",
+            created_by_user_id=None,
+            branch_id=later_cash_branch_id,
+        )
+        assert later_receipt.branch_id == later_cash_branch_id
+        assert later_receipt.branch_id != package.branch_id
 
 
 def _realistic_package_workbook(*, appointment_count: int = 1) -> tuple[TabularWorkbook, ClinicImportMapping]:
