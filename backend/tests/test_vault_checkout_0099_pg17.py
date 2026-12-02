@@ -55,13 +55,20 @@ def active_vault_visit(visit):
     with visit["sessions"]() as db:
         ws = visit["workspace"].id
         branch = db.get(Appointment, visit["appointment"].id).branch_id
-        for kind, branch_id in (
-            ("reception", branch), ("main_cash", None),
-            ("main_visa", None), ("main_instapay", None),
-        ):
+        # Reception vaults are automatically active when a branch is created;
+        # the test must use that zero-opening account rather than attempting
+        # a second activation with a manually supplied administrator.
+        reception = db.scalar(select(VaultAccount).where(
+            VaultAccount.workspace_id == ws,
+            VaultAccount.kind == "reception",
+            VaultAccount.branch_id == branch,
+            VaultAccount.currency == "EGP",
+        ))
+        assert reception is not None, "branch creation must activate its reception vault"
+        for kind in ("main_cash", "main_visa", "main_instapay"):
             activate_account(
                 db, workspace_id=ws, actor_user_id=visit["user"].id,
-                kind=kind, branch_id=branch_id,
+                kind=kind, branch_id=None,
                 opening_balance_minor=0, currency="EGP",
             )
         db.commit()
