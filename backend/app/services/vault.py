@@ -243,30 +243,52 @@ def record_manual_funding(
 
 def transfer_full_balance(
     db: Session, *, workspace_id: UUID, branch_id: UUID, actor_user_id: UUID,
-    idempotency_key: str,
+    idempotency_key: str, expected_balance_minor: int | None = None,
 ) -> VaultTransfer:
     if not idempotency_key or len(idempotency_key) > 128:
         raise VaultError("A valid idempotency key is required.")
-    previous = db.scalar(select(VaultTransfer).where(
-        VaultTransfer.workspace_id == workspace_id,
-        VaultTransfer.idempotency_key == idempotency_key,
-    ))
-    if previous is not None:
-        if previous.branch_id != branch_id:
-            raise VaultError("Idempotency key already used for another branch.")
-        return previous
+    if expected_balance_minor is not None and (
+        type(expected_balance_minor) is not int
+        or not 0 < expected_balance_minor <= 1_000_000_000_000
+    ):
+        raise VaultError("A positive reviewed reception balance is required.")
+
+    # Keep the established deterministic account-lock order. The reception
+    # payment/refund triggers and every reception debit/credit use this same
+    # account row lock, so the reviewed balance is checked in this transaction.
     reception = _account(db, workspace_id, "reception", branch_id)
     treasury = _account(db, workspace_id, "main_cash")
     _lock_accounts(db, workspace_id, [reception.id, treasury.id])
+
+    # Idempotency is deliberately checked only after the account locks. If the
+    # first request committed but its response was lost, return that exact
+    # transfer before applying freshness to the now-changed balance.
     previous = db.scalar(select(VaultTransfer).where(
         VaultTransfer.workspace_id == workspace_id,
         VaultTransfer.idempotency_key == idempotency_key,
     ))
     if previous is not None:
-        if previous.branch_id != branch_id:
-            raise VaultError("Idempotency key already used for another branch.")
+        if (
+            previous.branch_id != branch_id
+            or previous.actor_user_id != actor_user_id
+            or previous.currency != "EGP"
+            or (expected_balance_minor is not None and previous.amount_minor != expected_balance_minor)
+        ):
+            raise VaultError("Idempotency key already used with different transfer details.")
         return previous
+
+    # Keys already used by another ledger-backed operation cannot be reused
+    # as a reception transfer key.
+    other_operation = db.scalar(select(VaultLedgerEntry.id).where(
+        VaultLedgerEntry.workspace_id == workspace_id,
+        VaultLedgerEntry.idempotency_key == idempotency_key,
+    ))
+    if other_operation is not None:
+        raise VaultError("Idempotency key already belongs to another vault operation.")
+
     amount = _balance(db, workspace_id=workspace_id, account_id=reception.id)
+    if expected_balance_minor is not None and amount != expected_balance_minor:
+        raise VaultError("Reception balance changed since review. Refresh and review the full balance again.")
     if amount <= 0:
         raise VaultError("No available cash to transfer.")
     transfer = VaultTransfer(
@@ -364,30 +386,38 @@ def record_cash_expense(
     # Expense retry receipt belongs to the vault ledger, not the finance expense.
     previous = db.scalar(select(VaultLedgerEntry).where(
         VaultLedgerEntry.workspace_id == workspace_id,
-        VaultLedgerEntry.kind == "expense",
         VaultLedgerEntry.idempotency_key == idempotency_key,
     ))
     if previous is not None:
         expense = db.scalar(select(Expense).where(
             Expense.id == previous.expense_id, Expense.workspace_id == workspace_id,
-        ))
+        )) if previous.kind == "expense" else None
         expected_account = _account(db, workspace_id, "reception", branch.id)
-        if (previous.account_id != expected_account.id or expense is None or expense.amount_minor != amount_minor or expense.title != description):
+        if (
+            previous.kind != "expense" or previous.account_id != expected_account.id
+            or previous.actor_user_id != actor_user_id or previous.amount_minor != -amount_minor
+            or expense is None or expense.created_by_user_id != actor_user_id
+            or expense.amount_minor != amount_minor or expense.title != description
+        ):
             raise VaultError("Idempotency key was reused with different expense or branch details.")
         return expense
     account = _account(db, workspace_id, "reception", branch.id)
     _lock_accounts(db, workspace_id, [account.id])
     previous = db.scalar(select(VaultLedgerEntry).where(
         VaultLedgerEntry.workspace_id == workspace_id,
-        VaultLedgerEntry.kind == "expense",
         VaultLedgerEntry.idempotency_key == idempotency_key,
     ))
     if previous is not None:
         expense = db.scalar(select(Expense).where(
             Expense.id == previous.expense_id, Expense.workspace_id == workspace_id,
-        ))
+        )) if previous.kind == "expense" else None
         expected_account = _account(db, workspace_id, "reception", branch.id)
-        if (previous.account_id != expected_account.id or expense is None or expense.amount_minor != amount_minor or expense.title != description):
+        if (
+            previous.kind != "expense" or previous.account_id != expected_account.id
+            or previous.actor_user_id != actor_user_id or previous.amount_minor != -amount_minor
+            or expense is None or expense.created_by_user_id != actor_user_id
+            or expense.amount_minor != amount_minor or expense.title != description
+        ):
             raise VaultError("Idempotency key was reused with different expense or branch details.")
         return expense
     if _balance(db, workspace_id=workspace_id, account_id=account.id) < amount_minor:

@@ -131,6 +131,7 @@ def reception_transfer(
         row = transfer_full_balance(
             db, workspace_id=access.workspace.id, branch_id=branch_id,
             actor_user_id=access.user.id, idempotency_key=payload.idempotency_key,
+            expected_balance_minor=payload.expected_balance_minor,
         )
         _safe_write(db)
     except VaultError as exc:

@@ -7,7 +7,9 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Barrier, Thread
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, text
@@ -15,8 +17,9 @@ from test_appointment_checkout_completion_pg17 import checkout_tables, visit
 from test_existing_package_additional_service_pg17 import ctx, engine
 
 from app.api.routes import vault
-from app.models import PaymentAllocation, PaymentTransaction
+from app.models import Branch, PaymentAllocation, PaymentTransaction
 from app.models.vault import VaultAccount, VaultLedgerEntry, VaultPendingPayment, VaultTransfer
+from app.services.vault import VaultError, activate_account, record_manual_funding, transfer_full_balance, record_bank_deposit
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("VISIT_RUNTIME_PG17_REQUIRED") != "1",
@@ -120,3 +123,204 @@ def test_vault_workspace_server_actions(visit, role):
         payment_entries = [e for e in entries if e.payment_transaction_id is not None]
         assert sorted(e.amount_minor for e in payment_entries) == ([800, 1500] if role == "admin" else [])
         assert len({e.payment_transaction_id for e in payment_entries}) == len(payment_entries)
+
+
+def test_vault_transfer_atomic_idempotency_and_concurrent_devices(visit):
+    wid, uid = visit["workspace"].id, visit["user"].id
+    branch = visit["appointment"].branch_id
+    sessions = visit["sessions"]
+
+    def fund(amount, key):
+        with sessions.begin() as db:
+            return record_manual_funding(
+                db, workspace_id=wid, kind="reception", branch_id=branch,
+                actor_user_id=uid, amount_minor=amount, note=None, idempotency_key=key,
+            ).id
+
+    def balance():
+        with sessions() as db:
+            account = db.scalar(select(VaultAccount).where(
+                VaultAccount.workspace_id == wid, VaultAccount.kind == "reception",
+                VaultAccount.branch_id == branch,
+            ))
+            return int(db.scalar(select(func.coalesce(func.sum(VaultLedgerEntry.amount_minor), 0)).where(
+                VaultLedgerEntry.workspace_id == wid, VaultLedgerEntry.account_id == account.id,
+            )) or 0)
+
+    def transfer(key, expected, actor=uid, branch_id=branch):
+        with sessions.begin() as db:
+            return transfer_full_balance(
+                db, workspace_id=wid, branch_id=branch_id, actor_user_id=actor,
+                idempotency_key=key, expected_balance_minor=expected,
+            ).id
+
+    fund(1000, uuid4().hex)
+    # A collection/funding change after the UI review must fail atomically.
+    fund(50, uuid4().hex)
+    with pytest.raises(VaultError, match="balance changed"):
+        transfer("atomic-stale-" + uuid4().hex, 1000)
+    assert balance() == 1050
+
+    # Two devices replay the same intent concurrently. Both receive the same
+    # committed transfer; the unique VaultTransfer and two ledger sides remain singular.
+    same_key = "atomic-same-" + uuid4().hex
+    barrier = Barrier(2)
+    def same_request():
+        barrier.wait(timeout=10)
+        return transfer(same_key, 1050)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(same_request)
+        second = pool.submit(same_request)
+        transfer_ids = {first.result(timeout=30), second.result(timeout=30)}
+    assert len(transfer_ids) == 1
+    transfer_id = next(iter(transfer_ids))
+    assert balance() == 0
+
+    # Simulate a committed transfer whose HTTP response was lost. Freshness
+    # must not reject replay because the idempotency receipt is checked first.
+    fund(200, uuid4().hex)
+    assert transfer(same_key, 1050) == transfer_id
+    with pytest.raises(VaultError, match="different transfer details"):
+        transfer(same_key, 1049)
+    with pytest.raises(VaultError, match="different transfer details"):
+        transfer(same_key, 1050, actor=uuid4())
+
+    # The same key cannot be repurposed for a different branch or operation type.
+    with sessions.begin() as db:
+        other_branch = Branch(workspace_id=wid, name="Atomic other branch", code="atomic-" + uuid4().hex[:8])
+        db.add(other_branch)
+        db.flush()
+        activate_account(
+            db, workspace_id=wid, actor_user_id=uid, kind="reception",
+            branch_id=other_branch.id, opening_balance_minor=0, currency="EGP",
+        )
+        other_branch_id = other_branch.id
+    with pytest.raises(VaultError, match="different transfer details"):
+        transfer(same_key, 200, branch_id=other_branch_id)
+    with pytest.raises(VaultError, match="different transfer"):
+        with sessions.begin() as db:
+            record_bank_deposit(
+                db, workspace_id=wid, actor_user_id=uid,
+                amount_minor=1050, idempotency_key=same_key,
+            )
+
+    # Distinct keys racing against the same reviewed full balance: only one
+    # may win. The second sees the post-transfer balance under the same locks.
+    fund(500, uuid4().hex)
+    race = Barrier(2)
+    def distinct_request(key):
+        race.wait(timeout=10)
+        try:
+            return ("committed", transfer(key, 500))
+        except VaultError as exc:
+            return ("rejected", str(exc))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = [
+            pool.submit(distinct_request, "atomic-device-" + uuid4().hex),
+            pool.submit(distinct_request, "atomic-device-" + uuid4().hex),
+        ]
+        results = [future.result(timeout=30) for future in outcomes]
+    assert sorted(status for status, _ in results) == ["committed", "rejected"]
+    with sessions() as db:
+        rows = list(db.scalars(select(VaultTransfer).where(
+            VaultTransfer.workspace_id == wid, VaultTransfer.branch_id == branch,
+        )))
+        assert len(rows) == 2
+        assert sorted(row.amount_minor for row in rows) == [500, 1050]
+        sides = list(db.scalars(select(VaultLedgerEntry).where(
+            VaultLedgerEntry.workspace_id == wid,
+            VaultLedgerEntry.transfer_id.is_not(None),
+        )))
+        assert len(sides) == 4
+        assert sum(row.amount_minor for row in sides) == 0
+        assert len({row.transfer_id for row in sides}) == 2
+
+
+def test_vault_transfer_serializes_with_real_cash_collection_trigger(visit):
+    wid, uid = visit["workspace"].id, visit["user"].id
+    appointment = visit["appointment"]
+    branch = appointment.branch_id
+    sessions = visit["sessions"]
+    with sessions.begin() as db:
+        record_manual_funding(
+            db, workspace_id=wid, kind="reception", branch_id=branch,
+            actor_user_id=uid, amount_minor=1000, note=None,
+            idempotency_key="race-seed-" + uuid4().hex,
+        )
+
+    barrier = Barrier(2)
+    def transfer_worker():
+        barrier.wait(timeout=10)
+        try:
+            with sessions.begin() as db:
+                row = transfer_full_balance(
+                    db, workspace_id=wid, branch_id=branch, actor_user_id=uid,
+                    idempotency_key="race-transfer-" + uuid4().hex,
+                    expected_balance_minor=1000,
+                )
+                return ("committed", row.id, row.amount_minor)
+        except VaultError as exc:
+            return ("stale", str(exc), 0)
+
+    def collection_worker():
+        barrier.wait(timeout=10)
+        transaction_id = None
+        with sessions.begin() as db:
+            transaction = PaymentTransaction(
+                workspace_id=wid, appointment_id=appointment.id,
+                patient_id=appointment.patient_id, created_by_user_id=uid,
+                transaction_type="payment", amount_minor=500, currency="EGP",
+                payment_method="cash", source="staff",
+                idempotency_key="race-payment-" + uuid4().hex,
+            )
+            db.add(transaction)
+            db.flush()
+            transaction_id = transaction.id
+            db.add(PaymentAllocation(
+                workspace_id=wid, transaction_id=transaction.id,
+                appointment_id=appointment.id, amount_minor=500,
+            ))
+            db.flush()  # real 0099 allocation trigger calls vault_try_post_payment
+        return transaction_id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        transfer_future = pool.submit(transfer_worker)
+        collection_future = pool.submit(collection_worker)
+        outcome = transfer_future.result(timeout=30)
+        payment_id = collection_future.result(timeout=30)
+    assert payment_id is not None
+    with sessions() as db:
+        account = db.scalar(select(VaultAccount).where(
+            VaultAccount.workspace_id == wid, VaultAccount.kind == "reception",
+            VaultAccount.branch_id == branch,
+        ))
+        treasury = db.scalar(select(VaultAccount).where(
+            VaultAccount.workspace_id == wid, VaultAccount.kind == "main_cash",
+        ))
+        reception_balance = int(db.scalar(select(func.coalesce(func.sum(VaultLedgerEntry.amount_minor), 0)).where(
+            VaultLedgerEntry.workspace_id == wid, VaultLedgerEntry.account_id == account.id,
+        )) or 0)
+        treasury_balance = int(db.scalar(select(func.coalesce(func.sum(VaultLedgerEntry.amount_minor), 0)).where(
+            VaultLedgerEntry.workspace_id == wid, VaultLedgerEntry.account_id == treasury.id,
+        )) or 0)
+        payment_rows = list(db.scalars(select(VaultLedgerEntry).where(
+            VaultLedgerEntry.workspace_id == wid,
+            VaultLedgerEntry.payment_transaction_id == payment_id,
+        )))
+        transfers = list(db.scalars(select(VaultTransfer).where(
+            VaultTransfer.workspace_id == wid, VaultTransfer.branch_id == branch,
+        )))
+        assert len(payment_rows) == 1 and payment_rows[0].amount_minor == 500
+        assert len(transfers) == (1 if outcome[0] == "committed" else 0)
+        if outcome[0] == "committed":
+            assert outcome[2] == 1000
+            assert reception_balance == 500 and treasury_balance == 1000
+        else:
+            assert "balance changed" in outcome[1].lower()
+            assert reception_balance == 1500 and treasury_balance == 0
+        transfer_entries = list(db.scalars(select(VaultLedgerEntry).where(
+            VaultLedgerEntry.workspace_id == wid,
+            VaultLedgerEntry.transfer_id.is_not(None),
+        )))
+        assert len(transfer_entries) == (2 if transfers else 0)
+        assert sum(row.amount_minor for row in transfer_entries) == 0
