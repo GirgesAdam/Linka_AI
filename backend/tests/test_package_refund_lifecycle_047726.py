@@ -292,6 +292,7 @@ def test_partial_collection_refunds_only_collected_cash_after_consumed_value(mon
             amount_paid_minor=600_000,
             payment_method="cash",
             branch_id=branch_id,
+            payment_branch_id=branch_id,
             created_by_user_id=None,
         )
         consumed = _appointment(
@@ -331,6 +332,7 @@ def test_package_cancellation_collects_missing_consumed_session_value(monkeypatc
             amount_paid_minor=100_000,
             payment_method="cash",
             branch_id=branch_id,
+            payment_branch_id=branch_id,
             created_by_user_id=None,
         )
         consumed = _appointment(
@@ -346,6 +348,7 @@ def test_package_cancellation_collects_missing_consumed_session_value(monkeypatc
             reason="Client cancelled",
             created_by_user_id=uuid4(),
             payment_method="cash",
+            branch_id=branch_id,
             idempotency_key="collect-settlement",
         )
 
@@ -381,6 +384,7 @@ def test_package_cancellation_accepts_admin_settlement_override(monkeypatch) -> 
             amount_paid_minor=600_000,
             payment_method="cash",
             branch_id=branch_id,
+            payment_branch_id=branch_id,
             created_by_user_id=None,
         )
         consumed = _appointment(

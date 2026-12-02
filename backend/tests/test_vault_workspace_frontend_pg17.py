@@ -728,6 +728,7 @@ def test_package_cancellation_cash_settlement_posts_to_selected_reception_branch
             patient_id=appointment.patient_id,
             service_id=appointment.service_id,
             branch_id=sale_branch_id,
+            payment_branch_id=sale_branch_id,
             name="Cancellation settlement branch test",
             sessions_purchased=3,
             sale_price_minor=400_000,

@@ -28,7 +28,6 @@ export function PackageCancellationForm({
   amountPaidMinor,
   amountRefundedMinor,
   branches,
-  defaultBranchId,
 }: {
   patientId: string;
   packageId: string;
@@ -38,9 +37,9 @@ export function PackageCancellationForm({
   amountPaidMinor: number;
   amountRefundedMinor: number;
   branches: { id: string; name: string }[];
-  defaultBranchId: string | null;
 }) {
   const [target, setTarget] = useState(major(defaultChargeMinor));
+  const [paymentMethod, setPaymentMethod] = useState("cash");
   const netPaid = Math.max(amountPaidMinor - amountRefundedMinor, 0);
   const targetMinor = parseMinor(target);
   const difference = targetMinor - netPaid;
@@ -88,7 +87,7 @@ export function PackageCancellationForm({
           <>
             <label className="block text-xs font-bold text-slate-700">
               طريقة تحصيل الفرق
-              <select name="payment_method" defaultValue="cash" className="form-control mt-1 h-10 min-h-10">
+              <select name="payment_method" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} className="form-control mt-1 h-10 min-h-10">
                 <option value="cash">Cash</option>
                 <option value="visa">Visa</option>
                 <option value="instapay">InstaPay</option>
@@ -96,8 +95,8 @@ export function PackageCancellationForm({
             </label>
             <label className="block text-xs font-bold text-slate-700">
               فرع استلام الفرق النقدي (لو طريقة الدفع Cash)
-              <select name="branch_id" defaultValue={defaultBranchId || ""} className="form-control mt-1 h-10 min-h-10">
-                <option value="" disabled>اختار الفرع</option>
+              <select name="branch_id" defaultValue="" required={paymentMethod === "cash"} disabled={paymentMethod !== "cash"} className="form-control mt-1 h-10 min-h-10">
+                <option value="" disabled>اختار فرع استلام الكاش</option>
                 {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
               </select>
             </label>
@@ -106,7 +105,7 @@ export function PackageCancellationForm({
         {difference <= 0 && (
           <>
             <input type="hidden" name="payment_method" value="cash" />
-            <input type="hidden" name="branch_id" value={defaultBranchId || ""} />
+            <input type="hidden" name="branch_id" value="" />
           </>
         )}
 

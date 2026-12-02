@@ -137,6 +137,9 @@ export async function purchasePatientPackage(formData: FormData) {
   const amountPaidMinor = moneyToMinor(initialPayment);
   const paymentMethod = amountPaidMinor > 0 ? requestedPaymentMethod : "unknown";
   if (amountPaidMinor > 0 && !paymentMethod) return;
+  if (amountPaidMinor > 0 && paymentMethod === "cash" && !paymentBranchId) {
+    throw new Error("اختار فرع استلام الدفعة النقدية الأولى؛ فرع البيع لا يحدد مكان التحصيل.");
+  }
 
   const result = await tiaRequest<{
     latest_payment_vault_status: string | null;

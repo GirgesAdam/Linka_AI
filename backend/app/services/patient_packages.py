@@ -261,11 +261,7 @@ def _replay_package_cancellation(
             standalone_session_price_minor_at_purchase
         )
     if not mismatch and int(metadata.get("collected_now_minor", 0)) > 0:
-        expected_branch_id = (
-            (branch_id or getattr(package, "branch_id", None))
-            if payment_method == "cash"
-            else None
-        )
+        expected_branch_id = branch_id if payment_method == "cash" else None
         mismatch = (
             metadata.get("payment_method") != payment_method
             or metadata.get("settlement_branch_id")
@@ -661,7 +657,7 @@ def create_patient_package(
         origin_appointment_id=origin_appointment_id,
     )
     resolved_payment_branch_id = (
-        (payment_branch_id or resolved_branch_id)
+        payment_branch_id
         if effective_initial_payment > 0 and payment_method == "cash"
         else None
     )
@@ -926,9 +922,7 @@ def record_package_payment(
         )
 
     payment_branch_id = (
-        (branch_id or getattr(package, "branch_id", None))
-        if payment_method == "cash" and source != "legacy_backfill"
-        else None
+        branch_id if payment_method == "cash" and source != "legacy_backfill" else None
     )
     if payment_method == "cash" and source != "legacy_backfill":
         if payment_branch_id is None:
@@ -1139,11 +1133,7 @@ def cancel_patient_package_with_refund(
     )
     net_collected_before = max(collected_minor - previously_refunded_minor, 0)
     collected_now_minor = 0
-    settlement_branch_id = (
-        (branch_id or getattr(package, "branch_id", None))
-        if payment_method == "cash"
-        else None
-    )
+    settlement_branch_id = branch_id if payment_method == "cash" else None
     if settlement_target > net_collected_before:
         if payment_method not in PAYMENT_METHODS or payment_method == "unknown":
             raise PackageOperationError(

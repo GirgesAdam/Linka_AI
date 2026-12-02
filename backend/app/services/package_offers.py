@@ -80,7 +80,7 @@ def _existing_package_offer_purchase(
             amount_paid_minor > 0
             and purchase_transaction is not None
             and getattr(purchase_transaction, "branch_id", None)
-            != ((payment_branch_id or branch_id) if payment_method == "cash" else None)
+            != (payment_branch_id if payment_method == "cash" else None)
         )
     )
     if not mismatch and amount_paid_minor > 0:
