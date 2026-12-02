@@ -163,6 +163,8 @@ test("service, pulse, team and finance edits return user-facing confirmations", 
   const teamActions = read("../src/app/(dashboard)/team/actions.ts");
   const financeActions = read("../src/app/(dashboard)/finance/actions.ts");
   const financePage = read("../src/app/(dashboard)/finance/page.tsx");
+  const financeExpensesPage = read("../src/app/(dashboard)/finance/expenses/page.tsx");
+  const financePeriod = read("../src/app/(dashboard)/finance/finance-period.tsx");
 
   assert.match(serviceActions, /تم حفظ بيانات الباقة بنجاح/);
   assert.match(serviceActions, /تم حفظ سعر الـPulse بنجاح/);
@@ -171,8 +173,23 @@ test("service, pulse, team and finance edits return user-facing confirmations", 
   assert.match(pulsePanel, /ActionFeedbackForm/);
   assert.match(teamActions, /تم تحديث صلاحية العضو بنجاح/);
   assert.match(financeActions, /تم تسجيل المصروف بنجاح/);
-  assert.match(financePage, /تم حذف المصروف بنجاح/);
-  assert.match(financePage, /ConfirmActionForm/);
+  assert.match(financePage, /نظرة عامة على المالية/);
+  assert.match(financePeriod, /تم حذف المصروف بنجاح/);
+  assert.match(financeExpensesPage, /ConfirmActionForm/);
+});
+
+test("finance vault and review routes are admin-only in navigation and on the server", () => {
+  const financeNav = read("../src/app/(dashboard)/finance/finance-nav.tsx");
+  const financeAccess = read("../src/app/(dashboard)/finance/finance-access.ts");
+  const vaultsPage = read("../src/app/(dashboard)/finance/vaults/page.tsx");
+  const reviewsPage = read("../src/app/(dashboard)/finance/reviews/page.tsx");
+
+  assert.ok(financeNav.includes('href: "/finance/vaults", label: "الخزائن", admin: true'));
+  assert.ok(financeNav.includes('href: "/finance/reviews", label: "المراجعات المالية", admin: true'));
+  assert.ok(financeNav.includes("links.filter((link) => !link.admin || isAdmin)"));
+  assert.ok(financeAccess.includes('context.workspace.role !== "admin"'));
+  assert.ok(vaultsPage.includes("requireFinanceAdmin()"));
+  assert.ok(reviewsPage.includes("requireFinanceAdmin()"));
 });
 
 test("persisted historical batch summary restores detailed preview after action state is lost", () => {
