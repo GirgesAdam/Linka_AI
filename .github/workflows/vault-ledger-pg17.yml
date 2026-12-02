@@ -205,19 +205,22 @@ jobs:
             MIGRATION_DATABASE_URL="$FINANCE_COMPAT_0099_MIGRATION_DATABASE_URL" \
             python -m alembic upgrade 0099_reception_main_vault_ledger
 
-      - name: Additive ORM compatibility column for 0099 Vault regression tests
+      - name: Additive ORM compatibility columns for historical Finance regression tests
         run: |
           set -euo pipefail
-          # The application ORM now maps nullable branch attribution from 0102.
-          # Keep the dedicated Finance compatibility database at 0099, but add
-          # both nullable ORM columns so legacy 0099 tests can instantiate the
-          # current models without prematurely running the package migration.
-          PGPASSWORD=ci_vault_disposable_password psql \
-            -h 127.0.0.1 -p 55443 -U postgres -d vault_0099_financial_test \
-            -v ON_ERROR_STOP=1 <<'SQL'
+          # The current ORM maps nullable package/payment branch attribution from
+          # 0102. Preserve the real 0098/0099 Alembic revisions and Finance
+          # artifacts, while adding only those nullable ORM columns to the two
+          # isolated compatibility databases so historical Finance tests can
+          # instantiate current models without applying package migration 0102.
+          for database in vault_finance_0098_test vault_0099_financial_test; do
+            PGPASSWORD=ci_vault_disposable_password psql \
+              -h 127.0.0.1 -p 55443 -U postgres -d "$database" \
+              -v ON_ERROR_STOP=1 <<'SQL'
           ALTER TABLE public.payment_transactions ADD COLUMN branch_id uuid;
           ALTER TABLE public.patient_packages ADD COLUMN branch_id uuid;
           SQL
+          done
 
       - name: Grant minimal CI Finance privileges to actual tia_backend_runtime
         run: |
