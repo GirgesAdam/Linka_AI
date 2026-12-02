@@ -18,7 +18,6 @@ from app.models.appointment_additional_service import AppointmentAdditionalServi
 from app.models.branch import Branch
 from app.models.clinic_inventory import ServiceDevicePrice
 from app.models.doctor import Doctor
-from app.models.patient_package import PatientPackage
 from app.models.pulse_billing import (
     PatientPulsePack,
     PulseBillingSettings,
@@ -224,29 +223,45 @@ def _seed_legacy_rows(url: str) -> dict[str, object]:
             )
             db.flush()
 
-            package = PatientPackage(
-                workspace_id=workspace.id,
-                patient_id=patient_id,
-                service_id=service.id,
-                purchase_transaction_id=None,
-                package_offer_id=None,
-                origin_appointment_id=None,
-                created_by_user_id=None,
-                external_id=None,
-                name="Legacy Prime Package",
-                sessions_purchased=6,
-                opening_sessions_remaining=3,
-                sessions_total_known=True,
-                sale_price_minor=600_000,
-                standalone_session_price_minor_at_purchase=110_000,
-                laser_device_key="prime_lase",
-                laser_device_name="Prime Lase",
-                currency="EGP",
-                purchased_at=datetime(2026, 1, 2, tzinfo=UTC),
-                expires_at=None,
-                status="active",
-                source="staff",
-                idempotency_key=None,
+            # Seed the historical 0086 row with SQL rather than the current
+            # ORM mapping: branch_id is introduced by the later 0102 migration.
+            package_id = uuid4()
+            db.execute(
+                text(
+                    """
+                    INSERT INTO patient_packages (
+                        id, workspace_id, patient_id, service_id,
+                        purchase_transaction_id, package_offer_id,
+                        origin_appointment_id, created_by_user_id, external_id,
+                        name, sessions_purchased, opening_sessions_remaining,
+                        sessions_total_known, sale_price_minor,
+                        standalone_session_price_minor_at_purchase,
+                        laser_device_key, laser_device_name, currency,
+                        purchased_at, expires_at, status, source, idempotency_key
+                    ) VALUES (
+                        :id, :workspace_id, :patient_id, :service_id,
+                        NULL, NULL, NULL, NULL, NULL, :name, :sessions_purchased,
+                        :opening_sessions_remaining, true, :sale_price_minor,
+                        :standalone_session_price_minor_at_purchase,
+                        :laser_device_key, :laser_device_name, 'EGP',
+                        :purchased_at, NULL, 'active', 'staff', NULL
+                    )
+                    """
+                ),
+                {
+                    "id": package_id,
+                    "workspace_id": workspace.id,
+                    "patient_id": patient_id,
+                    "service_id": service.id,
+                    "name": "Legacy Prime Package",
+                    "sessions_purchased": 6,
+                    "opening_sessions_remaining": 3,
+                    "sale_price_minor": 600_000,
+                    "standalone_session_price_minor_at_purchase": 110_000,
+                    "laser_device_key": "prime_lase",
+                    "laser_device_name": "Prime Lase",
+                    "purchased_at": datetime(2026, 1, 2, tzinfo=UTC),
+                },
             )
             pulse_pack = PatientPulsePack(
                 workspace_id=workspace.id,
@@ -266,7 +281,7 @@ def _seed_legacy_rows(url: str) -> dict[str, object]:
                 status="active",
                 idempotency_key=None,
             )
-            db.add_all([package, pulse_pack])
+            db.add(pulse_pack)
             db.flush()
 
             start_at = datetime(2026, 1, 3, 10, 0, tzinfo=UTC)
@@ -335,7 +350,7 @@ def _seed_legacy_rows(url: str) -> dict[str, object]:
                 "candela_price_id": candela_price.id,
                 "appointment_id": appointment.id,
                 "additional_id": additional.id,
-                "package_id": package.id,
+                "package_id": package_id,
                 "service_offer_id": service_offer.id,
                 "pulse_settings_id": pulse_settings.id,
                 "pulse_offer_id": pulse_offer.id,
