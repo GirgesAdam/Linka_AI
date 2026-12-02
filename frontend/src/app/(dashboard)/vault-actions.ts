@@ -10,7 +10,7 @@ class VaultInputError extends Error {}
 class VaultContextError extends Error {}
 function vaultFailure(error: unknown, fallback: string): ActionFeedbackState {
   const detail = error instanceof TiaApiError ? error.technicalMessage || error.message : "";
-  const ambiguous = /could not confirm|could not be committed|already posted|no longer pending|already resolved|already reviewed|existing review lacks|existing electronic posting lacks/i.test(detail);
+  const ambiguous = /could not confirm|could not be committed|already posted|no longer|already resolved|already reviewed|audited reconciliation outcome|existing review|existing electronic posting/i.test(detail);
   const rejected = error instanceof VaultInputError && !(error instanceof VaultContextError)
     || (error instanceof TiaApiError && [400, 409, 422].includes(error.status) && !ambiguous);
   return rejected ? { ...actionFeedbackFailure(error, fallback), outcome: "rejected" } : { notice: null, error: fallback, outcome: "uncertain" };

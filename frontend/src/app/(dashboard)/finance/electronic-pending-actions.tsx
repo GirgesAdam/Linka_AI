@@ -26,7 +26,7 @@ export function ElectronicPendingActions({ payment, scope }: { payment: VaultPen
       <VaultActionForm
         action={reviewElectronicOpeningReceipt}
         scope={scope}
-        intentScope={scope ? `${scope}:pending:${payment.pending_id}:opening-review` : undefined}
+        intentScope={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:opening-review` : undefined}
         context={payment.payment_method.toUpperCase()}
         className="mt-4 space-y-2"
         confirmMessage="هل تؤكد تسجيل نتيجة مراجعة الدفعة القديمة؟ لا يتم إضافة أي رصيد تلقائيًا."
@@ -59,7 +59,7 @@ export function ElectronicPendingActions({ payment, scope }: { payment: VaultPen
       <VaultActionForm
         action={retryEligibleElectronicReceipt}
         scope={scope}
-        intentScope={scope ? `${scope}:pending:${payment.pending_id}:electronic-retry` : undefined}
+        intentScope={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:electronic-retry` : undefined}
         context={payment.payment_method.toUpperCase()}
         className="mt-4 space-y-2"
         confirmMessage="إعادة محاولة ترحيل هذه الدفعة بعد التأكد أنها سُجلت بعد تفعيل القناة؟"

@@ -174,6 +174,7 @@ def test_vault_transfer_atomic_idempotency_and_concurrent_devices(visit):
     assert balance() == 1050
     assert transfer(before_transfer_key, 1050)
     assert balance() == 0
+    fund(1050, uuid4().hex)
 
     # Two devices replay the same intent concurrently. Both receive the same
     # committed transfer; the unique VaultTransfer and two ledger sides remain singular.

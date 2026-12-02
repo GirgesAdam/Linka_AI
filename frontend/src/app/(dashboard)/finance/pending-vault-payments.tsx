@@ -83,7 +83,7 @@ export function PendingVaultPayments({
                   submitLabel="اعتماد وترحيل الدفعة"
                   pendingLabel="جاري الترحيل..."
                   scope={scope}
-                  intentScope={scope ? `${scope}:pending:${payment.pending_id}:cash-resolution` : undefined}
+                  intentScope={scope ? `${scope}:pending:${payment.pending_id}:branch:${payment.verified_branch_id}:cash-resolution` : undefined}
                   context={formatMoney(payment.amount_minor,payment.currency)}
                   confirmMessage="ترحيل الدفعة إلى الفرع المثبت فقط. الخادم يتحقق من الأدلة مجددًا."
                 >
