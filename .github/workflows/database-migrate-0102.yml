@@ -1,0 +1,142 @@
+name: Production Database Migration 0102 (Manual Approval Only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_main_sha:
+        description: Exact approved Main commit SHA
+        required: true
+        type: string
+      expected_migration_sha256:
+        description: Approved Git blob SHA-256 for Migration 0102
+        required: true
+        default: f8ade7ecf5e8351860b9bd568f99b1b5fffc25f3060b2f48cc432e00ba352d31
+        type: string
+      expected_current_revision:
+        description: Must be 0101_vault_manual_funding
+        required: true
+        default: 0101_vault_manual_funding
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-migration-global
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  source-preflight:
+    name: Verify exact Main source and approved 0102 migration
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact dispatch commit without persistent credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact Main SHA, previous revision and migration hash
+        shell: bash
+        env:
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+          EXPECTED_MIGRATION_SHA256: ${{ inputs.expected_migration_sha256 }}
+          EXPECTED_CURRENT_REVISION: ${{ inputs.expected_current_revision }}
+        run: python .github/scripts/production_migration_0102.py source
+
+      - name: Record source-only preflight evidence
+        if: always()
+        shell: bash
+        env:
+          RESULT: ${{ job.status }}
+          MIGRATION_SHA256: ${{ inputs.expected_migration_sha256 }}
+        run: |
+          {
+            echo "## Production Migration 0102 — source preflight"
+            echo
+            printf '%s\n' "- Actor: $GITHUB_ACTOR"
+            printf '%s\n' "- Workflow Run ID: $GITHUB_RUN_ID"
+            printf '%s\n' "- Workflow Run Attempt: $GITHUB_RUN_ATTEMPT"
+            printf '%s\n' "- Source Branch: $GITHUB_REF_NAME"
+            printf '%s\n' "- Source SHA: $GITHUB_SHA"
+            printf '%s\n' "- Expected Previous Revision: 0101_vault_manual_funding"
+            printf '%s\n' "- Approved Migration SHA-256: $MIGRATION_SHA256"
+            printf '%s\n' "- Production database accessed: NO"
+            printf '%s\n' "- Result: $RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  migrate-production-0102:
+    name: Apply exactly Migration 0102 after protected Production approval
+    needs: source-preflight
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == '1' && needs.source-preflight.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: production
+    env:
+      ENVIRONMENT: production
+      EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+      EXPECTED_MIGRATION_SHA256: ${{ inputs.expected_migration_sha256 }}
+      EXPECTED_CURRENT_REVISION: ${{ inputs.expected_current_revision }}
+    steps:
+      - name: Checkout exact approved Main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install pinned backend dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Apply locked transactional 0102 and verify Production schema
+        id: execute
+        shell: bash
+        env:
+          PRODUCTION_MIGRATION_DATABASE_URL: ${{ secrets.PRODUCTION_MIGRATION_DATABASE_URL }}
+          PRODUCTION_MIGRATION_DB_CA_CERT: ${{ secrets.PRODUCTION_MIGRATION_DB_CA_CERT }}
+        run: |
+          set +x
+          python .github/scripts/production_migration_0102.py execute
+
+      - name: Publish Production migration audit evidence
+        if: always()
+        shell: bash
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          SOURCE_SHA: ${{ github.sha }}
+          EXPECTED_PREVIOUS_REVISION: ${{ inputs.expected_current_revision }}
+          MIGRATION_SHA256: ${{ inputs.expected_migration_sha256 }}
+          EXECUTION_OUTCOME: ${{ steps.execute.outcome }}
+          JOB_RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "## Production Migration 0102 audit evidence"
+            echo
+            printf '%s\n' "- GitHub Actor: $GITHUB_ACTOR"
+            printf '%s\n' "- Workflow Run ID: $GITHUB_RUN_ID"
+            printf '%s\n' "- Workflow Run Attempt: $GITHUB_RUN_ATTEMPT"
+            printf '%s\n' "- Workflow SHA: $WORKFLOW_SHA"
+            printf '%s\n' "- Approved Main SHA: $SOURCE_SHA"
+            printf '%s\n' "- Selected Environment: production"
+            printf '%s\n' "- Expected Previous Revision: $EXPECTED_PREVIOUS_REVISION"
+            printf '%s\n' "- Approved Migration SHA-256: $MIGRATION_SHA256"
+            printf '%s\n' "- Migration Target: 0102_package_branch_vault"
+            printf '%s\n' "- Execution and postflight: $EXECUTION_OUTCOME"
+            printf '%s\n' "- Job Result: $JOB_RESULT"
+            echo
+            echo "The runner pins the Production cluster, verifies TLS, holds the shared PostgreSQL advisory lock, and checks schema/data invariants before commit."
+            echo "No automatic downgrade or restore is attempted after a failure."
+          } >> "$GITHUB_STEP_SUMMARY"
