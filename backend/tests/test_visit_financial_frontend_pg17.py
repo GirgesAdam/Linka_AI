@@ -2,10 +2,12 @@
 """Actual frontend server actions through FastAPI on the existing 0101 PG17 CI DB."""
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
@@ -17,12 +19,18 @@ from test_appointment_checkout_completion_pg17 import checkout_tables, make_stan
 from test_existing_package_additional_service_pg17 import ctx, engine
 
 from app.api.dependencies.security import WorkspaceAccess, get_workspace_access
-from app.api.routes import booking, crm
+from app.api.routes import booking, crm, inventory
 from app.database.session import get_db
 from app.models import (
     ActivityEvent,
     Appointment,
+    AppointmentAdditionalService,
+    AppointmentProductLine,
     AppointmentStatusHistory,
+    BranchWorkingHour,
+    ClinicProduct,
+    DoctorBranch,
+    DoctorWorkingHour,
     PackageUsage,
     Patient,
     PaymentTransaction,
@@ -57,6 +65,8 @@ pytestmark = pytest.mark.skipif(
     ("reception", "cash", [10000]),
     ("denied", "cash", []),
     ("phone", "cash", []),
+    ("booking", "cash", []),
+    ("commerce", "cash", [72000]),
 ])
 def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
     # The imported fixture verifies the exact disposable localhost DSN.
@@ -65,6 +75,30 @@ def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
         assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0101_vault_manual_funding"
     if scenario != "package":
         make_standard(visit)
+    extras = {}
+    if scenario in {"booking", "commerce"}:
+        with visit["sessions"].begin() as db:
+            a = db.get(Appointment, visit["appointment"].id)
+            extras = {"patient_id": str(a.patient_id), "branch_id": str(a.branch_id),
+                      "doctor_id": str(a.doctor_id), "service_id": str(a.service_id),
+                      "face_id": str(visit["face"].id)}
+            if scenario == "booking":
+                extras["date"] = (datetime.now(UTC) + timedelta(days=3)).date().isoformat()
+                db.add(DoctorBranch(workspace_id=a.workspace_id, doctor_id=a.doctor_id, branch_id=a.branch_id))
+                db.flush()
+                for weekday in range(7):
+                    db.add(BranchWorkingHour(workspace_id=a.workspace_id, branch_id=a.branch_id,
+                                             weekday=weekday, start_time=time(9), end_time=time(18)))
+                    db.add(DoctorWorkingHour(workspace_id=a.workspace_id, doctor_id=a.doctor_id,
+                                             branch_id=a.branch_id, weekday=weekday,
+                                             start_time=time(9), end_time=time(18)))
+            else:
+                product = ClinicProduct(workspace_id=a.workspace_id, name="Synthetic Product", quantity_on_hand=5)
+                db.add(product)
+                db.flush()
+                extras["product_id"] = str(product.id)
+        if scenario == "commerce":
+            visit["app"].include_router(inventory.router, prefix="/inventory")
     if scenario == "pulse":
         with visit["sessions"].begin() as db:
             a = db.get(Appointment, visit["appointment"].id)
@@ -95,10 +129,10 @@ def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
                         phone="+201000000002", phone_normalized="+201000000002"),
             ])
         visit["app"].include_router(crm.router, prefix="/crm")
-    if scenario in {"reception", "denied"}:
+    if scenario in {"reception", "denied", "booking"}:
         visit["member"].role = "member"
         visit["member"].section_access = {
-            "clinic_operations": scenario == "reception",
+            "clinic_operations": scenario != "denied",
             "administration": False,
         }
 
@@ -113,12 +147,20 @@ def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
         "/payments/appointments/" + aid + "/refunds/recovery",
     }
 
+    if scenario == "commerce":
+        allowed.update({f"/inventory/appointments/{aid}/products", f"/booking/appointments/{aid}/additional-services"})
+    if scenario == "booking":
+        allowed.update({"/booking/appointments", "/booking/appointments/quick"})
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
             pass
 
         def forward(self):
-            if self.path not in allowed and not (scenario == "phone" and self.path.startswith("/crm/patients?q=")):
+            if (self.path not in allowed
+                    and not (scenario == "phone" and self.path.startswith("/crm/patients?q="))
+                    and not (scenario == "booking" and (self.path.startswith("/booking/availability?")
+                             or re.fullmatch(r"/booking/appointments/[0-9a-f-]{36}/reschedule", self.path)))):
                 self.send_error(403)
                 return
             headers = {"Content-Type": "application/json"}
@@ -148,7 +190,7 @@ def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
             runner = Path(__file__).resolve().parents[2] / "frontend/tests/visit-financial-runtime.mjs"
             result = subprocess.run(
                 ["node", "--experimental-strip-types", str(runner),
-                 f"http://127.0.0.1:{server.server_port}", aid, scenario, method],
+                 f"http://127.0.0.1:{server.server_port}", aid, scenario, method, json.dumps(extras)],
                 capture_output=True, text=True, timeout=60, check=False,
             )
             assert result.returncode == 0, result.stdout + result.stderr
@@ -173,6 +215,21 @@ def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
         account_kind = {"cash": "reception", "visa": "main_visa", "instapay": "main_instapay"}[method]
         assert all(db.get(VaultAccount, row.account_id).kind == account_kind for row in rows)
         assert all(tx.payment_method == method for tx in transactions)
+        if scenario == "booking":
+            appointments = list(db.scalars(select(Appointment).where(Appointment.workspace_id == wid)))
+            assert len(appointments) == 4
+            assert len([a for a in appointments if a.is_quick_booking]) == 1
+            old = next(a for a in appointments if a.status == "rescheduled")
+            replacement = next(a for a in appointments if a.rescheduled_from_appointment_id == old.id)
+            assert replacement.patient_id == old.patient_id
+            assert replacement.start_at > old.start_at
+        if scenario == "commerce":
+            product = db.scalar(select(ClinicProduct).where(ClinicProduct.workspace_id == wid))
+            assert product.quantity_on_hand == 3
+            line = db.scalar(select(AppointmentProductLine).where(AppointmentProductLine.workspace_id == wid))
+            assert (line.quantity, line.unit_price_minor) == (2, 1000)
+            extra = db.scalar(select(AppointmentAdditionalService).where(AppointmentAdditionalService.workspace_id == wid))
+            assert extra.service_id == visit["face"].id
         if scenario == "package":
             usage = db.scalar(select(PackageUsage).where(
                 PackageUsage.appointment_id == visit["appointment"].id,

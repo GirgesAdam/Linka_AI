@@ -6,6 +6,8 @@ import { registerHooks } from "node:module";
 import { randomUUID } from "node:crypto";
 
 const [origin, appointmentId, scenario, method = "cash"] = process.argv.slice(2);
+const extras = JSON.parse(process.argv[6] || "{}");
+let lastResponse;
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.match(appointmentId, /^[0-9a-f-]{36}$/);
 const actionsDir = new URL("../src/app/(dashboard)/appointments/[appointmentId]/", import.meta.url);
@@ -16,7 +18,7 @@ const dataModule = (source) => "data:text/javascript," + encodeURIComponent(sour
 const apiModule = dataModule("export const tiaRequest = (...args) => globalThis.__visitApi(...args); export const TiaApiError = globalThis.__VisitApiError;");
 const modules = new Map([
   ["next/cache", dataModule("export const revalidatePath = () => {};")],
-  ["next/navigation", dataModule("export const redirect = () => { throw Error('unexpected redirect'); };")],
+  ["next/navigation", dataModule("export const redirect = (path) => { throw Error('REDIRECT:' + path); };")],
   ["@/lib/tia/api", apiModule],
   ["@/lib/tia/operation-idempotency", operation],
   ["./financial-intent", helper],
@@ -40,7 +42,7 @@ class TestApiError extends Error {
 globalThis.__VisitApiError = TestApiError;
 globalThis.__visitApi = async (path, opts = {}) => {
   if (opts.method === "POST" && !path.endsWith("/recovery")) posts.push({ path, key: opts.headers?.["Idempotency-Key"], body: JSON.parse(opts.body || "{}") });
-  assert.ok(path === "/booking/appointments/" + appointmentId + "/operations" || path.startsWith("/payments/appointments/" + appointmentId) || (scenario === "phone" && path.startsWith("/crm/patients?q=")));
+  assert.ok(path === "/booking/appointments/" + appointmentId + "/operations" || path.startsWith("/payments/appointments/" + appointmentId) || (scenario === "phone" && path.startsWith("/crm/patients?q=")) || (scenario === "commerce" && ["/inventory/appointments/" + appointmentId + "/products", "/booking/appointments/" + appointmentId + "/additional-services"].includes(path)) || (scenario === "booking" && (path.startsWith("/booking/availability?") || path === "/booking/appointments" || path === "/booking/appointments/quick" || /^\/booking\/appointments\/[0-9a-f-]{36}\/reschedule$/.test(path))));
   if (opts.method === "POST" && !path.endsWith("/recovery")) {
     if (fault === "before") { fault = ""; throw Error("simulated loss before HTTP dispatch"); }
   }
@@ -48,6 +50,7 @@ globalThis.__visitApi = async (path, opts = {}) => {
   const body = await response.json();
   if (!response.ok) throw new TestApiError(response.status, body.detail);
   if (opts.method === "POST" && !path.endsWith("/recovery") && fault === "after") { fault = ""; throw Error("simulated loss after actual API commit"); }
+  if (opts.method === "POST") lastResponse = body;
   return body;
 };
 const { checkoutReviewKey } = await import(helper);
@@ -186,6 +189,48 @@ if (scenario === "standard") {
   const rejected = await createManualAppointment({ ok: false, message: "" }, f);
   assert.equal(rejected.ok, false);
   assert.equal(posts.length, 0, "duplicate patient must not reach POST");
+} else if (scenario === "booking") {
+  const { createManualAppointment, getManualAppointmentAvailability } = await import(new URL("../src/app/(dashboard)/appointments/actions.ts", import.meta.url).href);
+  const { rescheduleAppointment } = await import(urlFor("actions.ts"));
+  const input = {branchId: extras.branch_id, serviceId: extras.service_id, date: extras.date, laserDeviceKey: "candela"};
+  const availability = await getManualAppointmentAvailability(input);
+  assert.equal(availability.ok, true, JSON.stringify(availability));
+  const slots = availability.slots.filter(s => s.doctor_id === extras.doctor_id);
+  assert.ok(slots.length > 4);
+  const initial = slots[0];
+  function bookingForm(mode) {
+    const f = new FormData();
+    for (const [k, v] of Object.entries({customer_mode:"existing", patient_id:extras.patient_id, branch_id:extras.branch_id, doctor_id:extras.doctor_id, service_id:extras.service_id, laser_device_key:"candela", start_at:initial.start_at, clinic_timezone:availability.timezone, booking_mode:mode, operation_token:randomUUID()})) f.set(k,v);
+    return f;
+  }
+  const previous = {ok:false,message:""};
+  let result = await createManualAppointment(previous, bookingForm("standard"));
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const old = lastResponse.id;
+  assert.equal((await createManualAppointment(previous, bookingForm("standard"))).ok, false);
+  result = await createManualAppointment(previous, bookingForm("quick"));
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(lastResponse.is_quick_booking, true);
+  const move = new FormData();
+  move.set("appointment_id",old);
+  move.set("start_at",slots[4].start_at);
+  await assert.rejects(rescheduleAppointment(move), /REDIRECT:\/appointments\//);
+  assert.equal(lastResponse.rescheduled_from_appointment_id,old);
+} else if (scenario === "commerce") {
+  const { addAppointmentProduct, addAppointmentAdditionalService } = await import(urlFor("actions.ts"));
+  const stale = await form("100.00");
+  const product = new FormData();
+  for (const [k,v] of Object.entries({appointment_id:appointmentId,patient_id:extras.patient_id,product_id:extras.product_id,unit_price:"10.00",quantity:"2"})) product.set(k,v);
+  await addAppointmentProduct(product);
+  const service = new FormData();
+  for (const [k,v] of Object.entries({appointment_id:appointmentId,patient_id:extras.patient_id,service_id:extras.face_id,laser_device_key:"candela",pulse_mode:"none",operation_token:randomUUID()})) service.set(k,v);
+  await addAppointmentAdditionalService(service);
+  assert.equal((await current()).payments.subtotal_minor,72000);
+  stale.set("replay_uncertain","true");
+  await expectStatus(recordAppointmentPayment,stale,"rejected");
+  assert.equal((await current()).payments.net_paid_minor,0);
+  await expectStatus(recordAppointmentPayment,await form("720.00"),"success");
+  assert.equal((await current()).payments.balance_minor,0);
 } else if (scenario === "denied") {
   await expectStatus(recordAppointmentPayment, await form("100.00"), "rejected");
   assert.equal((await current()).payments.net_paid_minor, 0);

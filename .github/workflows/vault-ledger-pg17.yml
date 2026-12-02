@@ -330,4 +330,4 @@ jobs:
         run: |
           set -euo pipefail
           VISIT_RUNTIME_PG17_REQUIRED=1 python -m pytest -q tests/test_visit_financial_frontend_pg17.py --junitxml="$RUNNER_TEMP/visit-runtime.xml"
-          python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/visit-runtime.xml" 14
+          python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/visit-runtime.xml" 16
