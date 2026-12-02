@@ -22,7 +22,12 @@ from app.models import Branch, PaymentAllocation, PaymentTransaction
 from app.models.activity_event import ActivityEvent
 from app.models.expense import Expense
 from app.models.vault import VaultAccount, VaultLedgerEntry, VaultPendingPayment, VaultTransfer
-from app.services.vault import VaultError, record_bank_deposit, record_manual_funding, transfer_full_balance
+from app.services.vault import (
+    VaultError,
+    record_bank_deposit,
+    record_manual_funding,
+    transfer_full_balance,
+)
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("VISIT_RUNTIME_PG17_REQUIRED") != "1",
