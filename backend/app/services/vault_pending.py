@@ -284,7 +284,13 @@ def _previous_electronic_post(
         VaultLedgerEntry.account_id == account_id,
         VaultLedgerEntry.kind == "payment",
     ))
-    if entry is None or entry.amount_minor != metadata.get("amount_minor"):
+    account = db.scalar(select(VaultAccount).where(
+        VaultAccount.workspace_id == workspace_id,
+        VaultAccount.id == account_id,
+        VaultAccount.kind.in_(("main_visa", "main_instapay")),
+        VaultAccount.currency == "EGP",
+    ))
+    if entry is None or account is None or entry.amount_minor != metadata.get("amount_minor"):
         raise VaultError("The existing electronic posting lacks matching ledger evidence; no success can be confirmed.")
     return entry
 

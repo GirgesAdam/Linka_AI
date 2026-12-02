@@ -280,6 +280,20 @@ def transfer_full_balance(
             or (expected_balance_minor is not None and previous.amount_minor != expected_balance_minor)
         ):
             raise VaultError("Idempotency key already used with different transfer details.")
+        previous_sides = list(db.scalars(select(VaultLedgerEntry).where(
+            VaultLedgerEntry.workspace_id == workspace_id,
+            VaultLedgerEntry.transfer_id == previous.id,
+        )))
+        if (
+            len(previous_sides) != 2
+            or not any(e.account_id == reception.id and e.kind == "transfer_out"
+                       and e.amount_minor == -previous.amount_minor and e.actor_user_id == actor_user_id
+                       for e in previous_sides)
+            or not any(e.account_id == treasury.id and e.kind == "transfer_in"
+                       and e.amount_minor == previous.amount_minor and e.actor_user_id == actor_user_id
+                       for e in previous_sides)
+        ):
+            raise VaultError("The previous transfer has no complete matching ledger evidence.")
         return previous
 
     # Keys already used by another ledger-backed operation cannot be reused

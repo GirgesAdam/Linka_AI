@@ -7,6 +7,7 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
 from pathlib import Path
 from threading import Barrier, Thread
 from uuid import uuid4
@@ -18,8 +19,10 @@ from test_existing_package_additional_service_pg17 import ctx, engine
 
 from app.api.routes import vault
 from app.models import Branch, PaymentAllocation, PaymentTransaction
+from app.models.activity_event import ActivityEvent
+from app.models.expense import Expense
 from app.models.vault import VaultAccount, VaultLedgerEntry, VaultPendingPayment, VaultTransfer
-from app.services.vault import VaultError, record_manual_funding, transfer_full_balance, record_bank_deposit
+from app.services.vault import VaultError, record_bank_deposit, record_manual_funding, transfer_full_balance
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("VISIT_RUNTIME_PG17_REQUIRED") != "1",
@@ -123,6 +126,16 @@ def test_vault_workspace_server_actions(visit, role):
         payment_entries = [e for e in entries if e.payment_transaction_id is not None]
         assert sorted(e.amount_minor for e in payment_entries) == ([800, 1500] if role == "admin" else [])
         assert len({e.payment_transaction_id for e in payment_entries}) == len(payment_entries)
+        expenses = list(db.scalars(select(Expense).where(Expense.workspace_id == wid)))
+        assert len(expenses) == 1
+        events = list(db.scalars(select(ActivityEvent).where(ActivityEvent.workspace_id == wid)))
+        event_counts = Counter(event.action for event in events)
+        assert event_counts["vault.manual_funding"] == (3 if role == "admin" else 1)
+        assert event_counts["vault.cash_transferred"] == 1
+        assert event_counts["vault.cash_deposited_to_bank"] == (1 if role == "admin" else 0)
+        assert event_counts["vault.pending_payment_resolved"] == (1 if role == "admin" else 0)
+        assert event_counts["vault.electronic_preactivation_review"] == (1 if role == "admin" else 0)
+        assert event_counts["vault.pending_electronic_posted"] == (1 if role == "admin" else 0)
 
 
 def test_vault_transfer_atomic_idempotency_and_concurrent_devices(visit):

@@ -474,7 +474,7 @@ test("bank deposit submits exact piasters and idempotency key; invalid funding i
   assert.equal(h.requests.length, 1);
 });
 
-test("stale context and stale full-balance review do not submit a financial write", async () => {
+test("stale workspace context is withheld and reviewed balance is sent for atomic backend validation", async () => {
   const h = actionHarness();
   const denied = await h.actions.transferReceptionBalance({}, data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:"wrong"}));
   assert.equal(denied.outcome,"uncertain");

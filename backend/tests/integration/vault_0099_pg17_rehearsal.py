@@ -871,8 +871,10 @@ def test_postactivation_electronic_retry_is_exactly_once():
                 raise
 
     results = run_pair(do_review, do_review)
-    require(sum(x[0] == "OK" for x in results) == 1,
-            "ELECTRONIC_RETRY_CONCURRENT_DOUBLE_POST")
+    require(all(x[0] == "OK" for x in results),
+            "ELECTRONIC_RETRY_CONCURRENT_RECOVERY_FAILED")
+    require(results[0][1] == results[1][1],
+            "ELECTRONIC_RETRY_RECOVERED_DIFFERENT_ENTRY")
     with Session(engine) as db:
         rows = db.scalars(select(VaultLedgerEntry).where(
             VaultLedgerEntry.payment_transaction_id == receipt_id,

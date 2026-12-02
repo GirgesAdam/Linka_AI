@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { initialActionFeedbackState, type ActionFeedbackState } from "@/lib/action-feedback";
@@ -61,7 +61,7 @@ export function VaultActionForm({
     effect === "transfer" ? 0 : effect === "funding" ? balance + amountMinor : balance - amountMinor;
   const replayable = true;
 
-  function restoreIntent(saved: VaultIntent) {
+  const restoreIntent = useCallback((saved: VaultIntent) => {
     intent.current = saved;
     setIntentRecord(saved);
     setHasIntent(true);
@@ -69,7 +69,7 @@ export function VaultActionForm({
     const expected = Number(saved.fields.find(([name]) => name === "expected_balance_minor")?.[1]);
     setReviewedBalance(Number.isSafeInteger(expected) && expected > 0 ? expected : undefined);
     setState({ notice: null, error: "هناك عملية مالية محفوظة لم تتأكد نتيجتها. استعد نفس الطلب للتحقق من السجل دون إنشاء حركة جديدة.", outcome: "uncertain" });
-  }
+  }, []);
 
   useEffect(() => {
     intent.current = null;
@@ -92,7 +92,7 @@ export function VaultActionForm({
         setState({ notice: null, error: "تم تحديث حالة الطلب في تبويب آخر. استخدم نفس الطلب للتحقق قبل بدء حركة جديدة.", outcome: "uncertain" });
       }
     });
-  }, [intentScope]);
+  }, [intentScope, restoreIntent]);
 
   function open() {
     if (!uncertain) {
