@@ -69,13 +69,13 @@ test("reception full-balance transfer sends one idempotent request and refreshes
   const h = actionHarness();
   const result = await h.actions.transferReceptionBalance(
     { notice: null, error: null },
-    data({ branch_id: BRANCH, idempotency_key: UUID }),
+    data({ branch_id: BRANCH, idempotency_key: UUID, expected_balance_minor: 1234 }),
   );
   assert.match(result.notice, /تم توريد العهدة/);
   assert.deepEqual(h.requests, [{
     path: "/vault/reception/" + BRANCH + "/transfer",
     method: "POST",
-    body: { idempotency_key: UUID },
+    body: { idempotency_key: UUID, expected_balance_minor: 1234 },
   }]);
   assert.deepEqual(h.validations, ["/dashboard", "/finance"]);
 });
@@ -84,7 +84,7 @@ test("transfer without a valid idempotency key has zero network side effects", a
   const h = actionHarness();
   const result = await h.actions.transferReceptionBalance(
     { notice: null, error: null },
-    data({ branch_id: BRANCH, idempotency_key: "" }),
+    data({ branch_id: BRANCH, idempotency_key: "", expected_balance_minor: 1234 }),
   );
   assert.ok(result.error);
   assert.equal(h.requests.length, 0);
@@ -152,7 +152,7 @@ test("funding uses explicit account, exact minor units, note and idempotency key
 
 const displayStub = (tag) => function Stub({ children, ...props }) {
   const stripped = Object.fromEntries(
-    Object.entries(props).filter(([k]) => !k.startsWith("on") && !["action", "confirmMessage", "submitLabel", "pendingLabel", "refreshAfterSuccess", "scope", "context", "effect", "balance", "bankBalance", "currency", "primary"].includes(k)),
+    Object.entries(props).filter(([k]) => !k.startsWith("on") && !["action", "confirmMessage", "submitLabel", "pendingLabel", "refreshAfterSuccess", "scope", "intentScope", "context", "effect", "balance", "bankBalance", "currency", "primary"].includes(k)),
   );
   const submit = props.submitLabel
     ? React.createElement("button", { type: "submit" }, props.submitLabel)
@@ -485,4 +485,56 @@ test("stale context and stale full-balance review do not submit a financial writ
   const valid = await h.actions.transferReceptionBalance({},data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:BRANCH+":"+UUID,review_balance_minor:1234}));
   assert.ok(valid.notice);
   assert.deepEqual(h.requests.at(-1).body,{idempotency_key:UUID});
+});
+
+test("a transfer without the reviewed expected balance is rejected before API call", async () => {
+  const h = actionHarness();
+  const result = await h.actions.transferReceptionBalance(
+    { notice: null, error: null },
+    data({ branch_id: BRANCH, idempotency_key: UUID }),
+  );
+  assert.ok(result.error);
+  assert.equal(h.requests.length, 0);
+});
+
+test("vault intent survives reload, is scoped per tenant/user/account/action and is shared across tabs", async () => {
+  const storage = new Map();
+  const listeners = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+    addEventListener: (name, fn) => {
+      const set = listeners.get(name) ?? new Set(); set.add(fn); listeners.set(name,set);
+    },
+    removeEventListener: (name, fn) => listeners.get(name)?.delete(fn),
+  };
+  const store = await import("../src/lib/vault-intents.ts");
+  const scope = "workspace-a:user-a:reception:" + BRANCH + ":full-transfer";
+  const request = data({
+    idempotency_key: UUID, vault_scope: "workspace-a:user-a",
+    branch_id: BRANCH, expected_balance_minor: 123456,
+  });
+  const saved = store.persistVaultIntent(scope, "توريد العهدة", request);
+  assert.ok(saved);
+  assert.equal(store.readVaultIntent(scope)?.fields.find(([k]) => k === "expected_balance_minor")?.[1], "123456");
+  assert.equal(store.persistVaultIntent(scope, "different request", data({idempotency_key:PENDING})), null);
+  assert.equal(store.readVaultIntent("workspace-b:user-a:reception:"+BRANCH+":full-transfer"), null);
+  assert.equal(store.readVaultIntent("workspace-a:user-b:reception:"+BRANCH+":full-transfer"), null);
+  assert.equal(store.readVaultIntent("workspace-a:user-a:reception:"+PENDING+":full-transfer"), null);
+  const replay = store.vaultIntentFormData(store.readVaultIntent(scope));
+  assert.equal(replay.get("idempotency_key"), UUID);
+  assert.equal(replay.get("expected_balance_minor"), "123456");
+  let observed = "not-called";
+  const unsubscribe = store.subscribeVaultIntent(scope, (value) => { observed = value?.fields.find(([k])=>k==="idempotency_key")?.[1] ?? null; });
+  for (const listener of listeners.get("storage") ?? []) listener({key:"linka:vault-intent:v1:"+encodeURIComponent(scope)});
+  assert.equal(observed, UUID);
+  assert.equal(store.clearVaultIntent(scope, PENDING), false);
+  assert.equal(store.clearVaultIntent(scope, UUID), true);
+  for (const listener of listeners.get("storage") ?? []) listener({key:"linka:vault-intent:v1:"+encodeURIComponent(scope)});
+  assert.equal(observed, null);
+  unsubscribe();
+  delete globalThis.window;
 });

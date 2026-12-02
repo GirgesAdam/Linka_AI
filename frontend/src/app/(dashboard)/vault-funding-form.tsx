@@ -14,7 +14,9 @@ export function VaultFundingForm({
   return (
     <VaultActionForm
       action={recordVaultFunding}
-      scope={scope} context={context} balance={balance} currency={currency} effect="funding"
+      scope={scope}
+      intentScope={scope ? `${scope}:${kind}:${branchId ?? "main"}:manual-funding` : undefined}
+      context={context} balance={balance} currency={currency} effect="funding"
       confirmMessage="هل تؤكد إضافة الأموال الفعلية إلى هذا الحساب؟ لا تُسجل كإيراد ولا يمكن حذف الحركة."
       submitLabel="إضافة أموال"
       pendingLabel="جاري إضافة الأموال..."

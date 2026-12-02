@@ -5,13 +5,14 @@ import { actionFeedbackFailure, type ActionFeedbackState } from "@/lib/action-fe
 import { TiaApiError, tiaRequest } from "@/lib/tia/api";
 import { getAppContext } from "@/lib/tia/workspace";
 import { formatMoney } from "@/lib/format";
-import type { ReceptionVault } from "@/lib/vault";
 
 class VaultInputError extends Error {}
+class VaultContextError extends Error {}
 function vaultFailure(error: unknown, fallback: string): ActionFeedbackState {
-  const rejected = error instanceof VaultInputError || (error instanceof TiaApiError &&
-    [400, 401, 403, 404, 409, 422].includes(error.status) &&
-    !/could not confirm/i.test(error.technicalMessage || ""));
+  const detail = error instanceof TiaApiError ? error.technicalMessage || error.message : "";
+  const ambiguous = /could not confirm|could not be committed|already posted|no longer pending|already resolved|already reviewed|existing review lacks|existing electronic posting lacks/i.test(detail);
+  const rejected = error instanceof VaultInputError && !(error instanceof VaultContextError)
+    || (error instanceof TiaApiError && [400, 409, 422].includes(error.status) && !ambiguous);
   return rejected ? { ...actionFeedbackFailure(error, fallback), outcome: "rejected" } : { notice: null, error: fallback, outcome: "uncertain" };
 }
 
@@ -22,7 +23,7 @@ async function checkContext(data: FormData) {
   if (!expected) return; // retain compatibility with existing callers
   const { me, workspace } = await getAppContext();
   if (expected !== workspace.workspace_id + ":" + me.user.id || workspace.is_demo) {
-    throw new VaultInputError("تغيرت العيادة أو المستخدم. حدّث الصفحة قبل التنفيذ.");
+    throw new VaultContextError("تغيرت العيادة أو المستخدم. حدّث الصفحة قبل التنفيذ.");
   }
 }
 
@@ -38,6 +39,16 @@ function moneyMinor(value: FormDataEntryValue | null): number {
     throw new VaultInputError("المبلغ غير صالح.");
   }
   return amount;
+}
+
+function expectedBalanceMinor(formData: FormData) {
+  const raw = String(formData.get("expected_balance_minor") || "");
+  if (!/^\\d+$/.test(raw)) throw new VaultInputError("راجع الرصيد الذي وافقت على توريده.");
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0 || value > 1_000_000_000_000) {
+    throw new VaultInputError("رصيد التوريد غير صالح. حدّث الصفحة وراجع الرصيد.");
+  }
+  return value;
 }
 
 function branchId(formData: FormData) {
@@ -63,17 +74,13 @@ export async function transferReceptionBalance(
   try {
     await checkContext(formData);
     const branch = branchId(formData);
-    const reviewed = formData.get("review_balance_minor");
-    if (reviewed !== null) {
-      const vaults = await tiaRequest<ReceptionVault[]>("/vault/reception");
-      const current = vaults.find((v) => v.branch_id === branch);
-      if (!current?.activated || current.balance_minor <= 0 || String(current.balance_minor) !== String(reviewed)) {
-        throw new VaultInputError("تغير رصيد الفرع منذ المراجعة. حدّث الصفحة وراجع المبلغ مجددًا.");
-      }
-    }
+    const expected_balance_minor = expectedBalanceMinor(formData);
     const result = await tiaRequest<{ amount_minor: number; currency: string }>("/vault/reception/" + branch + "/transfer", {
       method: "POST",
-      body: JSON.stringify({ idempotency_key: idempotencyKey(formData) }),
+      body: JSON.stringify({
+        idempotency_key: idempotencyKey(formData),
+        expected_balance_minor,
+      }),
     });
     refreshFinanceAndReception();
     return { notice: "تم توريد العهدة إلى الخزنة الرئيسية بنجاح." + (Number.isSafeInteger(result?.amount_minor) ? " المبلغ الفعلي: " + formatMoney(result.amount_minor, result.currency) : ""), error: null };

@@ -42,9 +42,9 @@ const expense=form({branch_id:branch,amount:"12.00",description:"Synthetic expen
 fault="before";assert.equal((await call(a.recordReceptionExpense,expense)).outcome,"uncertain");assert.equal(await balance(),10000);
 await ok(a.recordReceptionExpense,expense);await ok(a.recordReceptionExpense,expense);assert.equal(await balance(),8800);
 const bad=await call(a.recordReceptionExpense,form({branch_id:branch,amount:"999.00",description:"Overbalance"}));assert.equal(bad.outcome,"rejected");
-const stale=form({branch_id:branch,review_balance_minor:10000});
+const stale=form({branch_id:branch,expected_balance_minor:10000});
 const before=posts.length;assert.equal((await call(a.transferReceptionBalance,stale)).outcome,"rejected");assert.equal(posts.length,before);
-await ok(a.transferReceptionBalance,form({branch_id:branch,review_balance_minor:8800}));assert.equal(await balance(),0);
+const transferIntent=form({branch_id:branch,expected_balance_minor:8800});fault="after";assert.equal((await call(a.transferReceptionBalance,transferIntent)).outcome,"uncertain");await ok(a.transferReceptionBalance,transferIntent);const recoveredTransfer=await call(a.transferReceptionBalance,transferIntent);assert.ok(recoveredTransfer.notice);assert.equal(await balance(),0);
 assert.equal((await call(a.transferReceptionBalance,form({branch_id:branch,review_balance_minor:0}))).outcome,"rejected");
 const cash=form({kind:"main_cash",amount:"25.00"}),bank=form({kind:"main_bank",amount:"30.00"});
 if(role==="member"){
@@ -62,12 +62,10 @@ if(role==="member"){
   const retry=pending.find(p=>p.electronic_action==="eligible_retry");
   assert.ok(cashReview&&history&&retry,JSON.stringify(pending));
   const f=form({pending_id:cashReview.pending_id,branch_id:branch,explanation:"Synthetic verified allocation evidence"});
-  await ok(a.resolvePendingVaultPayment,f);assert.equal(await balance(),1500);
-  assert.equal((await call(a.resolvePendingVaultPayment,f)).outcome,"rejected");
-  await ok(a.reviewElectronicOpeningReceipt,form({pending_id:history.pending_id,outcome:"requires_accounting_decision",explanation:"No historical opening evidence"}));
+  fault="after";assert.equal((await call(a.resolvePendingVaultPayment,f)).outcome,"uncertain");await ok(a.resolvePendingVaultPayment,f);assert.ok((await call(a.resolvePendingVaultPayment,f)).notice);assert.equal(await balance(),1500);
+  const review=form({pending_id:history.pending_id,outcome:"requires_accounting_decision",explanation:"No historical opening evidence"});fault="after";assert.equal((await call(a.reviewElectronicOpeningReceipt,review)).outcome,"uncertain");await ok(a.reviewElectronicOpeningReceipt,review);assert.ok((await call(a.reviewElectronicOpeningReceipt,review)).notice);
   const electronic=form({pending_id:retry.pending_id,explanation:"Synthetic verified electronic receipt"});
-  await ok(a.retryEligibleElectronicReceipt,electronic);
-  assert.equal((await call(a.retryEligibleElectronicReceipt,electronic)).outcome,"rejected");
+  fault="after";assert.equal((await call(a.retryEligibleElectronicReceipt,electronic)).outcome,"uncertain");await ok(a.retryEligibleElectronicReceipt,electronic);assert.ok((await call(a.retryEligibleElectronicReceipt,electronic)).notice);
   summary=await api("/vault/treasury");assert.equal(summary.cash_minor,7300);assert.equal(summary.bank_minor,7800);
   const remaining=await api("/vault/pending-payments");assert.equal(remaining.length,1);assert.equal(remaining[0].review_outcome,"requires_accounting_decision");
 }
