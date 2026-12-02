@@ -40,7 +40,9 @@ fault="after";assert.equal((await call(a.recordVaultFunding,funding)).outcome,"u
 await ok(a.recordVaultFunding,funding);assert.deepEqual(posts[0],posts[1]);assert.equal(await balance(),10000);
 const expense=form({branch_id:branch,amount:"12.00",description:"Synthetic expense"});
 fault="before";assert.equal((await call(a.recordReceptionExpense,expense)).outcome,"uncertain");assert.equal(await balance(),10000);
-await ok(a.recordReceptionExpense,expense);await ok(a.recordReceptionExpense,expense);assert.equal(await balance(),8800);
+await ok(a.recordReceptionExpense,expense);assert.equal(await balance(),8800);
+fault="after";assert.equal((await call(a.recordReceptionExpense,expense)).outcome,"uncertain");assert.equal(await balance(),8800);
+await ok(a.recordReceptionExpense,expense);assert.equal(await balance(),8800);
 const bad=await call(a.recordReceptionExpense,form({branch_id:branch,amount:"999.00",description:"Overbalance"}));assert.equal(bad.outcome,"rejected");
 const stale=form({branch_id:branch,expected_balance_minor:10000});
 const before=posts.length;const staleResult=await call(a.transferReceptionBalance,stale);assert.equal(staleResult.outcome,"rejected");assert.equal(posts.length,before+1);assert.equal(posts.at(-1).body.expected_balance_minor,10000);
