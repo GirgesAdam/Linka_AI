@@ -41,13 +41,14 @@ export function VaultActionForm({
   const form = useRef<HTMLFormElement>(null);
   const busy = useRef(false);
   const intent = useRef<FormData | null>(null);
-  const reviewedBalance = useRef<number | undefined>(undefined);
+  const [reviewedBalance, setReviewedBalance] = useState<number | undefined>(undefined);
+  const [hasIntent, setHasIntent] = useState(false);
   const [pending, setPending] = useState(false);
   const [amount, setAmount] = useState("");
   const [state, setState] = useState<ActionFeedbackState>(initialActionFeedbackState);
   const [uncertain, setUncertain] = useState(false);
   const [stale, setStale] = useState(false);
-  const displayedBalance = uncertain ? reviewedBalance.current : balance;
+  const displayedBalance = uncertain ? reviewedBalance : balance;
   const amountMinor = effect === "transfer" ? displayedBalance ?? null : parseAmount(amount);
   const insufficient = amountMinor !== null && balance !== undefined &&
     (effect === "expense" || effect === "deposit") && amountMinor > balance;
@@ -60,7 +61,7 @@ export function VaultActionForm({
       form.current?.reset();
       setAmount("");
       setState(initialActionFeedbackState);
-      reviewedBalance.current = balance;
+      setReviewedBalance(balance);
       setStale(false);
     }
     dialog.current?.showModal();
@@ -79,6 +80,7 @@ export function VaultActionForm({
       setState(result);
       if (result.notice && !result.error) {
         intent.current = null;
+        setHasIntent(false);
         setUncertain(false);
         closeAfterSuccess();
         router.refresh();
@@ -87,6 +89,7 @@ export function VaultActionForm({
         setUncertain(unknown);
         if (!unknown) {
           intent.current = null;
+        setHasIntent(false);
           setStale(true);
           router.refresh();
         }
@@ -106,7 +109,7 @@ export function VaultActionForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current || uncertain || stale || insufficient) return;
-    if (reviewedBalance.current !== balance) {
+    if (reviewedBalance !== balance) {
       setStale(true);
       setState({ notice: null, error: "تغير الرصيد. أغلق النافذة وراجع البيانات المحدّثة.", outcome: "rejected" });
       return;
@@ -116,6 +119,7 @@ export function VaultActionForm({
     if (scope) data.set("vault_scope", scope);
     if (effect === "transfer" && balance !== undefined) data.set("review_balance_minor", String(balance));
     intent.current = data;
+    setHasIntent(true);
     void dispatch(data, false);
   }
   return (
@@ -149,7 +153,7 @@ export function VaultActionForm({
             <p className="text-sm font-bold">الطلب الأصلي: {submitLabel}{amountMinor !== null ? " · " + formatMoney(amountMinor, currency) : ""}</p>
             <p className="text-sm">لم تتأكد النتيجة. راجع سجل الحركات مع الإدارة قبل تسجيل حركة أخرى مماثلة. لا توجد واجهة استعادة مؤكدة لهذه الحركة.</p>
             <Button type="button" variant="outline" disabled={pending} onClick={() => router.refresh()}>تحديث الأرصدة والسجل</Button>
-            {replayable && <Button type="button" disabled={pending || !intent.current} onClick={() => { if (intent.current) void dispatch(intent.current, true); }}>إعادة نفس الطلب بالمفتاح الأصلي</Button>}
+            {replayable && <Button type="button" disabled={pending || !hasIntent} onClick={() => { if (intent.current) void dispatch(intent.current, true); }}>إعادة نفس الطلب بالمفتاح الأصلي</Button>}
             {!replayable && <p className="text-xs">لا تعِد إرسال هذه الحركة تلقائيًا؛ قد يتغير المبلغ أو حالة المراجعة.</p>}
           </div> : <Button type="submit" size="lg" className="mt-3 w-full bg-[var(--accent-strong)]" disabled={pending || stale || insufficient || (effect !== undefined && (amountMinor === null || amountMinor <= 0))}>
             {pending ? pendingLabel : submitLabel}
