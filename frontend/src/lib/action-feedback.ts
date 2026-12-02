@@ -1,6 +1,7 @@
 export type ActionFeedbackState = {
   notice: string | null;
   error: string | null;
+  outcome?: "rejected" | "uncertain";
 };
 
 export const initialActionFeedbackState: ActionFeedbackState = {

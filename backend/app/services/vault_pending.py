@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
+from app.models.activity_event import ActivityEvent
 from app.models.appointment import Appointment
 from app.models.branch import Branch
 from app.models.payment_transaction import PaymentAllocation, PaymentTransaction
@@ -181,6 +182,119 @@ def list_pending_payments(
     return result
 
 
+def _pending_activity(
+    db: Session, *, workspace_id: UUID, pending_id: UUID, action: str,
+) -> ActivityEvent | None:
+    return db.scalar(select(ActivityEvent).where(
+        ActivityEvent.workspace_id == workspace_id,
+        ActivityEvent.action == action,
+        ActivityEvent.entity_type == "payment_transaction",
+        ActivityEvent.metadata_json["pending_id"].astext == str(pending_id),
+    ).order_by(ActivityEvent.created_at.desc()).limit(1))
+
+
+def _previous_pending_resolution(
+    db: Session, *, workspace_id: UUID, pending_id: UUID, branch_id: UUID,
+    actor_user_id: UUID, explanation: str,
+) -> VaultLedgerEntry | None:
+    event = _pending_activity(
+        db, workspace_id=workspace_id, pending_id=pending_id,
+        action="vault.pending_payment_resolved",
+    )
+    if event is None:
+        return None
+    metadata = event.metadata_json or {}
+    if (
+        event.actor_user_id != actor_user_id
+        or metadata.get("branch_id") != str(branch_id)
+        or metadata.get("review_explanation") != explanation
+    ):
+        raise VaultError("This pending review was already recorded with different branch, user, or evidence.")
+    try:
+        entry_id = UUID(str(metadata["ledger_entry_id"]))
+        account_id = UUID(str(metadata["account_id"]))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise VaultError("The existing review record is incomplete; do not submit a new review.") from exc
+    entry = db.scalar(select(VaultLedgerEntry).where(
+        VaultLedgerEntry.workspace_id == workspace_id,
+        VaultLedgerEntry.id == entry_id,
+        VaultLedgerEntry.payment_transaction_id == event.entity_id,
+        VaultLedgerEntry.account_id == account_id,
+        VaultLedgerEntry.kind == "payment",
+    ))
+    account = db.scalar(select(VaultAccount).where(
+        VaultAccount.workspace_id == workspace_id,
+        VaultAccount.id == account_id,
+        VaultAccount.kind == "reception",
+        VaultAccount.branch_id == branch_id,
+    ))
+    if (
+        entry is None or account is None
+        or entry.amount_minor != metadata.get("amount_minor")
+        or entry.actor_user_id != actor_user_id
+    ):
+        raise VaultError("The existing review lacks matching ledger evidence; no success can be confirmed.")
+    return entry
+
+
+def _previous_electronic_review(
+    db: Session, *, workspace_id: UUID, pending: VaultPendingPayment,
+    actor_user_id: UUID, outcome: str, explanation: str,
+) -> bool:
+    event = _pending_activity(
+        db, workspace_id=workspace_id, pending_id=pending.id,
+        action="vault.electronic_preactivation_review",
+    )
+    metadata = event.metadata_json or {} if event is not None else {}
+    return bool(
+        event is not None
+        and event.actor_user_id == actor_user_id
+        and metadata.get("outcome") == outcome
+        and metadata.get("review_explanation") == explanation
+        and pending.review_outcome == outcome
+        and pending.review_note == explanation
+        and pending.reviewed_by_user_id == actor_user_id
+        and pending.reviewed_at is not None
+        and str(pending.reviewed_account_id) == str(metadata.get("account_id"))
+    )
+
+
+def _previous_electronic_post(
+    db: Session, *, workspace_id: UUID, pending_id: UUID,
+    actor_user_id: UUID, explanation: str,
+) -> VaultLedgerEntry | None:
+    event = _pending_activity(
+        db, workspace_id=workspace_id, pending_id=pending_id,
+        action="vault.pending_electronic_posted",
+    )
+    if event is None:
+        return None
+    metadata = event.metadata_json or {}
+    if event.actor_user_id != actor_user_id or metadata.get("review_explanation") != explanation:
+        raise VaultError("This electronic receipt was already posted with different user or review evidence.")
+    try:
+        entry_id = UUID(str(metadata["ledger_entry_id"]))
+        account_id = UUID(str(metadata["account_id"]))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise VaultError("The existing electronic posting record is incomplete; do not submit a new review.") from exc
+    entry = db.scalar(select(VaultLedgerEntry).where(
+        VaultLedgerEntry.workspace_id == workspace_id,
+        VaultLedgerEntry.id == entry_id,
+        VaultLedgerEntry.payment_transaction_id == event.entity_id,
+        VaultLedgerEntry.account_id == account_id,
+        VaultLedgerEntry.kind == "payment",
+    ))
+    account = db.scalar(select(VaultAccount).where(
+        VaultAccount.workspace_id == workspace_id,
+        VaultAccount.id == account_id,
+        VaultAccount.kind.in_(("main_visa", "main_instapay")),
+        VaultAccount.currency == "EGP",
+    ))
+    if entry is None or account is None or entry.amount_minor != metadata.get("amount_minor"):
+        raise VaultError("The existing electronic posting lacks matching ledger evidence; no success can be confirmed.")
+    return entry
+
+
 def resolve_pending_payment(
     db: Session, *, workspace_id: UUID, pending_id: UUID,
     branch_id: UUID, actor_user_id: UUID, explanation: str,
@@ -195,7 +309,13 @@ def resolve_pending_payment(
         VaultPendingPayment.id == pending_id,
     ))
     if pending is None:
-        raise VaultError("Pending payment is no longer awaiting resolution.")
+        previous = _previous_pending_resolution(
+            db, workspace_id=workspace_id, pending_id=pending_id,
+            branch_id=branch_id, actor_user_id=actor_user_id, explanation=explanation,
+        )
+        if previous is not None:
+            return previous
+        raise VaultError("Pending payment is no longer awaiting resolution; refresh the ledger before deciding.")
     transaction = db.scalar(select(PaymentTransaction).where(
         PaymentTransaction.workspace_id == workspace_id,
         PaymentTransaction.id == pending.payment_transaction_id,
@@ -222,7 +342,13 @@ def resolve_pending_payment(
         VaultPendingPayment.id == pending_id,
     ).with_for_update())
     if pending is None:
-        raise VaultError("Payment has already been posted or is no longer pending.")
+        previous = _previous_pending_resolution(
+            db, workspace_id=workspace_id, pending_id=pending_id,
+            branch_id=branch_id, actor_user_id=actor_user_id, explanation=explanation,
+        )
+        if previous is not None:
+            return previous
+        raise VaultError("Payment has already been posted or is no longer pending; refresh the ledger before deciding.")
     # Fresh evidence after lock, including any concurrently committed allocations.
     evidence_now, branch_now = _allocation_evidence(
         db, workspace_id=workspace_id, transaction=transaction,
@@ -350,7 +476,12 @@ def review_preactivation_electronic(
     if not _predates_channel_activation(pending, payment, account):
         raise VaultError("This receipt is after activation; use eligible posting retry.")
     if pending.review_outcome is not None:
-        raise VaultError("This receipt already has an audited reconciliation outcome.")
+        if _previous_electronic_review(
+            db, workspace_id=workspace_id, pending=pending,
+            actor_user_id=actor_user_id, outcome=outcome, explanation=explanation,
+        ):
+            return pending
+        raise VaultError("This receipt already has an audited reconciliation outcome with different review details.")
     existing = db.scalar(select(VaultLedgerEntry.id).where(
         VaultLedgerEntry.workspace_id == workspace_id,
         VaultLedgerEntry.payment_transaction_id == payment.id,
@@ -432,16 +563,40 @@ def post_eligible_pending_electronic(
 ) -> VaultLedgerEntry:
     """Explicit recovery for receipts dated after activation but still pending."""
     explanation = _review_note(explanation)
-    _, payment = _verified_electronic_receipt(
+    previous = _previous_electronic_post(
         db, workspace_id=workspace_id, pending_id=pending_id,
+        actor_user_id=actor_user_id, explanation=explanation,
     )
+    if previous is not None:
+        return previous
+    try:
+        _, payment = _verified_electronic_receipt(
+            db, workspace_id=workspace_id, pending_id=pending_id,
+        )
+    except VaultError:
+        previous = _previous_electronic_post(
+            db, workspace_id=workspace_id, pending_id=pending_id,
+            actor_user_id=actor_user_id, explanation=explanation,
+        )
+        if previous is not None:
+            return previous
+        raise
     account = _electronic_channel_account(
         db, workspace_id=workspace_id,
         payment_method=payment.payment_method, lock=True,
     )
     if account is None:
         raise VaultError("Treasury channel is not activated.")
-    pending = _under_review_lock(db, workspace_id=workspace_id, pending_id=pending_id)
+    try:
+        pending = _under_review_lock(db, workspace_id=workspace_id, pending_id=pending_id)
+    except VaultError:
+        previous = _previous_electronic_post(
+            db, workspace_id=workspace_id, pending_id=pending_id,
+            actor_user_id=actor_user_id, explanation=explanation,
+        )
+        if previous is not None:
+            return previous
+        raise
     if _predates_channel_activation(pending, payment, account):
         raise VaultError("Pre-activation electronic receipts cannot be auto-credited.")
     if pending.review_outcome is not None:

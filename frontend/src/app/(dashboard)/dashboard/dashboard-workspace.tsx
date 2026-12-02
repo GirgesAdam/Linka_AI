@@ -234,6 +234,7 @@ export function DashboardWorkspace({
   revenue,
   receptionVaults,
   receptionVaultsUnavailable = false,
+  vaultScope,
   currentUserId,
   isAdmin,
   isDemo = false,
@@ -247,6 +248,7 @@ export function DashboardWorkspace({
   revenue: DashboardTodayRevenue | null;
   receptionVaults: ReceptionVault[];
   receptionVaultsUnavailable?: boolean;
+  vaultScope?: string;
   currentUserId: string;
   isAdmin: boolean;
   isDemo?: boolean;
@@ -260,6 +262,8 @@ export function DashboardWorkspace({
         <h1 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-[28px]">اليوم في العيادة</h1>
         <p className="mt-1 text-sm text-slate-500">{formatClinicDate(today.local_date, today.timezone)}</p>
       </header>
+
+      <ReceptionVaultSection key={vaultScope} scope={vaultScope} vaults={receptionVaults} unavailable={receptionVaultsUnavailable} isDemo={isDemo} />
 
       <section aria-labelledby="appointments-heading">
         <div className="mb-3 flex items-end justify-between gap-4">
@@ -347,8 +351,6 @@ export function DashboardWorkspace({
           )}
         </div>
       </section>
-
-      <ReceptionVaultSection vaults={receptionVaults} unavailable={receptionVaultsUnavailable} isDemo={isDemo} />
 
       <RevenueSection revenue={revenue} unavailable={revenueUnavailable} />
     </main>

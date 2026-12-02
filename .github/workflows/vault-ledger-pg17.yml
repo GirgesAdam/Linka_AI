@@ -331,3 +331,9 @@ jobs:
           set -euo pipefail
           VISIT_RUNTIME_PG17_REQUIRED=1 python -m pytest -q tests/test_visit_financial_frontend_pg17.py --junitxml="$RUNNER_TEMP/visit-runtime.xml"
           python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/visit-runtime.xml" 16
+
+      - name: Verify Vault Workspace server actions, permissions and ledger on current PostgreSQL 17.6
+        run: |
+          set -euo pipefail
+          VISIT_RUNTIME_PG17_REQUIRED=1 python -m pytest -q tests/test_vault_workspace_frontend_pg17.py --junitxml="$RUNNER_TEMP/vault-workspace.xml"
+          python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/vault-workspace.xml" 4

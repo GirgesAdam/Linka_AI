@@ -6,7 +6,7 @@ import {
   reviewElectronicOpeningReceipt,
 } from "../vault-actions";
 
-export function ElectronicPendingActions({ payment }: { payment: VaultPendingPayment }) {
+export function ElectronicPendingActions({ payment, scope }: { payment: VaultPendingPayment; scope?: string }) {
   if (payment.review_outcome) {
     return (
       <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900" role="status">
@@ -21,10 +21,14 @@ export function ElectronicPendingActions({ payment }: { payment: VaultPendingPay
       </div>
     );
   }
-  if (payment.electronic_action === "opening_review") {
+  if (payment.transaction_type === "payment" && payment.electronic_action === "opening_review") {
     return (
       <VaultActionForm
+        key={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:opening-review` : `pending:${payment.pending_id}:opening-review`}
         action={reviewElectronicOpeningReceipt}
+        scope={scope}
+        intentScope={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:opening-review` : undefined}
+        context={payment.payment_method.toUpperCase()}
         className="mt-4 space-y-2"
         confirmMessage="هل تؤكد تسجيل نتيجة مراجعة الدفعة القديمة؟ لا يتم إضافة أي رصيد تلقائيًا."
         submitLabel="تسجيل المراجعة المالية"
@@ -51,10 +55,14 @@ export function ElectronicPendingActions({ payment }: { payment: VaultPendingPay
       </VaultActionForm>
     );
   }
-  if (payment.electronic_action === "eligible_retry") {
+  if (payment.transaction_type === "payment" && payment.electronic_action === "eligible_retry") {
     return (
       <VaultActionForm
+        key={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:electronic-retry` : `pending:${payment.pending_id}:electronic-retry`}
         action={retryEligibleElectronicReceipt}
+        scope={scope}
+        intentScope={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:electronic-retry` : undefined}
+        context={payment.payment_method.toUpperCase()}
         className="mt-4 space-y-2"
         confirmMessage="إعادة محاولة ترحيل هذه الدفعة بعد التأكد أنها سُجلت بعد تفعيل القناة؟"
         submitLabel="اعتماد إعادة الترحيل"

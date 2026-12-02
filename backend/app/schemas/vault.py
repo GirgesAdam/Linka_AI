@@ -61,6 +61,9 @@ class VaultExpenseRead(BaseModel):
 
 class VaultTransferRequest(BaseModel):
     idempotency_key: str = Field(min_length=1, max_length=128)
+    # Optional only for backward compatibility with already-published clients.
+    # The current frontend always supplies it for atomic full-balance transfers.
+    expected_balance_minor: int | None = Field(default=None, gt=0, le=1_000_000_000_000, strict=True)
 
 
 class VaultBankDepositRequest(BaseModel):

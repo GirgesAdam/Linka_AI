@@ -1,7 +1,6 @@
 import { AlertTriangle, ShieldCheck } from "lucide-react";
 
-import { ActionFeedbackForm } from "@/components/action-feedback-form";
-import { Select } from "@/components/ui/select";
+import { VaultActionForm } from "@/components/vault-action-form";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/format";
 import type { ReceptionVault, VaultPendingPayment } from "@/lib/vault";
@@ -19,17 +18,20 @@ const reasons: Record<string, string> = {
 };
 
 export function PendingVaultPayments({
-  payments, vaults, unavailable,
+  payments, vaults, unavailable, scope, isDemo = false,
 }: {
   payments: VaultPendingPayment[];
   vaults: ReceptionVault[];
   unavailable: boolean;
+  scope?: string;
+  isDemo?: boolean;
 }) {
+  const eligible = (p: VaultPendingPayment) => !p.review_outcome && p.transaction_type === "payment" && (p.payment_method === "cash" ? p.resolution_eligible && Boolean(p.verified_branch_id && vaults.some(v=>v.activated && v.branch_id===p.verified_branch_id)) : p.electronic_action === "opening_review" || p.electronic_action === "eligible_retry");
   return (
-    <section className="rounded-xl border border-amber-200 p-4" aria-label="المدفوعات المعلقة">
-      <h3 className="flex items-center gap-2 text-sm font-black text-slate-900">
-        <AlertTriangle size={17} /> مدفوعات تحتاج مراجعة إدارية ({payments.filter((p) => !p.review_outcome).length} لم تُسوّ بعد)
-      </h3>
+    <details className="rounded-xl border border-amber-200 p-4" aria-label="المدفوعات المعلقة">
+      <summary className="cursor-pointer text-sm font-bold text-slate-900">
+        <AlertTriangle size={17} className="inline" /> المراجعات المالية {unavailable ? "— تعذر التحميل" : "· " + (isDemo ? 0 : payments.filter(eligible).length) + " لها إجراء متاح · " + payments.length + " سجل"}
+      </summary>
       <p className="mt-2 text-xs text-slate-600">
         لا تُضاف الدفعات غير الموثقة لخزنة أي فرع. الحركات التي تحتوي على أدلة متعارضة أو مدفوعات تسبق التفعيل تتطلب مراجعة مستقلة، وليس اختيارًا عشوائيًا للفرع.
       </p>
@@ -45,51 +47,50 @@ export function PendingVaultPayments({
                 <div>
                   <div className="text-sm font-bold">{formatMoney(payment.amount_minor, payment.currency)}</div>
                   <p className="mt-1 text-xs text-slate-500">
-                    {payment.payment_method.toUpperCase()} · {payment.transaction_type} · {payment.source} · {new Date(payment.created_at).toLocaleString("ar-EG")}
+                    {payment.payment_method.toUpperCase()} · {payment.transaction_type === "refund" ? "استرداد" : payment.transaction_type === "payment" ? "دفعة" : payment.transaction_type} · {payment.source} · {new Date(payment.created_at).toLocaleString("ar-EG")}
                   </p>
-                  <p className="mt-1 break-all text-[11px] text-slate-500">مرجع الدفعة: {payment.transaction_id}</p>
-                  {payment.external_reference && (
-                    <p className="mt-1 break-words text-xs text-slate-500">مرجع خارجي: {payment.external_reference}</p>
-                  )}
+                  <p className="mt-1 text-xs font-semibold">{payment.review_outcome ? "تمت المراجعة" : eligible(payment) ? "إجراء متاح" : payment.reason === "reception_not_activated" || payment.reason === "unposted_original_payment" ? "حركة تاريخية غير مؤهلة للترحيل" : "تحتاج أدلة أو تحقيقًا"}</p>
+
                 </div>
                 <span className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-900">
                   {reasons[payment.reason] || payment.reason}
                 </span>
               </div>
-              <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-                <p className="font-bold">دليل إسناد الفرع من الدفعة الأصلية</p>
+              <details className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+                <summary className="cursor-pointer font-bold">دليل إسناد الفرع ومراجع الحركة</summary>
+                <p className="mt-2 break-all">مرجع الدفعة: {payment.transaction_id}</p>
+                {payment.external_reference && <p className="break-words">مرجع خارجي: {payment.external_reference}</p>}
                 {payment.allocations.length === 0 ? (
-                  <p className="mt-1">لا توجد Allocations موثقة لهذه الدفعة.</p>
+                  <p className="mt-1">لا توجد تخصيصات موثقة لهذه الدفعة.</p>
                 ) : (
                   payment.allocations.map((allocation) => (
                     <p className="mt-1" key={allocation.allocation_id}>
                       {allocation.branch_name || "فرع غير محدد"} · {formatMoney(allocation.amount_minor, payment.currency)}
-                      {" · "}Appointment: {allocation.appointment_id}
+                      {" · "}الموعد: <span className="break-all">{allocation.appointment_id}</span>
                       {!allocation.patient_matches_source ? " · تحذير: المريض غير مطابق للمصدر" : null}
                     </p>
                   ))
                 )}
                 {payment.appointment_id && (
-                  <p className="mt-2 break-all text-[11px]">مرجع Appointment المصدر: {payment.appointment_id}</p>
+                  <p className="mt-2 break-all text-[11px]">مرجع الموعد المصدر: {payment.appointment_id}</p>
                 )}
-              </div>
-              {payment.payment_method === "cash" ? (payment.resolution_eligible && payment.verified_branch_id ? (
-                <ActionFeedbackForm
+                {payment.origin_appointment_id && <p className="break-all">الموعد الأصلي: {payment.origin_appointment_id}</p>}
+              </details>
+              {isDemo ? <p className="mt-3 text-sm">المراجعة للعرض فقط في Demo.</p> : payment.payment_method === "cash" ? (eligible(payment) ? (
+                <VaultActionForm
+                  key={scope ? `${scope}:pending:${payment.pending_id}:branch:${payment.verified_branch_id}:cash-resolution` : `pending:${payment.pending_id}:cash-resolution`}
                   action={resolvePendingVaultPayment}
                   className="mt-4 space-y-3"
                   submitLabel="اعتماد وترحيل الدفعة"
                   pendingLabel="جاري الترحيل..."
-                  refreshAfterSuccess
+                  scope={scope}
+                  intentScope={scope ? `${scope}:pending:${payment.pending_id}:branch:${payment.verified_branch_id}:cash-resolution` : undefined}
+                  context={formatMoney(payment.amount_minor,payment.currency)}
+                  confirmMessage="ترحيل الدفعة إلى الفرع المثبت فقط. الخادم يتحقق من الأدلة مجددًا."
                 >
                   <input type="hidden" name="pending_id" value={payment.pending_id} />
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-semibold text-slate-600">الفرع المثبت بالمستندات</span>
-                    <Select name="branch_id" required defaultValue={payment.verified_branch_id}>
-                      {vaults.filter((vault) => vault.activated).map((vault) => (
-                        <option key={vault.branch_id} value={vault.branch_id}>{vault.branch_name}</option>
-                      ))}
-                    </Select>
-                  </label>
+                  <input type="hidden" name="branch_id" value={payment.verified_branch_id ?? ""} />
+                  <p className="text-sm font-bold">الفرع المثبت: {vaults.find(v=>v.branch_id===payment.verified_branch_id)?.branch_name}</p>
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-slate-600">
                       سبب اعتماد التسوية والمرجع الداعم
@@ -100,16 +101,16 @@ export function PendingVaultPayments({
                   <p className="flex items-center gap-1 text-xs text-emerald-800">
                     <ShieldCheck size={14} /> الفرع والمبلغ سيتحقق منهما السيرفر مجددًا.
                   </p>
-                </ActionFeedbackForm>
+                </VaultActionForm>
               ) : (
                 <p className="mt-3 text-xs font-semibold text-amber-900">
                   لا يمكن الترحيل من هذه الشاشة حاليًا: يلزم اكتمال دليل الإسناد أو معالجة سبب التعليق دون تخمين.
                 </p>
-              )) : (<ElectronicPendingActions payment={payment} />)}
+              )) : (<ElectronicPendingActions payment={payment} scope={scope} />)}
             </article>
           ))}
         </div>
       )}
-    </section>
+    </details>
   );
 }
