@@ -184,7 +184,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const endDate = validDate(raw.end_date);
   const noticeIsError = raw.notice === "delete_failed";
   const notice = raw.notice === "expense_deleted" ? "تم حذف المصروف بنجاح، وتم تحديث حسابات الربحية." : noticeIsError ? "تعذر حذف المصروف. حدّث الصفحة وحاول مرة أخرى." : null;
-  const { workspace } = await getAppContext();
+  const { me, workspace } = await getAppContext();
   const canManageAdministration = canAccessSection(workspace, "administration");
 
   const profitQuery = new URLSearchParams();
@@ -226,6 +226,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
       {isWorkspaceAdmin && treasury && (
         <MainTreasurySection
+          scope={workspace.workspace_id + ":" + me.user.id}
           treasury={treasury}
           vaults={vaults}
           movements={movements}

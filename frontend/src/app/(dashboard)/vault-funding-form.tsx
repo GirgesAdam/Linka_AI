@@ -5,14 +5,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { recordVaultFunding } from "./vault-actions";
 
 export function VaultFundingForm({
-  kind, branchId,
+  kind, branchId, scope, context, balance, currency,
 }: {
   kind: "reception" | "main_cash" | "main_bank";
   branchId?: string;
+  scope?: string; context?: string; balance?: number; currency?: string;
 }) {
   return (
     <VaultActionForm
       action={recordVaultFunding}
+      scope={scope} context={context} balance={balance} currency={currency} effect="funding"
       confirmMessage="هل تؤكد إضافة الأموال الفعلية إلى هذا الحساب؟ لا تُسجل كإيراد ولا يمكن حذف الحركة."
       submitLabel="إضافة أموال"
       pendingLabel="جاري إضافة الأموال..."

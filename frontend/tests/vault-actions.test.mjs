@@ -45,7 +45,10 @@ function actionHarness() {
         error: err instanceof Error ? err.message : fallback, notice: null,
       }),
     },
+    "@/lib/tia/workspace": { getAppContext: async () => ({me:{user:{id:UUID}},workspace:{workspace_id:BRANCH}}) },
+    "@/lib/format": {formatMoney:(n,c)=>`${n/100} ${c}`},
     "@/lib/tia/api": {
+      TiaApiError: class extends Error {},
       tiaRequest: async (path, opts) => {
         requests.push({ path, method: opts.method, body: JSON.parse(opts.body) });
         return {};
@@ -180,7 +183,7 @@ const PendingPayments = compileSource(
   "src/app/(dashboard)/finance/pending-vault-payments.tsx",
   {
     "lucide-react": { AlertTriangle: () => React.createElement("i"), ShieldCheck: () => React.createElement("i") },
-    "@/components/action-feedback-form": { ActionFeedbackForm: displayStub("form") },
+    "@/components/vault-action-form": { VaultActionForm: displayStub("form") },
     "@/components/ui/select": { Select: displayStub("select") },
     "@/components/ui/textarea": { Textarea: displayStub("textarea") },
     "@/lib/format": { formatMoney: (minor, currency) => `${minor / 100} ${currency}` },
@@ -468,4 +471,11 @@ test("bank deposit submits exact piasters and idempotency key; invalid funding i
     assert.ok(rejected.error);
   }
   assert.equal(h.requests.length, 1);
+});
+
+test("stale context and stale full-balance review do not submit a financial write", async () => {
+  const h = actionHarness();
+  const denied = await h.actions.transferReceptionBalance({}, data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:"wrong"}));
+  assert.equal(denied.outcome,"rejected");
+  assert.equal(h.requests.length,0);
 });

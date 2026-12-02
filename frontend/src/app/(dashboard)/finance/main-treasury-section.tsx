@@ -46,7 +46,7 @@ function Movement({
 }
 
 export function MainTreasurySection({
-  treasury, vaults, movements, pendingPayments, pendingUnavailable, isDemo = false,
+  treasury, vaults, movements, pendingPayments, pendingUnavailable, isDemo = false, scope,
 }: {
   treasury: MainTreasury;
   vaults: ReceptionVault[];
@@ -54,6 +54,7 @@ export function MainTreasurySection({
   pendingPayments: VaultPendingPayment[];
   pendingUnavailable: boolean;
   isDemo?: boolean;
+  scope?: string;
 }) {
   const channels = [
     { kind: "main_cash" as const, label: "رصيد الكاش", amount: treasury.cash_minor, icon: Banknote, activated: treasury.cash_activated },
@@ -73,6 +74,7 @@ export function MainTreasurySection({
             الخزنة غير متاحة في الوضع التجريبي حالياً.
           </p>
         )}
+        <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl bg-[var(--surface-2)] p-4"><div><p className="text-sm text-[var(--muted-strong)]">إجمالي الرصيد</p><p className="text-3xl font-bold tabular-nums">{formatMoney(treasury.total_recorded_minor,treasury.currency)}</p></div><p className="text-sm">توريدات الاستقبال اليوم: <strong>{formatMoney(treasury.transfers_today_minor,treasury.currency)}</strong></p></div>
         <div className="grid gap-3 sm:grid-cols-2">
           {channels.map(({ kind, label, amount, icon: Icon, activated }) => (
             <div key={kind} className="rounded-xl border border-slate-200 p-4">
@@ -80,7 +82,7 @@ export function MainTreasurySection({
               <div className="mt-2 text-xl font-black text-slate-950">{formatMoney(amount, treasury.currency)}</div>
               {!isDemo && activated && (
                 <div className="mt-3 border-t border-slate-100 pt-3">
-                  <VaultFundingForm kind={kind} />
+                  <VaultFundingForm kind={kind} scope={scope} context={label} balance={amount} currency={treasury.currency} />
                 </div>
               )}
               {!isDemo && !activated && (
@@ -89,13 +91,11 @@ export function MainTreasurySection({
             </div>
           ))}
         </div>
-        <div className="rounded-xl bg-slate-50 p-4 text-sm">
-          إجمالي الرصيد <strong>{formatMoney(treasury.total_recorded_minor, treasury.currency)}</strong>
-        </div>
+        <details className="text-sm"><summary className="cursor-pointer font-bold text-[var(--accent-strong)]">تفاصيل الرصيد البنكي</summary><dl className="mt-2 space-y-2"><div className="flex justify-between"><dt>Visa</dt><dd>{formatMoney(treasury.visa_minor,treasury.currency)}</dd></div><div className="flex justify-between"><dt>InstaPay</dt><dd>{formatMoney(treasury.instapay_minor,treasury.currency)}</dd></div></dl><p className="mt-2 text-[var(--muted-strong)]">الرصيد البنكي المجمع يشمل إيداعات الكاش والتمويل البنكي المسجل؛ لا يثبت التسوية لدى البنك.</p></details>
         {!isDemo && treasury.cash_activated && treasury.bank_activated && (
           <section className="rounded-xl border border-slate-200 p-4">
             <h3 className="font-bold">توريد الكاش إلى البنك</h3>
-            <VaultActionForm action={recordMainBankDeposit} confirmMessage="هل تؤكد توريد المبلغ إلى البنك؟" submitLabel="تأكيد التوريد" pendingLabel="جاري التسجيل..." className="mt-3 space-y-2">
+            <VaultActionForm action={recordMainBankDeposit} scope={scope} context="من كاش الخزنة الرئيسية إلى البنك" effect="deposit" balance={treasury.cash_minor} bankBalance={treasury.bank_minor} currency={treasury.currency} disabled={treasury.cash_minor<=0} confirmMessage="تحويل من الكاش إلى الرصيد البنكي المسجل؛ لا يغير الإجمالي." submitLabel="تحويل الكاش إلى البنك" pendingLabel="جاري التسجيل..." className="mt-3 space-y-2">
               <label className="block text-sm">المبلغ بالجنيه<Input name="amount" type="number" min="0.01" step="0.01" required /></label>
             </VaultActionForm>
           </section>
@@ -105,13 +105,13 @@ export function MainTreasurySection({
             توجد {treasury.unattributed_payment_count} حركة دفع غير مسندة. لم تدخل أرصدة خزنة خاطئة؛ يلزم مراجعتها قبل تسوية الحسابات.
           </p>
         )}
-        <PendingVaultPayments payments={pendingPayments} vaults={vaults} unavailable={pendingUnavailable} />
-        <section>
-          <h3 className="mb-3 flex items-center gap-2 font-bold"><Receipt size={17} /> سجل حركات الخزنة الرئيسية</h3>
+        <PendingVaultPayments payments={pendingPayments} vaults={vaults} unavailable={pendingUnavailable} scope={scope} isDemo={isDemo} />
+        <details>
+          <summary className="cursor-pointer font-bold"><Receipt size={17} className="inline" /> سجل حركات الخزنة الرئيسية</summary>
           {movements.length ? movements.map((entry) => <Movement key={entry.id} entry={entry} branches={vaults} />) : (
             <p className="rounded-lg border border-dashed p-4 text-sm text-slate-500">لا توجد حركات مسجلة حتى الآن.</p>
           )}
-        </section>
+        </details>
       </CardContent>
     </Card>
   );

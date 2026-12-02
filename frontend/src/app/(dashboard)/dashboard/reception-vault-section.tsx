@@ -1,157 +1,59 @@
-import { Banknote, ArrowLeftRight, Receipt } from "lucide-react";
+"use client";
 
+import { useState } from "react";
+import { Banknote } from "lucide-react";
 import { VaultActionForm } from "@/components/vault-action-form";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/format";
 import type { ReceptionVault } from "@/lib/vault";
-
 import { recordReceptionExpense, transferReceptionBalance } from "../vault-actions";
 import { VaultFundingForm } from "../vault-funding-form";
 
 const movementLabels: Record<string, string> = {
-  opening: "رصيد افتتاحي سابق", payment: "تحصيل", refund: "مرتجع",
-  expense: "مصروف", transfer_out: "توريد", transfer_in: "توريد وارد",
-  correction: "تسوية معتمدة", manual_funding: "إضافة أموال يدوياً",
+  opening: "رصيد افتتاحي سابق", payment: "تحصيل", refund: "مرتجع", expense: "مصروف",
+  transfer_out: "توريد", transfer_in: "توريد وارد", correction: "تسوية معتمدة", manual_funding: "إضافة أموال يدوياً",
 };
 
-function Amount({ amount, currency }: { amount: number; currency: string }) {
-  return <span className="font-black text-slate-950">{formatMoney(amount, currency)}</span>;
-}
-
-export function ReceptionVaultSection({
-  vaults, unavailable, isDemo = false,
-}: {
-  vaults: ReceptionVault[];
-  unavailable: boolean;
-  isDemo?: boolean;
+export function ReceptionVaultSection({ vaults, unavailable, isDemo = false, scope }: {
+  vaults: ReceptionVault[]; unavailable: boolean; isDemo?: boolean; scope?: string;
 }) {
+  const [selected, setSelected] = useState(vaults[0]?.branch_id ?? "");
+  const current = vaults.some(v => v.branch_id === selected) ? selected : vaults[0]?.branch_id;
   return (
-    <section aria-labelledby="reception-vault-heading" className="mt-8 sm:mt-10">
-      <div className="mb-3">
-        <h2 id="reception-vault-heading" className="text-xl font-semibold text-slate-950">خزنة الريسبشن</h2>
-        <p className="mt-1 text-sm text-slate-500">الكاش الفعلي المتبقي، شامل العهدة المرحلة من الأيام السابقة.</p>
-      </div>
-
-      {isDemo && (
-        <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
-          الخزنة غير متاحة في الوضع التجريبي حالياً.
-        </p>
-      )}
-
-      {unavailable ? (
-        <div role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
-          تعذر تحميل خزنة الريسبشن. لم يتم تغيير أي رصيد.
+    <section aria-labelledby="reception-vault-heading" className="mb-5">
+      <Card><CardContent className="space-y-3 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="reception-vault-heading" className="flex items-center gap-2 text-lg font-bold"><Banknote size={18} aria-hidden="true" /> خزنة الريسبشن</h2>
+          {!isDemo && !unavailable && vaults.length > 1 && <label className="flex items-center gap-2 text-sm">الفرع<select value={current} onChange={e=>setSelected(e.target.value)} className="form-control min-w-0">{vaults.map(v=><option key={v.branch_id} value={v.branch_id}>{v.branch_name}</option>)}</select></label>}
         </div>
-      ) : vaults.length === 0 ? (
-        <div className="rounded-xl bg-white p-5 text-sm text-slate-600">
-          لا توجد فروع نشطة متاحة لك.
-        </div>
-      ) : (
-        <div className="grid gap-4">
-          {vaults.map((vault) => (
-            <Card key={vault.branch_id} className="border-slate-100">
-              <CardHeader>
-                <CardTitle className="flex flex-wrap items-center gap-2">
-                  <Banknote size={18} className="text-violet-700" />
-                  {vault.branch_name}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-5">
-                {isDemo || !vault.activated ? (
-                  <p className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">
-                    خزنة الفرع غير متاحة حاليًا.
-                  </p>
-                ) : (
-                  <>
-                    <div className="rounded-xl bg-violet-50 p-4">
-                      <p className="text-xs font-semibold text-violet-700">الرصيد الحالي</p>
-                      <div className="mt-1 text-2xl font-black text-violet-950">
-                        {formatMoney(vault.balance_minor, vault.currency)}
-                      </div>
-                    </div>
-                    <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
-                      {[
-                        ["العهدة المرحلة", vault.opening_carried_minor],
-                        ["كاش اليوم", vault.cash_today_minor],
-                        ["إضافة أموال اليوم", vault.manual_funding_today_minor ?? 0],
-                        ["مرتجعات نقدية", -vault.refunds_today_minor],
-                        ["مصروفات اليوم", -vault.expenses_today_minor],
-                        ["توريدات اليوم", -vault.transfers_today_minor],
-                      ].map(([label, amount]) => (
-                        <div key={String(label)} className="rounded-lg border border-slate-100 p-3">
-                          <dt className="mb-1 text-xs font-semibold text-slate-500">{label}</dt>
-                          <dd><Amount amount={Number(amount)} currency={vault.currency} /></dd>
-                        </div>
-                      ))}
-                    </dl>
-                    <div className="rounded-xl border border-slate-200 p-4">
-                      <VaultFundingForm kind="reception" branchId={vault.branch_id} />
-                    </div>
-                    <div className="grid gap-5 border-t border-slate-100 pt-4 lg:grid-cols-2">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2 font-bold text-slate-900">
-                          <ArrowLeftRight size={17} /> توريد العهدة
-                        </div>
-                        <p className="text-xs text-slate-600">
-                          يتم توريد كامل الرصيد المتاح إلى الخزنة الرئيسية دفعة واحدة.
-                        </p>
-                        <VaultActionForm
-                          action={transferReceptionBalance}
-                          confirmMessage={`هل تؤكد توريد كامل رصيد ${vault.branch_name} (${formatMoney(vault.balance_minor, vault.currency)}) للخزنة الرئيسية؟`}
-                          submitLabel="توريد العهدة"
-                          pendingLabel="جاري التوريد..."
-                          disabled={vault.balance_minor <= 0}
-                          className="space-y-3"
-                        >
-                          <input type="hidden" name="branch_id" value={vault.branch_id} />
-                        </VaultActionForm>
-                      </div>
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2 font-bold text-slate-900">
-                          <Receipt size={17} /> خصم مصروفات
-                        </div>
-                        <VaultActionForm
-                          action={recordReceptionExpense}
-                          confirmMessage="هل تؤكد تسجيل هذا المصروف وخصم قيمته من كاش الريسبشن؟"
-                          submitLabel="خصم مصروفات"
-                          pendingLabel="جاري تسجيل المصروف..."
-                          disabled={vault.balance_minor <= 0}
-                          className="space-y-3"
-                        >
-                          <input type="hidden" name="branch_id" value={vault.branch_id} />
-                          <label className="block">
-                            <span className="mb-1 block text-xs font-semibold text-slate-600">المبلغ بالجنيه</span>
-                            <Input name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00" />
-                          </label>
-                          <label className="block">
-                            <span className="mb-1 block text-xs font-semibold text-slate-600">وصف المصروف</span>
-                            <Textarea name="description" required rows={2} maxLength={200} placeholder="مثال: مصروفات تشغيل يومية" />
-                          </label>
-                        </VaultActionForm>
-                      </div>
-                    </div>
-                    <section className="border-t border-slate-100 pt-4">
-                      <h3 className="mb-2 font-bold">سجل الحركات</h3>
-                      {(vault.recent_movements ?? []).length ? (vault.recent_movements ?? []).map((entry) => (
-                        <div key={entry.id} className="flex justify-between gap-3 border-b border-slate-100 py-2 text-sm last:border-0">
-                          <div>
-                            <div className="font-semibold">{movementLabels[entry.kind] || entry.kind}</div>
-                            <div className="text-xs text-slate-500">{new Date(entry.created_at).toLocaleString("ar-EG")}</div>
-                            {entry.note && <p className="text-xs text-slate-600">{entry.note}</p>}
-                          </div>
-                          <Amount amount={entry.amount_minor} currency={vault.currency} />
-                        </div>
-                      )) : <p className="text-sm text-slate-500">لا توجد حركات مسجلة حتى الآن.</p>}
-                    </section>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
+        {isDemo ? <p role="status" className="text-sm text-[var(--muted-strong)]">الخزنة غير متاحة في الوضع التجريبي حالياً.</p> : unavailable ? <p role="alert" className="text-sm text-[var(--status-warning)]">تعذر تحميل خزنة الريسبشن. حدّث الصفحة؛ لم يتم تغيير أي رصيد.</p> : !vaults.length ? <p className="text-sm text-[var(--muted-strong)]">لا توجد فروع نشطة متاحة لك.</p> : vaults.map(vault=>(
+          <div key={vault.branch_id} hidden={current!==vault.branch_id} className="space-y-3">
+            {!vault.activated ? <p role="status" className="text-sm text-[var(--status-warning)]">خزنة الفرع غير متاحة حاليًا.</p> : <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><p className="text-sm text-[var(--muted-strong)]">رصيد الكاش الحالي · {vault.branch_name}</p><p className="text-2xl font-bold tabular-nums sm:text-3xl">{formatMoney(vault.balance_minor,vault.currency)}</p></div>
+                <div className="grid w-full gap-2 sm:w-auto sm:grid-cols-3">
+                  <VaultActionForm action={transferReceptionBalance} scope={scope} context={vault.branch_name} effect="transfer" balance={vault.balance_minor} currency={vault.currency} primary confirmMessage="الوجهة: الخزنة الرئيسية. يتم توريد كامل الرصيد المتاح دفعة واحدة." submitLabel="توريد العهدة" pendingLabel="جاري التوريد..." disabled={vault.balance_minor<=0}><input type="hidden" name="branch_id" value={vault.branch_id}/></VaultActionForm>
+                  <VaultActionForm action={recordReceptionExpense} scope={scope} context={vault.branch_name} effect="expense" balance={vault.balance_minor} currency={vault.currency} confirmMessage="يُخصم المصروف من كاش هذا الفرع." submitLabel="خصم مصروفات" pendingLabel="جاري تسجيل المصروف..." disabled={vault.balance_minor<=0}>
+                    <input type="hidden" name="branch_id" value={vault.branch_id}/>
+                    <label className="block text-sm">المبلغ بالجنيه<Input name="amount" type="number" min="0.01" step="0.01" required /></label>
+                    <label className="block text-sm">وصف المصروف<Textarea name="description" required rows={2} maxLength={200}/></label>
+                  </VaultActionForm>
+                  <VaultFundingForm kind="reception" branchId={vault.branch_id} scope={scope} context={vault.branch_name} balance={vault.balance_minor} currency={vault.currency}/>
+                </div>
+              </div>
+              <details><summary className="cursor-pointer border-t border-[var(--border)] pt-2 text-sm font-bold text-[var(--accent-strong)]">حركة اليوم وسجل الحركات</summary>
+                <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">{[
+                  ["العهدة المرحلة",vault.opening_carried_minor],["التحصيل النقدي",vault.cash_today_minor],["إضافة أموال يدوياً",vault.manual_funding_today_minor??0],["الاستردادات",-vault.refunds_today_minor],["المصروفات",-vault.expenses_today_minor],["التوريدات",-vault.transfers_today_minor]
+                ].map(([label,amount])=><div key={String(label)} className="flex justify-between gap-2 border-b border-[var(--border)] py-2"><dt>{label}</dt><dd className="font-bold tabular-nums">{formatMoney(Number(amount),vault.currency)}</dd></div>)}</dl>
+                <h3 className="mt-4 font-bold">آخر الحركات المسجلة</h3>
+                {(vault.recent_movements??[]).length ? vault.recent_movements?.map(entry=><div key={entry.id} className="flex flex-wrap justify-between gap-2 border-b border-[var(--border)] py-2 text-sm"><div className="min-w-0"><p className="font-semibold">{movementLabels[entry.kind]||entry.kind}</p><p className="text-xs text-[var(--muted-strong)]">{new Date(entry.created_at).toLocaleString("ar-EG")}</p>{entry.note&&<p className="break-words text-xs">{entry.note}</p>}</div><span className="font-bold tabular-nums">{formatMoney(entry.amount_minor,vault.currency)}</span></div>):<p className="py-2 text-sm text-[var(--muted-strong)]">لا توجد حركات مسجلة حتى الآن.</p>}
+              </details>
+            </>}
+          </div>
+        ))}
+      </CardContent></Card>
     </section>
   );
 }

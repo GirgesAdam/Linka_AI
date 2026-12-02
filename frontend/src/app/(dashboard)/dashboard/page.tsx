@@ -47,6 +47,7 @@ export default async function DashboardPage() {
       revenueUnavailable={revenueResult.status === "rejected"}
       receptionVaults={vaultsResult.status === "fulfilled" ? vaultsResult.value : []}
       receptionVaultsUnavailable={vaultsResult.status === "rejected"}
+      vaultScope={ctx.workspace.workspace_id + ":" + ctx.me.user.id}
       currentUserId={ctx.me.user.id}
       isAdmin={ctx.workspace.role === "admin"}
       isDemo={ctx.workspace.is_demo === true}

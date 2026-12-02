@@ -6,7 +6,7 @@ import {
   reviewElectronicOpeningReceipt,
 } from "../vault-actions";
 
-export function ElectronicPendingActions({ payment }: { payment: VaultPendingPayment }) {
+export function ElectronicPendingActions({ payment, scope }: { payment: VaultPendingPayment; scope?: string }) {
   if (payment.review_outcome) {
     return (
       <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900" role="status">
@@ -21,10 +21,12 @@ export function ElectronicPendingActions({ payment }: { payment: VaultPendingPay
       </div>
     );
   }
-  if (payment.electronic_action === "opening_review") {
+  if (payment.transaction_type === "payment" && payment.electronic_action === "opening_review") {
     return (
       <VaultActionForm
         action={reviewElectronicOpeningReceipt}
+        scope={scope}
+        context={payment.payment_method.toUpperCase()}
         className="mt-4 space-y-2"
         confirmMessage="هل تؤكد تسجيل نتيجة مراجعة الدفعة القديمة؟ لا يتم إضافة أي رصيد تلقائيًا."
         submitLabel="تسجيل المراجعة المالية"
@@ -51,10 +53,12 @@ export function ElectronicPendingActions({ payment }: { payment: VaultPendingPay
       </VaultActionForm>
     );
   }
-  if (payment.electronic_action === "eligible_retry") {
+  if (payment.transaction_type === "payment" && payment.electronic_action === "eligible_retry") {
     return (
       <VaultActionForm
         action={retryEligibleElectronicReceipt}
+        scope={scope}
+        context={payment.payment_method.toUpperCase()}
         className="mt-4 space-y-2"
         confirmMessage="إعادة محاولة ترحيل هذه الدفعة بعد التأكد أنها سُجلت بعد تفعيل القناة؟"
         submitLabel="اعتماد إعادة الترحيل"
