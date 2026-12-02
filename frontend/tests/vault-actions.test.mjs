@@ -507,6 +507,7 @@ test("vault intent survives reload, is scoped per tenant/user/account/action and
       const set = listeners.get(name) ?? new Set(); set.add(fn); listeners.set(name,set);
     },
     removeEventListener: (name, fn) => listeners.get(name)?.delete(fn),
+    dispatchEvent: (event) => { for (const listener of listeners.get(event.type) ?? []) listener(event); return true; },
   };
   const store = await import("../src/lib/vault-intents.ts");
   const scope = "workspace-a:user-a:reception:" + BRANCH + ":full-transfer";

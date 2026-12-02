@@ -1,7 +1,7 @@
 /**
  * Persistent UI intent only. PostgreSQL idempotency and account locks are the
- * financial guarantee; this browser record only preserves the exact request
- * across reloads, navigation and tabs so the same intent can be replayed.
+ * financial guarantee; this browser record preserves the exact request across
+ * reloads, navigation and tabs so the same intent can be replayed.
  */
 export type VaultIntent = {
   version: 1;
@@ -12,6 +12,7 @@ export type VaultIntent = {
 };
 
 const PREFIX = "linka:vault-intent:v1:";
+const CHANGE_EVENT = "linka:vault-intent-change";
 
 function keyFor(scope: string) {
   return PREFIX + encodeURIComponent(scope);
@@ -24,6 +25,13 @@ function browserStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+function emitChange(scope: string) {
+  if (typeof window === "undefined") return;
+  const event = new Event(CHANGE_EVENT);
+  Object.defineProperty(event, "detail", { value: { key: keyFor(scope) } });
+  window.dispatchEvent(event);
 }
 
 function validIntent(value: unknown, scope: string): value is VaultIntent {
@@ -39,17 +47,28 @@ function validIntent(value: unknown, scope: string): value is VaultIntent {
     && row.fields.some(([name, content]) => name === "idempotency_key" && content.length > 0);
 }
 
-export function readVaultIntent(scope: string): VaultIntent | null {
+export function readVaultIntentSnapshot(scope: string): string | null {
   const storage = browserStorage();
   if (!storage || !scope) return null;
   try {
-    const raw = storage.getItem(keyFor(scope));
-    if (!raw) return null;
+    return storage.getItem(keyFor(scope));
+  } catch {
+    return null;
+  }
+}
+
+export function parseVaultIntentSnapshot(scope: string, raw: string | null): VaultIntent | null {
+  if (!raw || !scope) return null;
+  try {
     const parsed: unknown = JSON.parse(raw);
     return validIntent(parsed, scope) ? parsed : null;
   } catch {
     return null;
   }
+}
+
+export function readVaultIntent(scope: string): VaultIntent | null {
+  return parseVaultIntentSnapshot(scope, readVaultIntentSnapshot(scope));
 }
 
 export function persistVaultIntent(
@@ -76,6 +95,7 @@ export function persistVaultIntent(
       fields,
     };
     storage.setItem(keyFor(scope), JSON.stringify(intent));
+    emitChange(scope);
     return intent;
   } catch {
     return null;
@@ -90,6 +110,7 @@ export function clearVaultIntent(scope: string, idempotencyKey: string): boolean
     if (!current || !current.fields.some(([name, value]) =>
       name === "idempotency_key" && value === idempotencyKey)) return false;
     storage.removeItem(keyFor(scope));
+    emitChange(scope);
     return true;
   } catch {
     return false;
@@ -104,13 +125,22 @@ export function vaultIntentFormData(intent: VaultIntent): FormData {
 
 export function subscribeVaultIntent(
   scope: string,
-  listener: (intent: VaultIntent | null) => void,
+  listener: (intent: VaultIntent | null, crossTab: boolean) => void,
 ): () => void {
   if (typeof window === "undefined" || !scope) return () => {};
   const key = keyFor(scope);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === key) listener(readVaultIntent(scope));
+    if (event.key === key) listener(readVaultIntent(scope), true);
+  };
+  const onLocalChange = (event: Event) => {
+    if ((event as Event & { detail?: { key?: string } }).detail?.key === key) {
+      listener(readVaultIntent(scope), false);
+    }
   };
   window.addEventListener("storage", onStorage);
-  return () => window.removeEventListener("storage", onStorage);
+  window.addEventListener(CHANGE_EVENT, onLocalChange);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(CHANGE_EVENT, onLocalChange);
+  };
 }

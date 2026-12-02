@@ -1,11 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore, useId, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { initialActionFeedbackState, type ActionFeedbackState } from "@/lib/action-feedback";
 import { formatMoney } from "@/lib/format";
-import { clearVaultIntent, persistVaultIntent, readVaultIntent, subscribeVaultIntent, vaultIntentFormData, type VaultIntent } from "@/lib/vault-intents";
+import {
+  clearVaultIntent, parseVaultIntentSnapshot, persistVaultIntent, readVaultIntentSnapshot,
+  subscribeVaultIntent, vaultIntentFormData,
+} from "@/lib/vault-intents";
 
 type Props = {
   action: (prev: ActionFeedbackState, formData: FormData) => Promise<ActionFeedbackState>;
@@ -32,6 +35,8 @@ function parseAmount(raw: string) {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+const emptySnapshot = () => null;
+
 export function VaultActionForm({
   action, children, confirmMessage, submitLabel, pendingLabel, className, disabled,
   scope, intentScope, context, effect, balance, bankBalance, currency = "EGP", primary,
@@ -42,57 +47,45 @@ export function VaultActionForm({
   const trigger = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const busy = useRef(false);
-  const intent = useRef<VaultIntent | null>(null);
-  const [intentRecord, setIntentRecord] = useState<VaultIntent | null>(null);
   const [reviewedBalance, setReviewedBalance] = useState<number | undefined>(undefined);
-  const [hasIntent, setHasIntent] = useState(false);
   const [pending, setPending] = useState(false);
   const [amount, setAmount] = useState("");
   const [state, setState] = useState<ActionFeedbackState>(initialActionFeedbackState);
-  const [uncertain, setUncertain] = useState(false);
   const [stale, setStale] = useState(false);
+
+  const subscribe = useCallback((listener: () => void) => {
+    if (!intentScope) return () => {};
+    return subscribeVaultIntent(intentScope, (next, crossTab) => {
+      if (crossTab) {
+        if (next) {
+          setState({ notice: null, error: "هناك عملية مالية محفوظة في تبويب آخر. استعد نفس الطلب قبل بدء حركة جديدة.", outcome: "uncertain" });
+        } else {
+          setState(initialActionFeedbackState);
+          router.refresh();
+        }
+      }
+      listener();
+    });
+  }, [intentScope, router]);
+  const getSnapshot = useCallback(
+    () => intentScope ? readVaultIntentSnapshot(intentScope) : null,
+    [intentScope],
+  );
+  const rawIntent = useSyncExternalStore(subscribe, getSnapshot, emptySnapshot);
+  const intentRecord = intentScope ? parseVaultIntentSnapshot(intentScope, rawIntent) : null;
+  const hasIntent = intentRecord !== null;
+  const uncertain = hasIntent && !pending;
   const savedFields = Object.fromEntries(intentRecord?.fields ?? []);
   const savedAmount = parseAmount(String(savedFields.amount || ""));
-  const displayedBalance = uncertain ? reviewedBalance : balance;
-  const amountMinor = effect === "transfer" ? displayedBalance ?? null : uncertain ? savedAmount : parseAmount(amount);
+  const savedExpected = Number(savedFields.expected_balance_minor);
+  const displayedBalance = uncertain && Number.isSafeInteger(savedExpected) && savedExpected > 0
+    ? savedExpected : balance;
+  const amountMinor = effect === "transfer" ? displayedBalance ?? null
+    : uncertain ? savedAmount : parseAmount(amount);
   const insufficient = amountMinor !== null && balance !== undefined &&
     (effect === "expense" || effect === "deposit") && amountMinor > balance;
   const after = amountMinor === null || balance === undefined ? null :
     effect === "transfer" ? 0 : effect === "funding" ? balance + amountMinor : balance - amountMinor;
-  const replayable = true;
-
-  const restoreIntent = useCallback((saved: VaultIntent) => {
-    intent.current = saved;
-    setIntentRecord(saved);
-    setHasIntent(true);
-    setUncertain(true);
-    const expected = Number(saved.fields.find(([name]) => name === "expected_balance_minor")?.[1]);
-    setReviewedBalance(Number.isSafeInteger(expected) && expected > 0 ? expected : undefined);
-    setState({ notice: null, error: "هناك عملية مالية محفوظة لم تتأكد نتيجتها. استعد نفس الطلب للتحقق من السجل دون إنشاء حركة جديدة.", outcome: "uncertain" });
-  }, []);
-
-  useEffect(() => {
-    intent.current = null;
-    setStale(false);
-    setAmount("");
-    setIntentRecord(null);
-    setHasIntent(false);
-    setUncertain(false);
-    setReviewedBalance(undefined);
-    setState(initialActionFeedbackState);
-    if (!intentScope) return;
-    const saved = readVaultIntent(intentScope);
-    if (saved) restoreIntent(saved);
-    return subscribeVaultIntent(intentScope, (next) => {
-      if (next) {
-        if (!intent.current || intent.current.fields.find(([name]) => name === "idempotency_key")?.[1] === next.fields.find(([name]) => name === "idempotency_key")?.[1]) {
-          restoreIntent(next);
-        }
-      } else if (intent.current) {
-        setState({ notice: null, error: "تم تحديث حالة الطلب في تبويب آخر. استخدم نفس الطلب للتحقق قبل بدء حركة جديدة.", outcome: "uncertain" });
-      }
-    });
-  }, [intentScope, restoreIntent]);
 
   function open() {
     if (!uncertain) {
@@ -109,7 +102,7 @@ export function VaultActionForm({
     dialog.current?.close();
     trigger.current?.querySelector("button")?.focus();
   }
-  async function dispatch(saved: VaultIntent) {
+  async function dispatch(saved: NonNullable<typeof intentRecord>) {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
@@ -118,27 +111,18 @@ export function VaultActionForm({
       setState(result);
       if (result.notice && !result.error) {
         clearVaultIntent(saved.scope, String(saved.fields.find(([name]) => name === "idempotency_key")?.[1] || ""));
-        intent.current = null;
-        setIntentRecord(null);
-        setHasIntent(false);
-        setUncertain(false);
         closeAfterSuccess();
         router.refresh();
       } else {
         const unknown = result.outcome !== "rejected";
-        setUncertain(unknown);
         if (!unknown) {
           clearVaultIntent(saved.scope, String(saved.fields.find(([name]) => name === "idempotency_key")?.[1] || ""));
-          intent.current = null;
-          setIntentRecord(null);
-          setHasIntent(false);
           setStale(true);
           router.refresh();
         }
       }
     } catch {
       setState({ notice: null, error: "تعذر الاتصال ولم تتأكد نتيجة العملية.", outcome: "uncertain" });
-      setUncertain(true);
     } finally {
       busy.current = false;
       setPending(false);
@@ -160,9 +144,9 @@ export function VaultActionForm({
       setState({ notice: null, error: "تعذر تحديد نطاق حفظ العملية؛ لم يتم إرسال أي طلب مالي.", outcome: "rejected" });
       return;
     }
-    const existing = readVaultIntent(intentScope);
+    const existing = parseVaultIntentSnapshot(intentScope, readVaultIntentSnapshot(intentScope));
     if (existing) {
-      restoreIntent(existing);
+      setState({ notice: null, error: "هناك عملية محفوظة لم تتأكد نتيجتها. استعد نفس الطلب أولًا.", outcome: "uncertain" });
       dialog.current?.showModal();
       return;
     }
@@ -175,14 +159,11 @@ export function VaultActionForm({
       setState({ notice: null, error: "تعذر حفظ الطلب المالي محليًا؛ لم يتم إرساله. تحقق من إعدادات تخزين المتصفح ثم أعد المحاولة.", outcome: "rejected" });
       return;
     }
-    intent.current = saved;
-    setIntentRecord(saved);
-    setHasIntent(true);
     void dispatch(saved);
   }
   return (
     <div className="min-w-0" ref={trigger}>
-      <Button type="button" variant={primary ? "default" : "outline"} size="lg" className="w-full whitespace-normal" disabled={disabled && !uncertain} onClick={open}>
+      <Button type="button" variant={primary ? "default" : "outline"} size="lg" className="w-full whitespace-normal" disabled={pending || (disabled && !uncertain)} onClick={open}>
         {uncertain ? "نتيجة غير مؤكدة · " + submitLabel : submitLabel}
       </Button>
       {state.notice && <p role="status" className="mt-1 break-words text-xs text-[var(--status-success)]">{state.notice}</p>}
@@ -212,7 +193,7 @@ export function VaultActionForm({
             <p className="break-all text-xs text-[var(--muted-strong)]">مرجع الطلب: {String(savedFields.idempotency_key || "").slice(-8)}</p>
             <p className="text-sm">لم تتأكد النتيجة. الاستعادة تعيد نفس البيانات والمفتاح؛ الخادم يفحص السجلات تحت أقفال الحساب قبل أي كتابة. عدم ظهور سجل في قراءة منفصلة لا يُعد دليل فشل.</p>
             <Button type="button" variant="outline" disabled={pending} onClick={() => router.refresh()}>تحديث الأرصدة والسجل</Button>
-            {replayable && <Button type="button" disabled={pending || !hasIntent} onClick={() => { if (intent.current) void dispatch(intent.current); }}>التحقق واستعادة نفس العملية</Button>}
+            <Button type="button" disabled={pending || !intentRecord} onClick={() => { if (intentRecord) void dispatch(intentRecord); }}>التحقق واستعادة نفس العملية</Button>
           </div> : <Button type="submit" size="lg" className="mt-3 w-full bg-[var(--accent-strong)]" disabled={pending || stale || insufficient || (effect !== undefined && (amountMinor === null || amountMinor <= 0))}>
             {pending ? pendingLabel : submitLabel}
           </Button>}
