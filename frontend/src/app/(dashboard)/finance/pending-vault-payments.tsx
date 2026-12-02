@@ -78,6 +78,7 @@ export function PendingVaultPayments({
               </details>
               {isDemo ? <p className="mt-3 text-sm">المراجعة للعرض فقط في Demo.</p> : payment.payment_method === "cash" ? (eligible(payment) ? (
                 <VaultActionForm
+                  key={scope ? `${scope}:pending:${payment.pending_id}:branch:${payment.verified_branch_id}:cash-resolution` : `pending:${payment.pending_id}:cash-resolution`}
                   action={resolvePendingVaultPayment}
                   className="mt-4 space-y-3"
                   submitLabel="اعتماد وترحيل الدفعة"

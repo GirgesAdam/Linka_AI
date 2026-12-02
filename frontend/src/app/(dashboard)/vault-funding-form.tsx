@@ -13,6 +13,7 @@ export function VaultFundingForm({
 }) {
   return (
     <VaultActionForm
+      key={scope ? `${scope}:${kind}:${branchId ?? "main"}:manual-funding` : `${kind}:${branchId ?? "main"}`}
       action={recordVaultFunding}
       scope={scope}
       intentScope={scope ? `${scope}:${kind}:${branchId ?? "main"}:manual-funding` : undefined}

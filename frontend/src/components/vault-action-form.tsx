@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, useSyncExternalStore, useId, type FormEvent, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { initialActionFeedbackState, type ActionFeedbackState } from "@/lib/action-feedback";
@@ -82,7 +82,7 @@ export function VaultActionForm({
     ? savedExpected : balance;
   const amountMinor = effect === "transfer" ? displayedBalance ?? null
     : uncertain ? savedAmount : parseAmount(amount);
-  const insufficient = amountMinor !== null && balance !== undefined &&
+  const insufficient = !uncertain && amountMinor !== null && balance !== undefined &&
     (effect === "expense" || effect === "deposit") && amountMinor > balance;
   const after = amountMinor === null || balance === undefined ? null :
     effect === "transfer" ? 0 : effect === "funding" ? balance + amountMinor : balance - amountMinor;

@@ -95,7 +95,7 @@ export function MainTreasurySection({
         {!isDemo && treasury.cash_activated && treasury.bank_activated && (
           <section className="rounded-xl border border-slate-200 p-4">
             <h3 className="font-bold">توريد الكاش إلى البنك</h3>
-            <VaultActionForm action={recordMainBankDeposit} scope={scope} intentScope={scope ? `${scope}:main-cash:bank-deposit` : undefined} context="من كاش الخزنة الرئيسية إلى البنك" effect="deposit" balance={treasury.cash_minor} bankBalance={treasury.bank_minor} currency={treasury.currency} disabled={treasury.cash_minor<=0} confirmMessage="تحويل من الكاش إلى الرصيد البنكي المسجل؛ لا يغير الإجمالي." submitLabel="تحويل الكاش إلى البنك" pendingLabel="جاري التسجيل..." className="mt-3 space-y-2">
+            <VaultActionForm key={scope ? `${scope}:main-cash:bank-deposit` : "main-cash:bank-deposit"} action={recordMainBankDeposit} scope={scope} intentScope={scope ? `${scope}:main-cash:bank-deposit` : undefined} context="من كاش الخزنة الرئيسية إلى البنك" effect="deposit" balance={treasury.cash_minor} bankBalance={treasury.bank_minor} currency={treasury.currency} disabled={treasury.cash_minor<=0} confirmMessage="تحويل من الكاش إلى الرصيد البنكي المسجل؛ لا يغير الإجمالي." submitLabel="تحويل الكاش إلى البنك" pendingLabel="جاري التسجيل..." className="mt-3 space-y-2">
               <label className="block text-sm">المبلغ بالجنيه<Input name="amount" type="number" min="0.01" step="0.01" required /></label>
             </VaultActionForm>
           </section>

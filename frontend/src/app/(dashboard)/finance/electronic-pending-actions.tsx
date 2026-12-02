@@ -24,6 +24,7 @@ export function ElectronicPendingActions({ payment, scope }: { payment: VaultPen
   if (payment.transaction_type === "payment" && payment.electronic_action === "opening_review") {
     return (
       <VaultActionForm
+        key={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:opening-review` : `pending:${payment.pending_id}:opening-review`}
         action={reviewElectronicOpeningReceipt}
         scope={scope}
         intentScope={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:opening-review` : undefined}
@@ -57,6 +58,7 @@ export function ElectronicPendingActions({ payment, scope }: { payment: VaultPen
   if (payment.transaction_type === "payment" && payment.electronic_action === "eligible_retry") {
     return (
       <VaultActionForm
+        key={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:electronic-retry` : `pending:${payment.pending_id}:electronic-retry`}
         action={retryEligibleElectronicReceipt}
         scope={scope}
         intentScope={scope ? `${scope}:pending:${payment.pending_id}:${payment.payment_method}:electronic-retry` : undefined}
