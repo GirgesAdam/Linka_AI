@@ -8,9 +8,12 @@ import { formatMoney } from "@/lib/format";
 
 class VaultInputError extends Error {}
 class VaultContextError extends Error {}
-function vaultFailure(error: unknown, fallback: string): ActionFeedbackState {
+function vaultFailure(error: unknown, fallback: string, recoveryAttempt = false): ActionFeedbackState {
   const detail = error instanceof TiaApiError ? error.technicalMessage || error.message : "";
-  const ambiguous = /could not confirm|already posted|no longer|already resolved|already reviewed|audited reconciliation outcome|existing review|existing electronic posting/i.test(detail);
+  const ambiguous = /could not confirm|already posted|no longer|already resolved|already reviewed|audited reconciliation outcome|existing review|existing electronic posting|no complete|matching ledger evidence|incomplete|no success can be confirmed|could not be posted safely/i.test(detail);
+  if (recoveryAttempt && error instanceof TiaApiError && [401, 403].includes(error.status)) {
+    return { notice: null, error: "ليس لديك صلاحية لاستعادة هذه العملية. لم ننفذ طلبًا جديدًا، واحتفظنا بمرجع الطلب الأصلي دون تأكيد النتيجة. اطلب من المدير مراجعة السجل.", outcome: "uncertain" };
+  }
   const rejected = error instanceof VaultInputError && !(error instanceof VaultContextError)
     || (error instanceof TiaApiError && [400, 401, 403, 404, 409, 422].includes(error.status) && !ambiguous);
   return rejected ? { ...actionFeedbackFailure(error, fallback), outcome: "rejected" } : { notice: null, error: fallback, outcome: "uncertain" };
@@ -85,7 +88,7 @@ export async function transferReceptionBalance(
     refreshFinanceAndReception();
     return { notice: "تم توريد العهدة إلى الخزنة الرئيسية بنجاح." + (Number.isSafeInteger(result?.amount_minor) ? " المبلغ الفعلي: " + formatMoney(result.amount_minor, result.currency) : ""), error: null };
   } catch (error) {
-    return vaultFailure(error, "تعذر تأكيد نتيجة التوريد. حدّث الرصيد قبل إعادة المحاولة.");
+    return vaultFailure(error, "تعذر تأكيد نتيجة التوريد. حدّث الرصيد قبل إعادة المحاولة.", String(formData.get("vault_recovery_attempt") || "") === "1");
   }
 }
 
@@ -107,7 +110,7 @@ export async function recordReceptionExpense(
     refreshFinanceAndReception();
     return { notice: "تم تسجيل المصروف وخصم المبلغ من خزنة الريسبشن.", error: null };
   } catch (error) {
-    return vaultFailure(error, "تعذر تأكيد نتيجة المصروف. حدّث الرصيد قبل إعادة المحاولة.");
+    return vaultFailure(error, "تعذر تأكيد نتيجة المصروف. حدّث الرصيد قبل إعادة المحاولة.", String(formData.get("vault_recovery_attempt") || "") === "1");
   }
 }
 
@@ -133,7 +136,7 @@ export async function recordVaultFunding(
     refreshFinanceAndReception();
     return { notice: "تمت إضافة الأموال إلى الخزنة دون تسجيل إيراد.", error: null };
   } catch (error) {
-    return vaultFailure(error, "تعذر تأكيد إضافة الأموال. حدّث الرصيد قبل إعادة المحاولة.");
+    return vaultFailure(error, "تعذر تأكيد إضافة الأموال. حدّث الرصيد قبل إعادة المحاولة.", String(formData.get("vault_recovery_attempt") || "") === "1");
   }
 }
 
@@ -152,7 +155,7 @@ export async function recordMainBankDeposit(
     refreshFinanceAndReception();
     return { notice: "تم توريد الكاش إلى البنك.", error: null };
   } catch (error) {
-    return vaultFailure(error, "تعذر تأكيد التوريد إلى البنك. حدّث الرصيد قبل إعادة المحاولة.");
+    return vaultFailure(error, "تعذر تأكيد التوريد إلى البنك. حدّث الرصيد قبل إعادة المحاولة.", String(formData.get("vault_recovery_attempt") || "") === "1");
   }
 }
 
@@ -178,7 +181,7 @@ export async function resolvePendingVaultPayment(
       error: null,
     };
   } catch (error) {
-    return vaultFailure(error, "تعذر تأكيد التسوية. حدّث الصفحة قبل إعادة المحاولة.");
+    return vaultFailure(error, "تعذر تأكيد التسوية. حدّث الصفحة قبل إعادة المحاولة.", String(formData.get("vault_recovery_attempt") || "") === "1");
   }
 }
 
@@ -210,7 +213,7 @@ export async function reviewElectronicOpeningReceipt(
       error: null,
     };
   } catch (error) {
-    return vaultFailure(error, "لم تُؤكَّد المراجعة؛ حدّث البيانات قبل المحاولة.");
+    return vaultFailure(error, "لم تُؤكَّد المراجعة؛ حدّث البيانات قبل المحاولة.", String(formData.get("vault_recovery_attempt") || "") === "1");
   }
 }
 
@@ -235,6 +238,6 @@ export async function retryEligibleElectronicReceipt(
       error: null,
     };
   } catch (error) {
-    return vaultFailure(error, "تعذر تأكيد الترحيل؛ حدّث الرصيد قبل إعادة المحاولة.");
+    return vaultFailure(error, "تعذر تأكيد الترحيل؛ حدّث الرصيد قبل إعادة المحاولة.", String(formData.get("vault_recovery_attempt") || "") === "1");
   }
 }
