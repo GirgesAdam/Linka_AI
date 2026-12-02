@@ -414,8 +414,10 @@ def test_pending_resolution_race():
                 db.rollback()
                 raise
     results = run_pair(resolve, resolve)
-    require(sum(x[0] == "OK" for x in results) == 1,
-            "PENDING_RESOLUTION_DOUBLE_COMMIT")
+    require(all(x[0] == "OK" for x in results),
+            "PENDING_RESOLUTION_REPLAY_NOT_RECOVERED")
+    require(results[0][1] == results[1][1],
+            "PENDING_RESOLUTION_REPLAY_DIFFERENT_ENTRY")
     with Session(engine) as db:
         rows = db.scalars(select(VaultLedgerEntry).where(
             VaultLedgerEntry.workspace_id == ws,

@@ -6,9 +6,9 @@ import os
 import subprocess
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier, Thread
-from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest

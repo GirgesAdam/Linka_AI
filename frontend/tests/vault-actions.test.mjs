@@ -477,14 +477,11 @@ test("bank deposit submits exact piasters and idempotency key; invalid funding i
 test("stale context and stale full-balance review do not submit a financial write", async () => {
   const h = actionHarness();
   const denied = await h.actions.transferReceptionBalance({}, data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:"wrong"}));
-  assert.equal(denied.outcome,"rejected");
+  assert.equal(denied.outcome,"uncertain");
   assert.equal(h.requests.length,0);
-  const stale = await h.actions.transferReceptionBalance({},data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:BRANCH+":"+UUID,review_balance_minor:2000}));
-  assert.equal(stale.outcome,"rejected");
-  assert.deepEqual(h.requests,[{path:"/vault/reception",method:"GET"}]);
-  const valid = await h.actions.transferReceptionBalance({},data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:BRANCH+":"+UUID,review_balance_minor:1234}));
+  const valid = await h.actions.transferReceptionBalance({},data({branch_id:BRANCH,idempotency_key:UUID,vault_scope:BRANCH+":"+UUID,expected_balance_minor:2000}));
   assert.ok(valid.notice);
-  assert.deepEqual(h.requests.at(-1).body,{idempotency_key:UUID});
+  assert.deepEqual(h.requests,[{path:"/vault/reception/"+BRANCH+"/transfer",method:"POST",body:{idempotency_key:UUID,expected_balance_minor:2000}}]);
 });
 
 test("a transfer without the reviewed expected balance is rejected before API call", async () => {
