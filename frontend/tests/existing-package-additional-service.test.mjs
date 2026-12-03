@@ -21,7 +21,6 @@ const actionsSource = readFileSync(
 
 function htmlFor({
   serviceId = "face",
-  deviceKey = "candela",
   billingMethod = "package",
   patientPackageId = "face-package",
   packages,
@@ -32,7 +31,7 @@ function htmlFor({
 } = {}) {
   let index = 0;
   const selected = [
-    serviceId, deviceKey, billingMethod, "", "purchase_pack", "", patientPackageId, packageOfferId,
+    serviceId, billingMethod, "", "purchase_pack", "", patientPackageId, packageOfferId,
   ];
   const mockReact = {
     ...React,
@@ -83,6 +82,8 @@ function htmlFor({
     appointmentId: "synthetic-appointment",
     patientId: "synthetic-patient",
     primaryServiceId: "primary",
+    primaryLaserDeviceKey: "candela",
+    primaryLaserDeviceName: "Candela Gentle",
     appointmentStartAt: "2026-11-10T12:00:00+00:00",
     services: service ? [defaults[0], service] : defaults,
     packageOffers,
@@ -146,7 +147,6 @@ test("no eligible packages is not conflated with API load failure", () => {
 test("non-laser pricing does not claim base service price is the doctor's final price", () => {
   const html = htmlFor({
     serviceId: "consult",
-    deviceKey: "",
     billingMethod: "standard",
     patientPackageId: "",
     service: { id: "consult", name: "Consult", is_active: true, requires_laser_device: false, price_minor: 15000, currency: "EGP" },
@@ -193,7 +193,7 @@ test("new package purchase is offered for the selected service and device and ad
   assert.doesNotMatch(html, /<button disabled=""/);
 });
 
-test("new package offers are filtered by service and exact laser device", () => {
+test("new package offers inherit the primary appointment device and no selector is shown", () => {
   const html = htmlFor({
     billingMethod: "new_package",
     packageOfferId: "face-offer",
@@ -221,6 +221,10 @@ test("new package offers are filtered by service and exact laser device", () => 
     ],
   });
   assert.match(html, /face-offer/);
+  assert.match(html, /جهاز الليزر \(يتبع الخدمة الأساسية\)/);
+  assert.match(html, /Candela Gentle/);
+  assert.doesNotMatch(html, /name="laser_device_key"/);
+  assert.doesNotMatch(html, /اختار الجهاز/);
   assert.doesNotMatch(html, /wrong-service/);
   assert.doesNotMatch(html, /wrong-device/);
   assert.doesNotMatch(html, /wrong-currency/);
@@ -230,7 +234,6 @@ test("new package offers are filtered by service and exact laser device", () => 
 test("new non-laser service package accepts only a package offer without a device", () => {
   const html = htmlFor({
     serviceId: "consult",
-    deviceKey: "",
     billingMethod: "new_package",
     packageOfferId: "consult-offer",
     patientPackageId: "",
@@ -255,6 +258,24 @@ test("new non-laser service package accepts only a package offer without a devic
   assert.doesNotMatch(html, /device-offer/);
   assert.doesNotMatch(html, /Candela/);
   assert.match(html, /[٣3] جلسات/);
+});
+
+
+test("laser additional service is blocked when the primary appointment has no inherited device", () => {
+  const html = htmlFor({
+    primaryLaserDeviceKey: null,
+    primaryLaserDeviceName: null,
+    billingMethod: "new_package",
+    packageOfferId: "",
+    packageOffers: [{
+      id: "face-offer", service_id: "face", service_name: "Face",
+      device_key: "candela", device_name: "Candela", sessions_count: 4,
+      price_minor: 400000, currency: "EGP",
+    }],
+  });
+  assert.match(html, /الخدمة الأساسية لا يوجد لها جهاز ليزر محدد/);
+  assert.doesNotMatch(html, /name="laser_device_key"/);
+  assert.match(html, /<button disabled=""/);
 });
 
 
