@@ -479,8 +479,10 @@ def test_cross_category_additional_service_is_rejected_by_commerce_guard(monkeyp
         )
 
 
-def test_add_longer_same_category_service_expands_only_after_availability_revalidation(monkeypatch) -> None:
+def test_additional_service_does_not_change_original_appointment_duration(monkeypatch) -> None:
     appointment = _editable_appointment_for_service_edit(duration_minutes=20)
+    original_end = appointment.end_at
+    original_busy_end = appointment.busy_end_at
     candidate = SimpleNamespace(
         id=uuid4(),
         operational_category="dermatology",
@@ -504,20 +506,9 @@ def test_add_longer_same_category_service_expands_only_after_availability_revali
             pass
 
     db = _EditDb()
-    expansion = []
     monkeypatch.setattr(commerce, "_locked_appointment", lambda *args, **kwargs: appointment)
     monkeypatch.setattr(commerce, "_active_service", lambda *args, **kwargs: candidate)
     monkeypatch.setattr(commerce, "_require_same_operational_category", lambda *args, **kwargs: "dermatology")
-    monkeypatch.setattr(
-        commerce,
-        "_visit_duration_authority",
-        lambda *args, **kwargs: (45, candidate, None),
-    )
-    monkeypatch.setattr(
-        commerce,
-        "_ensure_duration_expansion_available",
-        lambda *args, **kwargs: expansion.append(kwargs["duration_service"].id),
-    )
     monkeypatch.setattr(commerce, "refresh_appointment_payment_snapshots", lambda *args, **kwargs: None)
     monkeypatch.setattr(commerce, "record_activity_event", lambda *args, **kwargs: None)
 
@@ -530,67 +521,16 @@ def test_add_longer_same_category_service_expands_only_after_availability_revali
         created_by_user_id=None,
     )
 
-    assert expansion == [candidate.id]
-    assert appointment.duration_minutes == 45
     assert len(db.added) == 1
-
-
-def test_add_longer_service_conflict_rejects_without_line_or_duration_mutation(monkeypatch) -> None:
-    appointment = _editable_appointment_for_service_edit(duration_minutes=20)
-    candidate = SimpleNamespace(
-        id=uuid4(),
-        operational_category="dermatology",
-        requires_laser_device=False,
-        price_minor=50000,
-        currency="EGP",
-        name="Long Consultation",
-    )
-    doctor_service = SimpleNamespace(custom_price_minor=None)
-
-    class _EditDb:
-        def __init__(self):
-            self.scalar_calls = 0
-            self.added = []
-        def scalar(self, _stmt):
-            self.scalar_calls += 1
-            return doctor_service if self.scalar_calls == 1 else None
-        def add(self, value):
-            self.added.append(value)
-        def flush(self):
-            pass
-
-    db = _EditDb()
-    monkeypatch.setattr(commerce, "_locked_appointment", lambda *args, **kwargs: appointment)
-    monkeypatch.setattr(commerce, "_active_service", lambda *args, **kwargs: candidate)
-    monkeypatch.setattr(commerce, "_require_same_operational_category", lambda *args, **kwargs: "dermatology")
-    monkeypatch.setattr(
-        commerce,
-        "_visit_duration_authority",
-        lambda *args, **kwargs: (45, candidate, None),
-    )
-    monkeypatch.setattr(
-        commerce,
-        "_ensure_duration_expansion_available",
-        lambda *args, **kwargs: (_ for _ in ()).throw(
-            commerce.AppointmentCommerceError("unavailable time window")
-        ),
-    )
-
-    with pytest.raises(commerce.AppointmentCommerceError, match="unavailable time window"):
-        commerce.add_additional_service(
-            db,
-            workspace_id=appointment.workspace_id,
-            appointment_id=appointment.id,
-            service_id=candidate.id,
-            laser_device_key=None,
-            created_by_user_id=None,
-        )
     assert appointment.duration_minutes == 20
-    assert db.added == []
+    assert appointment.end_at == original_end
+    assert appointment.busy_end_at == original_busy_end
 
 
-def test_remove_longest_additional_service_shrinks_visit_duration(monkeypatch) -> None:
-    appointment = _editable_appointment_for_service_edit(duration_minutes=45)
+def test_removing_additional_service_does_not_shrink_original_appointment_duration(monkeypatch) -> None:
+    appointment = _editable_appointment_for_service_edit(duration_minutes=20)
+    original_end = appointment.end_at
+    original_busy_end = appointment.busy_end_at
     line = SimpleNamespace(
         id=uuid4(),
         service_id=uuid4(),
@@ -610,11 +550,6 @@ def test_remove_longest_additional_service_shrinks_visit_duration(monkeypatch) -
 
     db = _RemoveDb()
     monkeypatch.setattr(commerce, "_locked_appointment", lambda *args, **kwargs: appointment)
-    monkeypatch.setattr(
-        commerce,
-        "_visit_duration_authority",
-        lambda *args, **kwargs: (20, SimpleNamespace(id=appointment.service_id), None),
-    )
     monkeypatch.setattr(commerce, "refresh_appointment_payment_snapshots", lambda *args, **kwargs: None)
     monkeypatch.setattr(commerce, "record_activity_event", lambda *args, **kwargs: None)
 
@@ -628,34 +563,8 @@ def test_remove_longest_additional_service_shrinks_visit_duration(monkeypatch) -
 
     assert db.deleted == [line]
     assert appointment.duration_minutes == 20
-
-
-def test_appointment_end_and_busy_end_follow_recalculated_duration() -> None:
-    from datetime import UTC, datetime, timedelta
-
-    from app.models.appointment import Appointment
-
-    start = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
-    appointment = Appointment(
-        workspace_id=uuid4(),
-        patient_id=uuid4(),
-        branch_id=uuid4(),
-        doctor_id=uuid4(),
-        service_id=uuid4(),
-        start_at=start,
-        end_at=start + timedelta(minutes=45),
-        busy_start_at=start,
-        busy_end_at=start + timedelta(minutes=55),
-        duration_minutes=45,
-        price_minor=0,
-        currency="EGP",
-        status="confirmed",
-        source="staff",
-    )
-    commerce._apply_visit_duration(appointment, 20)
-    assert appointment.duration_minutes == 20
-    assert appointment.end_at.isoformat() == "2026-10-20T15:20:00+00:00"
-    assert appointment.busy_end_at.isoformat() == "2026-10-20T15:30:00+00:00"
+    assert appointment.end_at == original_end
+    assert appointment.busy_end_at == original_busy_end
 
 
 def test_additional_service_can_be_added_with_new_package_offer_atomically(monkeypatch) -> None:
@@ -704,9 +613,6 @@ def test_additional_service_can_be_added_with_new_package_offer_atomically(monke
     monkeypatch.setattr(commerce, "_active_service", lambda *args, **kwargs: service)
     monkeypatch.setattr(
         commerce, "_require_same_operational_category", lambda *args, **kwargs: "dermatology"
-    )
-    monkeypatch.setattr(
-        commerce, "_visit_duration_authority", lambda *args, **kwargs: (20, service, None)
     )
     monkeypatch.setattr(
         commerce, "get_active_package_offer", lambda *args, **kwargs: offer
@@ -823,9 +729,6 @@ def test_additional_laser_service_inherits_primary_appointment_device(monkeypatc
     monkeypatch.setattr(commerce, "_active_service", lambda *args, **kwargs: service)
     monkeypatch.setattr(
         commerce, "_require_same_operational_category", lambda *args, **kwargs: "laser"
-    )
-    monkeypatch.setattr(
-        commerce, "_visit_duration_authority", lambda *args, **kwargs: (20, service, "candela_gentle")
     )
     monkeypatch.setattr(commerce, "configured_device_price", _configured_price)
     monkeypatch.setattr(
