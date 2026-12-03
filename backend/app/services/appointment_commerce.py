@@ -559,7 +559,7 @@ def add_additional_service(
                 actor_type=actor_type,
                 origin_appointment_id=appointment.id,
             )
-        except PackageOfferError as exc:
+        except (PackageOfferError, PackageOperationError) as exc:
             raise AppointmentCommerceError(str(exc)) from exc
 
     line = AppointmentAdditionalService(
