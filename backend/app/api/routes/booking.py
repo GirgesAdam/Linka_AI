@@ -684,6 +684,29 @@ def get_availability(
     exclude_appointment_id: UUID | None = None,
     allow_immediate: bool = False,
 ) -> AvailabilityResponse:
+    duration_override_minutes = None
+    busy_before_override = None
+    busy_after_override = None
+    if exclude_appointment_id is not None:
+        excluded_appointment = db.scalar(
+            select(Appointment).where(
+                Appointment.workspace_id == access.workspace.id,
+                Appointment.id == exclude_appointment_id,
+            )
+        )
+        if excluded_appointment is not None and excluded_appointment.status in {"pending", "confirmed"}:
+            duration_override_minutes = int(excluded_appointment.duration_minutes)
+            busy_before_override = max(
+                excluded_appointment.start_at.astimezone(UTC)
+                - excluded_appointment.busy_start_at.astimezone(UTC),
+                timedelta(0),
+            )
+            busy_after_override = max(
+                excluded_appointment.busy_end_at.astimezone(UTC)
+                - excluded_appointment.end_at.astimezone(UTC),
+                timedelta(0),
+            )
+
     try:
         timezone_name, slots = calculate_availability(
             db=db,
@@ -695,6 +718,9 @@ def get_availability(
             laser_device_key=laser_device_key,
             exclude_appointment_id=exclude_appointment_id,
             minimum_notice_minutes_override=0 if allow_immediate else None,
+            duration_override_minutes=duration_override_minutes,
+            busy_before_override=busy_before_override,
+            busy_after_override=busy_after_override,
         )
     except BookingRuleError as exc:
         raise HTTPException(
