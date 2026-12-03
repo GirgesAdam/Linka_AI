@@ -73,10 +73,14 @@ export function AdditionalServiceForm({
   const selectedDevice = devices.find((row) => row.device_key === deviceKey) ?? null;
   const compatiblePackageOffers = packageOffers.filter((offer) => {
     if (offer.service_id !== serviceId || !service) return false;
-    if (service.requires_laser_device) {
-      return Boolean(deviceKey) && offer.device_key === deviceKey;
+    if (service.requires_laser_device && (!deviceKey || offer.device_key !== deviceKey)) {
+      return false;
     }
-    return offer.device_key === null;
+    if (!service.requires_laser_device && offer.device_key !== null) return false;
+    const serviceCurrency = service.requires_laser_device
+      ? selectedDevice?.currency
+      : service.currency;
+    return !serviceCurrency || offer.currency.toUpperCase() === serviceCurrency.toUpperCase();
   });
   const selectedPackageOffer =
     compatiblePackageOffers.find((offer) => offer.id === packageOfferId) ?? null;
