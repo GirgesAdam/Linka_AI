@@ -141,7 +141,7 @@ export function AdditionalServiceForm({
     useNewPackage && selectedPackageOffer && service
       ? "تمت إضافة " + service.name + " وشراء باكيدج " +
         selectedPackageOffer.sessions_count.toLocaleString("ar-EG") +
-        " جلسات. الجلسة الحالية محسوبة منها، والمبلغ مستحق للتحصيل."
+        " جلسات. الجلسة الحالية محسوبة منها، وسعر الباكيدج ظاهر ضمن إجمالي الحساب دون تسجيل دفعة."
       : usePackage && selectedPackage && service
         ? "تمت إضافة جلسة " + service.name + " من باكيدج " + selectedPackage.name + " وخصم جلسة واحدة من الرصيد."
         : usePulse
@@ -326,7 +326,7 @@ export function AdditionalServiceForm({
                     الجلسة الحالية هتتحسب كأول جلسة من الباكيدج، وباقي الجلسات هتضاف لرصيد العميل.
                   </p>
                   <p className="text-xs font-bold leading-5 text-[var(--accent-strong)]">
-                    سعر الباكيدج هيضاف للمبلغ المستحق في الزيارة. مش هيتسجل أي دفع تلقائيًا؛ التحصيل من قسم الحساب والتحصيل.
+                    سعر الباكيدج هيضاف لإجمالي حساب الزيارة. مش هيتسجل أي دفع تلقائيًا؛ التحصيل من قسم الحساب والتحصيل.
                   </p>
                 </div>
               )}
