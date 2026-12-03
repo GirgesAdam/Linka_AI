@@ -208,7 +208,7 @@ def test_staff_service_change_can_use_explicit_compatible_doctor(monkeypatch) ->
     monkeypatch.setattr(
         edits,
         "_validated_slot_for_existing_appointment",
-        lambda *args, **kwargs: (validated.append(kwargs["doctor_id"]) or new_slot),
+        lambda *args, **kwargs: validated.append(kwargs["doctor_id"]) or new_slot,
     )
     monkeypatch.setattr(edits, "refresh_appointment_payment_snapshots", lambda *args, **kwargs: None)
     monkeypatch.setattr(edits, "record_activity_event", lambda *args, **kwargs: None)
