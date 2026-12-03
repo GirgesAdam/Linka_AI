@@ -231,7 +231,7 @@ def test_staff_service_change_can_use_explicit_compatible_doctor(monkeypatch) ->
 
 
 def test_manual_time_change_validates_with_original_duration_and_buffers(monkeypatch) -> None:
-    appointment = _appointment(package_backed=False)
+    appointment = _appointment(service_id=uuid4(), package_backed=False)
     appointment.busy_start_at = appointment.start_at - timedelta(minutes=5)
     appointment.busy_end_at = appointment.end_at + timedelta(minutes=10)
     workspace = SimpleNamespace(id=appointment.workspace_id)
