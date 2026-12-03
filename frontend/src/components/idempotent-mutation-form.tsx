@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { useFormStatus } from "react-dom";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { createClientRequestId } from "@/lib/utils";
@@ -54,6 +54,7 @@ export function IdempotentMutationForm({
       try {
         await action(formData);
       } catch (error) {
+        unstable_rethrow(error);
         setNotice(null);
         setErrorMessage(error instanceof Error ? error.message : "تعذر تنفيذ العملية. حاول مرة أخرى.");
         return;
