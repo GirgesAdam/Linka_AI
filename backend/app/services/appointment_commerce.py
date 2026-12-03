@@ -309,6 +309,7 @@ def add_additional_service(
     pulses_used: int | None = None,
     pulse_pack_offer_id: UUID | None = None,
     patient_package_id: UUID | None = None,
+    package_offer_id: UUID | None = None,
     idempotency_key: str | None = None,
 ) -> AppointmentAdditionalService:
     appointment = _locked_appointment(
@@ -320,13 +321,15 @@ def add_additional_service(
     # The existing activity event is the transactional receipt for every billing
     # mode (standard, pulse, existing package), not only package requests.
     billing_intent = (
-        "package" if patient_package_id is not None
+        "package_purchase" if package_offer_id is not None
+        else "package" if patient_package_id is not None
         else "standard" if pulse_mode == "none"
         else "pulse"
     )
     request_identity = {
         "service_id": str(service_id),
         "patient_package_id": str(patient_package_id) if patient_package_id else None,
+        "package_offer_id": str(package_offer_id) if package_offer_id else None,
         "laser_device_key": (laser_device_key or "").strip() or None,
         "billing_intent": billing_intent,
         "pulse_mode": pulse_mode,
@@ -350,32 +353,59 @@ def add_additional_service(
                     "Idempotency key was already used for a different additional service."
                 )
             line_id = info.get("line_id")
-            replay_line = db.scalar(
-                select(AppointmentAdditionalService).where(
+            replay_stmt = (
+                select(AppointmentAdditionalService)
+                .where(
                     AppointmentAdditionalService.workspace_id == workspace_id,
                     AppointmentAdditionalService.appointment_id == appointment.id,
                     AppointmentAdditionalService.id == UUID(str(line_id)),
                     AppointmentAdditionalService.service_id == service_id,
-                    AppointmentAdditionalService.patient_package_id == patient_package_id
-                    if patient_package_id is not None
-                    else AppointmentAdditionalService.patient_package_id.is_(None),
                     AppointmentAdditionalService.billing_context == (
-                        "package_prepaid" if billing_intent == "package"
+                        "package_prepaid" if billing_intent in {"package", "package_purchase"}
                         else "pulse_prepaid" if billing_intent == "pulse"
                         else "standard"
                     ),
                 )
-            ) if line_id else None
+                if line_id
+                else None
+            )
+            if replay_stmt is not None:
+                if billing_intent == "package_purchase":
+                    stored_package_id = info.get("package_id")
+                    try:
+                        stored_package_id = UUID(str(stored_package_id))
+                    except (TypeError, ValueError):
+                        stored_package_id = None
+                    if stored_package_id is None:
+                        raise AppointmentCommerceError(
+                            "Additional service package operation cannot be safely replayed."
+                        )
+                    replay_stmt = replay_stmt.where(
+                        AppointmentAdditionalService.patient_package_id == stored_package_id
+                    )
+                elif patient_package_id is not None:
+                    replay_stmt = replay_stmt.where(
+                        AppointmentAdditionalService.patient_package_id == patient_package_id
+                    )
+                else:
+                    replay_stmt = replay_stmt.where(
+                        AppointmentAdditionalService.patient_package_id.is_(None)
+                    )
+            replay_line = db.scalar(replay_stmt) if replay_stmt is not None else None
             if replay_line is None:
                 raise AppointmentCommerceError(
                     "Additional service operation cannot be safely replayed."
                 )
             return replay_line
-    if patient_package_id is not None and (
+    if patient_package_id is not None and package_offer_id is not None:
+        raise AppointmentCommerceError(
+            "Choose an existing package or a new package offer, not both."
+        )
+    if (patient_package_id is not None or package_offer_id is not None) and (
         pulse_mode != "none" or pulses_used is not None or pulse_pack_offer_id is not None
     ):
         raise AppointmentCommerceError(
-            "An existing package cannot be combined with pulse billing."
+            "Package billing cannot be combined with pulse billing."
         )
     if appointment.service_id == service_id:
         raise AppointmentCommerceError(
@@ -457,6 +487,30 @@ def add_additional_service(
             "Same-category laser services in one appointment must use the same laser device."
         )
 
+    package_offer = None
+    if package_offer_id is not None:
+        try:
+            package_offer = get_active_package_offer(
+                db,
+                workspace_id=workspace_id,
+                offer_id=package_offer_id,
+                for_update=True,
+            )
+        except PackageOfferError as exc:
+            raise AppointmentCommerceError(str(exc)) from exc
+        if package_offer.service_id != service.id:
+            raise AppointmentCommerceError(
+                "The selected package is for a different service."
+            )
+        if package_offer.device_key != device_key:
+            raise AppointmentCommerceError(
+                "The selected package is for a different laser device."
+            )
+        if str(package_offer.currency).upper() != str(currency).upper():
+            raise AppointmentCommerceError(
+                "The selected package currency does not match the additional service."
+            )
+
     new_duration, duration_service, duration_device_key = _visit_duration_authority(
         db,
         workspace_id=workspace_id,
@@ -491,6 +545,22 @@ def add_additional_service(
             raise AppointmentCommerceError(
                 "Selected package currency does not match the additional service."
             )
+    elif package_offer is not None:
+        try:
+            package = purchase_package_offer(
+                db,
+                workspace_id=workspace_id,
+                patient_id=appointment.patient_id,
+                offer_id=package_offer.id,
+                amount_paid_minor=0,
+                payment_method="unknown",
+                created_by_user_id=created_by_user_id,
+                idempotency_key=idempotency_key,
+                actor_type=actor_type,
+                origin_appointment_id=appointment.id,
+            )
+        except PackageOfferError as exc:
+            raise AppointmentCommerceError(str(exc)) from exc
 
     line = AppointmentAdditionalService(
         workspace_id=workspace_id,
@@ -572,6 +642,7 @@ def add_additional_service(
             "line_id": line.id,
             "price_minor": price_minor,
             "device_key": device_key,
+            "package_id": package.id if package is not None else None,
         },
     )
     return line
