@@ -657,6 +657,7 @@ def test_appointment_end_and_busy_end_follow_recalculated_duration() -> None:
     assert appointment.end_at.isoformat() == "2026-10-20T15:20:00+00:00"
     assert appointment.busy_end_at.isoformat() == "2026-10-20T15:30:00+00:00"
 
+
 def test_additional_service_can_be_added_with_new_package_offer_atomically(monkeypatch) -> None:
     appointment = _editable_appointment_for_service_edit()
     appointment.status = "completed"
