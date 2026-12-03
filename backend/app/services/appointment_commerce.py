@@ -319,7 +319,7 @@ def add_additional_service(
 
     # The appointment lock serializes all intents using this operation key.
     # The existing activity event is the transactional receipt for every billing
-    # mode (standard, pulse, existing package), not only package requests.
+    # mode (standard, pulse, existing packages, and new package purchases).
     billing_intent = (
         "package_purchase" if package_offer_id is not None
         else "package" if patient_package_id is not None
