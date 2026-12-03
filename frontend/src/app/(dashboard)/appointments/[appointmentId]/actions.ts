@@ -366,6 +366,9 @@ function appointmentCommerceError(error: unknown) {
   if (detail.includes("package billing cannot be combined with pulse billing")) {
     return "لا يمكن الجمع بين الباكيدج ورصيد الـPulses في نفس الخدمة.";
   }
+  if (detail.includes("idempotency key was already used for a different additional service")) {
+    return "تم استخدام طلب الإضافة السابق ببيانات مختلفة. حدّث الصفحة لتأكيد النتيجة قبل بدء محاولة جديدة.";
+  }
   if (detail.includes("additional service operation cannot be safely replayed")) {
     return "تعذر التأكد من نتيجة المحاولة السابقة. حدّث الصفحة قبل إعادة المحاولة.";
   }
