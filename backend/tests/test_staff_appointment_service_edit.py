@@ -98,7 +98,9 @@ def test_staff_service_change_releases_old_package_and_reprices(monkeypatch) -> 
 
     assert result is appointment
     assert appointment.service_id == new_service_id
-    assert appointment.duration_minutes == 60
+    assert appointment.duration_minutes == 30
+    assert appointment.end_at == appointment.start_at + timedelta(minutes=30)
+    assert appointment.busy_end_at == appointment.start_at + timedelta(minutes=30)
     assert appointment.price_minor == 250_000
     assert appointment.patient_package_id is None
     assert appointment.billing_context == "standard"
@@ -223,4 +225,65 @@ def test_staff_service_change_can_use_explicit_compatible_doctor(monkeypatch) ->
 
     assert validated == [new_doctor_id]
     assert appointment.doctor_id == new_doctor_id
+    assert appointment.duration_minutes == 30
+    assert appointment.end_at == appointment.start_at + timedelta(minutes=30)
     assert appointment.service_id == new_service_id
+
+
+def test_manual_time_change_validates_with_original_duration_and_buffers(monkeypatch) -> None:
+    appointment = _appointment(package_backed=False)
+    appointment.busy_start_at = appointment.start_at - timedelta(minutes=5)
+    appointment.busy_end_at = appointment.end_at + timedelta(minutes=10)
+    workspace = SimpleNamespace(id=appointment.workspace_id)
+    target_start = appointment.start_at + timedelta(days=1, hours=1)
+    branch = SimpleNamespace(
+        id=appointment.branch_id,
+        workspace_id=workspace.id,
+        is_active=True,
+        timezone="UTC",
+    )
+    captured = {}
+    target_slot = SlotCandidate(
+        branch_id=appointment.branch_id,
+        doctor_id=uuid4(),
+        service_id=appointment.service_id,
+        start_at=target_start,
+        end_at=target_start + timedelta(minutes=30),
+        busy_start_at=target_start - timedelta(minutes=5),
+        busy_end_at=target_start + timedelta(minutes=40),
+        duration_minutes=30,
+        price_minor=appointment.price_minor,
+        currency=appointment.currency,
+        laser_device_key=None,
+        laser_device_name=None,
+    )
+
+    class BranchDb:
+        def scalar(self, _stmt):
+            return branch
+
+    def fake_availability(**kwargs):
+        captured.update(kwargs)
+        return "UTC", [target_slot]
+
+    monkeypatch.setattr(edits, "resolve_timezone", lambda *_args, **_kwargs: UTC)
+    monkeypatch.setattr(edits, "calculate_availability", fake_availability)
+    monkeypatch.setattr(edits, "_ensure_operational_category_available", lambda *args, **kwargs: None)
+
+    result = edits._validated_slot_for_existing_appointment(
+        BranchDb(),
+        workspace=workspace,
+        appointment=appointment,
+        service_id=appointment.service_id,
+        doctor_id=target_slot.doctor_id,
+        laser_device_key=None,
+        requested_start_at=target_start,
+    )
+
+    assert captured["duration_override_minutes"] == 30
+    assert captured["busy_before_override"] == timedelta(minutes=5)
+    assert captured["busy_after_override"] == timedelta(minutes=10)
+    assert result.duration_minutes == 30
+    assert result.end_at == target_start + timedelta(minutes=30)
+    assert result.busy_start_at == target_start - timedelta(minutes=5)
+    assert result.busy_end_at == target_start + timedelta(minutes=40)
