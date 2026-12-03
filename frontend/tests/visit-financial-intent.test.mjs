@@ -117,7 +117,12 @@ test("server actions verify receipts read-only and require atomic review for new
   };
   const mocks = {
     "next/cache": { revalidatePath() {} },
-    "next/navigation": { redirect() { throw Error("unexpected redirect"); } },
+    "next/navigation": {
+      redirect() { throw Error("unexpected redirect"); },
+      unstable_rethrow(error) {
+        if (error instanceof Error && error.message === "unexpected redirect") throw error;
+      },
+    },
     "@/lib/tia/api": { TiaApiError, tiaRequest: api },
     "./financial-intent": intentHelpers,
     "@/lib/tia/operation-idempotency": { operationIdempotencyKey },

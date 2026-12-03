@@ -31,14 +31,22 @@ router = APIRouter()
 
 class AdditionalServiceCreate(BaseModel):
     service_id: UUID
-    laser_device_key: str | None = None
     pulse_mode: Literal["none", "use_balance", "purchase_pack", "overage"] = "none"
     pulses_used: int | None = Field(default=None, gt=0, le=10_000_000)
     pulse_pack_offer_id: UUID | None = None
     patient_package_id: UUID | None = None
+    package_offer_id: UUID | None = None
 
     @model_validator(mode="after")
     def validate_pulse_billing(self) -> AdditionalServiceCreate:
+        if self.patient_package_id is not None and self.package_offer_id is not None:
+            raise ValueError("Choose an existing package or a new package offer, not both.")
+        if self.package_offer_id is not None and (
+            self.pulse_mode != "none"
+            or self.pulses_used is not None
+            or self.pulse_pack_offer_id is not None
+        ):
+            raise ValueError("A new package offer cannot be combined with pulse billing.")
         if self.patient_package_id is not None:
             if (
                 self.pulse_mode != "none"
@@ -141,12 +149,12 @@ def create_additional_service(
             workspace_id=access.workspace.id,
             appointment_id=appointment_id,
             service_id=payload.service_id,
-            laser_device_key=payload.laser_device_key,
             created_by_user_id=access.user.id,
             pulse_mode=payload.pulse_mode,
             pulses_used=payload.pulses_used,
             pulse_pack_offer_id=payload.pulse_pack_offer_id,
             patient_package_id=payload.patient_package_id,
+            package_offer_id=payload.package_offer_id,
             idempotency_key=idempotency_key,
         )
         db.commit()

@@ -14,19 +14,30 @@ const source = readFileSync(
   join(here, "../src/app/(dashboard)/appointments/[appointmentId]/additional-service-form.tsx"),
   "utf8",
 );
+const actionsSource = readFileSync(
+  join(here, "../src/app/(dashboard)/appointments/[appointmentId]/actions.ts"),
+  "utf8",
+);
+const mutationFormSource = readFileSync(
+  join(here, "../src/components/idempotent-mutation-form.tsx"),
+  "utf8",
+);
 
 function htmlFor({
   serviceId = "face",
-  deviceKey = "candela",
+  primaryLaserDeviceKey = "candela",
+  primaryLaserDeviceName = "Candela Gentle",
   billingMethod = "package",
   patientPackageId = "face-package",
   packages,
   failed = false,
   service,
+  packageOfferId = "",
+  packageOffers = [],
 } = {}) {
   let index = 0;
   const selected = [
-    serviceId, deviceKey, billingMethod, "", "purchase_pack", "", patientPackageId,
+    serviceId, billingMethod, "", "purchase_pack", "", patientPackageId, packageOfferId,
   ];
   const mockReact = {
     ...React,
@@ -45,7 +56,7 @@ function htmlFor({
   const mocks = {
     react: mockReact,
     "react/jsx-runtime": require("react/jsx-runtime"),
-    "lucide-react": { Plus: icon, Zap: icon },
+    "lucide-react": { PackagePlus: icon, Plus: icon, Zap: icon },
     "@/components/idempotent-mutation-form": {
       IdempotentMutationForm: fauxForm,
       PendingSubmitButton: fauxButton,
@@ -77,8 +88,11 @@ function htmlFor({
     appointmentId: "synthetic-appointment",
     patientId: "synthetic-patient",
     primaryServiceId: "primary",
+    primaryLaserDeviceKey,
+    primaryLaserDeviceName,
     appointmentStartAt: "2026-11-10T12:00:00+00:00",
     services: service ? [defaults[0], service] : defaults,
+    packageOffers,
     devicePrices: [{ service_id: "face", device_key: "candela", device_name: "Candela", price_minor: 20000, configured: true, currency: "EGP" }],
     patientPackages: packages ?? [{
       id: "face-package", service_id: "face", patient_id: "synthetic-patient",
@@ -139,7 +153,6 @@ test("no eligible packages is not conflated with API load failure", () => {
 test("non-laser pricing does not claim base service price is the doctor's final price", () => {
   const html = htmlFor({
     serviceId: "consult",
-    deviceKey: "",
     billingMethod: "standard",
     patientPackageId: "",
     service: { id: "consult", name: "Consult", is_active: true, requires_laser_device: false, price_minor: 15000, currency: "EGP" },
@@ -155,4 +168,135 @@ test("pulse billing choice remains visible for laser service", () => {
   assert.match(html, /الحساب بالـPulses/);
   assert.match(html, /عدد الـPulses المستخدمة فعليًا/);
   assert.doesNotMatch(html, /تمت إضافة جلسة Face من باكيدج/);
+});
+
+
+test("new package purchase is offered for the selected service and device and adds no fake payment", () => {
+  const html = htmlFor({
+    billingMethod: "new_package",
+    packageOfferId: "face-offer",
+    packageOffers: [{
+      id: "face-offer",
+      service_id: "face",
+      service_name: "Face",
+      device_key: "candela",
+      device_name: "Candela",
+      sessions_count: 4,
+      price_minor: 400000,
+      currency: "EGP",
+    }],
+  });
+  assert.match(html, /شراء باكيدج جديدة/);
+  assert.match(html, /name="package_offer_id" value="face-offer"/);
+  assert.match(html, /name="patient_package_id" value=""/);
+  assert.match(html, /name="pulse_mode" value="none"/);
+  assert.match(html, /[٤4] جلسات/);
+  assert.match(html, /4000\.00 EGP/);
+  assert.match(html, /الجلسة الحالية هتتحسب كأول جلسة من الباكيدج/);
+  assert.match(html, /مش هيتسجل أي دفع تلقائيًا/);
+  assert.match(html, /visit_saved=extra_package/);
+  assert.match(html, /سعر الباكيدج ظاهر ضمن إجمالي الحساب دون تسجيل دفعة/);
+  assert.doesNotMatch(html, /<button disabled=""/);
+});
+
+test("new package offers inherit the primary appointment device and no selector is shown", () => {
+  const html = htmlFor({
+    billingMethod: "new_package",
+    packageOfferId: "face-offer",
+    packageOffers: [
+      {
+        id: "face-offer", service_id: "face", service_name: "Face",
+        device_key: "candela", device_name: "Candela", sessions_count: 4,
+        price_minor: 400000, currency: "EGP",
+      },
+      {
+        id: "wrong-service", service_id: "primary", service_name: "Primary",
+        device_key: "candela", device_name: "Candela", sessions_count: 6,
+        price_minor: 500000, currency: "EGP",
+      },
+      {
+        id: "wrong-device", service_id: "face", service_name: "Face",
+        device_key: "alex", device_name: "Alex", sessions_count: 6,
+        price_minor: 500000, currency: "EGP",
+      },
+      {
+        id: "wrong-currency", service_id: "face", service_name: "Face",
+        device_key: "candela", device_name: "Candela", sessions_count: 6,
+        price_minor: 500000, currency: "USD",
+      },
+    ],
+  });
+  assert.match(html, /face-offer/);
+  assert.match(html, /جهاز الليزر \(يتبع الخدمة الأساسية\)/);
+  assert.match(html, /Candela Gentle/);
+  assert.doesNotMatch(html, /name="laser_device_key"/);
+  assert.doesNotMatch(html, /اختار الجهاز/);
+  assert.doesNotMatch(html, /wrong-service/);
+  assert.doesNotMatch(html, /wrong-device/);
+  assert.doesNotMatch(html, /wrong-currency/);
+  assert.doesNotMatch(html, /Alex/);
+});
+
+test("new non-laser service package accepts only a package offer without a device", () => {
+  const html = htmlFor({
+    serviceId: "consult",
+    billingMethod: "new_package",
+    packageOfferId: "consult-offer",
+    patientPackageId: "",
+    service: {
+      id: "consult", name: "Consult", is_active: true,
+      requires_laser_device: false, price_minor: 15000, currency: "EGP",
+    },
+    packageOffers: [
+      {
+        id: "consult-offer", service_id: "consult", service_name: "Consult",
+        device_key: null, device_name: null, sessions_count: 3,
+        price_minor: 30000, currency: "EGP",
+      },
+      {
+        id: "device-offer", service_id: "consult", service_name: "Consult",
+        device_key: "candela", device_name: "Candela", sessions_count: 3,
+        price_minor: 30000, currency: "EGP",
+      },
+    ],
+  });
+  assert.match(html, /consult-offer/);
+  assert.doesNotMatch(html, /device-offer/);
+  assert.doesNotMatch(html, /Candela/);
+  assert.match(html, /[٣3] جلسات/);
+});
+
+
+test("laser additional service is blocked when the primary appointment has no inherited device", () => {
+  const html = htmlFor({
+    primaryLaserDeviceKey: null,
+    primaryLaserDeviceName: null,
+    billingMethod: "new_package",
+    packageOfferId: "",
+    packageOffers: [{
+      id: "face-offer", service_id: "face", service_name: "Face",
+      device_key: "candela", device_name: "Candela", sessions_count: 4,
+      price_minor: 400000, currency: "EGP",
+    }],
+  });
+  assert.match(html, /الخدمة الأساسية لا يوجد لها جهاز ليزر محدد/);
+  assert.doesNotMatch(html, /name="laser_device_key"/);
+  assert.match(html, /<button disabled=""/);
+});
+
+
+test("server action forwards the package offer and preserves Next.js redirect errors", () => {
+  assert.match(actionsSource, /package_offer_id: packageOfferId \|\| null/);
+  assert.match(actionsSource, /import \{ redirect, unstable_rethrow \} from "next\/navigation"/);
+  assert.equal((actionsSource.match(/unstable_rethrow\(error\);/g) || []).length, 10);
+  assert.match(actionsSource, /تم استخدام طلب الإضافة السابق ببيانات مختلفة/);
+  assert.match(actionsSource, /if \(errorMessage\) redirect\(`\/appointments\/\$\{appointmentId\}\?visit_error=/);
+  assert.doesNotMatch(actionsSource, /if \(errorMessage\) throw new Error\(errorMessage\)/);
+  assert.match(actionsSource, /detail\.includes\("already attached"\)/);
+  assert.match(actionsSource, /redirect\(`\/appointments\/\$\{appointmentId\}\?visit_error=\$\{encodeURIComponent\("عدد الـPulses لازم يكون رقم صحيح أكبر من صفر\."\)\}`\)/);
+});
+
+test("idempotent mutation form rethrows Next.js redirects before showing ordinary errors", () => {
+  assert.match(mutationFormSource, /import \{ unstable_rethrow, useRouter \} from "next\/navigation"/);
+  assert.match(mutationFormSource, /catch \(error\) \{\s*unstable_rethrow\(error\);\s*setNotice\(null\);/);
 });

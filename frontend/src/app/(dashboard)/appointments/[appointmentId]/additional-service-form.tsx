@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { Plus, Zap } from "lucide-react";
+import { PackagePlus, Plus, Zap } from "lucide-react";
 
 import { IdempotentMutationForm, PendingSubmitButton } from "@/components/idempotent-mutation-form";
 import { formatMoney } from "@/lib/format";
@@ -13,14 +13,28 @@ import type { AppointmentDevicePrice, AppointmentServiceOption } from "./service
 
 type PulseResolution = "purchase_pack" | "overage";
 
+type AppointmentPackageOffer = {
+  id: string;
+  service_id: string;
+  service_name: string;
+  device_key: string | null;
+  device_name: string | null;
+  sessions_count: number;
+  price_minor: number;
+  currency: string;
+};
+
 export function AdditionalServiceForm({
   appointmentId,
   patientId,
   primaryServiceId,
+  primaryLaserDeviceKey,
+  primaryLaserDeviceName,
   appointmentStartAt,
   patientPackages,
   packageLoadFailed,
   services,
+  packageOffers,
   devicePrices,
   pulseBalances,
   pulsePackOffers,
@@ -29,48 +43,64 @@ export function AdditionalServiceForm({
   appointmentId: string;
   patientId: string;
   primaryServiceId: string;
+  primaryLaserDeviceKey: string | null;
+  primaryLaserDeviceName: string | null;
   appointmentStartAt: string;
   patientPackages: PatientPackage[];
   packageLoadFailed: boolean;
   services: AppointmentServiceOption[];
+  packageOffers: AppointmentPackageOffer[];
   devicePrices: AppointmentDevicePrice[];
   pulseBalances: PulseBalance[];
   pulsePackOffers: PulsePackOffer[];
   pulseSettings: PulseBillingSettings[];
 }) {
   const [serviceId, setServiceId] = useState("");
-  const [deviceKey, setDeviceKey] = useState("");
-  const [billingMethod, setBillingMethod] = useState<"standard" | "package" | "pulse">("standard");
+  const [billingMethod, setBillingMethod] = useState<"standard" | "package" | "new_package" | "pulse">("standard");
   const [pulsesUsed, setPulsesUsed] = useState("");
   const [resolution, setResolution] = useState<PulseResolution>("purchase_pack");
   const [offerId, setOfferId] = useState("");
   const [patientPackageId, setPatientPackageId] = useState("");
+  const [packageOfferId, setPackageOfferId] = useState("");
 
   const availableServices = services.filter(
     (service) => service.is_active && service.id !== primaryServiceId,
   );
   const service = availableServices.find((item) => item.id === serviceId) ?? null;
-  const devices = devicePrices.filter(
+  const selectedDevice = devicePrices.find(
     (row) =>
       row.service_id === serviceId &&
+      row.device_key === primaryLaserDeviceKey &&
       row.configured &&
       row.price_minor != null,
-  );
-  const selectedDevice = devices.find((row) => row.device_key === deviceKey) ?? null;
+  ) ?? null;
+  const compatiblePackageOffers = packageOffers.filter((offer) => {
+    if (offer.service_id !== serviceId || !service) return false;
+    if (service.requires_laser_device && (!primaryLaserDeviceKey || offer.device_key !== primaryLaserDeviceKey)) {
+      return false;
+    }
+    if (!service.requires_laser_device && offer.device_key !== null) return false;
+    const serviceCurrency = service.requires_laser_device
+      ? selectedDevice?.currency
+      : service.currency;
+    return !serviceCurrency || offer.currency.toUpperCase() === serviceCurrency.toUpperCase();
+  });
+  const selectedPackageOffer =
+    compatiblePackageOffers.find((offer) => offer.id === packageOfferId) ?? null;
   const numericPulses = /^\d+$/.test(pulsesUsed) ? Number(pulsesUsed) : 0;
   const balance =
-    pulseBalances.find((item) => item.device_key === deviceKey)?.pulses_remaining ?? 0;
+    pulseBalances.find((item) => item.device_key === primaryLaserDeviceKey)?.pulses_remaining ?? 0;
   const deficit = Math.max(numericPulses - balance, 0);
   const setting =
-    pulseSettings.find((item) => item.device_key === deviceKey) ?? null;
+    pulseSettings.find((item) => item.device_key === primaryLaserDeviceKey) ?? null;
   const compatibleOffers = useMemo(
     () =>
       pulsePackOffers.filter(
         (offer) =>
-          offer.device_key === deviceKey &&
+          offer.device_key === primaryLaserDeviceKey &&
           offer.pulses_count >= deficit,
       ),
-    [pulsePackOffers, deviceKey, deficit],
+    [pulsePackOffers, primaryLaserDeviceKey, deficit],
   );
 
   const appointmentInstant = new Date(appointmentStartAt);
@@ -80,12 +110,13 @@ export function AdditionalServiceForm({
       pkg.service_id === serviceId &&
       pkg.status === "active" &&
       pkg.sessions_remaining > 0 &&
-      (!pkg.laser_device_key || pkg.laser_device_key === (deviceKey || null)) &&
+      (!pkg.laser_device_key || pkg.laser_device_key === primaryLaserDeviceKey) &&
       new Date(pkg.purchased_at) <= appointmentInstant &&
       (!pkg.expires_at || pkg.expires_at >= appointmentDate),
   );
   const selectedPackage = eligiblePackages.find((pkg) => pkg.id === patientPackageId) ?? null;
   const usePackage = billingMethod === "package";
+  const useNewPackage = billingMethod === "new_package";
   const usePulse = billingMethod === "pulse";
   const pulseMode =
     !usePulse
@@ -101,30 +132,45 @@ export function AdditionalServiceForm({
       numericPulses > 0 &&
       (!needsPack || Boolean(offerId)) &&
       (deficit === 0 || resolution !== "overage" || Boolean(setting?.overage_price_minor)));
-  const deviceReady = !service?.requires_laser_device || Boolean(selectedDevice);
+  const deviceReady = !service?.requires_laser_device || Boolean(primaryLaserDeviceKey && selectedDevice);
   const validPackage = !usePackage || Boolean(selectedPackage);
+  const validNewPackage = !useNewPackage || Boolean(selectedPackageOffer);
+  const successKind = useNewPackage
+    ? "extra_package"
+    : usePackage
+      ? "existing_package_service"
+      : "service";
+  const successMessage =
+    useNewPackage && selectedPackageOffer && service
+      ? "تمت إضافة " + service.name + " وشراء باكيدج " +
+        selectedPackageOffer.sessions_count.toLocaleString("ar-EG") +
+        " جلسات. الجلسة الحالية محسوبة منها، وسعر الباكيدج ظاهر ضمن إجمالي الحساب دون تسجيل دفعة."
+      : usePackage && selectedPackage && service
+        ? "تمت إضافة جلسة " + service.name + " من باكيدج " + selectedPackage.name + " وخصم جلسة واحدة من الرصيد."
+        : usePulse
+          ? "تمت إضافة الخدمة الإضافية وحفظ طريقة حساب الـPulses."
+          : "تمت إضافة الخدمة الإضافية بنجاح.";
 
   return (
     <IdempotentMutationForm
       action={addAppointmentAdditionalService}
       storageKey={`linka:operation:appointment-extra-service:${appointmentId}`}
-      successHref={"/appointments/" + appointmentId + "?visit_saved=" + (usePackage ? "existing_package_service" : "service")}
-      successMessage={usePackage && selectedPackage && service
-        ? "تمت إضافة جلسة " + service.name + " من باكيدج " + selectedPackage.name + " وخصم جلسة واحدة من الرصيد."
-        : "تمت إضافة الخدمة الإضافية بنجاح."}
+      successHref={"/appointments/" + appointmentId + "?visit_saved=" + successKind}
+      successMessage={successMessage}
       className="space-y-3 rounded-xl border border-slate-200 bg-white p-3"
     >
       <input type="hidden" name="appointment_id" value={appointmentId} />
       <input type="hidden" name="patient_id" value={patientId} />
       <input type="hidden" name="pulse_mode" value={pulseMode} />
       <input type="hidden" name="patient_package_id" value={usePackage ? patientPackageId : ""} />
+      <input type="hidden" name="package_offer_id" value={useNewPackage ? packageOfferId : ""} />
       <input
         type="hidden"
         name="pulse_pack_offer_id"
         value={needsPack ? offerId : ""}
       />
 
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-3">
         <label className="text-xs font-bold">
           الخدمة
           <select
@@ -133,11 +179,11 @@ export function AdditionalServiceForm({
             value={serviceId}
             onChange={(event) => {
               setServiceId(event.target.value);
-              setDeviceKey("");
               setBillingMethod("standard");
               setPulsesUsed("");
               setOfferId("");
               setPatientPackageId("");
+              setPackageOfferId("");
             }}
             className="form-control mt-1.5 h-10 min-h-10"
           >
@@ -148,39 +194,36 @@ export function AdditionalServiceForm({
           </select>
         </label>
 
-        <label className="text-xs font-bold">
-          جهاز الليزر - عند الحاجة
-          <select
-            name="laser_device_key"
-            value={deviceKey}
-            disabled={!service?.requires_laser_device}
-            onChange={(event) => {
-              setDeviceKey(event.target.value);
-              setOfferId("");
-              setPatientPackageId("");
-            }}
-            className="form-control mt-1.5 h-10 min-h-10"
-            required={Boolean(service?.requires_laser_device)}
-          >
-            <option value="">
-              {service?.requires_laser_device ? "اختار الجهاز" : "غير مطلوب"}
-            </option>
-            {devices.map((device) => (
-              <option key={device.device_key} value={device.device_key}>
-                {device.device_name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {service?.requires_laser_device && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+            {primaryLaserDeviceKey ? (
+              <>
+                <span className="text-[var(--muted)]">جهاز الليزر (يتبع الخدمة الأساسية):</span>
+                <b className="ms-1">{primaryLaserDeviceName || selectedDevice?.device_name || primaryLaserDeviceKey}</b>
+                {!selectedDevice && (
+                  <p role="alert" className="mt-1 font-semibold text-amber-800">
+                    الخدمة الإضافية غير مهيأة للتسعير على جهاز الخدمة الأساسية. راجع إعدادات تسعير الخدمة.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p role="alert" className="font-semibold text-amber-800">
+                الخدمة الأساسية لا يوجد لها جهاز ليزر محدد. حدد الجهاز في الخدمة الأساسية أولاً.
+              </p>
+            )}
+          </div>
+        )}
+
       </div>
 
       {service && deviceReady && (
         <div className="rounded-xl bg-slate-50 p-3">
           <div className="text-xs font-black text-slate-800">طريقة حساب الخدمة الإضافية</div>
-          <div className="mt-2 grid gap-2 sm:grid-cols-3">
-            <label className="flex cursor-pointer items-start gap-2 rounded-lg bg-white p-3 text-sm">
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <label className={"flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm " + (billingMethod === "standard" ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-slate-200 bg-white")}>
               <input
                 type="radio"
+                name="billing_method"
                 checked={billingMethod === "standard"}
                 onChange={() => setBillingMethod("standard")}
               />
@@ -193,9 +236,10 @@ export function AdditionalServiceForm({
                 </span>
               </span>
             </label>
-            <label className="flex cursor-pointer items-start gap-2 rounded-lg bg-white p-3 text-sm">
+            <label className={"flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm " + (billingMethod === "package" ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-slate-200 bg-white")}>
               <input
                 type="radio"
+                name="billing_method"
                 checked={billingMethod === "package"}
                 onChange={() => setBillingMethod("package")}
               />
@@ -204,20 +248,87 @@ export function AdditionalServiceForm({
                 <span className="text-xs text-[var(--muted)]">جلسة من رصيد العميل · 0 EGP إضافية</span>
               </span>
             </label>
-            {service.requires_laser_device && <label className="flex cursor-pointer items-start gap-2 rounded-lg bg-white p-3 text-sm">
+            <label className={"flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm " + (billingMethod === "new_package" ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-slate-200 bg-white") + (compatiblePackageOffers.length ? " cursor-pointer" : " cursor-not-allowed opacity-60")}>
               <input
                 type="radio"
-                checked={billingMethod === "pulse"}
-                onChange={() => setBillingMethod("pulse")}
+                name="billing_method"
+                checked={billingMethod === "new_package"}
+                disabled={compatiblePackageOffers.length === 0}
+                onChange={() => setBillingMethod("new_package")}
               />
               <span>
-                <b className="flex items-center gap-1"><Zap size={14} /> الحساب بالـPulses</b>
+                <b className="flex items-center gap-1"><PackagePlus size={14} /> شراء باكيدج جديدة</b>
                 <span className="text-xs text-[var(--muted)]">
-                  المتاح: {balance.toLocaleString("ar-EG")} Pulse
+                  {compatiblePackageOffers.length
+                    ? "شراء وربط أول جلسة بالزيارة الحالية"
+                    : "لا توجد باكيدجات متاحة للخدمة وجهاز الخدمة الأساسية"}
                 </span>
               </span>
-            </label>}
+            </label>
+            {service.requires_laser_device && (
+              <label className={"flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm " + (billingMethod === "pulse" ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-slate-200 bg-white")}>
+                <input
+                  type="radio"
+                  name="billing_method"
+                  checked={billingMethod === "pulse"}
+                  onChange={() => setBillingMethod("pulse")}
+                />
+                <span>
+                  <b className="flex items-center gap-1"><Zap size={14} /> الحساب بالـPulses</b>
+                  <span className="text-xs text-[var(--muted)]">
+                    المتاح: {balance.toLocaleString("ar-EG")} Pulse
+                  </span>
+                </span>
+              </label>
+            )}
           </div>
+        </div>
+      )}
+
+      {useNewPackage && service && deviceReady && (
+        <div className="space-y-3 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3">
+          {compatiblePackageOffers.length === 0 ? (
+            <div role="status" className="text-sm font-semibold text-amber-800">
+              لا توجد باكيدجات نشطة ومتوافقة مع الخدمة وجهاز الخدمة الأساسية.
+            </div>
+          ) : (
+            <>
+              <label className="block text-xs font-bold">
+                اختار الباكيدج
+                <select
+                  value={packageOfferId}
+                  onChange={(event) => setPackageOfferId(event.target.value)}
+                  required
+                  className="form-control mt-1.5 h-10 min-h-10"
+                >
+                  <option value="">اختار الباكيدج</option>
+                  {compatiblePackageOffers.map((offer) => (
+                    <option key={offer.id} value={offer.id}>
+                      {offer.sessions_count.toLocaleString("ar-EG")} جلسات
+                      {offer.device_name ? " · " + offer.device_name : ""}
+                      {" · " + formatMoney(offer.price_minor, offer.currency)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {selectedPackageOffer && (
+                <div className="space-y-2 rounded-lg border border-[var(--accent-border)] bg-white p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold">
+                      باكيدج {selectedPackageOffer.sessions_count.toLocaleString("ar-EG")} جلسات
+                    </span>
+                    <b>{formatMoney(selectedPackageOffer.price_minor, selectedPackageOffer.currency)}</b>
+                  </div>
+                  <p className="text-xs leading-5 text-[var(--muted)]">
+                    الجلسة الحالية هتتحسب كأول جلسة من الباكيدج، وباقي الجلسات هتضاف لرصيد العميل.
+                  </p>
+                  <p className="text-xs font-bold leading-5 text-[var(--accent-strong)]">
+                    سعر الباكيدج هيضاف لإجمالي حساب الزيارة. مش هيتسجل أي دفع تلقائيًا؛ التحصيل من قسم الحساب والتحصيل.
+                  </p>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 
@@ -230,11 +341,11 @@ export function AdditionalServiceForm({
             </div>
           ) : eligiblePackages.length === 0 ? (
             <div role="status" className="text-sm font-semibold text-amber-800">
-              لا توجد باكيدج صالحة لهذه الخدمة والجهاز في تاريخ الموعد، أو أن الجلسات المتاحة غير كافية.
+              لا توجد باكيدج صالحة لهذه الخدمة وجهاز الخدمة الأساسية في تاريخ الموعد، أو أن الجلسات المتاحة غير كافية.
             </div>
           ) : (
             <label className="block text-xs font-bold">
-              باكيدجات العميل المتوافقة مع الخدمة والجهاز
+              باكيدجات العميل المتوافقة مع الخدمة وجهاز الخدمة الأساسية
               <select
                 value={patientPackageId}
                 onChange={(event) => setPatientPackageId(event.target.value)}
@@ -360,8 +471,11 @@ export function AdditionalServiceForm({
         </div>
       )}
 
-      <PendingSubmitButton disabled={!serviceId || !deviceReady || !validPulse || !validPackage} pendingLabel="???? ???????...">
-        <Plus size={14} /> إضافة للخدمة والحساب
+      <PendingSubmitButton
+        disabled={!serviceId || !deviceReady || !validPulse || !validPackage || !validNewPackage}
+        pendingLabel="جارٍ إضافة الخدمة..."
+      >
+        <Plus size={14} /> {useNewPackage ? "إضافة الخدمة وشراء الباكيدج" : "إضافة للخدمة والحساب"}
       </PendingSubmitButton>
       <div className="text-xs leading-5 text-[var(--muted)]">
         الخدمة الإضافية لا تغيّر وقت الموعد المحجوز. لو اخترت Pulses، سعر الخدمة نفسها لا يُحسب مرة ثانية.

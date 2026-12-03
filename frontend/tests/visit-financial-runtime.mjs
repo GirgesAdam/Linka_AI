@@ -18,7 +18,7 @@ const dataModule = (source) => "data:text/javascript," + encodeURIComponent(sour
 const apiModule = dataModule("export const tiaRequest = (...args) => globalThis.__visitApi(...args); export const TiaApiError = globalThis.__VisitApiError;");
 const modules = new Map([
   ["next/cache", dataModule("export const revalidatePath = () => {};")],
-  ["next/navigation", dataModule("export const redirect = (path) => { throw Error('REDIRECT:' + path); };")],
+  ["next/navigation", dataModule("export const redirect = (path) => { throw Error('REDIRECT:' + path); }; export const unstable_rethrow = (error) => { if (error instanceof Error && error.message.startsWith('REDIRECT:')) throw error; };")],
   ["@/lib/tia/api", apiModule],
   ["@/lib/tia/operation-idempotency", operation],
   ["./financial-intent", helper],

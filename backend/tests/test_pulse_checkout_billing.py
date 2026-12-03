@@ -515,11 +515,14 @@ def test_appointment_ui_keeps_standard_payment_optional_and_shows_balances() -> 
     assert "pkg.sessions_consumed" in package_list
     assert "pulseBalances={pulseBalances}" in page
     assert "pulsePackOffers={pulsePackOffers}" in page
-    assert 'useState<"standard" | "package" | "pulse">("standard")' in additional_form
+    assert 'useState<"standard" | "package" | "new_package" | "pulse">("standard")' in additional_form
     assert 'checked={billingMethod === "standard"}' in additional_form
     assert 'onChange={() => setBillingMethod("standard")}' in additional_form
     assert 'checked={billingMethod === "package"}' in additional_form
     assert 'onChange={() => setBillingMethod("package")}' in additional_form
+    assert 'checked={billingMethod === "new_package"}' in additional_form
+    assert 'onChange={() => setBillingMethod("new_package")}' in additional_form
+    assert 'name="package_offer_id"' in additional_form
     assert 'checked={billingMethod === "pulse"}' in additional_form
     assert 'onChange={() => setBillingMethod("pulse")}' in additional_form
     assert 'name="patient_package_id"' in additional_form

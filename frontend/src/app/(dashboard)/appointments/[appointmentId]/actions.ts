@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { TiaApiError, tiaRequest } from "@/lib/tia/api";
 import type { Appointment, AppointmentOperationsDetail, AppointmentPaymentSummary } from "@/lib/types";
 import { checkoutReviewKey, type FinancialOutcome } from "./financial-intent";
@@ -28,6 +28,7 @@ export async function updateLaserPulses(formData: FormData) {
       body: JSON.stringify({ pulses_used: pulsesUsed }),
     });
   } catch (error) {
+    unstable_rethrow(error);
     const message =
       error instanceof TiaApiError
         ? error.message
@@ -119,6 +120,7 @@ export async function getAppointmentEditAvailability(input: {
       slots: response.slots,
     };
   } catch (error) {
+    unstable_rethrow(error);
     return {
       ok: false,
       message: error instanceof Error ? error.message : "تعذر تحميل المواعيد المتاحة.",
@@ -178,6 +180,7 @@ export async function changeAppointmentService(
     refreshAppointmentViews(appointmentId, patientId || undefined);
     return { ok: true, error: null };
   } catch (error) {
+    unstable_rethrow(error);
     return { ok: false, error: serviceChangeError(error) };
   }
 }
@@ -252,6 +255,7 @@ async function submitFinancialOperation(formData: FormData, path: string, prefix
       body,
     });
   } catch (error) {
+    unstable_rethrow(error);
     return financialFailure(error, replay || verifyOnly);
   }
   refreshAppointmentViews(appointmentId, patientId || undefined);
@@ -280,6 +284,7 @@ export async function recordAppointmentPayment(formData: FormData): Promise<Fina
       reviewed_pulse: formData.get("reviewed_pulse") ? JSON.parse(String(formData.get("reviewed_pulse"))) : null,
     }, appointmentId, patientId, false);
   } catch (error) {
+    unstable_rethrow(error);
     return financialFailure(error, replay);
   }
 }
@@ -312,15 +317,76 @@ export async function removeAppointmentProduct(formData: FormData) {
 }
 
 function appointmentCommerceError(error: unknown) {
-  if (!(error instanceof TiaApiError)) return "ØªØ¹Ø°Ø± Ø­ÙØ¸ ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ø²ÙŠØ§Ø±Ø©. Ø­Ø§ÙˆÙ„ Ù…Ø±Ø© Ø£Ø®Ø±Ù‰.";
-  const detail = error.technicalMessage || "";
-  if (detail.includes("primary appointment service")) return "Ø§Ù„Ø®Ø¯Ù…Ø© Ø§Ù„Ø£Ø³Ø§Ø³ÙŠØ© Ù…ÙˆØ¬ÙˆØ¯Ø© Ø¨Ø§Ù„ÙØ¹Ù„ ÙÙŠ Ø§Ù„Ù…ÙˆØ¹Ø¯.";
-  if (detail.includes("already attached")) return "Ø§Ù„Ø®Ø¯Ù…Ø© Ø§Ù„Ø¥Ø¶Ø§ÙÙŠØ© Ù…ÙˆØ¬ÙˆØ¯Ø© Ø¨Ø§Ù„ÙØ¹Ù„ ÙÙŠ Ø§Ù„Ø²ÙŠØ§Ø±Ø©.";
-  if (detail.includes("laser device")) return "Ø§Ø®ØªØ§Ø± Ø¬Ù‡Ø§Ø² Ø§Ù„Ù„ÙŠØ²Ø± Ø§Ù„ØµØ­ÙŠØ­ Ù„Ù„Ø®Ø¯Ù…Ø©.";
-  if (detail.includes("existing appointment payment")) return "ÙÙŠÙ‡ Ø¯ÙØ¹Ø© Ù…Ø³Ø¬Ù„Ø© Ø¹Ù„Ù‰ Ø§Ù„Ù…ÙˆØ¹Ø¯. Ø±Ø§Ø¬Ø¹Ù‡Ø§ Ø£Ùˆ Ø§Ø³ØªØ±Ø¯Ù‡Ø§ Ø£ÙˆÙ„Ù‹Ø§ Ù‚Ø¨Ù„ ØªØ­ÙˆÙŠÙ„ Ø§Ù„Ø¬Ù„Ø³Ø© Ù„Ø¨Ø§ÙƒÙŠØ¯Ø¬.";
-  if (detail.includes("different service") || detail.includes("different laser device")) return "Ø§Ù„Ø¨Ø§ÙƒÙŠØ¯Ø¬ Ø§Ù„Ù…Ø®ØªØ§Ø±Ø© Ù„Ø§ ØªØ·Ø§Ø¨Ù‚ Ø§Ù„Ø®Ø¯Ù…Ø© Ø£Ùˆ Ø¬Ù‡Ø§Ø² Ø§Ù„Ù„ÙŠØ²Ø± ÙÙŠ Ø§Ù„Ù…ÙˆØ¹Ø¯.";
-  if (detail.includes("already linked to a package")) return "Ø§Ù„Ø®Ø¯Ù…Ø© Ù…Ø±ØªØ¨Ø·Ø© Ø¨Ø¨Ø§ÙƒÙŠØ¯Ø¬ Ø¨Ø§Ù„ÙØ¹Ù„.";
-  if (detail.includes("package-backed additional service")) return "Ø§Ù„Ø®Ø¯Ù…Ø© Ø§Ù„Ø¥Ø¶Ø§ÙÙŠØ© Ù…Ø±ØªØ¨Ø·Ø© Ø¨Ø¨Ø§ÙƒÙŠØ¯Ø¬ØŒ Ù„Ø°Ù„Ùƒ Ù„Ø§ ÙŠÙ…ÙƒÙ† Ø­Ø°ÙÙ‡Ø§ ÙƒØ®Ø¯Ù…Ø© Ø¹Ø§Ø¯ÙŠØ©.";
+  if (!(error instanceof TiaApiError)) {
+    return error instanceof Error ? error.message : "تعذر حفظ تعديل الزيارة. حاول مرة أخرى.";
+  }
+  const detail = (error.technicalMessage || "").toLowerCase();
+  if (detail.includes("primary appointment service")) {
+    return "الخدمة الأساسية موجودة بالفعل في الموعد.";
+  }
+  if (detail.includes("already attached")) {
+    return "الخدمة الإضافية موجودة بالفعل في الزيارة.";
+  }
+  if (detail.includes("existing appointment payment")) {
+    return "يوجد مبلغ تم تحصيله على الزيارة. راجع الدفعة أو استردها أولًا قبل تحويل الجلسة إلى باكيدج.";
+  }
+  if (detail.includes("payment already applied to this additional service")) {
+    return "تم تحصيل مبلغ على الخدمة الإضافية. راجع الدفعة أو استردها أولًا قبل تحويلها إلى باكيدج.";
+  }
+  if (detail.includes("selected package is for a different service") || detail.includes("different service")) {
+    return "الباكيدج المختارة لا تخص الخدمة المحددة.";
+  }
+  if (detail.includes("selected package is for a different laser device") || detail.includes("different laser device")) {
+    return "الباكيدج المختارة مرتبطة بجهاز ليزر مختلف.";
+  }
+  if (detail.includes("currency does not match")) {
+    return "عملة الباكيدج لا تطابق عملة الخدمة الإضافية.";
+  }
+  if (detail.includes("package offer not found") || detail.includes("package offer not found or inactive")) {
+    return "الباكيدج المختارة لم تعد متاحة. حدّث الصفحة واختار باكيدج أخرى.";
+  }
+  if (detail.includes("package is not active") || detail.includes("package offer is inactive")) {
+    return "الباكيدج المختارة غير نشطة.";
+  }
+  if (detail.includes("laser device choice is required")) {
+    return "اختار جهاز الليزر المطلوب للخدمة.";
+  }
+  if (detail.includes("laser device cannot be selected")) {
+    return "الخدمة المختارة لا تستخدم جهاز ليزر.";
+  }
+  if (detail.includes("same-category laser services")) {
+    return "لازم تستخدم نفس جهاز الليزر للخدمات التابعة لنفس الفئة داخل الزيارة.";
+  }
+  if (detail.includes("doctor cannot perform this additional service")) {
+    return "الدكتور المحدد غير مضاف له هذه الخدمة. راجع إعدادات خدمات الأطباء.";
+  }
+  if (detail.includes("choose an existing package or a new package offer")) {
+    return "اختار طريقة واحدة فقط: باكيدج موجودة أو شراء باكيدج جديدة.";
+  }
+  if (detail.includes("package billing cannot be combined with pulse billing")) {
+    return "لا يمكن الجمع بين الباكيدج ورصيد الـPulses في نفس الخدمة.";
+  }
+  if (detail.includes("idempotency key was already used for a different additional service")) {
+    return "تم استخدام طلب الإضافة السابق ببيانات مختلفة. حدّث الصفحة لتأكيد النتيجة قبل بدء محاولة جديدة.";
+  }
+  if (detail.includes("additional service operation cannot be safely replayed")) {
+    return "تعذر التأكد من نتيجة المحاولة السابقة. حدّث الصفحة قبل إعادة المحاولة.";
+  }
+  if (detail.includes("already linked to a package")) {
+    return "الخدمة مرتبطة بباكيدج بالفعل.";
+  }
+  if (detail.includes("package-backed additional service")) {
+    return "لا يمكن حذف خدمة إضافية مرتبطة بباكيدج.";
+  }
+  if (detail.includes("pulse-billed additional service")) {
+    return "لا يمكن تحويل خدمة محسوبة بالـPulses إلى باكيدج.";
+  }
+  if (detail.includes("package")) {
+    return "تعذر تنفيذ إجراء الباكيدج. حدّث الصفحة وتأكد من توافق الخدمة والجهاز والرصيد.";
+  }
+  if (detail.includes("laser device")) {
+    return "اختار جهاز الليزر الصحيح للخدمة.";
+  }
   return error.message;
 }
 
@@ -328,11 +394,11 @@ export async function addAppointmentAdditionalService(formData: FormData) {
   const appointmentId = String(formData.get("appointment_id") || "");
   const patientId = String(formData.get("patient_id") || "");
   const serviceId = String(formData.get("service_id") || "");
-  const laserDeviceKey = String(formData.get("laser_device_key") || "").trim();
   const pulseMode = String(formData.get("pulse_mode") || "none");
   const pulsesUsedRaw = String(formData.get("pulses_used") || "").trim();
   const pulsePackOfferId = String(formData.get("pulse_pack_offer_id") || "").trim();
   const patientPackageId = String(formData.get("patient_package_id") || "").trim();
+  const packageOfferId = String(formData.get("package_offer_id") || "").trim();
   if (!appointmentId || !serviceId) return;
   const pulsesUsed = pulsesUsedRaw ? Number(pulsesUsedRaw) : null;
   if (pulsesUsed !== null && (!Number.isInteger(pulsesUsed) || pulsesUsed <= 0)) {
@@ -345,17 +411,18 @@ export async function addAppointmentAdditionalService(formData: FormData) {
       headers: { "Idempotency-Key": operationIdempotencyKey(formData, "appointment-extra-service") },
       body: JSON.stringify({
         service_id: serviceId,
-        laser_device_key: laserDeviceKey || null,
         pulse_mode: pulseMode,
         pulses_used: pulsesUsed,
         pulse_pack_offer_id: pulsePackOfferId || null,
         patient_package_id: patientPackageId || null,
+        package_offer_id: packageOfferId || null,
       }),
     });
   } catch (error) {
+    unstable_rethrow(error);
     errorMessage = appointmentCommerceError(error);
   }
-  if (errorMessage) throw new Error(errorMessage);
+  if (errorMessage) redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent(errorMessage)}`);
   refreshAppointmentViews(appointmentId, patientId || undefined);
 }
 
@@ -368,6 +435,7 @@ export async function removeAppointmentAdditionalService(formData: FormData) {
   try {
     await tiaRequest(`/booking/appointments/${appointmentId}/additional-services/${lineId}`, { method: "DELETE" });
   } catch (error) {
+    unstable_rethrow(error);
     errorMessage = appointmentCommerceError(error);
   }
   if (errorMessage) redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent(errorMessage)}`);
@@ -388,6 +456,7 @@ export async function purchasePackageFromAppointment(formData: FormData) {
       body: JSON.stringify({ offer_id: offerId }),
     });
   } catch (error) {
+    unstable_rethrow(error);
     errorMessage = appointmentCommerceError(error);
   }
   if (errorMessage) redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent(errorMessage)}`);
@@ -411,6 +480,7 @@ export async function purchasePackageForAdditionalService(formData: FormData) {
       },
     );
   } catch (error) {
+    unstable_rethrow(error);
     errorMessage = appointmentCommerceError(error);
   }
   if (errorMessage) redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent(errorMessage)}`);
@@ -432,6 +502,7 @@ export async function refundAppointmentPayment(formData: FormData): Promise<Fina
       payment_transaction_id: paymentTransactionId, amount_minor: moneyToMinor(amount), reason,
     }, appointmentId, patientId, true);
   } catch (error) {
+    unstable_rethrow(error);
     return financialFailure(error, replay);
   }
 }
