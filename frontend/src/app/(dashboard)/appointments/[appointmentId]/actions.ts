@@ -403,7 +403,7 @@ export async function addAppointmentAdditionalService(formData: FormData) {
   if (!appointmentId || !serviceId) return;
   const pulsesUsed = pulsesUsedRaw ? Number(pulsesUsedRaw) : null;
   if (pulsesUsed !== null && (!Number.isInteger(pulsesUsed) || pulsesUsed <= 0)) {
-    throw new Error("عدد الـPulses لازم يكون رقم صحيح أكبر من صفر.");
+    redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent("عدد الـPulses لازم يكون رقم صحيح أكبر من صفر.")}`);
   }
   let errorMessage: string | null = null;
   try {
@@ -424,7 +424,7 @@ export async function addAppointmentAdditionalService(formData: FormData) {
     unstable_rethrow(error);
     errorMessage = appointmentCommerceError(error);
   }
-  if (errorMessage) throw new Error(errorMessage);
+  if (errorMessage) redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent(errorMessage)}`);
   refreshAppointmentViews(appointmentId, patientId || undefined);
 }
 
