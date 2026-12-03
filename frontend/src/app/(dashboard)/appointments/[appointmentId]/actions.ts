@@ -395,7 +395,7 @@ export async function addAppointmentAdditionalService(formData: FormData) {
   if (!appointmentId || !serviceId) return;
   const pulsesUsed = pulsesUsedRaw ? Number(pulsesUsedRaw) : null;
   if (pulsesUsed !== null && (!Number.isInteger(pulsesUsed) || pulsesUsed <= 0)) {
-    redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent("عدد الـPulses لازم يكون رقم صحيح أكبر من صفر.")}`);
+    throw new Error("عدد الـPulses لازم يكون رقم صحيح أكبر من صفر.");
   }
   let errorMessage: string | null = null;
   try {
