@@ -297,6 +297,6 @@ test("server action forwards the package offer and preserves Next.js redirect er
 });
 
 test("idempotent mutation form rethrows Next.js redirects before showing ordinary errors", () => {
-  assert.match(mutationFormSource, /import \\{ unstable_rethrow, useRouter \\} from "next\\/navigation"/);
-  assert.match(mutationFormSource, /catch \\(error\\) \\{\\s*unstable_rethrow\\(error\\);\\s*setNotice\\(null\\);/);
+  assert.match(mutationFormSource, /import \{ unstable_rethrow, useRouter \} from "next\/navigation"/);
+  assert.match(mutationFormSource, /catch \(error\) \{\s*unstable_rethrow\(error\);\s*setNotice\(null\);/);
 });
