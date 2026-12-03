@@ -527,7 +527,9 @@ def test_additional_service_does_not_change_original_appointment_duration(monkey
     assert appointment.busy_end_at == original_busy_end
 
 
-def test_removing_additional_service_does_not_shrink_original_appointment_duration(monkeypatch) -> None:
+def test_removing_additional_service_does_not_shrink_original_appointment_duration(
+    monkeypatch,
+) -> None:
     appointment = _editable_appointment_for_service_edit(duration_minutes=20)
     original_end = appointment.end_at
     original_busy_end = appointment.busy_end_at
