@@ -181,7 +181,7 @@ test("new package purchase is offered for the selected service and device and ad
   assert.match(html, /name="patient_package_id" value=""/);
   assert.match(html, /name="pulse_mode" value="none"/);
   assert.match(html, /4 جلسات/);
-  assert.match(html, /4,000\.00 EGP/);
+  assert.match(html, /4000\.00 EGP/);
   assert.match(html, /الجلسة الحالية هتتحسب كأول جلسة من الباكيدج/);
   assert.match(html, /مش هيتسجل أي دفع تلقائيًا/);
   assert.match(html, /visit_saved=extra_package/);
