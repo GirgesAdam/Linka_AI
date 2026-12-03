@@ -841,3 +841,60 @@ def test_additional_service_create_contract_rejects_mixed_package_and_pulse_bill
     )
     assert valid.package_offer_id is not None
 
+
+def test_additional_service_new_package_offer_idempotent_replay_does_not_repurchase(monkeypatch) -> None:
+    appointment = _editable_appointment_for_service_edit()
+    service_id = uuid4()
+    offer_id = uuid4()
+    line_id = uuid4()
+    package_id = uuid4()
+    replay_line = SimpleNamespace(
+        id=line_id,
+        service_id=service_id,
+        patient_package_id=package_id,
+        billing_context="package_prepaid",
+    )
+    previous = SimpleNamespace(
+        metadata_json={
+            "service_id": str(service_id),
+            "patient_package_id": None,
+            "package_offer_id": str(offer_id),
+            "laser_device_key": None,
+            "billing_intent": "package_purchase",
+            "pulse_mode": "none",
+            "pulses_used": None,
+            "pulse_pack_offer_id": None,
+            "line_id": str(line_id),
+            "package_id": str(package_id),
+        }
+    )
+
+    class _ReplayDb:
+        def __init__(self):
+            self.values = iter([previous, replay_line])
+
+        def scalar(self, _stmt):
+            return next(self.values)
+
+    monkeypatch.setattr(
+        commerce, "_locked_appointment", lambda *args, **kwargs: appointment
+    )
+    monkeypatch.setattr(
+        commerce,
+        "purchase_package_offer",
+        lambda *args, **kwargs: pytest.fail("An idempotent replay must not buy a second package."),
+    )
+
+    result = commerce.add_additional_service(
+        _ReplayDb(),
+        workspace_id=appointment.workspace_id,
+        appointment_id=appointment.id,
+        service_id=service_id,
+        laser_device_key=None,
+        created_by_user_id=uuid4(),
+        package_offer_id=offer_id,
+        idempotency_key="additional-service-new-package-replay",
+    )
+
+    assert result is replay_line
+
