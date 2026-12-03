@@ -21,6 +21,8 @@ const actionsSource = readFileSync(
 
 function htmlFor({
   serviceId = "face",
+  primaryLaserDeviceKey = "candela",
+  primaryLaserDeviceName = "Candela Gentle",
   billingMethod = "package",
   patientPackageId = "face-package",
   packages,
