@@ -758,6 +758,108 @@ def test_additional_service_can_be_added_with_new_package_offer_atomically(monke
     assert added_event["metadata"]["package_id"] == package.id
 
 
+def test_additional_laser_service_inherits_primary_appointment_device(monkeypatch) -> None:
+    appointment = _editable_appointment_for_service_edit()
+    appointment.laser_device_key = "candela_gentle"
+    service = SimpleNamespace(
+        id=uuid4(),
+        name="Additional Laser Service",
+        operational_category="laser",
+        requires_laser_device=True,
+        price_minor=100000,
+        currency="EGP",
+    )
+    offer = SimpleNamespace(
+        id=uuid4(),
+        service_id=service.id,
+        device_key="candela_gentle",
+        currency="EGP",
+    )
+    package = SimpleNamespace(id=uuid4())
+    device_price = SimpleNamespace(
+        device_key="candela_gentle",
+        device_name="Candela Gentle",
+        price_minor=200000,
+        currency="EGP",
+    )
+    doctor_service = SimpleNamespace(custom_price_minor=None)
+    usage = SimpleNamespace(status="reserved", used_at=None)
+    configured_devices: list[str] = []
+    purchase_kwargs: dict[str, object] = {}
+
+    class _AddDb:
+        def __init__(self):
+            self.values = iter([doctor_service, None])
+            self.added = []
+
+        def scalar(self, _stmt):
+            return next(self.values)
+
+        def add(self, value):
+            self.added.append(value)
+
+        def flush(self):
+            for value in self.added:
+                if getattr(value, "id", None) is None:
+                    value.id = uuid4()
+
+    def _configured_price(_db, *, workspace_id, service_id, device_key):
+        configured_devices.append(device_key)
+        assert service_id == service.id
+        return device_price
+
+    def _purchase(*args, **kwargs):
+        purchase_kwargs.update(kwargs)
+        return package
+
+    def _reserve(_db, *, line, package, **kwargs):
+        line.patient_package_id = package.id
+        line.billing_context = "package_prepaid"
+        return usage
+
+    monkeypatch.setattr(
+        commerce, "_locked_appointment", lambda *args, **kwargs: appointment
+    )
+    monkeypatch.setattr(commerce, "_active_service", lambda *args, **kwargs: service)
+    monkeypatch.setattr(
+        commerce, "_require_same_operational_category", lambda *args, **kwargs: "laser"
+    )
+    monkeypatch.setattr(
+        commerce, "_visit_duration_authority", lambda *args, **kwargs: (20, service, "candela_gentle")
+    )
+    monkeypatch.setattr(commerce, "configured_device_price", _configured_price)
+    monkeypatch.setattr(
+        commerce, "get_active_package_offer", lambda *args, **kwargs: offer
+    )
+    monkeypatch.setattr(commerce, "purchase_package_offer", _purchase)
+    monkeypatch.setattr(commerce, "reserve_additional_service_package_usage", _reserve)
+    monkeypatch.setattr(
+        commerce, "refresh_appointment_payment_snapshots", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(
+        commerce, "record_activity_event", lambda *args, **kwargs: None
+    )
+
+    db = _AddDb()
+    result = commerce.add_additional_service(
+        db,
+        workspace_id=appointment.workspace_id,
+        appointment_id=appointment.id,
+        service_id=service.id,
+        laser_device_key="a-different-device-selected-by-an-old-client",
+        created_by_user_id=uuid4(),
+        package_offer_id=offer.id,
+    )
+
+    assert configured_devices == ["candela_gentle"]
+    assert result.laser_device_key == "candela_gentle"
+    assert result.laser_device_name == "Candela Gentle"
+    assert result.unit_price_minor == 200000
+    assert result.patient_package_id == package.id
+    assert purchase_kwargs["offer_id"] == offer.id
+    assert usage.status == "reserved"
+
+
 def test_additional_service_rejects_package_offer_for_a_different_service(monkeypatch) -> None:
     appointment = _editable_appointment_for_service_edit()
     service = SimpleNamespace(
