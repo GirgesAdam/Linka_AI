@@ -696,7 +696,8 @@ def get_availability(
         )
         if (
             excluded_appointment is not None
-            and excluded_appointment.status in {"pending", "confirmed"}
+            and excluded_appointment.status
+            in {"pending", "confirmed", "checked_in", "in_progress"}
         ):
             duration_override_minutes = int(excluded_appointment.duration_minutes)
             busy_before_override = max(
