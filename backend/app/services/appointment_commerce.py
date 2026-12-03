@@ -302,8 +302,8 @@ def add_additional_service(
     workspace_id: UUID,
     appointment_id: UUID,
     service_id: UUID,
-    laser_device_key: str | None,
     created_by_user_id: UUID | None,
+    laser_device_key: str | None = None,
     actor_type: ActivityActorType = "staff",
     pulse_mode: str = "none",
     pulses_used: int | None = None,
@@ -330,7 +330,7 @@ def add_additional_service(
         "service_id": str(service_id),
         "patient_package_id": str(patient_package_id) if patient_package_id else None,
         "package_offer_id": str(package_offer_id) if package_offer_id else None,
-        "laser_device_key": (laser_device_key or "").strip() or None,
+        "laser_device_key": (appointment.laser_device_key or "").strip() or None,
         "billing_intent": billing_intent,
         "pulse_mode": pulse_mode,
         "pulses_used": pulses_used,
@@ -445,13 +445,19 @@ def add_additional_service(
             "This additional service is already attached to the appointment."
         )
 
-    normalized_device = (laser_device_key or "").strip() or None
+    # Additional laser services inherit the primary appointment device; the
+    # legacy request argument is intentionally ignored.
+    normalized_device = (
+        (appointment.laser_device_key or "").strip() or None
+        if service.requires_laser_device
+        else None
+    )
     device_key = None
     device_name = None
     if service.requires_laser_device:
         if normalized_device is None:
             raise AppointmentCommerceError(
-                "Choose the laser device used for this additional service."
+                "The primary appointment must have a laser device assigned before adding this service."
             )
         try:
             device_price = configured_device_price(
@@ -467,10 +473,6 @@ def add_additional_service(
         device_key = device_price.device_key
         device_name = device_price.device_name
     else:
-        if normalized_device is not None:
-            raise AppointmentCommerceError(
-                "A laser device cannot be selected for this service."
-            )
         price_minor = int(
             doctor_service.custom_price_minor
             if doctor_service is not None and doctor_service.custom_price_minor is not None
