@@ -313,7 +313,7 @@ def test_completed_additional_service_can_buy_new_package_atomically_without_pay
         ))
         assert package.package_offer_id == ctx["face_offer"].id
         assert package.origin_appointment_id == ctx["appointment"].id
-        assert package.branch_id is None
+        assert package.branch_id == ctx["appointment"].branch_id
         assert package.sessions_purchased == 3
         assert package.sale_price_minor == 30000
         assert package.status == "active"
