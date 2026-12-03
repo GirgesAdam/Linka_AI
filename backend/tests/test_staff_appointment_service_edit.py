@@ -268,7 +268,9 @@ def test_manual_time_change_validates_with_original_duration_and_buffers(monkeyp
 
     monkeypatch.setattr(edits, "resolve_timezone", lambda *_args, **_kwargs: UTC)
     monkeypatch.setattr(edits, "calculate_availability", fake_availability)
-    monkeypatch.setattr(edits, "_ensure_operational_category_available", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        edits, "_ensure_operational_category_available", lambda *args, **kwargs: None
+    )
 
     result = edits._validated_slot_for_existing_appointment(
         BranchDb(),
