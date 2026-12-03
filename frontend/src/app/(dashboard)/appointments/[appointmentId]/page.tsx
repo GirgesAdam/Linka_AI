@@ -121,8 +121,8 @@ type PackageOffer = {
   id: string;
   service_id: string;
   service_name: string;
-  device_key: string;
-  device_name: string;
+  device_key: string | null;
+  device_name: string | null;
   sessions_count: number;
   price_minor: number;
   currency: string;
@@ -241,7 +241,7 @@ export default async function AppointmentOperationsPage({
   const compatiblePackageOffers = packageOffers.filter(
     (offer) =>
       offer.service_id === appointment.service_id &&
-      (!laserAppointment.laser_device_key || offer.device_key === laserAppointment.laser_device_key),
+      offer.device_key === (laserAppointment.laser_device_key ?? null),
   );
   const staffMap = new Map(staff.map((item) => [item.id, `${item.first_name} ${item.last_name}`.trim()]));
   const doctorOptions = doctors
@@ -497,7 +497,7 @@ export default async function AppointmentOperationsPage({
                         const linePackageOffers = packageOffers.filter(
                           (offer) =>
                             offer.service_id === line.service_id &&
-                            (!line.laser_device_key || offer.device_key === line.laser_device_key),
+                            offer.device_key === (line.laser_device_key ?? null),
                         );
                         const linePackage = line.patient_package_id
                           ? patientPackageMap.get(line.patient_package_id) ?? null
@@ -543,7 +543,7 @@ export default async function AppointmentOperationsPage({
                                       <option value="" disabled>اختار الباكيدج</option>
                                       {linePackageOffers.map((offer) => (
                                         <option key={offer.id} value={offer.id}>
-                                          {offer.sessions_count} جلسات · {offer.device_name} · {formatMoney(offer.price_minor, offer.currency)}
+                                          {offer.sessions_count} جلسات{offer.device_name ? ` · ${offer.device_name}` : ""} · {formatMoney(offer.price_minor, offer.currency)}
                                         </option>
                                       ))}
                                     </select>
@@ -566,6 +566,7 @@ export default async function AppointmentOperationsPage({
                       patientPackages={patientPackages}
                       packageLoadFailed={packageLoadFailed}
                       services={services}
+                      packageOffers={packageOffers}
                       devicePrices={devicePrices}
                       pulseBalances={pulseBalances}
                       pulsePackOffers={pulsePackOffers}
@@ -589,7 +590,7 @@ export default async function AppointmentOperationsPage({
                         <option value="" disabled>اختار الباكيدج</option>
                         {compatiblePackageOffers.map((offer) => (
                           <option key={offer.id} value={offer.id}>
-                            {offer.sessions_count} جلسات · {offer.device_name} · {formatMoney(offer.price_minor, offer.currency)}
+                            {offer.sessions_count} جلسات{offer.device_name ? ` · ${offer.device_name}` : ""} · {formatMoney(offer.price_minor, offer.currency)}
                           </option>
                         ))}
                       </select>
