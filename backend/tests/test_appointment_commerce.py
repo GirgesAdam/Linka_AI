@@ -860,6 +860,52 @@ def test_additional_laser_service_inherits_primary_appointment_device(monkeypatc
     assert usage.status == "reserved"
 
 
+def test_additional_laser_service_requires_primary_device_and_ignores_legacy_choice(monkeypatch) -> None:
+    appointment = _editable_appointment_for_service_edit()
+    service = SimpleNamespace(
+        id=uuid4(),
+        name="Additional Laser Service",
+        operational_category="laser",
+        requires_laser_device=True,
+        price_minor=100000,
+        currency="EGP",
+    )
+    doctor_service = SimpleNamespace(custom_price_minor=None)
+
+    class _AddDb:
+        def __init__(self):
+            self.values = iter([doctor_service, None])
+
+        def scalar(self, _stmt):
+            return next(self.values)
+
+    monkeypatch.setattr(
+        commerce, "_locked_appointment", lambda *args, **kwargs: appointment
+    )
+    monkeypatch.setattr(commerce, "_active_service", lambda *args, **kwargs: service)
+    monkeypatch.setattr(
+        commerce, "_require_same_operational_category", lambda *args, **kwargs: "laser"
+    )
+    monkeypatch.setattr(
+        commerce,
+        "configured_device_price",
+        lambda *args, **kwargs: pytest.fail("A client-supplied device must not override the appointment."),
+    )
+
+    with pytest.raises(
+        commerce.AppointmentCommerceError,
+        match="primary appointment must have a laser device assigned",
+    ):
+        commerce.add_additional_service(
+            _AddDb(),
+            workspace_id=appointment.workspace_id,
+            appointment_id=appointment.id,
+            service_id=service.id,
+            laser_device_key="candela_gentle",
+            created_by_user_id=uuid4(),
+        )
+
+
 def test_additional_service_rejects_package_offer_for_a_different_service(monkeypatch) -> None:
     appointment = _editable_appointment_for_service_edit()
     service = SimpleNamespace(
@@ -941,6 +987,7 @@ def test_additional_service_create_contract_rejects_mixed_package_and_pulse_bill
         service_id=service_id,
         package_offer_id=uuid4(),
     )
+    assert "laser_device_key" not in AdditionalServiceCreate.model_fields
     assert valid.package_offer_id is not None
 
 
