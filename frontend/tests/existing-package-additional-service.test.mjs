@@ -14,6 +14,10 @@ const source = readFileSync(
   join(here, "../src/app/(dashboard)/appointments/[appointmentId]/additional-service-form.tsx"),
   "utf8",
 );
+const actionsSource = readFileSync(
+  join(here, "../src/app/(dashboard)/appointments/[appointmentId]/actions.ts"),
+  "utf8",
+);
 
 function htmlFor({
   serviceId = "face",
@@ -185,7 +189,7 @@ test("new package purchase is offered for the selected service and device and ad
   assert.match(html, /الجلسة الحالية هتتحسب كأول جلسة من الباكيدج/);
   assert.match(html, /مش هيتسجل أي دفع تلقائيًا/);
   assert.match(html, /visit_saved=extra_package/);
-  assert.match(html, /المبلغ مستحق للتحصيل/);
+  assert.match(html, /سعر الباكيدج ظاهر ضمن إجمالي الحساب دون تسجيل دفعة/);
   assert.doesNotMatch(html, /<button disabled=""/);
 });
 
@@ -209,11 +213,17 @@ test("new package offers are filtered by service and exact laser device", () => 
         device_key: "alex", device_name: "Alex", sessions_count: 6,
         price_minor: 500000, currency: "EGP",
       },
+      {
+        id: "wrong-currency", service_id: "face", service_name: "Face",
+        device_key: "candela", device_name: "Candela", sessions_count: 6,
+        price_minor: 500000, currency: "USD",
+      },
     ],
   });
   assert.match(html, /face-offer/);
   assert.doesNotMatch(html, /wrong-service/);
   assert.doesNotMatch(html, /wrong-device/);
+  assert.doesNotMatch(html, /wrong-currency/);
   assert.doesNotMatch(html, /Alex/);
 });
 
@@ -245,4 +255,12 @@ test("new non-laser service package accepts only a package offer without a devic
   assert.doesNotMatch(html, /device-offer/);
   assert.doesNotMatch(html, /Candela/);
   assert.match(html, /3 جلسات/);
+});
+
+
+test("server action forwards the package offer and preserves Next.js redirect errors", () => {
+  assert.match(actionsSource, /package_offer_id: packageOfferId \|\| null/);
+  assert.match(actionsSource, /import \{ redirect, unstable_rethrow \} from "next\/navigation"/);
+  assert.equal((actionsSource.match(/unstable_rethrow\(error\);/g) || []).length, 10);
+  assert.match(actionsSource, /تم استخدام طلب الإضافة السابق ببيانات مختلفة/);
 });
