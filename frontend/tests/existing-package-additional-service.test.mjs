@@ -23,10 +23,12 @@ function htmlFor({
   packages,
   failed = false,
   service,
+  packageOfferId = "",
+  packageOffers = [],
 } = {}) {
   let index = 0;
   const selected = [
-    serviceId, deviceKey, billingMethod, "", "purchase_pack", "", patientPackageId,
+    serviceId, deviceKey, billingMethod, "", "purchase_pack", "", patientPackageId, packageOfferId,
   ];
   const mockReact = {
     ...React,
@@ -45,7 +47,7 @@ function htmlFor({
   const mocks = {
     react: mockReact,
     "react/jsx-runtime": require("react/jsx-runtime"),
-    "lucide-react": { Plus: icon, Zap: icon },
+    "lucide-react": { PackagePlus: icon, Plus: icon, Zap: icon },
     "@/components/idempotent-mutation-form": {
       IdempotentMutationForm: fauxForm,
       PendingSubmitButton: fauxButton,
@@ -79,6 +81,7 @@ function htmlFor({
     primaryServiceId: "primary",
     appointmentStartAt: "2026-11-10T12:00:00+00:00",
     services: service ? [defaults[0], service] : defaults,
+    packageOffers,
     devicePrices: [{ service_id: "face", device_key: "candela", device_name: "Candela", price_minor: 20000, configured: true, currency: "EGP" }],
     patientPackages: packages ?? [{
       id: "face-package", service_id: "face", patient_id: "synthetic-patient",
@@ -155,4 +158,91 @@ test("pulse billing choice remains visible for laser service", () => {
   assert.match(html, /الحساب بالـPulses/);
   assert.match(html, /عدد الـPulses المستخدمة فعليًا/);
   assert.doesNotMatch(html, /تمت إضافة جلسة Face من باكيدج/);
+});
+
+
+test("new package purchase is offered for the selected service and device and adds no fake payment", () => {
+  const html = htmlFor({
+    billingMethod: "new_package",
+    packageOfferId: "face-offer",
+    packageOffers: [{
+      id: "face-offer",
+      service_id: "face",
+      service_name: "Face",
+      device_key: "candela",
+      device_name: "Candela",
+      sessions_count: 4,
+      price_minor: 400000,
+      currency: "EGP",
+    }],
+  });
+  assert.match(html, /شراء باكيدج جديدة/);
+  assert.match(html, /name="package_offer_id" value="face-offer"/);
+  assert.match(html, /name="patient_package_id" value=""/);
+  assert.match(html, /name="pulse_mode" value="none"/);
+  assert.match(html, /4 جلسات/);
+  assert.match(html, /4,000\.00 EGP/);
+  assert.match(html, /الجلسة الحالية هتتحسب كأول جلسة من الباكيدج/);
+  assert.match(html, /مش هيتسجل أي دفع تلقائيًا/);
+  assert.match(html, /visit_saved=extra_package/);
+  assert.match(html, /المبلغ مستحق للتحصيل/);
+  assert.doesNotMatch(html, /<button disabled=""/);
+});
+
+test("new package offers are filtered by service and exact laser device", () => {
+  const html = htmlFor({
+    billingMethod: "new_package",
+    packageOfferId: "face-offer",
+    packageOffers: [
+      {
+        id: "face-offer", service_id: "face", service_name: "Face",
+        device_key: "candela", device_name: "Candela", sessions_count: 4,
+        price_minor: 400000, currency: "EGP",
+      },
+      {
+        id: "wrong-service", service_id: "primary", service_name: "Primary",
+        device_key: "candela", device_name: "Candela", sessions_count: 6,
+        price_minor: 500000, currency: "EGP",
+      },
+      {
+        id: "wrong-device", service_id: "face", service_name: "Face",
+        device_key: "alex", device_name: "Alex", sessions_count: 6,
+        price_minor: 500000, currency: "EGP",
+      },
+    ],
+  });
+  assert.match(html, /face-offer/);
+  assert.doesNotMatch(html, /wrong-service/);
+  assert.doesNotMatch(html, /wrong-device/);
+  assert.doesNotMatch(html, /Alex/);
+});
+
+test("new non-laser service package accepts only a package offer without a device", () => {
+  const html = htmlFor({
+    serviceId: "consult",
+    deviceKey: "",
+    billingMethod: "new_package",
+    packageOfferId: "consult-offer",
+    patientPackageId: "",
+    service: {
+      id: "consult", name: "Consult", is_active: true,
+      requires_laser_device: false, price_minor: 15000, currency: "EGP",
+    },
+    packageOffers: [
+      {
+        id: "consult-offer", service_id: "consult", service_name: "Consult",
+        device_key: null, device_name: null, sessions_count: 3,
+        price_minor: 30000, currency: "EGP",
+      },
+      {
+        id: "device-offer", service_id: "consult", service_name: "Consult",
+        device_key: "candela", device_name: "Candela", sessions_count: 3,
+        price_minor: 30000, currency: "EGP",
+      },
+    ],
+  });
+  assert.match(html, /consult-offer/);
+  assert.doesNotMatch(html, /device-offer/);
+  assert.doesNotMatch(html, /Candela/);
+  assert.match(html, /3 جلسات/);
 });
