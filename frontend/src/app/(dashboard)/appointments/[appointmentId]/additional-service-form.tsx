@@ -73,7 +73,7 @@ export function AdditionalServiceForm({
       row.device_key === primaryLaserDeviceKey &&
       row.configured &&
       row.price_minor != null,
-  ) ?? null;  const selectedDevice = devices.find((row) => row.device_key === deviceKey) ?? null;
+  ) ?? null;
   const compatiblePackageOffers = packageOffers.filter((offer) => {
     if (offer.service_id !== serviceId || !service) return false;
     if (service.requires_laser_device && (!primaryLaserDeviceKey || offer.device_key !== primaryLaserDeviceKey)) {
