@@ -27,6 +27,7 @@ export async function updateLaserPulses(formData: FormData) {
       method: "PUT",
       body: JSON.stringify({ pulses_used: pulsesUsed }),
     });
+  } catch (error) {
     unstable_rethrow(error);
     const message =
       error instanceof TiaApiError
@@ -118,6 +119,7 @@ export async function getAppointmentEditAvailability(input: {
       timezone: response.timezone,
       slots: response.slots,
     };
+  } catch (error) {
     unstable_rethrow(error);
     return {
       ok: false,
@@ -177,6 +179,7 @@ export async function changeAppointmentService(
     });
     refreshAppointmentViews(appointmentId, patientId || undefined);
     return { ok: true, error: null };
+  } catch (error) {
     unstable_rethrow(error);
     return { ok: false, error: serviceChangeError(error) };
   }
@@ -251,6 +254,7 @@ async function submitFinancialOperation(formData: FormData, path: string, prefix
       headers: { "Idempotency-Key": key, "Financial-Review": review },
       body,
     });
+  } catch (error) {
     unstable_rethrow(error);
     return financialFailure(error, replay || verifyOnly);
   }
@@ -279,6 +283,7 @@ export async function recordAppointmentPayment(formData: FormData): Promise<Fina
       pulse_mode: pulseMode, pulse_pack_offer_id: pulsePackOfferId || null,
       reviewed_pulse: formData.get("reviewed_pulse") ? JSON.parse(String(formData.get("reviewed_pulse"))) : null,
     }, appointmentId, patientId, false);
+  } catch (error) {
     unstable_rethrow(error);
     return financialFailure(error, replay);
   }
@@ -412,6 +417,7 @@ export async function addAppointmentAdditionalService(formData: FormData) {
         package_offer_id: packageOfferId || null,
       }),
     });
+  } catch (error) {
     unstable_rethrow(error);
     errorMessage = appointmentCommerceError(error);
   }
@@ -427,6 +433,7 @@ export async function removeAppointmentAdditionalService(formData: FormData) {
   let errorMessage: string | null = null;
   try {
     await tiaRequest(`/booking/appointments/${appointmentId}/additional-services/${lineId}`, { method: "DELETE" });
+  } catch (error) {
     unstable_rethrow(error);
     errorMessage = appointmentCommerceError(error);
   }
@@ -447,6 +454,7 @@ export async function purchasePackageFromAppointment(formData: FormData) {
       headers: { "Idempotency-Key": operationIdempotencyKey(formData, "appointment-package") },
       body: JSON.stringify({ offer_id: offerId }),
     });
+  } catch (error) {
     unstable_rethrow(error);
     errorMessage = appointmentCommerceError(error);
   }
@@ -470,6 +478,7 @@ export async function purchasePackageForAdditionalService(formData: FormData) {
         body: JSON.stringify({ offer_id: offerId }),
       },
     );
+  } catch (error) {
     unstable_rethrow(error);
     errorMessage = appointmentCommerceError(error);
   }
@@ -491,6 +500,7 @@ export async function refundAppointmentPayment(formData: FormData): Promise<Fina
     return await submitFinancialOperation(formData, "/payments/appointments/" + appointmentId + "/refunds", "dashboard-refund", {
       payment_transaction_id: paymentTransactionId, amount_minor: moneyToMinor(amount), reason,
     }, appointmentId, patientId, true);
+  } catch (error) {
     unstable_rethrow(error);
     return financialFailure(error, replay);
   }
