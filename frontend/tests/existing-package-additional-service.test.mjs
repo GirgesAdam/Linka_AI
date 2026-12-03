@@ -18,6 +18,10 @@ const actionsSource = readFileSync(
   join(here, "../src/app/(dashboard)/appointments/[appointmentId]/actions.ts"),
   "utf8",
 );
+const mutationFormSource = readFileSync(
+  join(here, "../src/components/idempotent-mutation-form.tsx"),
+  "utf8",
+);
 
 function htmlFor({
   serviceId = "face",
@@ -290,4 +294,9 @@ test("server action forwards the package offer and preserves Next.js redirect er
   assert.doesNotMatch(actionsSource, /if \(errorMessage\) throw new Error\(errorMessage\)/);
   assert.match(actionsSource, /detail\.includes\("already attached"\)/);
   assert.match(actionsSource, /redirect\(`\/appointments\/\$\{appointmentId\}\?visit_error=\$\{encodeURIComponent\("عدد الـPulses لازم يكون رقم صحيح أكبر من صفر\."\)\}`\)/);
+});
+
+test("idempotent mutation form rethrows Next.js redirects before showing ordinary errors", () => {
+  assert.match(mutationFormSource, /import \\{ unstable_rethrow, useRouter \\} from "next\\/navigation"/);
+  assert.match(mutationFormSource, /catch \\(error\\) \\{\\s*unstable_rethrow\\(error\\);\\s*setNotice\\(null\\);/);
 });
