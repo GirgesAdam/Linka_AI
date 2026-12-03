@@ -183,6 +183,9 @@ def calculate_availability(
     laser_device_key: str | None = None,
     exclude_appointment_ids: Collection[UUID] = (),
     minimum_notice_minutes_override: int | None = None,
+    duration_override_minutes: int | None = None,
+    busy_before_override: timedelta | None = None,
+    busy_after_override: timedelta | None = None,
 ) -> tuple[str, list[SlotCandidate]]:
     if preloaded_branch is not None:
         if (
@@ -317,10 +320,12 @@ def calculate_availability(
         int(device_price.duration_minutes)
         if device_price is not None
         else service_duration_minutes(service)
-    )
-    before = timedelta(0)
+    ) if duration_override_minutes is None else int(duration_override_minutes)
+    if duration_minutes <= 0:
+        raise BookingRuleError("Appointment duration must be positive.")
+    before = max(busy_before_override or timedelta(0), timedelta(0))
     duration = timedelta(minutes=duration_minutes)
-    after = timedelta(0)
+    after = max(busy_after_override or timedelta(0), timedelta(0))
 
     doctor_ids = [doctor.id for _, _, doctor in assignments]
     day_start_local = datetime.combine(booking_date, time.min, tzinfo=tz)
@@ -518,6 +523,9 @@ def find_exact_slot(
     laser_device_key: str | None = None,
     exclude_appointment_ids: Collection[UUID] = (),
     minimum_notice_minutes_override: int | None = None,
+    duration_override_minutes: int | None = None,
+    busy_before_override: timedelta | None = None,
+    busy_after_override: timedelta | None = None,
 ) -> SlotCandidate:
     requested_utc = requested_start_at.astimezone(UTC)
 
@@ -544,6 +552,9 @@ def find_exact_slot(
         laser_device_key=laser_device_key,
         exclude_appointment_ids=exclude_appointment_ids,
         minimum_notice_minutes_override=minimum_notice_minutes_override,
+        duration_override_minutes=duration_override_minutes,
+        busy_before_override=busy_before_override,
+        busy_after_override=busy_after_override,
     )
     for slot in slots:
         if slot.start_at == requested_utc:
