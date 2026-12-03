@@ -551,6 +551,17 @@ def reschedule_appointment_operation(
             exclude_appointment_ids=exclude_appointment_ids,
             laser_device_key=new_laser_device_key,
             minimum_notice_minutes_override=minimum_notice_minutes_override,
+            duration_override_minutes=int(current.duration_minutes),
+            busy_before_override=max(
+                current.start_at.astimezone(UTC)
+                - current.busy_start_at.astimezone(UTC),
+                timedelta(0),
+            ),
+            busy_after_override=max(
+                current.busy_end_at.astimezone(UTC)
+                - current.end_at.astimezone(UTC),
+                timedelta(0),
+            ),
         )
     except BookingRuleError as exc:
         raise AppointmentOperationError(str(exc)) from exc
