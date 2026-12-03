@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, date, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -38,6 +38,7 @@ from app.models import (
     PulseBillingSettings,
     Service,
     ServiceDevicePrice,
+    ServicePackageOffer,
     Staff,
     User,
     Workspace,
@@ -132,6 +133,18 @@ def ctx(engine, monkeypatch):
                 device_name="Candela", duration_minutes=20, price_minor=20000, currency="EGP",
             ),
         ])
+        db.flush()
+        face_offer = ServicePackageOffer(
+            workspace_id=workspace.id,
+            service_id=face.id,
+            device_key="candela",
+            device_name="Candela",
+            sessions_count=3,
+            price_minor=30000,
+            currency="EGP",
+            is_active=True,
+        )
+        db.add(face_offer)
         main_pkg = PatientPackage(
             workspace_id=workspace.id, patient_id=patient.id, service_id=primary.id,
             name="Full Body Package", sessions_purchased=2, sale_price_minor=100000,
@@ -183,7 +196,7 @@ def ctx(engine, monkeypatch):
             "client": client, "app": app, "sessions": sessions, "workspace": workspace,
             "user": user, "member": member, "patient": patient, "start": start,
             "appointment": appt, "primary": primary, "face": face,
-            "main_pkg": main_pkg, "face_pkg": face_pkg, "doctor": doctor,
+            "main_pkg": main_pkg, "face_pkg": face_pkg, "face_offer": face_offer, "doctor": doctor,
         }
 
 
@@ -261,6 +274,77 @@ def test_completed_two_existing_packages_consume_face_once_without_charge(ctx):
     due = summary(ctx)
     assert due["price_minor"] == 0 and due["additional_services_total_minor"] == 0
     assert due["balance_minor"] == 0
+
+
+
+
+def test_completed_additional_service_can_buy_new_package_atomically_without_payment(ctx):
+    before = summary(ctx)
+    assert before["price_minor"] == 0
+    assert before["net_paid_minor"] == 0
+
+    first = post(
+        ctx,
+        key="additional-service-new-package",
+        patient_package_id=None,
+        package_offer_id=str(ctx["face_offer"].id),
+    )
+    assert first.status_code == 201, first.text
+    line = first.json()
+    assert line["service_id"] == str(ctx["face"].id)
+    assert line["patient_package_id"]
+    assert line["billing_context"] == "package_prepaid"
+
+    current = state(ctx)
+    assert current["appt_status"] == "completed"
+    assert current["face_remaining"] == 2
+    assert current["main_remaining"] == 1
+    assert len(current["lines"]) == 1
+    assert len(current["usages"]) == 2
+    assert len([usage for usage in current["usages"] if usage[1] == "consumed"]) == 2
+    assert current["transactions"] == 0
+
+    with ctx["sessions"]() as db:
+        package = db.get(PatientPackage, UUID(line["patient_package_id"]))
+        usage = db.scalar(select(PackageUsage).where(
+            PackageUsage.patient_package_id == package.id,
+            PackageUsage.appointment_id == ctx["appointment"].id,
+            PackageUsage.appointment_additional_service_id == UUID(line["id"]),
+        ))
+        assert package.package_offer_id == ctx["face_offer"].id
+        assert package.origin_appointment_id == ctx["appointment"].id
+        assert package.branch_id is None
+        assert package.sessions_purchased == 3
+        assert package.sale_price_minor == 30000
+        assert package.status == "active"
+        assert usage is not None
+        assert usage.status == "consumed"
+        assert usage.sessions_used == 1
+        assert usage.used_at is not None
+
+    due = summary(ctx)
+    assert due["package_sales_total_minor"] == 30000
+    assert due["additional_services_total_minor"] == 0
+    assert due["price_minor"] == 30000
+    assert due["balance_minor"] == 30000
+    assert due["net_paid_minor"] == 0
+    assert due["transactions"] == []
+
+    replay = post(
+        ctx,
+        key="additional-service-new-package",
+        patient_package_id=None,
+        package_offer_id=str(ctx["face_offer"].id),
+    )
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["id"] == line["id"]
+    after_replay = state(ctx)
+    assert after_replay == current
+    with ctx["sessions"]() as db:
+        packages = list(db.scalars(select(PatientPackage).where(
+            PatientPackage.origin_appointment_id == ctx["appointment"].id,
+        )))
+        assert len(packages) == 1
 
 
 def test_completed_same_key_replay_returns_existing_line_no_second_usage(ctx):
