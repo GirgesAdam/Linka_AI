@@ -562,6 +562,8 @@ export default async function AppointmentOperationsPage({
                       appointmentId={appointment.id}
                       patientId={appointment.patient_id}
                       primaryServiceId={appointment.service_id}
+                      primaryLaserDeviceKey={laserAppointment.laser_device_key ?? null}
+                      primaryLaserDeviceName={laserAppointment.laser_device_name ?? null}
                       appointmentStartAt={appointment.start_at}
                       patientPackages={patientPackages}
                       packageLoadFailed={packageLoadFailed}
