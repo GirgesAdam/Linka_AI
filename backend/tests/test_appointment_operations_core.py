@@ -296,3 +296,4 @@ def test_reschedule_availability_uses_excluded_appointments_original_duration() 
     assert "duration_override_minutes = int(excluded_appointment.duration_minutes)" in source
     assert "busy_before_override = max(" in source
     assert "busy_after_override = max(" in source
+    assert '"checked_in", "in_progress"' in source
