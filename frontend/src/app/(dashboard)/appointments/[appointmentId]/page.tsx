@@ -311,7 +311,7 @@ export default async function AppointmentOperationsPage({
                 <div className="rounded-xl bg-[var(--surface-2)] p-4">
                   <div className="flex items-center gap-2 text-xs text-[var(--muted)]"><CalendarClock size={14} /> الموعد</div>
                   <div className="mt-1 font-black">{formatDateTime(appointment.start_at)}</div>
-                  <div className="mt-1 text-xs text-[var(--muted)]">{appointment.duration_minutes} دقيقة</div>
+                  <div className="mt-1 text-xs text-[var(--muted)]">{appointment.duration_minutes} دقيقة · المدة الأصلية المحجوزة</div>
                 </div>
                 <div className="rounded-xl bg-[var(--surface-2)] p-4">
                   <div className="flex items-center gap-2 text-xs text-[var(--muted)]"><Stethoscope size={14} /> الخدمة والطبيب</div>

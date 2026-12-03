@@ -495,10 +495,15 @@ def test_mismatched_operational_category_rejected(ctx):
     assert_no_new_usage(ctx)
 
 
-def test_unavailable_expansion_rolls_back(ctx, monkeypatch):
+def test_longer_additional_service_keeps_original_appointment_interval(ctx):
     with ctx["sessions"]() as db:
         appt = db.get(Appointment, ctx["appointment"].id)
         appt.status = "confirmed"
+        original_start = appt.start_at
+        original_end = appt.end_at
+        original_busy_start = appt.busy_start_at
+        original_busy_end = appt.busy_end_at
+        original_duration = appt.duration_minutes
         price = db.scalar(select(ServiceDevicePrice).where(
             ServiceDevicePrice.workspace_id == ctx["workspace"].id,
             ServiceDevicePrice.service_id == ctx["face"].id,
@@ -506,13 +511,16 @@ def test_unavailable_expansion_rolls_back(ctx, monkeypatch):
         price.duration_minutes = 40
         db.commit()
 
-    def blocked_expansion(*_args, **_kwargs):
-        raise commerce.AppointmentCommerceError("Synthetic expansion unavailable")
-
-    monkeypatch.setattr(commerce, "_ensure_duration_expansion_available", blocked_expansion)
     result = post(ctx)
-    assert result.status_code == 409
-    assert_no_new_usage(ctx)
+    assert result.status_code == 201, result.text
+
+    with ctx["sessions"]() as db:
+        appt = db.get(Appointment, ctx["appointment"].id)
+        assert appt.start_at == original_start
+        assert appt.end_at == original_end
+        assert appt.busy_start_at == original_busy_start
+        assert appt.busy_end_at == original_busy_end
+        assert appt.duration_minutes == original_duration == 30
 
 
 def test_snapshot_error_rolls_back_line_and_entitlement(ctx, monkeypatch):

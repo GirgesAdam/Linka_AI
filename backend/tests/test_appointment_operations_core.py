@@ -107,6 +107,9 @@ def test_reschedule_preserves_existing_payment_state() -> None:
     assert "amount_paid_minor=current.amount_paid_minor" in source
     assert "payment_method=current.payment_method" in source
     assert "billing_context=current.billing_context" in source
+    assert "duration_override_minutes=int(current.duration_minutes)" in source
+    assert "busy_before_override=max(" in source
+    assert "busy_after_override=max(" in source
 
 
 def test_appointment_operations_ui_uses_verified_slots_and_backend_actions() -> None:
@@ -286,3 +289,11 @@ def test_staff_reschedule_uses_immediate_booking_window() -> None:
     assert "minimum_notice_minutes_override=0" in route
     assert "minimum_notice_minutes_override=minimum_notice_minutes_override" in service
     assert 'allow_immediate: "true"' in page
+
+def test_reschedule_availability_uses_excluded_appointments_original_duration() -> None:
+    backend = Path(__file__).resolve().parent.parent
+    source = (backend / "app/api/routes/booking.py").read_text(encoding="utf-8")
+    assert "duration_override_minutes = int(excluded_appointment.duration_minutes)" in source
+    assert "busy_before_override = max(" in source
+    assert "busy_after_override = max(" in source
+    assert '"checked_in", "in_progress"' in source

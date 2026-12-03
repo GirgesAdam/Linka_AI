@@ -53,6 +53,38 @@ def _locked_appointment(
     return appointment
 
 
+def _preserve_original_appointment_duration(
+    slot: SlotCandidate,
+    appointment: Appointment,
+) -> SlotCandidate:
+    """Keep the appointment's original booked duration and buffer offsets on edits."""
+    duration_minutes = int(appointment.duration_minutes)
+    if duration_minutes <= 0:
+        raise StaffAppointmentEditError("Appointment duration must be positive.")
+    start_at = slot.start_at.astimezone(UTC)
+    original_start = appointment.start_at.astimezone(UTC)
+    original_end = appointment.end_at.astimezone(UTC)
+    original_busy_start = appointment.busy_start_at.astimezone(UTC)
+    original_busy_end = appointment.busy_end_at.astimezone(UTC)
+    busy_before = max(original_start - original_busy_start, timedelta(0))
+    busy_after = max(original_busy_end - original_end, timedelta(0))
+    end_at = start_at + timedelta(minutes=duration_minutes)
+    return SlotCandidate(
+        branch_id=slot.branch_id,
+        doctor_id=slot.doctor_id,
+        service_id=slot.service_id,
+        start_at=start_at,
+        end_at=end_at,
+        busy_start_at=start_at - busy_before,
+        busy_end_at=end_at + busy_after,
+        duration_minutes=duration_minutes,
+        price_minor=slot.price_minor,
+        currency=slot.currency,
+        laser_device_key=slot.laser_device_key,
+        laser_device_name=slot.laser_device_name,
+    )
+
+
 def _overlapping_appointment_id(
     db: Session,
     *,
@@ -166,10 +198,10 @@ def _same_start_slot_for_current_doctor(
         if doctor_service is None:
             raise StaffAppointmentEditError("Doctor does not provide the selected service.")
 
-        duration_minutes = int(service.duration_minutes)
+        duration_minutes = int(appointment.duration_minutes)
         end_at = start_at + timedelta(minutes=duration_minutes)
-        busy_start_at = start_at
-        busy_end_at = end_at
+        busy_start_at = appointment.busy_start_at.astimezone(UTC)
+        busy_end_at = appointment.busy_end_at.astimezone(UTC)
         if _overlapping_appointment_id(
             db,
             workspace_id=workspace.id,
@@ -314,6 +346,17 @@ def _validated_slot_for_existing_appointment(
             now=validation_now,
             preloaded_branch=branch,
             laser_device_key=laser_device_key,
+            duration_override_minutes=int(appointment.duration_minutes),
+            busy_before_override=max(
+                appointment.start_at.astimezone(UTC)
+                - appointment.busy_start_at.astimezone(UTC),
+                timedelta(0),
+            ),
+            busy_after_override=max(
+                appointment.busy_end_at.astimezone(UTC)
+                - appointment.end_at.astimezone(UTC),
+                timedelta(0),
+            ),
         )
     except BookingRuleError as exc:
         raise StaffAppointmentEditError(str(exc)) from exc
@@ -383,6 +426,7 @@ def change_appointment_service(
         laser_device_key=normalized_device,
         requested_start_at=start_at,
     )
+    slot = _preserve_original_appointment_duration(slot, appointment)
 
     old_service_id = appointment.service_id
     old_doctor_id = appointment.doctor_id
