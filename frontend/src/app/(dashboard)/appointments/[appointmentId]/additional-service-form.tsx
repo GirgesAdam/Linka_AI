@@ -53,7 +53,7 @@ export function AdditionalServiceForm({
 }) {
   const [serviceId, setServiceId] = useState("");
   const [deviceKey, setDeviceKey] = useState("");
-  const [billingMethod, setBillingMethod] = useState<"standard" | "package" | "pulse">("standard");
+  const [billingMethod, setBillingMethod] = useState<"standard" | "package" | "new_package" | "pulse">("standard");
   const [pulsesUsed, setPulsesUsed] = useState("");
   const [resolution, setResolution] = useState<PulseResolution>("purchase_pack");
   const [offerId, setOfferId] = useState("");
@@ -177,6 +177,7 @@ export function AdditionalServiceForm({
               setPulsesUsed("");
               setOfferId("");
               setPatientPackageId("");
+              setPackageOfferId("");
             }}
             className="form-control mt-1.5 h-10 min-h-10"
           >
