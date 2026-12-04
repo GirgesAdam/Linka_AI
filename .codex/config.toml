@@ -1,0 +1,2 @@
+# Load Linka's team instructions from the permitted project configuration scope.
+project_doc_fallback_filenames = [".codex/agents/linka-team.md"]
