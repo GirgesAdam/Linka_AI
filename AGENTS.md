@@ -52,6 +52,7 @@ For product or UX work, involve Product Manager and UI Designer from discovery t
 
 The authoritative product and business contracts are documented in:
 - docs/LINKA_PRODUCT_AND_BUSINESS_LOGIC.md
+- docs/LINKA_ENGINEERING_PLAYBOOK.md
 - docs/ARCHITECTURE.md
 - the relevant domain service, model, route, Alembic migration and test files linked from those documents.
 
