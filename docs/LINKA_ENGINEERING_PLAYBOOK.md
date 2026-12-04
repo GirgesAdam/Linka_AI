@@ -2,6 +2,12 @@
 
 This document describes how to change Linka safely without making the workflow unnecessarily complicated. It complements the root AGENTS.md and docs/LINKA_PRODUCT_AND_BUSINESS_LOGIC.md.
 
+## 0. Primary working environment
+
+- Use Codex Desktop locally on the owner's Windows machine as the primary development environment; do not move work to Codex Cloud unless the owner explicitly changes this decision.
+- Do not use Docker. Use existing local runtimes and explicitly configured disposable PostgreSQL fixtures where required.
+- Use Google Chrome for actual manual browser verification and GitHub/GitHub Actions for source control and shared CI.
+
 ## 1. Current technology and repository map
 
 Current repository stack:
