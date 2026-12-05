@@ -12,6 +12,7 @@ from app.models.appointment_additional_service import AppointmentAdditionalServi
 from app.models.clinic_inventory import AppointmentProductLine
 from app.models.doctor_service import DoctorService
 from app.models.patient_package import PackageUsage, PatientPackage
+from app.models.pulse_billing import PulseUsage
 from app.models.service import Service
 from app.services.activity import ActivityActorType, record_activity_event
 from app.services.inventory import InventoryOperationError, configured_device_price
@@ -220,10 +221,10 @@ def transfer_additional_service_records_on_reschedule(
     from_appointment_id: UUID,
     to_appointment_id: UUID,
 ) -> None:
-    """Move add-on visit rows and their package-use links without rewriting ledger facts.
+    """Move add-on visit rows and their usage links without rewriting ledger facts.
 
     The appointment row must already be locked by the caller. Lock children in a
-    stable order and preserve PackageUsage identity, status, sessions, and used_at.
+    stable order and preserve PackageUsage/PulseUsage identity, status, and timestamps.
     """
     lines = list(
         db.scalars(
@@ -247,6 +248,19 @@ def transfer_additional_service_records_on_reschedule(
     )
     usages = list(
         db.scalars(usage_stmt.order_by(PackageUsage.id).with_for_update()).all()
+    )
+    pulse_usage_stmt = select(PulseUsage).where(
+        PulseUsage.workspace_id == workspace_id,
+        PulseUsage.appointment_additional_service_id.is_not(None),
+        or_(
+            PulseUsage.appointment_id == from_appointment_id,
+            PulseUsage.appointment_additional_service_id.in_(line_ids),
+        ),
+    )
+    pulse_usages = list(
+        db.scalars(
+            pulse_usage_stmt.order_by(PulseUsage.id).with_for_update()
+        ).all()
     )
     lines_by_id = {line.id: line for line in lines}
     usages_by_line: dict[UUID, list[PackageUsage]] = {}
@@ -279,10 +293,24 @@ def transfer_additional_service_records_on_reschedule(
                 "Package usage is linked to an additional service that is not package-prepaid."
             )
 
-    # Validate every package relationship before changing any source or target FK.
+    for usage in pulse_usages:
+        line = lines_by_id.get(usage.appointment_additional_service_id)
+        if (
+            line is None
+            or usage.appointment_id != from_appointment_id
+            or line.appointment_id != from_appointment_id
+        ):
+            raise AppointmentCommerceError(
+                "Additional-service pulse usage does not match its appointment and service line; "
+                "staff review is required."
+            )
+
+    # Validate every child relationship before changing any source or target FK.
     for line in lines:
         line.appointment_id = to_appointment_id
     for usage in usages:
+        usage.appointment_id = to_appointment_id
+    for usage in pulse_usages:
         usage.appointment_id = to_appointment_id
     db.flush()
 
