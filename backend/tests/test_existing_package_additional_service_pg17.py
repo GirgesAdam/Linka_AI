@@ -45,6 +45,8 @@ from app.models import (
     ServicePackageOffer,
     Staff,
     User,
+    VaultAccount,
+    VaultLedgerEntry,
     Workspace,
     WorkspaceMember,
 )
@@ -86,6 +88,7 @@ def engine():
         "appointment_product_lines", "patient_pulse_packs",
         "appointment_pulse_settlements", "pulse_billing_settings", "pulse_usages",
         "clinic_integrations", "clinic_integration_entity_links",
+        "vault_ledger_entries",
     }
     while True:
         before = len(tables)
@@ -2022,7 +2025,7 @@ def test_pg17_reschedule_moves_service_payments_but_keeps_package_and_pulse_sale
                 amount_minor=amount,
                 currency="EGP",
                 payment_method="cash",
-                source="staff",
+                source="legacy_backfill",
                 created_at=start,
             )
 
@@ -2103,3 +2106,138 @@ def test_pg17_reschedule_moves_service_payments_but_keeps_package_and_pulse_sale
         assert package.origin_appointment_id == old_id
         assert pulse_pack.origin_appointment_id == old_id
         db.commit()
+
+
+@pytest.mark.parametrize("reschedule_path", ["internal", "external"])
+def test_pg17_posted_service_payment_blocks_reschedule_before_replacement(
+    ctx, monkeypatch, reschedule_path
+):
+    start = ctx["start"] + timedelta(days=75)
+    replacement_start = start + timedelta(days=2)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="confirmed",
+        )
+        db.add(appointment)
+        db.flush()
+        payment = PaymentTransaction(
+            workspace_id=ctx["workspace"].id,
+            appointment_id=appointment.id,
+            origin_appointment_id=appointment.id,
+            patient_id=ctx["patient"].id,
+            created_by_user_id=ctx["user"].id,
+            transaction_type="payment",
+            amount_minor=10_000,
+            currency="EGP",
+            payment_method="cash",
+            source="legacy_backfill",
+            created_at=start,
+        )
+        db.add(payment)
+        db.flush()
+        allocation = PaymentAllocation(
+            workspace_id=ctx["workspace"].id,
+            transaction_id=payment.id,
+            appointment_id=appointment.id,
+            amount_minor=10_000,
+            created_at=start,
+        )
+        account = VaultAccount(
+            workspace_id=ctx["workspace"].id,
+            branch_id=appointment.branch_id,
+            kind="reception",
+            currency="EGP",
+        )
+        db.add_all([allocation, account])
+        db.flush()
+        db.add(
+            VaultLedgerEntry(
+                workspace_id=ctx["workspace"].id,
+                account_id=account.id,
+                kind="payment",
+                amount_minor=10_000,
+                payment_transaction_id=payment.id,
+                actor_user_id=ctx["user"].id,
+            )
+        )
+        db.commit()
+        appointment_id = appointment.id
+        allocation_id = allocation.id
+        desired = _external_reschedule_desired(
+            appointment, replacement_start
+        )
+
+    if reschedule_path == "internal":
+        slot = SimpleNamespace(
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=replacement_start,
+            end_at=replacement_start + timedelta(minutes=30),
+            busy_start_at=replacement_start,
+            busy_end_at=replacement_start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+        )
+        monkeypatch.setattr(operations, "find_exact_slot", lambda **_kwargs: slot)
+        monkeypatch.setattr(
+            operations,
+            "initial_confirmation_decision",
+            lambda *_args, **_kwargs: SimpleNamespace(status="confirmed", confirmed_at=None),
+        )
+        with ctx["sessions"]() as db:
+            with pytest.raises(
+                operations.AppointmentOperationError,
+                match="posted service payment",
+            ):
+                operations.reschedule_appointment_operation(
+                    db,
+                    workspace=ctx["workspace"],
+                    appointment_id=appointment_id,
+                    requested_start_at=replacement_start,
+                    changed_by_user_id=ctx["user"].id,
+                    now=start - timedelta(days=1),
+                )
+            db.rollback()
+    else:
+        with ctx["sessions"]() as db:
+            current = db.get(Appointment, appointment_id)
+            with pytest.raises(sync_service.ClinicSyncRecordError) as error:
+                with db.begin_nested():
+                    sync_service._replace_external_appointment(
+                        db,
+                        workspace=ctx["workspace"],
+                        current=current,
+                        desired=desired,
+                        external_id="pg17-posted-payment-reschedule",
+                        run_id=uuid4(),
+                    )
+            assert error.value.code == "posted_payment_allocation_immutable"
+            db.commit()
+
+    with ctx["sessions"]() as db:
+        assert db.get(Appointment, appointment_id).status == "confirmed"
+        assert db.get(PaymentAllocation, allocation_id).appointment_id == appointment_id
+        assert db.scalar(
+            select(func.count(Appointment.id)).where(
+                Appointment.workspace_id == ctx["workspace"].id,
+                Appointment.rescheduled_from_appointment_id == appointment_id,
+            )
+        ) == 0
