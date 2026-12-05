@@ -765,3 +765,93 @@ def test_f01_different_valid_keys_allow_genuinely_distinct_services(ctx):
     assert financial["price_minor"] == 8000
     assert financial["additional_services_total_minor"] == 8000
     assert financial["balance_minor"] == 8000
+
+
+def test_pg17_product_line_reschedule_guard_preserves_product_and_line(ctx):
+    workspace_id = ctx["workspace"].id
+    appointment_id = ctx["appointment"].id
+    with ctx["sessions"]() as db:
+        commerce.ensure_no_appointment_product_lines_before_rescheduling(
+            db, workspace_id=workspace_id, appointment_id=appointment_id
+        )
+
+        product = ClinicProduct(
+            workspace_id=workspace_id,
+            name="Reschedule Guard Product",
+            quantity_on_hand=12,
+        )
+        db.add(product)
+        db.flush()
+        product_id = product.id
+        db.add(
+            AppointmentProductLine(
+                workspace_id=workspace_id,
+                appointment_id=appointment_id,
+                product_id=product.id,
+                product_name=product.name,
+                quantity=1,
+                unit_price_minor=10000,
+                currency="EGP",
+            )
+        )
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        with pytest.raises(commerce.AppointmentCommerceError, match="product line items"):
+            commerce.ensure_no_appointment_product_lines_before_rescheduling(
+                db, workspace_id=workspace_id, appointment_id=appointment_id
+            )
+        assert db.scalar(
+            select(func.count(AppointmentProductLine.id)).where(
+                AppointmentProductLine.workspace_id == workspace_id,
+                AppointmentProductLine.appointment_id == appointment_id,
+            )
+        ) == 1
+        assert db.get(ClinicProduct, product_id).quantity_on_hand == 12
+
+
+def test_pg17_primary_service_change_validates_existing_additional_service_snapshot(ctx):
+    workspace_id = ctx["workspace"].id
+    appointment_id = ctx["appointment"].id
+    with ctx["sessions"]() as db:
+        db.add(
+            AppointmentAdditionalService(
+                workspace_id=workspace_id,
+                appointment_id=appointment_id,
+                service_id=ctx["face"].id,
+                service_name="Face",
+                unit_price_minor=20000,
+                currency="EGP",
+                laser_device_key="candela",
+                laser_device_name="Candela",
+                billing_context="standard",
+            )
+        )
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        commerce.validate_additional_services_for_primary_change(
+            db,
+            workspace_id=workspace_id,
+            appointment_id=appointment_id,
+            primary_service_id=ctx["primary"].id,
+            doctor_id=ctx["doctor"].id,
+            laser_device_key="candela",
+            currency="EGP",
+        )
+        with pytest.raises(commerce.AppointmentCommerceError, match="laser device"):
+            commerce.validate_additional_services_for_primary_change(
+                db,
+                workspace_id=workspace_id,
+                appointment_id=appointment_id,
+                primary_service_id=ctx["primary"].id,
+                doctor_id=ctx["doctor"].id,
+                laser_device_key="other",
+                currency="EGP",
+            )
+        assert db.scalar(
+            select(func.count(AppointmentAdditionalService.id)).where(
+                AppointmentAdditionalService.workspace_id == workspace_id,
+                AppointmentAdditionalService.appointment_id == appointment_id,
+            )
+        ) == 1
