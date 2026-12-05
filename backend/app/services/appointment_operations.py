@@ -679,8 +679,6 @@ def reschedule_appointment_operation(
     db.flush()
     db.add(replacement)
     db.flush()
-    if external_appointment_link is not None:
-        external_appointment_link.canonical_id = str(replacement.id)
     try:
         transfer_additional_service_records_on_reschedule(
             db,
@@ -778,6 +776,8 @@ def reschedule_appointment_operation(
             "laser_device_changed": device_changed,
         },
     )
+    if external_appointment_link is not None:
+        external_appointment_link.canonical_id = str(replacement.id)
     db.flush()
     return replacement, current
 
