@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.appointment import Appointment
+from app.models.clinic_integration import ClinicIntegrationEntityLink
 from app.models.appointment_status_history import AppointmentStatusHistory
 from app.models.automation_job import AutomationJob
 from app.models.payment_transaction import PaymentAllocation
@@ -491,6 +492,17 @@ def reschedule_appointment_operation(
                 raise AppointmentOperationError(RESCHEDULE_IDEMPOTENCY_CONFLICT)
             return existing, previous
 
+    # Keep external appointment links pointed at the replacement. Match the
+    # integration sync lock order: entity link first, then appointment.
+    external_appointment_link = db.scalar(
+        select(ClinicIntegrationEntityLink)
+        .where(
+            ClinicIntegrationEntityLink.workspace_id == workspace.id,
+            ClinicIntegrationEntityLink.entity_type == "appointment",
+            ClinicIntegrationEntityLink.canonical_id == str(appointment_id),
+        )
+        .with_for_update()
+    )
     current = _locked_appointment(
         db,
         workspace_id=workspace.id,
@@ -667,6 +679,8 @@ def reschedule_appointment_operation(
     db.flush()
     db.add(replacement)
     db.flush()
+    if external_appointment_link is not None:
+        external_appointment_link.canonical_id = str(replacement.id)
     try:
         transfer_additional_service_records_on_reschedule(
             db,
