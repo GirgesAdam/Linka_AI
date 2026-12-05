@@ -54,12 +54,12 @@ from app.services.appointment_operations import (
     add_appointment_history,
     cancel_pending_appointment_jobs,
 )
+from app.services.patient_packages import PackageOperationError, transfer_package_usage
 from app.services.payments import (
     reallocate_appointment_payments_on_reschedule,
     refresh_appointment_payment_snapshots,
     validate_allocation_total,
 )
-from app.services.patient_packages import PackageOperationError, transfer_package_usage
 
 
 class ClinicIntegrationSyncError(ValueError):

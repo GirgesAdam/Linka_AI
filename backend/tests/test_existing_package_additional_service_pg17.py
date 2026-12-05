@@ -49,7 +49,12 @@ from app.models import (
     WorkspaceMember,
 )
 from app.models.clinic_integration import ClinicIntegration, ClinicIntegrationEntityLink
-from app.models.pulse_billing import AppointmentPulseSettlement, PatientPulsePack, PulsePackOffer, PulseUsage
+from app.models.pulse_billing import (
+    AppointmentPulseSettlement,
+    PatientPulsePack,
+    PulsePackOffer,
+    PulseUsage,
+)
 from app.services import appointment_commerce as commerce
 from app.services import appointment_operations as operations
 from app.services import clinic_integration_sync as sync_service
@@ -2050,7 +2055,7 @@ def test_pg17_reschedule_moves_service_payments_but_keeps_package_and_pulse_sale
             pulse_refund,
         ]
         amounts = [20_000, 10_000, 10_000, 5_000, 2_000, 1_000]
-        for transaction, amount in zip(transactions, amounts):
+        for transaction, amount in zip(transactions, amounts, strict=True):
             db.add(
                 PaymentAllocation(
                     workspace_id=ctx["workspace"].id,
