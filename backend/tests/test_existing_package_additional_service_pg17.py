@@ -2467,3 +2467,158 @@ def test_pg17_discount_requires_review_when_service_price_changes(ctx):
                 replacement_price_minor=60_000,
                 replacement_currency="EGP",
             )
+
+
+def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replacement(ctx):
+    from app.integrations.clinic.sync_contract import (
+        ExternalPaymentAllocationSyncRecord,
+        ExternalPaymentSyncRecord,
+    )
+    from app.services.clinic_integration_sync import ClinicSyncRecordError, _sync_payment
+
+    external_patient_id = "pg17-payment-patient"
+    external_appointment_id = "pg17-payment-appointment"
+    application_name = "linka-p0-02-payment-sync-race"
+    start = ctx["start"] + timedelta(days=82)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            status="confirmed",
+        )
+        db.add(appointment)
+        db.flush()
+        db.add_all(
+            [
+                ClinicIntegrationEntityLink(
+                    workspace_id=ctx["workspace"].id,
+                    entity_type="patient",
+                    canonical_id=str(ctx["patient"].id),
+                    external_id=external_patient_id,
+                    metadata_json={},
+                ),
+                ClinicIntegrationEntityLink(
+                    workspace_id=ctx["workspace"].id,
+                    entity_type="appointment",
+                    canonical_id=str(appointment.id),
+                    external_id=external_appointment_id,
+                    metadata_json={},
+                ),
+            ]
+        )
+        db.commit()
+        appointment_id = appointment.id
+
+    record = ExternalPaymentSyncRecord(
+        external_id="pg17-payment-race",
+        patient_external_id=external_patient_id,
+        transaction_type="payment",
+        amount_minor=10_000,
+        currency="EGP",
+        payment_method="cash",
+        created_at=start,
+        allocations=(
+            ExternalPaymentAllocationSyncRecord(
+                appointment_external_id=external_appointment_id,
+                amount_minor=10_000,
+            ),
+        ),
+    )
+    lock_query_started = threading.Event()
+    worker_state = {}
+
+    def before_cursor_execute(_conn, _cursor, statement, _parameters, _context, _many):
+        if (
+            threading.current_thread().name == "external-payment-sync-race"
+            and "FROM appointments" in statement
+            and "FOR UPDATE" in statement
+        ):
+            lock_query_started.set()
+
+    event.listen(engine, "before_cursor_execute", before_cursor_execute)
+    writer_db = ctx["sessions"]()
+    try:
+        writer_db.execute(
+            select(Appointment)
+            .where(
+                Appointment.workspace_id == ctx["workspace"].id,
+                Appointment.id == appointment_id,
+            )
+            .with_for_update()
+        ).scalar_one()
+
+        def sync_worker():
+            try:
+                with ctx["sessions"]() as worker_db:
+                    worker_db.execute(text(f"SET application_name = '{application_name}'"))
+                    _sync_payment(
+                        worker_db,
+                        workspace=ctx["workspace"],
+                        record=record,
+                        run_id=uuid4(),
+                    )
+                    worker_db.commit()
+                    worker_state["outcome"] = "created"
+            except Exception as exc:
+                worker_state["error"] = exc
+
+        worker = threading.Thread(target=sync_worker, name="external-payment-sync-race")
+        worker.start()
+        assert lock_query_started.wait(timeout=10)
+
+        with engine.connect() as observer:
+            blocking = observer.execute(
+                text(
+                    "SELECT pg_blocking_pids(pid) FROM pg_stat_activity "
+                    "WHERE application_name = :name"
+                ),
+                {"name": application_name},
+            ).scalar_one()
+        assert blocking
+
+        writer_db.execute(
+            update(Appointment)
+            .where(
+                Appointment.workspace_id == ctx["workspace"].id,
+                Appointment.id == appointment_id,
+            )
+            .values(status="rescheduled")
+        )
+        writer_db.commit()
+        worker.join(timeout=10)
+        assert not worker.is_alive()
+    finally:
+        event.remove(engine, "before_cursor_execute", before_cursor_execute)
+        if writer_db.in_transaction():
+            writer_db.rollback()
+        writer_db.close()
+
+    error = worker_state.get("error")
+    assert isinstance(error, ClinicSyncRecordError)
+    assert error.code == "appointment_rescheduled_during_payment_sync"
+    assert error.retryable is True
+    assert "outcome" not in worker_state
+    with ctx["sessions"]() as db:
+        assert db.scalar(
+            select(func.count(PaymentTransaction.id)).where(
+                PaymentTransaction.workspace_id == ctx["workspace"].id,
+                PaymentTransaction.idempotency_key.is_not(None),
+                PaymentTransaction.source == "integration",
+            )
+        ) == 0
+        assert db.scalar(
+            select(func.count(PaymentAllocation.id)).where(
+                PaymentAllocation.workspace_id == ctx["workspace"].id,
+                PaymentAllocation.appointment_id == appointment_id,
+            )
+        ) == 0
