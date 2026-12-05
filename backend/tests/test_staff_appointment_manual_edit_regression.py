@@ -152,6 +152,9 @@ def test_manual_time_edit_is_validated_and_applied(monkeypatch) -> None:
         def flush(self):
             return None
 
+        def scalars(self, _stmt):
+            return SimpleNamespace(all=lambda: [])
+
     monkeypatch.setattr(edits, "_locked_appointment", lambda *args, **kwargs: appointment)
     monkeypatch.setattr(
         edits,

@@ -3,14 +3,15 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models.activity_event import ActivityEvent
 from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
+from app.models.clinic_inventory import AppointmentProductLine
 from app.models.doctor_service import DoctorService
-from app.models.patient_package import PatientPackage
+from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.service import Service
 from app.services.activity import ActivityActorType, record_activity_event
 from app.services.inventory import InventoryOperationError, configured_device_price
@@ -59,6 +60,7 @@ def _locked_appointment(
             Appointment.id == appointment_id,
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if appointment is None:
         raise AppointmentCommerceNotFound("Appointment not found.")
@@ -109,6 +111,180 @@ def _require_same_operational_category(
             "Cross-category services require separate appointments."
         )
     return primary_category
+
+
+def validate_additional_services_for_primary_change(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    appointment_id: UUID,
+    primary_service_id: UUID,
+    doctor_id: UUID,
+    laser_device_key: str | None,
+    currency: str,
+) -> None:
+    """Validate existing additional-service snapshots against a proposed primary visit.
+
+    This is deliberately read-only: callers must run it before releasing package
+    reservations or changing appointment fields.
+    """
+    lines = list(
+        db.scalars(
+            select(AppointmentAdditionalService)
+            .where(
+                AppointmentAdditionalService.workspace_id == workspace_id,
+                AppointmentAdditionalService.appointment_id == appointment_id,
+            )
+            .order_by(AppointmentAdditionalService.id)
+        ).all()
+    )
+    if not lines:
+        return
+
+    if any(line.service_id == primary_service_id for line in lines):
+        raise AppointmentCommerceError(
+            "The proposed primary service is already attached as an additional service."
+        )
+
+    primary = _active_service(
+        db, workspace_id=workspace_id, service_id=primary_service_id
+    )
+    primary_category = (primary.operational_category or "").strip().casefold()
+    primary_device = (laser_device_key or "").strip() or None
+    primary_currency = (currency or "").strip().upper()
+
+    for line in lines:
+        additional = db.scalar(
+            select(Service).where(
+                Service.workspace_id == workspace_id,
+                Service.id == line.service_id,
+            )
+        )
+        if additional is None:
+            raise AppointmentCommerceError(
+                "An existing additional service is missing and requires staff review."
+            )
+        additional_category = (additional.operational_category or "").strip().casefold()
+        if not primary_category or additional_category != primary_category:
+            raise AppointmentCommerceError(
+                "The proposed primary service is incompatible with an existing additional service category."
+            )
+
+        doctor_service = db.scalar(
+            select(DoctorService.id).where(
+                DoctorService.workspace_id == workspace_id,
+                DoctorService.doctor_id == doctor_id,
+                DoctorService.service_id == additional.id,
+                DoctorService.is_active.is_(True),
+            )
+        )
+        if doctor_service is None:
+            raise AppointmentCommerceError(
+                "The selected doctor cannot perform an existing additional service."
+            )
+
+        if additional.requires_laser_device:
+            line_device = (line.laser_device_key or "").strip() or None
+            if primary_device is None or line_device != primary_device:
+                raise AppointmentCommerceError(
+                    "The proposed primary laser device is incompatible with an existing additional service."
+                )
+        if (line.currency or "").strip().upper() != primary_currency:
+            raise AppointmentCommerceError(
+                "The proposed primary service currency is incompatible with an existing additional service."
+            )
+
+
+def ensure_no_appointment_product_lines_before_rescheduling(
+    db: Session, *, workspace_id: UUID, appointment_id: UUID
+) -> None:
+    """Fail closed when product rows need staff review before a visit is moved."""
+    product_line_id = db.scalar(
+        select(AppointmentProductLine.id)
+        .where(
+            AppointmentProductLine.workspace_id == workspace_id,
+            AppointmentProductLine.appointment_id == appointment_id,
+        )
+        .limit(1)
+    )
+    if product_line_id is not None:
+        raise AppointmentCommerceError(
+            "This appointment contains product line items that require staff review before rescheduling."
+        )
+
+
+def transfer_additional_service_records_on_reschedule(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    from_appointment_id: UUID,
+    to_appointment_id: UUID,
+) -> None:
+    """Move add-on visit rows and their package-use links without rewriting ledger facts.
+
+    The appointment row must already be locked by the caller. Lock children in a
+    stable order and preserve PackageUsage identity, status, sessions, and used_at.
+    """
+    lines = list(
+        db.scalars(
+            select(AppointmentAdditionalService)
+            .where(
+                AppointmentAdditionalService.workspace_id == workspace_id,
+                AppointmentAdditionalService.appointment_id == from_appointment_id,
+            )
+            .order_by(AppointmentAdditionalService.id)
+            .with_for_update()
+        ).all()
+    )
+    line_ids = {line.id for line in lines}
+    usage_stmt = select(PackageUsage).where(
+        PackageUsage.workspace_id == workspace_id,
+        PackageUsage.appointment_additional_service_id.is_not(None),
+        or_(
+            PackageUsage.appointment_id == from_appointment_id,
+            PackageUsage.appointment_additional_service_id.in_(line_ids),
+        ),
+    )
+    usages = list(
+        db.scalars(usage_stmt.order_by(PackageUsage.id).with_for_update()).all()
+    )
+    lines_by_id = {line.id: line for line in lines}
+    usages_by_line: dict[UUID, list[PackageUsage]] = {}
+    for usage in usages:
+        line = lines_by_id.get(usage.appointment_additional_service_id)
+        if (
+            line is None
+            or usage.appointment_id != from_appointment_id
+            or line.appointment_id != from_appointment_id
+            or line.billing_context != "package_prepaid"
+            or line.patient_package_id is None
+            or usage.patient_package_id != line.patient_package_id
+        ):
+            raise AppointmentCommerceError(
+                "Additional-service package usage does not match its appointment, "
+                "service line, and patient package; staff review is required."
+            )
+        usages_by_line.setdefault(line.id, []).append(usage)
+
+    for line in lines:
+        linked_usages = usages_by_line.get(line.id, [])
+        if line.billing_context == "package_prepaid":
+            if line.patient_package_id is None or len(linked_usages) != 1:
+                raise AppointmentCommerceError(
+                    "Each package-prepaid additional service must have exactly one "
+                    "matching package usage; staff review is required."
+                )
+        elif linked_usages:
+            raise AppointmentCommerceError(
+                "Package usage is linked to an additional service that is not package-prepaid."
+            )
+
+    # Validate every package relationship before changing any source or target FK.
+    for line in lines:
+        line.appointment_id = to_appointment_id
+    for usage in usages:
+        usage.appointment_id = to_appointment_id
+    db.flush()
 
 
 def list_additional_services(
@@ -749,4 +925,3 @@ def purchase_package_for_additional_service(
         metadata={"package_id": package.id, "offer_id": offer.id},
     )
     return package
-

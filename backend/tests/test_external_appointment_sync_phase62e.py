@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
 from app.integrations.clinic.authority import (
@@ -21,14 +21,18 @@ from app.integrations.clinic.sync_contract import (
 )
 from app.integrations.clinic.tia_database import TiaDatabaseClinicAdapter
 from app.models.appointment import Appointment
+from app.models.appointment_additional_service import AppointmentAdditionalService
 from app.models.branch import Branch
 from app.models.clinic_integration import ClinicIntegration, ClinicIntegrationEntityLink
 from app.models.clinic_integration_sync import ClinicIntegrationSyncFailure
 from app.models.doctor import Doctor
+from app.models.doctor_service import DoctorService
 from app.models.patient import Patient
 from app.models.payment_transaction import PaymentAllocation, PaymentTransaction
+from app.models.pulse_billing import AppointmentPulseSettlement, PulseUsage
 from app.models.service import Service
 from app.services import clinic_integration_sync as sync_service
+from app.services.appointment_commerce import AppointmentCommerceError
 from app.services.booking import BookingRuleError
 from app.services.clinic_integration_sync import (
     apply_external_sync_page,
@@ -134,6 +138,43 @@ def _create_schema(engine) -> None:
         """,
         "CREATE UNIQUE INDEX uq_appt_idem ON appointments(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL",
         """
+        CREATE TABLE appointment_additional_services (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), appointment_id CHAR(32),
+            service_id CHAR(32), patient_package_id CHAR(32), service_name VARCHAR(200),
+            unit_price_minor INTEGER, currency VARCHAR(3), laser_device_key VARCHAR(40),
+            laser_device_name VARCHAR(120), billing_context VARCHAR(24),
+            laser_pulses_used INTEGER, pulse_resolution VARCHAR(16),
+            pulse_resolution_pulse_pack_id CHAR(32), pulse_overage_unit_price_minor INTEGER,
+            pulse_overage_charge_minor INTEGER DEFAULT 0, created_by_user_id CHAR(32),
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE package_usages (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), patient_package_id CHAR(32),
+            appointment_id CHAR(32), appointment_additional_service_id CHAR(32),
+            external_id VARCHAR(128), sessions_used INTEGER, status VARCHAR(16),
+            used_at DATETIME, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE appointment_product_lines (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), appointment_id CHAR(32),
+            product_id CHAR(32), product_name VARCHAR(180), quantity INTEGER,
+            unit_price_minor INTEGER, currency VARCHAR(3), created_by_user_id CHAR(32),
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE doctor_services (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), doctor_id CHAR(32),
+            service_id CHAR(32), custom_duration_minutes INTEGER,
+            custom_price_minor INTEGER, is_active BOOLEAN DEFAULT 1,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
         CREATE TABLE payment_transactions (
             id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), branch_id CHAR(32), appointment_id CHAR(32), origin_appointment_id CHAR(32),
             patient_id CHAR(32), created_by_user_id CHAR(32), reference_transaction_id CHAR(32), patient_package_id CHAR(32), patient_pulse_pack_id CHAR(32), transaction_type VARCHAR(16),
@@ -149,9 +190,21 @@ def _create_schema(engine) -> None:
         )
         """,
         """
+        CREATE TABLE pulse_usages (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), patient_pulse_pack_id CHAR(32),
+            appointment_id CHAR(32), appointment_additional_service_id CHAR(32),
+            pulses_used INTEGER, status VARCHAR(16), used_at DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
         CREATE TABLE appointment_pulse_settlements (
             id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), appointment_id CHAR(32),
-            overage_charge_minor INTEGER DEFAULT 0, resolution VARCHAR(16) DEFAULT 'pending'
+            pulses_used INTEGER, pulses_from_balance INTEGER DEFAULT 0, deficit_pulses INTEGER DEFAULT 0,
+            resolution VARCHAR(16) DEFAULT 'pending', resolution_pulse_pack_id CHAR(32),
+            overage_unit_price_minor INTEGER, overage_charge_minor INTEGER DEFAULT 0,
+            resolved_at DATETIME, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
         """,
         """
@@ -312,6 +365,64 @@ def test_external_reschedule_creates_replacement_moves_link_and_payment_allocati
     _sync(db, workspace, _record(), next_cursor="c1")
     link = db.scalar(select(ClinicIntegrationEntityLink).where(ClinicIntegrationEntityLink.entity_type == "appointment"))
     old = db.get(Appointment, UUID(link.canonical_id))
+    doctor = db.scalar(select(Doctor).where(Doctor.workspace_id == workspace.id))
+    additional_service = Service(
+        workspace_id=workspace.id,
+        name="Additional dermatology service",
+        slug="additional-dermatology-service",
+        operational_category="dermatology",
+        duration_minutes=30,
+        buffer_before_minutes=0,
+        buffer_after_minutes=0,
+        price_minor=20_000,
+        currency="EGP",
+        requires_medical_review=False,
+        is_active=True,
+    )
+    db.add(additional_service)
+    db.flush()
+    db.add(
+        DoctorService(
+            workspace_id=workspace.id,
+            doctor_id=doctor.id,
+            service_id=additional_service.id,
+            is_active=True,
+        )
+    )
+    additional_line = AppointmentAdditionalService(
+        workspace_id=workspace.id,
+        appointment_id=old.id,
+        service_id=additional_service.id,
+        patient_package_id=None,
+        service_name=additional_service.name,
+        unit_price_minor=20_000,
+        currency="EGP",
+        billing_context="standard",
+    )
+    db.add(additional_line)
+    db.flush()
+    pulse_usage = PulseUsage(
+        workspace_id=workspace.id,
+        patient_pulse_pack_id=uuid4(),
+        appointment_id=old.id,
+        appointment_additional_service_id=additional_line.id,
+        pulses_used=12,
+        status="consumed",
+        used_at=NOW,
+    )
+    pulse_settlement = AppointmentPulseSettlement(
+        workspace_id=workspace.id,
+        appointment_id=old.id,
+        pulses_used=12,
+        pulses_from_balance=10,
+        deficit_pulses=2,
+        resolution="overage",
+        overage_unit_price_minor=500,
+        overage_charge_minor=1_000,
+        resolved_at=NOW,
+    )
+    db.add_all([pulse_usage, pulse_settlement])
+    db.flush()
     payment = PaymentTransaction(
         workspace_id=workspace.id,
         appointment_id=old.id,
@@ -352,9 +463,25 @@ def test_external_reschedule_creates_replacement_moves_link_and_payment_allocati
     db.refresh(old)
     db.refresh(allocation)
     db.refresh(payment)
+    db.refresh(additional_line)
+    db.refresh(pulse_usage)
+    db.refresh(pulse_settlement)
     assert replacement.id != old.id
     assert replacement.rescheduled_from_appointment_id == old.id
+    assert additional_line.appointment_id == replacement.id
+    assert additional_line.service_id == additional_service.id
+    assert additional_line.patient_package_id is None
+    assert additional_line.billing_context == "standard"
+    assert additional_line.unit_price_minor == 20_000
+    assert pulse_usage.appointment_id == replacement.id
+    assert pulse_usage.appointment_additional_service_id == additional_line.id
+    assert pulse_usage.pulses_used == 12
+    assert pulse_settlement.appointment_id == replacement.id
+    assert pulse_settlement.resolution == "overage"
+    assert pulse_settlement.overage_charge_minor == 1_000
     assert replacement.start_at == new_start.replace(tzinfo=None)
+    assert replacement.duration_minutes == old.duration_minutes == 60
+    assert replacement.end_at == (new_start + timedelta(minutes=60)).replace(tzinfo=None)
     assert old.status == "rescheduled"
     assert allocation.appointment_id == replacement.id
     assert payment.appointment_id == replacement.id
@@ -570,3 +697,131 @@ def test_migration_0035_legacy_offline_names_match_0032_postgresql_compiler() ->
         sql = str(sa.schema.CreateTable(table).compile(dialect=postgresql.dialect()))
         assert expected_name in sql
         assert len(expected_name) <= 63
+
+
+def test_external_reschedule_additional_service_conflict_is_atomic(db_and_workspace, monkeypatch) -> None:
+    db, workspace, _patient = db_and_workspace
+    _sync(db, workspace, _record(), next_cursor="c1")
+    link = db.scalar(
+        select(ClinicIntegrationEntityLink).where(
+            ClinicIntegrationEntityLink.workspace_id == workspace.id,
+            ClinicIntegrationEntityLink.entity_type == "appointment",
+            ClinicIntegrationEntityLink.external_id == "A-1",
+        )
+    )
+    old = db.get(Appointment, UUID(link.canonical_id))
+
+    def reject_existing_additional_services(*_args, **_kwargs):
+        raise AppointmentCommerceError(
+            "The selected doctor cannot perform an existing additional service."
+        )
+
+    monkeypatch.setattr(
+        sync_service,
+        "validate_additional_services_for_primary_change",
+        reject_existing_additional_services,
+    )
+    result = _sync(
+        db,
+        workspace,
+        _record(
+            start_at=START + timedelta(days=1),
+            status_at=NOW + timedelta(minutes=5),
+            source_updated_at=NOW + timedelta(minutes=5),
+        ),
+        cursor="c1",
+        next_cursor="c2",
+        now=NOW + timedelta(minutes=5),
+    )
+
+    db.flush()
+    db.refresh(old)
+    db.refresh(link)
+    assert result.failed_count == 1
+    assert old.status == "confirmed"
+    assert UUID(link.canonical_id) == old.id
+    assert db.scalar(select(func.count()).select_from(Appointment)) == 1
+
+
+def test_external_reschedule_cannot_change_original_appointment_duration(db_and_workspace) -> None:
+    db, workspace, _patient = db_and_workspace
+    _sync(db, workspace, _record(), next_cursor="c1")
+    link = db.scalar(
+        select(ClinicIntegrationEntityLink).where(
+            ClinicIntegrationEntityLink.workspace_id == workspace.id,
+            ClinicIntegrationEntityLink.entity_type == "appointment",
+            ClinicIntegrationEntityLink.external_id == "A-1",
+        )
+    )
+    old = db.get(Appointment, UUID(link.canonical_id))
+    new_start = START + timedelta(days=1)
+
+    result = _sync(
+        db,
+        workspace,
+        _record(
+            start_at=new_start,
+            end_at=new_start + timedelta(minutes=90),
+            status_at=NOW + timedelta(minutes=5),
+            source_updated_at=NOW + timedelta(minutes=5),
+        ),
+        cursor="c1",
+        next_cursor="c2",
+        now=NOW + timedelta(minutes=5),
+    )
+
+    db.flush()
+    db.refresh(old)
+    assert result.failed_count == 1
+    assert old.status == "confirmed"
+    assert db.scalar(select(func.count()).select_from(Appointment)) == 1
+
+
+def test_external_reschedule_product_lines_require_staff_review_and_are_atomic(db_and_workspace, monkeypatch) -> None:
+    db, workspace, _patient = db_and_workspace
+    _sync(db, workspace, _record(), next_cursor="c1")
+    link = db.scalar(
+        select(ClinicIntegrationEntityLink).where(
+            ClinicIntegrationEntityLink.workspace_id == workspace.id,
+            ClinicIntegrationEntityLink.entity_type == "appointment",
+            ClinicIntegrationEntityLink.external_id == "A-1",
+        )
+    )
+    old = db.get(Appointment, UUID(link.canonical_id))
+
+    db.execute(
+        text(
+            "INSERT INTO appointment_product_lines "
+            "(id, workspace_id, appointment_id, product_id, product_name, quantity, unit_price_minor, currency) "
+            "VALUES (:id, :workspace_id, :appointment_id, :product_id, 'Test product', 1, 1000, 'EGP')"
+        ),
+        {
+            "id": uuid4().hex,
+            "workspace_id": workspace.id.hex,
+            "appointment_id": old.id.hex,
+            "product_id": uuid4().hex,
+        },
+    )
+    result = _sync(
+        db,
+        workspace,
+        _record(
+            start_at=START + timedelta(days=1),
+            status_at=NOW + timedelta(minutes=5),
+            source_updated_at=NOW + timedelta(minutes=5),
+        ),
+        cursor="c1",
+        next_cursor="c2",
+        now=NOW + timedelta(minutes=5),
+    )
+
+    db.flush()
+    db.refresh(old)
+    db.refresh(link)
+    assert result.failed_count == 1
+    failure = db.scalar(select(ClinicIntegrationSyncFailure).where(ClinicIntegrationSyncFailure.run_id == result.run_id))
+    assert failure.error_code == "appointment_product_lines_require_review"
+    assert db.execute(text("SELECT count(*) FROM appointment_product_lines")).scalar_one() == 1
+    assert old.status == "confirmed"
+    assert UUID(link.canonical_id) == old.id
+    assert db.scalar(select(func.count()).select_from(Appointment)) == 1

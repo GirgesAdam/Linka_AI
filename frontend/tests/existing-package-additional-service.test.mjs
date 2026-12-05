@@ -288,10 +288,12 @@ test("laser additional service is blocked when the primary appointment has no in
 test("server action forwards the package offer and preserves Next.js redirect errors", () => {
   assert.match(actionsSource, /package_offer_id: packageOfferId \|\| null/);
   assert.match(actionsSource, /import \{ redirect, unstable_rethrow \} from "next\/navigation"/);
-  assert.equal((actionsSource.match(/unstable_rethrow\(error\);/g) || []).length, 10);
+  assert.equal((actionsSource.match(/unstable_rethrow\(error\);/g) || []).length, 11);
   assert.match(actionsSource, /تم استخدام طلب الإضافة السابق ببيانات مختلفة/);
   assert.match(actionsSource, /if \(errorMessage\) redirect\(`\/appointments\/\$\{appointmentId\}\?visit_error=/);
   assert.doesNotMatch(actionsSource, /if \(errorMessage\) throw new Error\(errorMessage\)/);
+  assert.match(actionsSource, /detail\.includes\("product line items that require staff review before rescheduling"\)/);
+  assert.match(actionsSource, /الموعد يحتوي على بنود منتجات تحتاج مراجعة الموظف قبل إعادة الجدولة/);
   assert.match(actionsSource, /detail\.includes\("already attached"\)/);
   assert.match(actionsSource, /redirect\(`\/appointments\/\$\{appointmentId\}\?visit_error=\$\{encodeURIComponent\("عدد الـPulses لازم يكون رقم صحيح أكبر من صفر\."\)\}`\)/);
 });

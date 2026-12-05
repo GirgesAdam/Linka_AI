@@ -13,6 +13,10 @@ from app.models.patient_package import PatientPackage
 from app.models.service import Service
 from app.models.workspace import Workspace
 from app.services.activity import ActivityActorType, record_activity_event
+from app.services.appointment_commerce import (
+    AppointmentCommerceError,
+    validate_additional_services_for_primary_change,
+)
 from app.services.booking import (
     BookingRuleError,
     SlotCandidate,
@@ -47,6 +51,7 @@ def _locked_appointment(
             Appointment.id == appointment_id,
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if appointment is None:
         raise StaffAppointmentEditNotFound("Appointment not found.")
@@ -427,6 +432,18 @@ def change_appointment_service(
         requested_start_at=start_at,
     )
     slot = _preserve_original_appointment_duration(slot, appointment)
+    try:
+        validate_additional_services_for_primary_change(
+            db,
+            workspace_id=workspace.id,
+            appointment_id=appointment.id,
+            primary_service_id=slot.service_id,
+            doctor_id=slot.doctor_id,
+            laser_device_key=slot.laser_device_key,
+            currency=slot.currency,
+        )
+    except AppointmentCommerceError as exc:
+        raise StaffAppointmentEditError(str(exc)) from exc
 
     old_service_id = appointment.service_id
     old_doctor_id = appointment.doctor_id

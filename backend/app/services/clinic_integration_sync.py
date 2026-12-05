@@ -39,10 +39,17 @@ from app.models.payment_transaction import (
     PaymentAllocation,
     PaymentTransaction,
 )
+from app.models.pulse_billing import AppointmentPulseSettlement, PulseUsage
 from app.models.service import Service
 from app.models.workspace import Workspace
 from app.schemas.crm import normalize_phone
 from app.services.activity import record_activity_event
+from app.services.appointment_commerce import (
+    AppointmentCommerceError,
+    ensure_no_appointment_product_lines_before_rescheduling,
+    transfer_additional_service_records_on_reschedule,
+    validate_additional_services_for_primary_change,
+)
 from app.services.appointment_operations import (
     add_appointment_history,
     cancel_pending_appointment_jobs,
@@ -200,14 +207,16 @@ def _link_for_external(
     workspace_id: UUID,
     entity_type: str,
     external_id: str,
+    for_update: bool = False,
 ) -> ClinicIntegrationEntityLink | None:
-    return db.scalar(
-        select(ClinicIntegrationEntityLink).where(
-            ClinicIntegrationEntityLink.workspace_id == workspace_id,
-            ClinicIntegrationEntityLink.entity_type == entity_type,
-            ClinicIntegrationEntityLink.external_id == external_id,
-        )
+    stmt = select(ClinicIntegrationEntityLink).where(
+        ClinicIntegrationEntityLink.workspace_id == workspace_id,
+        ClinicIntegrationEntityLink.entity_type == entity_type,
+        ClinicIntegrationEntityLink.external_id == external_id,
     )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return db.scalar(stmt)
 
 
 def _link_for_canonical(
@@ -895,6 +904,35 @@ def _replace_external_appointment(
             "External schedule changes are only supported while the appointment is pending or confirmed.",
             retryable=False,
         )
+    try:
+        ensure_no_appointment_product_lines_before_rescheduling(
+            db, workspace_id=workspace.id, appointment_id=current.id
+        )
+    except AppointmentCommerceError as exc:
+        raise ClinicSyncRecordError(
+            "appointment_product_lines_require_review", str(exc), retryable=False
+        ) from exc
+    if int(desired["duration_minutes"]) != int(current.duration_minutes):
+        raise ClinicSyncRecordError(
+            "appointment_duration_change_requires_review",
+            "External schedule changes cannot alter the original appointment duration; staff review is required.",
+            retryable=False,
+        )
+    try:
+        validate_additional_services_for_primary_change(
+            db,
+            workspace_id=workspace.id,
+            appointment_id=current.id,
+            primary_service_id=desired["service_id"],
+            doctor_id=desired["doctor_id"],
+            laser_device_key=current.laser_device_key,
+            currency=desired["currency"],
+        )
+    except AppointmentCommerceError as exc:
+        raise ClinicSyncRecordError(
+            "additional_service_conflict", str(exc), retryable=False
+        ) from exc
+
     old_status = current.status
     old_start_at = current.start_at
     replacement = Appointment(
@@ -925,10 +963,65 @@ def _replace_external_appointment(
             ).hexdigest()[:44]
         ),
     )
+    # External schedule updates may move the visit, but must not rewrite its
+    # originally booked duration or device context.
+    replacement.duration_minutes = int(current.duration_minutes)
+    duration_delta = timedelta(minutes=int(current.duration_minutes))
+    busy_before = max(
+        current.start_at - current.busy_start_at, timedelta(0)
+    )
+    busy_after = max(
+        current.busy_end_at - current.end_at, timedelta(0)
+    )
+    replacement.end_at = desired["start_at"] + duration_delta
+    replacement.busy_start_at = desired["start_at"] - busy_before
+    replacement.busy_end_at = replacement.end_at + busy_after
+    replacement.laser_device_key = current.laser_device_key
+    replacement.laser_device_name = current.laser_device_name
     _set_appointment_status_timestamps(replacement, status=desired["status"], status_at=desired["status_at"])
     current.status = "rescheduled"
     db.flush()
     db.add(replacement)
+    db.flush()
+
+    # The external provider represents a reschedule as a replacement row.
+    # Keep the appointment's existing commerce snapshot and pulse audit records
+    # attached to the replacement rather than marooning them on the old visit.
+    try:
+        transfer_additional_service_records_on_reschedule(
+            db,
+            workspace_id=workspace.id,
+            from_appointment_id=current.id,
+            to_appointment_id=replacement.id,
+        )
+    except AppointmentCommerceError as exc:
+        raise ClinicSyncRecordError(
+            "additional_service_transfer_conflict", str(exc), retryable=False
+        ) from exc
+
+    pulse_usages = db.scalars(
+        select(PulseUsage)
+        .where(
+            PulseUsage.workspace_id == workspace.id,
+            PulseUsage.appointment_id == current.id,
+        )
+        .order_by(PulseUsage.id)
+        .with_for_update()
+    ).all()
+    for pulse_usage in pulse_usages:
+        pulse_usage.appointment_id = replacement.id
+
+    pulse_settlement = db.scalar(
+        select(AppointmentPulseSettlement)
+        .where(
+            AppointmentPulseSettlement.workspace_id == workspace.id,
+            AppointmentPulseSettlement.appointment_id == current.id,
+        )
+        .with_for_update()
+    )
+    if pulse_settlement is not None:
+        pulse_settlement.appointment_id = replacement.id
+
     db.flush()
     reallocate_appointment_payments_on_reschedule(
         db,
@@ -995,11 +1088,15 @@ def _sync_appointment(
     desired_model_payload = _appointment_desired_model_payload(desired)
     desired_model_fingerprint = _fingerprint(desired_model_payload)
 
+    # External appointment writes use the same appointment lock as staff
+    # service/product edits. Lock order: integration row (page), entity link,
+    # appointment, then appointment child rows.
     link = _link_for_external(
         db,
         workspace_id=workspace.id,
         entity_type="appointment",
         external_id=external_id,
+        for_update=True,
     )
     if link is None:
         appointment = _create_external_appointment(
@@ -1024,7 +1121,15 @@ def _sync_appointment(
         )
         return "created"
 
-    appointment = db.get(Appointment, _link_uuid(link, entity_type="appointment"))
+    appointment = db.scalar(
+        select(Appointment)
+        .where(
+            Appointment.workspace_id == workspace.id,
+            Appointment.id == _link_uuid(link, entity_type="appointment"),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if appointment is None or appointment.workspace_id != workspace.id:
         raise ClinicSyncRecordError(
             "broken_entity_link",

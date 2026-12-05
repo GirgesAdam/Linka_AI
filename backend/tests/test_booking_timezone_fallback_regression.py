@@ -21,6 +21,9 @@ class _Rows:
     def all(self):
         return list(self._rows)
 
+    def __iter__(self):
+        return iter(self._rows)
+
 
 class _TimezoneBookingDb:
     def __init__(self, *, branch, service, assignment, branch_hours, doctor_hours, current=None):
@@ -50,7 +53,7 @@ class _TimezoneBookingDb:
 
     def scalars(self, statement):
         entity = statement.column_descriptions[0]["entity"]
-        return list(self.scalar_batches.get(entity, []))
+        return _Rows(self.scalar_batches.get(entity, []))
 
     def execute(self, _statement):
         return _Rows([self.assignment])

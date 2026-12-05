@@ -133,6 +133,27 @@ export async function getAppointmentEditAvailability(input: {
 function serviceChangeError(error: unknown) {
   if (!(error instanceof TiaApiError)) return "تعذر تعديل الموعد. حاول مرة أخرى.";
   const detail = error.technicalMessage || "";
+  if (detail.includes("product line items that require staff review before rescheduling")) {
+    return "الموعد يحتوي على بنود منتجات تحتاج مراجعة الموظف قبل إعادة الجدولة. راجع بنود المنتجات أولاً.";
+  }
+  if (detail.includes("proposed primary service is already attached")) {
+    return "الخدمة المختارة موجودة بالفعل كخدمة إضافية في نفس الموعد. احذفها من الخدمات الإضافية أولاً أو اختار خدمة أساسية مختلفة.";
+  }
+  if (detail.includes("incompatible with an existing additional service category")) {
+    return "لا يمكن تغيير الخدمة الأساسية لأن هناك خدمة إضافية من فئة مختلفة. راجع الخدمات الإضافية أولاً.";
+  }
+  if (detail.includes("doctor cannot perform an existing additional service")) {
+    return "الدكتور المختار لا يقدم إحدى الخدمات الإضافية الموجودة في الموعد. اختار دكتوراً مناسباً أو راجع الخدمات الإضافية.";
+  }
+  if (detail.includes("laser device is incompatible with an existing additional service")) {
+    return "جهاز الليزر المختار لا يتوافق مع إحدى الخدمات الإضافية المرتبطة بالموعد. راجع جهاز الخدمة الأساسية والخدمات الإضافية.";
+  }
+  if (detail.includes("currency is incompatible with an existing additional service")) {
+    return "عملة الخدمة الأساسية الجديدة لا تتوافق مع إحدى الخدمات الإضافية الموجودة. راجع تسعير الخدمات قبل الحفظ.";
+  }
+  if (detail.includes("existing additional service is missing")) {
+    return "تعذر التحقق من إحدى الخدمات الإضافية المرتبطة بالموعد. راجع بيانات الزيارة قبل تعديلها.";
+  }
   if (detail.includes("same service category")) {
     return "الميعاد ده غير متاح لأن فيه جلسة تانية في نفس فئة الخدمات خلال نفس الوقت. اختار وقت مختلف.";
   }
@@ -511,14 +532,20 @@ export async function rescheduleAppointment(formData: FormData) {
   const appointmentId = String(formData.get("appointment_id") || "");
   const startAt = String(formData.get("start_at") || "");
   if (!appointmentId || !startAt) return;
-  const replacement = await tiaRequest<Appointment>(`/booking/appointments/${appointmentId}/reschedule`, {
-    method: "POST",
-    headers: { "Idempotency-Key": `dashboard-reschedule:${appointmentId}:${new Date(startAt).toISOString()}` },
-    body: JSON.stringify({
-      start_at: startAt,
-      reason: "appointment_rescheduled_from_operations",
-    }),
-  });
+  let replacement: Appointment;
+  try {
+    replacement = await tiaRequest<Appointment>(`/booking/appointments/${appointmentId}/reschedule`, {
+      method: "POST",
+      headers: { "Idempotency-Key": `dashboard-reschedule:${appointmentId}:${new Date(startAt).toISOString()}` },
+      body: JSON.stringify({
+        start_at: startAt,
+        reason: "appointment_rescheduled_from_operations",
+      }),
+    });
+  } catch (error) {
+    unstable_rethrow(error);
+    redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent(serviceChangeError(error))}`);
+  }
   revalidatePath("/appointments");
   revalidatePath(`/appointments/${appointmentId}`);
   revalidatePath(`/patients/${replacement.patient_id}`);
