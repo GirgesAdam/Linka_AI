@@ -1323,28 +1323,6 @@ def ensure_appointment_payments_reallocatable(
     appointment_id: UUID,
 ) -> None:
     """Reject rescheduling when a service allocation is already posted to the vault."""
-    posted_allocation_id = db.scalar(
-        select(PaymentAllocation.id)
-        .join(
-            VaultLedgerEntry,
-            (VaultLedgerEntry.workspace_id == PaymentAllocation.workspace_id)
-            & (VaultLedgerEntry.payment_transaction_id == PaymentAllocation.transaction_id),
-        )
-        .where(
-            PaymentAllocation.workspace_id == workspace_id,
-            PaymentAllocation.appointment_id == appointment_id,
-            PaymentAllocation.transaction_id.in_(
-                _reschedulable_appointment_payment_ids(workspace_id=workspace_id)
-            ),
-        )
-        .limit(1)
-    )
-    if posted_allocation_id is not None:
-        raise PaymentOperationError(
-            "This appointment has a posted service payment. Its financial allocation is "
-            "immutable; obtain staff financial review before rescheduling."
-        )
-
     has_independent_sales = (
         db.scalar(
             select(PatientPackage.id)
@@ -1390,6 +1368,29 @@ def ensure_appointment_payments_reallocatable(
                 "An external payment cannot be classified as a visit payment or an "
                 "independent package/pulse sale. Staff financial review is required."
             )
+
+    posted_allocation_id = db.scalar(
+        select(PaymentAllocation.id)
+        .join(
+            VaultLedgerEntry,
+            (VaultLedgerEntry.workspace_id == PaymentAllocation.workspace_id)
+            & (VaultLedgerEntry.payment_transaction_id == PaymentAllocation.transaction_id),
+        )
+        .where(
+            PaymentAllocation.workspace_id == workspace_id,
+            PaymentAllocation.appointment_id == appointment_id,
+            PaymentAllocation.transaction_id.in_(
+                _reschedulable_appointment_payment_ids(workspace_id=workspace_id)
+            ),
+        )
+        .limit(1)
+    )
+    if posted_allocation_id is not None:
+        raise PaymentOperationError(
+            "This appointment has a posted service payment. Its financial allocation is "
+            "immutable; obtain staff financial review before rescheduling."
+        )
+
 
 
 def ensure_appointment_discount_reallocatable(
