@@ -25,6 +25,7 @@ from app.integrations.clinic.sync_contract import (
     ExternalPaymentSyncRecord,
 )
 from app.models.appointment import Appointment
+from app.models.appointment_additional_service import AppointmentAdditionalService
 from app.models.branch import Branch
 from app.models.clinic_integration import ClinicIntegration, ClinicIntegrationEntityLink
 from app.models.clinic_integration_sync import (
@@ -34,6 +35,7 @@ from app.models.clinic_integration_sync import (
 )
 from app.models.doctor import Doctor
 from app.models.patient import PATIENT_SOURCES, PATIENT_STATUSES, Patient
+from app.models.pulse_billing import AppointmentPulseSettlement, PulseUsage
 from app.models.payment_transaction import (
     PAYMENT_METHODS,
     PaymentAllocation,
@@ -978,6 +980,46 @@ def _replace_external_appointment(
     current.status = "rescheduled"
     db.flush()
     db.add(replacement)
+    db.flush()
+
+    # The external provider represents a reschedule as a replacement row.
+    # Keep the appointment's existing commerce snapshot and pulse audit records
+    # attached to the replacement rather than marooning them on the old visit.
+    additional_services = db.scalars(
+        select(AppointmentAdditionalService)
+        .where(
+            AppointmentAdditionalService.workspace_id == workspace.id,
+            AppointmentAdditionalService.appointment_id == current.id,
+        )
+        .order_by(AppointmentAdditionalService.id)
+        .with_for_update()
+    ).all()
+    for additional_service in additional_services:
+        additional_service.appointment_id = replacement.id
+
+    pulse_usages = db.scalars(
+        select(PulseUsage)
+        .where(
+            PulseUsage.workspace_id == workspace.id,
+            PulseUsage.appointment_id == current.id,
+        )
+        .order_by(PulseUsage.id)
+        .with_for_update()
+    ).all()
+    for pulse_usage in pulse_usages:
+        pulse_usage.appointment_id = replacement.id
+
+    pulse_settlement = db.scalar(
+        select(AppointmentPulseSettlement)
+        .where(
+            AppointmentPulseSettlement.workspace_id == workspace.id,
+            AppointmentPulseSettlement.appointment_id == current.id,
+        )
+        .with_for_update()
+    )
+    if pulse_settlement is not None:
+        pulse_settlement.appointment_id = replacement.id
+
     db.flush()
     reallocate_appointment_payments_on_reschedule(
         db,
