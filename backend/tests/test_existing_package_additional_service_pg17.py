@@ -1779,7 +1779,8 @@ def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line
         assert moved_usage.pulses_used == 100
         assert moved_usage.status == "consumed"
         assert moved_usage.used_at == used_at
-        assert replacement.discount_minor == 2_500
+        assert replacement.discount_minor == 0
+        assert db.get(Appointment, appointment_id).discount_minor == 2_500
 
 
 def test_pg17_external_reschedule_transfers_primary_package_usage(ctx, monkeypatch):
@@ -1924,7 +1925,9 @@ def test_pg17_external_reschedule_preserves_primary_pulse_completion_state(ctx, 
         require_pulse_settlement_before_completion(db, appointment=replacement)
 
 
-def test_pg17_external_reschedule_preserves_discount_snapshot(ctx, monkeypatch):
+@pytest.mark.parametrize("discount_minor", [0, 5_000])
+@pytest.mark.parametrize("replacement_price", [50_000, 60_000])
+def test_pg17_external_reschedule_does_not_transfer_discount(ctx, monkeypatch, discount_minor, replacement_price):
     start = ctx["start"] + timedelta(days=60)
     with ctx["sessions"]() as db:
         appointment = Appointment(
@@ -1939,7 +1942,7 @@ def test_pg17_external_reschedule_preserves_discount_snapshot(ctx, monkeypatch):
             busy_end_at=start + timedelta(minutes=30),
             duration_minutes=30,
             price_minor=50_000,
-            discount_minor=5_000,
+            discount_minor=discount_minor,
             currency="EGP",
             laser_device_key="candela",
             laser_device_name="Candela",
@@ -1950,6 +1953,7 @@ def test_pg17_external_reschedule_preserves_discount_snapshot(ctx, monkeypatch):
         appointment_id = appointment.id
         desired = _external_reschedule_desired(appointment, start + timedelta(days=1))
 
+    desired["price_minor"] = replacement_price
     _stub_external_reschedule_side_effects(monkeypatch)
     with ctx["sessions"]() as db:
         current = db.get(Appointment, appointment_id)
@@ -1966,7 +1970,9 @@ def test_pg17_external_reschedule_preserves_discount_snapshot(ctx, monkeypatch):
 
     with ctx["sessions"]() as db:
         replacement = db.get(Appointment, replacement_id)
-        assert replacement.discount_minor == 5_000
+        assert replacement.discount_minor == 0
+        assert db.get(Appointment, appointment_id).discount_minor == discount_minor
+        assert replacement.price_minor == replacement_price
         assert replacement.amount_paid_minor == 0
         assert replacement.payment_status == "unpaid"
 
@@ -2472,31 +2478,6 @@ def test_pg17_split_service_payment_compatibility_appointment_becomes_null(ctx):
         assert second.appointment_id == other.id
         assert payment.appointment_id is None
         assert payment.origin_appointment_id == old.id
-
-
-def test_pg17_discount_requires_review_when_service_price_changes(ctx):
-    from app.services.payments import (
-        PaymentOperationError,
-        ensure_appointment_discount_reallocatable,
-    )
-
-    with ctx["sessions"]() as db:
-        appointment = SimpleNamespace(
-            id=uuid4(),
-            service_id=ctx["primary"].id,
-            price_minor=50_000,
-            currency="EGP",
-            discount_minor=5_000,
-        )
-        with pytest.raises(PaymentOperationError, match="service or price is changing"):
-            ensure_appointment_discount_reallocatable(
-                db,
-                workspace_id=ctx["workspace"].id,
-                appointment=appointment,
-                replacement_service_id=uuid4(),
-                replacement_price_minor=60_000,
-                replacement_currency="EGP",
-            )
 
 
 def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replacement(ctx, engine, monkeypatch):

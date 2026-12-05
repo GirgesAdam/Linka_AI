@@ -1393,56 +1393,6 @@ def ensure_appointment_payments_reallocatable(
 
 
 
-def ensure_appointment_discount_reallocatable(
-    db: Session,
-    *,
-    workspace_id: UUID,
-    appointment: Appointment,
-    replacement_service_id: UUID,
-    replacement_price_minor: int,
-    replacement_currency: str,
-) -> None:
-    discount_minor = int(getattr(appointment, "discount_minor", 0) or 0)
-    if discount_minor <= 0:
-        return
-    if (
-        appointment.service_id != replacement_service_id
-        or int(appointment.price_minor) != int(replacement_price_minor)
-        or appointment.currency != replacement_currency
-    ):
-        raise PaymentOperationError(
-            "This appointment has a discount and its service or price is changing. "
-            "Review the discount before rescheduling."
-        )
-    has_independent_sales = (
-        db.scalar(
-            select(PatientPackage.id)
-            .where(
-                PatientPackage.workspace_id == workspace_id,
-                PatientPackage.origin_appointment_id == appointment.id,
-                PatientPackage.status != "cancelled",
-            )
-            .limit(1)
-        )
-        is not None
-        or db.scalar(
-            select(PatientPulsePack.id)
-            .where(
-                PatientPulsePack.workspace_id == workspace_id,
-                PatientPulsePack.origin_appointment_id == appointment.id,
-                PatientPulsePack.status != "cancelled",
-            )
-            .limit(1)
-        )
-        is not None
-    )
-    if has_independent_sales:
-        raise PaymentOperationError(
-            "This appointment has a discount and independent package/pulse sales. "
-            "Review the discount before rescheduling."
-        )
-
-
 def reallocate_appointment_payments_on_reschedule(
     db: Session,
     *,

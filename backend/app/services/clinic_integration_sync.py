@@ -57,7 +57,6 @@ from app.services.appointment_operations import (
 from app.services.patient_packages import PackageOperationError, transfer_package_usage
 from app.services.payments import (
     PaymentOperationError,
-    ensure_appointment_discount_reallocatable,
     ensure_appointment_payments_reallocatable,
     reallocate_appointment_payments_on_reschedule,
     refresh_appointment_payment_snapshots,
@@ -948,20 +947,6 @@ def _replace_external_appointment(
             "posted_payment_allocation_immutable", str(exc), retryable=False
         ) from exc
 
-    try:
-        ensure_appointment_discount_reallocatable(
-            db,
-            workspace_id=workspace.id,
-            appointment=current,
-            replacement_service_id=desired["service_id"],
-            replacement_price_minor=desired["price_minor"],
-            replacement_currency=desired["currency"],
-        )
-    except PaymentOperationError as exc:
-        raise ClinicSyncRecordError(
-            "discount_transfer_requires_review", str(exc), retryable=False
-        ) from exc
-
     old_status = current.status
     old_start_at = current.start_at
     replacement = Appointment(
@@ -982,7 +967,7 @@ def _replace_external_appointment(
         busy_end_at=desired["busy_end_at"],
         duration_minutes=desired["duration_minutes"],
         price_minor=desired["price_minor"],
-        discount_minor=current.discount_minor,
+        discount_minor=0,
         currency=desired["currency"],
         payment_status=current.payment_status,
         amount_paid_minor=current.amount_paid_minor,
