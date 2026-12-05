@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.integrations.clinic.authority import (
@@ -1296,11 +1296,37 @@ def reallocate_appointment_payments_on_reschedule(
     from_appointment_id: UUID,
     to_appointment_id: UUID,
 ) -> None:
+    # Package and pulse-pack purchases are separate commercial facts attributed
+    # to their original visit. Move only service payments and refunds referencing
+    # those service payments; resource-sale payments/refunds stay on the origin visit.
+    service_payment_ids = select(PaymentTransaction.id).where(
+        PaymentTransaction.workspace_id == workspace_id,
+        PaymentTransaction.transaction_type == "payment",
+        PaymentTransaction.patient_package_id.is_(None),
+        PaymentTransaction.patient_pulse_pack_id.is_(None),
+    )
+    transferable_transaction_ids = select(PaymentTransaction.id).where(
+        PaymentTransaction.workspace_id == workspace_id,
+        or_(
+            and_(
+                PaymentTransaction.transaction_type == "payment",
+                PaymentTransaction.patient_package_id.is_(None),
+                PaymentTransaction.patient_pulse_pack_id.is_(None),
+            ),
+            and_(
+                PaymentTransaction.transaction_type == "refund",
+                PaymentTransaction.patient_package_id.is_(None),
+                PaymentTransaction.patient_pulse_pack_id.is_(None),
+                PaymentTransaction.reference_transaction_id.in_(service_payment_ids),
+            ),
+        ),
+    )
     db.execute(
         update(PaymentAllocation)
         .where(
             PaymentAllocation.workspace_id == workspace_id,
             PaymentAllocation.appointment_id == from_appointment_id,
+            PaymentAllocation.transaction_id.in_(transferable_transaction_ids),
         )
         .values(appointment_id=to_appointment_id)
     )
@@ -1309,8 +1335,14 @@ def reallocate_appointment_payments_on_reschedule(
         .where(
             PaymentTransaction.workspace_id == workspace_id,
             PaymentTransaction.appointment_id == from_appointment_id,
+            PaymentTransaction.id.in_(transferable_transaction_ids),
         )
         .values(appointment_id=to_appointment_id)
+    )
+    refresh_appointment_payment_snapshots(
+        db,
+        workspace_id=workspace_id,
+        appointment_ids={to_appointment_id},
     )
 
 

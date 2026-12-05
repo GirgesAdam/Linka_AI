@@ -623,6 +623,7 @@ def reschedule_appointment_operation(
         busy_end_at=slot.busy_end_at,
         duration_minutes=slot.duration_minutes,
         price_minor=slot.price_minor,
+        discount_minor=current.discount_minor,
         currency=slot.currency,
         laser_device_key=slot.laser_device_key,
         laser_device_name=slot.laser_device_name,

@@ -49,6 +49,7 @@ from app.models import (
     WorkspaceMember,
 )
 from app.models.clinic_integration import ClinicIntegration, ClinicIntegrationEntityLink
+from app.models.pulse_billing import AppointmentPulseSettlement, PatientPulsePack, PulsePackOffer, PulseUsage
 from app.services import appointment_commerce as commerce
 from app.services import appointment_operations as operations
 from app.services import clinic_integration_sync as sync_service
@@ -1571,3 +1572,529 @@ def test_pg17_external_sync_refreshes_preloaded_appointment_after_lock_wait(ctx,
                 Appointment.rescheduled_from_appointment_id == appointment_id,
             )
         ) == 0
+
+
+def _make_pg17_pulse_pack(ctx, db, *, origin_appointment_id=None):
+    offer = PulsePackOffer(
+        workspace_id=ctx["workspace"].id,
+        device_key="candela",
+        device_name="Candela",
+        pulses_count=1000,
+        price_minor=10_000,
+        currency="EGP",
+        is_active=True,
+    )
+    db.add(offer)
+    db.flush()
+    pack = PatientPulsePack(
+        workspace_id=ctx["workspace"].id,
+        patient_id=ctx["patient"].id,
+        pulse_pack_offer_id=offer.id,
+        origin_appointment_id=origin_appointment_id,
+        purchase_transaction_id=None,
+        created_by_user_id=ctx["user"].id,
+        device_key="candela",
+        device_name="Candela",
+        pulses_purchased=1000,
+        sale_price_minor=10_000,
+        standalone_pulse_price_minor_at_purchase=100,
+        currency="EGP",
+        purchased_at=ctx["start"] - timedelta(days=5),
+        status="active",
+    )
+    db.add(pack)
+    db.flush()
+    return pack
+
+
+def _external_reschedule_desired(appointment, replacement_start):
+    duration = int(appointment.duration_minutes)
+    return {
+        "patient_id": appointment.patient_id,
+        "branch_id": appointment.branch_id,
+        "doctor_id": appointment.doctor_id,
+        "service_id": appointment.service_id,
+        "status": "confirmed",
+        "start_at": replacement_start,
+        "end_at": replacement_start + timedelta(minutes=duration),
+        "busy_start_at": replacement_start,
+        "busy_end_at": replacement_start + timedelta(minutes=duration),
+        "duration_minutes": duration,
+        "price_minor": appointment.price_minor,
+        "currency": appointment.currency,
+        "status_at": replacement_start - timedelta(days=1),
+    }
+
+
+def _stub_external_reschedule_side_effects(monkeypatch):
+    monkeypatch.setattr(sync_service, "add_appointment_history", lambda *_a, **_k: None)
+    monkeypatch.setattr(sync_service, "cancel_pending_appointment_jobs", lambda *_a, **_k: None)
+    monkeypatch.setattr(sync_service, "record_activity_event", lambda *_a, **_k: None)
+
+
+def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line(ctx, monkeypatch):
+    start = ctx["start"] + timedelta(days=40)
+    replacement_start = start + timedelta(days=2)
+    used_at = start - timedelta(hours=1)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            discount_minor=2_500,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="confirmed",
+            billing_context="standard",
+        )
+        db.add(appointment)
+        db.flush()
+        line = AppointmentAdditionalService(
+            workspace_id=ctx["workspace"].id,
+            appointment_id=appointment.id,
+            service_id=ctx["face"].id,
+            service_name="Face",
+            unit_price_minor=20_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            billing_context="pulse_prepaid",
+            laser_pulses_used=120,
+            pulse_resolution="balance",
+            pulse_overage_charge_minor=0,
+        )
+        db.add(line)
+        db.flush()
+        pack = _make_pg17_pulse_pack(ctx, db)
+        usage = PulseUsage(
+            workspace_id=ctx["workspace"].id,
+            patient_pulse_pack_id=pack.id,
+            appointment_id=appointment.id,
+            appointment_additional_service_id=line.id,
+            pulses_used=120,
+            status="consumed",
+            used_at=used_at,
+        )
+        db.add(usage)
+        db.commit()
+        appointment_id, line_id, usage_id = appointment.id, line.id, usage.id
+
+    slot = SimpleNamespace(
+        branch_id=ctx["appointment"].branch_id,
+        doctor_id=ctx["doctor"].id,
+        service_id=ctx["primary"].id,
+        start_at=replacement_start,
+        end_at=replacement_start + timedelta(minutes=30),
+        busy_start_at=replacement_start,
+        busy_end_at=replacement_start + timedelta(minutes=30),
+        duration_minutes=30,
+        price_minor=50_000,
+        currency="EGP",
+        laser_device_key="candela",
+        laser_device_name="Candela",
+    )
+    monkeypatch.setattr(operations, "find_exact_slot", lambda **_kwargs: slot)
+    monkeypatch.setattr(
+        operations,
+        "initial_confirmation_decision",
+        lambda *_args, **_kwargs: SimpleNamespace(status="confirmed", confirmed_at=None),
+    )
+    monkeypatch.setattr(operations, "transfer_campaign_booking_conversion", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "add_appointment_history", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "cancel_pending_appointment_jobs", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "record_activity_event", lambda *_a, **_k: None)
+
+    with ctx["sessions"]() as db:
+        replacement, previous = operations.reschedule_appointment_operation(
+            db,
+            workspace=ctx["workspace"],
+            appointment_id=appointment_id,
+            requested_start_at=replacement_start,
+            changed_by_user_id=ctx["user"].id,
+            now=start - timedelta(days=1),
+        )
+        replacement_id = replacement.id
+        assert previous.id == appointment_id
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        moved_line = db.get(AppointmentAdditionalService, line_id)
+        moved_usage = db.get(PulseUsage, usage_id)
+        replacement = db.get(Appointment, replacement_id)
+        assert moved_line.appointment_id == replacement_id
+        assert moved_line.billing_context == "pulse_prepaid"
+        assert moved_line.laser_pulses_used == 120
+        assert moved_usage.appointment_id == replacement_id
+        assert moved_usage.appointment_additional_service_id == line_id
+        assert moved_usage.pulses_used == 120
+        assert moved_usage.status == "consumed"
+        assert moved_usage.used_at == used_at
+        assert replacement.discount_minor == 2_500
+
+
+def test_pg17_external_reschedule_transfers_primary_package_usage(ctx, monkeypatch):
+    start = ctx["start"] + timedelta(days=50)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            patient_package_id=ctx["main_pkg"].id,
+            package_external_id="LOCAL-PACKAGE-PRIMARY",
+            billing_context="package_prepaid",
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="confirmed",
+            payment_status="paid",
+        )
+        db.add(appointment)
+        db.flush()
+        usage = PackageUsage(
+            workspace_id=ctx["workspace"].id,
+            patient_package_id=ctx["main_pkg"].id,
+            appointment_id=appointment.id,
+            sessions_used=1,
+            status="reserved",
+        )
+        db.add(usage)
+        db.commit()
+        appointment_id, usage_id = appointment.id, usage.id
+        desired = _external_reschedule_desired(appointment, start + timedelta(days=1))
+
+    _stub_external_reschedule_side_effects(monkeypatch)
+    with ctx["sessions"]() as db:
+        current = db.get(Appointment, appointment_id)
+        replacement = sync_service._replace_external_appointment(
+            db,
+            workspace=ctx["workspace"],
+            current=current,
+            desired=desired,
+            external_id="pg17-primary-package-transfer",
+            run_id=uuid4(),
+        )
+        replacement_id = replacement.id
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        replacement = db.get(Appointment, replacement_id)
+        moved_usage = db.get(PackageUsage, usage_id)
+        assert replacement.patient_package_id == ctx["main_pkg"].id
+        assert replacement.billing_context == "package_prepaid"
+        assert replacement.package_external_id == "LOCAL-PACKAGE-PRIMARY"
+        assert moved_usage.appointment_id == replacement_id
+        assert moved_usage.patient_package_id == ctx["main_pkg"].id
+        assert moved_usage.status == "reserved"
+
+
+def test_pg17_external_reschedule_preserves_primary_pulse_completion_state(ctx, monkeypatch):
+    start = ctx["start"] + timedelta(days=55)
+    used_at = start - timedelta(hours=1)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            laser_pulses_used=120,
+            billing_context="pulse_prepaid",
+            status="confirmed",
+        )
+        db.add(appointment)
+        db.flush()
+        pack = _make_pg17_pulse_pack(ctx, db)
+        usage = PulseUsage(
+            workspace_id=ctx["workspace"].id,
+            patient_pulse_pack_id=pack.id,
+            appointment_id=appointment.id,
+            pulses_used=120,
+            status="consumed",
+            used_at=used_at,
+        )
+        settlement = AppointmentPulseSettlement(
+            workspace_id=ctx["workspace"].id,
+            appointment_id=appointment.id,
+            pulses_used=120,
+            pulses_from_balance=120,
+            deficit_pulses=0,
+            resolution="balance",
+            overage_charge_minor=0,
+            resolved_at=used_at,
+        )
+        db.add_all([usage, settlement])
+        db.commit()
+        appointment_id, usage_id, settlement_id = appointment.id, usage.id, settlement.id
+        desired = _external_reschedule_desired(appointment, start + timedelta(days=1))
+
+    _stub_external_reschedule_side_effects(monkeypatch)
+    with ctx["sessions"]() as db:
+        current = db.get(Appointment, appointment_id)
+        replacement = sync_service._replace_external_appointment(
+            db,
+            workspace=ctx["workspace"],
+            current=current,
+            desired=desired,
+            external_id="pg17-primary-pulse-transfer",
+            run_id=uuid4(),
+        )
+        replacement_id = replacement.id
+        db.commit()
+
+    from app.services.pulse_billing import require_pulse_settlement_before_completion
+
+    with ctx["sessions"]() as db:
+        replacement = db.get(Appointment, replacement_id)
+        moved_usage = db.get(PulseUsage, usage_id)
+        moved_settlement = db.get(AppointmentPulseSettlement, settlement_id)
+        assert replacement.billing_context == "pulse_prepaid"
+        assert replacement.laser_pulses_used == 120
+        assert moved_usage.appointment_id == replacement_id
+        assert moved_usage.status == "consumed"
+        assert moved_usage.used_at == used_at
+        assert moved_settlement.appointment_id == replacement_id
+        assert moved_settlement.resolution == "balance"
+        require_pulse_settlement_before_completion(db, appointment=replacement)
+
+
+def test_pg17_external_reschedule_preserves_discount_snapshot(ctx, monkeypatch):
+    start = ctx["start"] + timedelta(days=60)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            discount_minor=5_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="confirmed",
+        )
+        db.add(appointment)
+        db.commit()
+        appointment_id = appointment.id
+        desired = _external_reschedule_desired(appointment, start + timedelta(days=1))
+
+    _stub_external_reschedule_side_effects(monkeypatch)
+    with ctx["sessions"]() as db:
+        current = db.get(Appointment, appointment_id)
+        replacement = sync_service._replace_external_appointment(
+            db,
+            workspace=ctx["workspace"],
+            current=current,
+            desired=desired,
+            external_id="pg17-discount-transfer",
+            run_id=uuid4(),
+        )
+        replacement_id = replacement.id
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        replacement = db.get(Appointment, replacement_id)
+        assert replacement.discount_minor == 5_000
+        assert replacement.amount_paid_minor == 0
+        assert replacement.payment_status == "unpaid"
+
+
+def test_pg17_reschedule_moves_service_payments_but_keeps_package_and_pulse_sales_on_origin(ctx):
+    from app.services.payments import reallocate_appointment_payments_on_reschedule
+
+    start = ctx["start"] + timedelta(days=65)
+    with ctx["sessions"]() as db:
+        old = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            discount_minor=5_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="rescheduled",
+        )
+        db.add(old)
+        db.flush()
+        replacement_start = start + timedelta(days=2)
+        replacement = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=old.branch_id,
+            doctor_id=old.doctor_id,
+            service_id=old.service_id,
+            rescheduled_from_appointment_id=old.id,
+            start_at=replacement_start,
+            end_at=replacement_start + timedelta(minutes=30),
+            busy_start_at=replacement_start,
+            busy_end_at=replacement_start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            discount_minor=5_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="confirmed",
+        )
+        db.add(replacement)
+        db.flush()
+
+        package = PatientPackage(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            service_id=ctx["primary"].id,
+            origin_appointment_id=old.id,
+            name="Visit package sale",
+            sessions_purchased=3,
+            sale_price_minor=10_000,
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            purchased_at=start - timedelta(days=2),
+            currency="EGP",
+            status="active",
+        )
+        db.add(package)
+        db.flush()
+        pulse_pack = _make_pg17_pulse_pack(ctx, db, origin_appointment_id=old.id)
+
+        def make_transaction(
+            amount,
+            *,
+            transaction_type="payment",
+            package_id=None,
+            pulse_pack_id=None,
+            reference_id=None,
+        ):
+            return PaymentTransaction(
+                workspace_id=ctx["workspace"].id,
+                appointment_id=old.id,
+                origin_appointment_id=old.id,
+                patient_id=ctx["patient"].id,
+                created_by_user_id=ctx["user"].id,
+                reference_transaction_id=reference_id,
+                patient_package_id=package_id,
+                patient_pulse_pack_id=pulse_pack_id,
+                transaction_type=transaction_type,
+                amount_minor=amount,
+                currency="EGP",
+                payment_method="cash",
+                source="staff",
+                created_at=start,
+            )
+
+        service_payment = make_transaction(20_000)
+        package_payment = make_transaction(10_000, package_id=package.id)
+        pulse_payment = make_transaction(10_000, pulse_pack_id=pulse_pack.id)
+        db.add_all([service_payment, package_payment, pulse_payment])
+        db.flush()
+        package.purchase_transaction_id = package_payment.id
+        pulse_pack.purchase_transaction_id = pulse_payment.id
+
+        service_refund = make_transaction(
+            5_000, transaction_type="refund", reference_id=service_payment.id
+        )
+        package_refund = make_transaction(
+            2_000, transaction_type="refund", reference_id=package_payment.id
+        )
+        pulse_refund = make_transaction(
+            1_000, transaction_type="refund", reference_id=pulse_payment.id
+        )
+        db.add_all([service_refund, package_refund, pulse_refund])
+        db.flush()
+
+        transactions = [
+            service_payment,
+            package_payment,
+            pulse_payment,
+            service_refund,
+            package_refund,
+            pulse_refund,
+        ]
+        amounts = [20_000, 10_000, 10_000, 5_000, 2_000, 1_000]
+        for transaction, amount in zip(transactions, amounts):
+            db.add(
+                PaymentAllocation(
+                    workspace_id=ctx["workspace"].id,
+                    transaction_id=transaction.id,
+                    appointment_id=old.id,
+                    amount_minor=amount,
+                    created_at=start,
+                )
+            )
+        db.flush()
+
+        reallocate_appointment_payments_on_reschedule(
+            db,
+            workspace_id=ctx["workspace"].id,
+            from_appointment_id=old.id,
+            to_appointment_id=replacement.id,
+        )
+        replacement_id = replacement.id
+        old_id = old.id
+
+        def allocation_appointment(transaction):
+            return db.scalar(
+                select(PaymentAllocation.appointment_id).where(
+                    PaymentAllocation.workspace_id == ctx["workspace"].id,
+                    PaymentAllocation.transaction_id == transaction.id,
+                )
+            )
+
+        assert allocation_appointment(service_payment) == replacement_id
+        assert allocation_appointment(service_refund) == replacement_id
+        assert allocation_appointment(package_payment) == old_id
+        assert allocation_appointment(package_refund) == old_id
+        assert allocation_appointment(pulse_payment) == old_id
+        assert allocation_appointment(pulse_refund) == old_id
+        assert service_payment.appointment_id == replacement_id
+        assert service_refund.appointment_id == replacement_id
+        assert package_payment.appointment_id == old_id
+        assert package_refund.appointment_id == old_id
+        assert pulse_payment.appointment_id == old_id
+        assert pulse_refund.appointment_id == old_id
+        assert replacement.amount_paid_minor == 15_000
+        assert replacement.payment_status == "partial"
+        assert replacement.payment_method == "cash"
+        assert replacement.discount_minor == 5_000
+        assert package.origin_appointment_id == old_id
+        assert pulse_pack.origin_appointment_id == old_id
+        db.commit()
