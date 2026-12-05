@@ -1688,10 +1688,13 @@ def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line
             patient_pulse_pack_id=pack.id,
             appointment_id=appointment.id,
             appointment_additional_service_id=line.id,
-            pulses_used=120,
+            pulses_used=100,
             status="consumed",
             used_at=used_at,
         )
+        line.pulse_resolution = "overage"
+        line.pulse_overage_unit_price_minor = 100
+        line.pulse_overage_charge_minor = 2_000
         db.add(usage)
         db.commit()
         appointment_id, line_id, usage_id = appointment.id, line.id, usage.id
@@ -1741,9 +1744,12 @@ def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line
         assert moved_line.appointment_id == replacement_id
         assert moved_line.billing_context == "pulse_prepaid"
         assert moved_line.laser_pulses_used == 120
+        assert moved_line.pulse_resolution == "overage"
+        assert moved_line.pulse_overage_unit_price_minor == 100
+        assert moved_line.pulse_overage_charge_minor == 2_000
         assert moved_usage.appointment_id == replacement_id
         assert moved_usage.appointment_additional_service_id == line_id
-        assert moved_usage.pulses_used == 120
+        assert moved_usage.pulses_used == 100
         assert moved_usage.status == "consumed"
         assert moved_usage.used_at == used_at
         assert replacement.discount_minor == 2_500
@@ -2105,6 +2111,13 @@ def test_pg17_reschedule_moves_service_payments_but_keeps_package_and_pulse_sale
         assert replacement.discount_minor == 5_000
         assert package.origin_appointment_id == old_id
         assert pulse_pack.origin_appointment_id == old_id
+        from app.services.payments import _appointment_charge_breakdown
+
+        old_breakdown = _appointment_charge_breakdown(
+            db, workspace_id=ctx["workspace"].id, appointment=old
+        )
+        assert old_breakdown[-1] == 20_000
+        assert old.amount_paid_minor == 17_000
         db.commit()
 
 
@@ -2258,3 +2271,199 @@ def test_pg17_posted_service_payment_blocks_reschedule_before_replacement(
                 Appointment.rescheduled_from_appointment_id == appointment_id,
             )
         ) == 0
+
+
+def test_pg17_ambiguous_external_payment_with_independent_sales_blocks_reschedule(ctx):
+    from app.services.payments import (
+        PaymentOperationError,
+        ensure_appointment_payments_reallocatable,
+    )
+
+    start = ctx["start"] + timedelta(days=80)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="confirmed",
+        )
+        db.add(appointment)
+        db.flush()
+        package = PatientPackage(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            service_id=ctx["primary"].id,
+            origin_appointment_id=appointment.id,
+            name="Independent package sale",
+            sessions_purchased=3,
+            sale_price_minor=10_000,
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            purchased_at=start - timedelta(days=1),
+            currency="EGP",
+            status="active",
+        )
+        payment = PaymentTransaction(
+            workspace_id=ctx["workspace"].id,
+            appointment_id=appointment.id,
+            origin_appointment_id=appointment.id,
+            patient_id=ctx["patient"].id,
+            created_by_user_id=ctx["user"].id,
+            transaction_type="payment",
+            amount_minor=10_000,
+            currency="EGP",
+            payment_method="cash",
+            source="integration",
+            created_at=start,
+        )
+        db.add_all([package, payment])
+        db.flush()
+        db.add(
+            PaymentAllocation(
+                workspace_id=ctx["workspace"].id,
+                transaction_id=payment.id,
+                appointment_id=appointment.id,
+                amount_minor=10_000,
+                created_at=start,
+            )
+        )
+        db.flush()
+        with pytest.raises(PaymentOperationError, match="cannot be classified"):
+            ensure_appointment_payments_reallocatable(
+                db,
+                workspace_id=ctx["workspace"].id,
+                appointment_id=appointment.id,
+            )
+
+
+def test_pg17_split_service_payment_compatibility_appointment_becomes_null(ctx):
+    from app.services.payments import reallocate_appointment_payments_on_reschedule
+
+    start = ctx["start"] + timedelta(days=81)
+    with ctx["sessions"]() as db:
+        old = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            status="rescheduled",
+        )
+        other = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start + timedelta(days=3),
+            end_at=start + timedelta(days=3, minutes=30),
+            busy_start_at=start + timedelta(days=3),
+            busy_end_at=start + timedelta(days=3, minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            status="confirmed",
+        )
+        replacement = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            rescheduled_from_appointment_id=old.id,
+            start_at=start + timedelta(days=1),
+            end_at=start + timedelta(days=1, minutes=30),
+            busy_start_at=start + timedelta(days=1),
+            busy_end_at=start + timedelta(days=1, minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            status="confirmed",
+        )
+        db.add_all([old, other, replacement])
+        db.flush()
+        payment = PaymentTransaction(
+            workspace_id=ctx["workspace"].id,
+            appointment_id=old.id,
+            origin_appointment_id=old.id,
+            patient_id=ctx["patient"].id,
+            created_by_user_id=ctx["user"].id,
+            transaction_type="payment",
+            amount_minor=20_000,
+            currency="EGP",
+            payment_method="cash",
+            source="legacy_backfill",
+            created_at=start,
+        )
+        db.add(payment)
+        db.flush()
+        first = PaymentAllocation(
+            workspace_id=ctx["workspace"].id,
+            transaction_id=payment.id,
+            appointment_id=old.id,
+            amount_minor=10_000,
+            created_at=start,
+        )
+        second = PaymentAllocation(
+            workspace_id=ctx["workspace"].id,
+            transaction_id=payment.id,
+            appointment_id=other.id,
+            amount_minor=10_000,
+            created_at=start,
+        )
+        db.add_all([first, second])
+        db.flush()
+        reallocate_appointment_payments_on_reschedule(
+            db,
+            workspace_id=ctx["workspace"].id,
+            from_appointment_id=old.id,
+            to_appointment_id=replacement.id,
+        )
+        db.flush()
+        db.refresh(payment)
+        db.refresh(first)
+        db.refresh(second)
+        assert first.appointment_id == replacement.id
+        assert second.appointment_id == other.id
+        assert payment.appointment_id is None
+        assert payment.origin_appointment_id == old.id
+
+
+def test_pg17_discount_requires_review_when_service_price_changes(ctx):
+    from app.services.payments import PaymentOperationError, ensure_appointment_discount_reallocatable
+
+    with ctx["sessions"]() as db:
+        appointment = SimpleNamespace(
+            id=uuid4(),
+            service_id=ctx["primary"].id,
+            price_minor=50_000,
+            currency="EGP",
+            discount_minor=5_000,
+        )
+        with pytest.raises(PaymentOperationError, match="service or price is changing"):
+            ensure_appointment_discount_reallocatable(
+                db,
+                workspace_id=ctx["workspace"].id,
+                appointment=appointment,
+                replacement_service_id=uuid4(),
+                replacement_price_minor=60_000,
+                replacement_currency="EGP",
+            )
