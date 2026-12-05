@@ -212,7 +212,7 @@ def _appointment_charge_breakdown(
     service_price = int(appointment.price_minor)
     service_due = (
         0
-        if appointment.status == "rescheduled"
+        if getattr(appointment, "status", None) == "rescheduled"
         or getattr(appointment, "billing_context", "standard")
         in {"package_prepaid", "pulse_prepaid"}
         else service_price
