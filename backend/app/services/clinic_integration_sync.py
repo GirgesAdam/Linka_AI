@@ -1569,6 +1569,12 @@ def _sync_payment(
                 "One or more payment allocation appointments no longer exist.",
                 retryable=True,
             )
+        if any(row.status == "rescheduled" for row in locked_appointments):
+            raise ClinicSyncRecordError(
+                "appointment_rescheduled_during_payment_sync",
+                "The appointment was rescheduled while this payment was waiting for its lock; retry sync to resolve the replacement appointment.",
+                retryable=True,
+            )
 
         # A competing sync may have committed while this request waited for
         # appointment locks. Recheck the external idempotency link before writes.
