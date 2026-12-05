@@ -942,7 +942,7 @@ def test_pg17_internal_reschedule_moves_additional_service_package_usage_and_con
     monkeypatch.setattr(
         operations,
         "initial_confirmation_decision",
-        lambda **_kwargs: SimpleNamespace(status="confirmed", confirmed_at=None),
+        lambda *_args, **_kwargs: SimpleNamespace(status="confirmed", confirmed_at=None),
     )
     monkeypatch.setattr(operations, "reallocate_appointment_payments_on_reschedule", lambda *_a, **_k: None)
     monkeypatch.setattr(operations, "release_appointment_pulse_usage", lambda *_a, **_k: None)
