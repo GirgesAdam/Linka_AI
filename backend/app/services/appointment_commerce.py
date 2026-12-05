@@ -111,6 +111,88 @@ def _require_same_operational_category(
     return primary_category
 
 
+def validate_additional_services_for_primary_change(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    appointment_id: UUID,
+    primary_service_id: UUID,
+    doctor_id: UUID,
+    laser_device_key: str | None,
+    currency: str,
+) -> None:
+    """Validate existing additional-service snapshots against a proposed primary visit.
+
+    This is deliberately read-only: callers must run it before releasing package
+    reservations or changing appointment fields.
+    """
+    lines = list(
+        db.scalars(
+            select(AppointmentAdditionalService)
+            .where(
+                AppointmentAdditionalService.workspace_id == workspace_id,
+                AppointmentAdditionalService.appointment_id == appointment_id,
+            )
+            .order_by(AppointmentAdditionalService.id)
+        ).all()
+    )
+    if not lines:
+        return
+
+    if any(line.service_id == primary_service_id for line in lines):
+        raise AppointmentCommerceError(
+            "The proposed primary service is already attached as an additional service."
+        )
+
+    primary = _active_service(
+        db, workspace_id=workspace_id, service_id=primary_service_id
+    )
+    primary_category = (primary.operational_category or "").strip().casefold()
+    primary_device = (laser_device_key or "").strip() or None
+    primary_currency = (currency or "").strip().upper()
+
+    for line in lines:
+        additional = db.scalar(
+            select(Service).where(
+                Service.workspace_id == workspace_id,
+                Service.id == line.service_id,
+            )
+        )
+        if additional is None:
+            raise AppointmentCommerceError(
+                "An existing additional service is missing and requires staff review."
+            )
+        additional_category = (additional.operational_category or "").strip().casefold()
+        if not primary_category or additional_category != primary_category:
+            raise AppointmentCommerceError(
+                "The proposed primary service is incompatible with an existing additional service category."
+            )
+
+        doctor_service = db.scalar(
+            select(DoctorService.id).where(
+                DoctorService.workspace_id == workspace_id,
+                DoctorService.doctor_id == doctor_id,
+                DoctorService.service_id == additional.id,
+                DoctorService.is_active.is_(True),
+            )
+        )
+        if doctor_service is None:
+            raise AppointmentCommerceError(
+                "The selected doctor cannot perform an existing additional service."
+            )
+
+        if additional.requires_laser_device:
+            line_device = (line.laser_device_key or "").strip() or None
+            if primary_device is None or line_device != primary_device:
+                raise AppointmentCommerceError(
+                    "The proposed primary laser device is incompatible with an existing additional service."
+                )
+        if (line.currency or "").strip().upper() != primary_currency:
+            raise AppointmentCommerceError(
+                "The proposed primary service currency is incompatible with an existing additional service."
+            )
+
+
 def list_additional_services(
     db: Session, *, workspace_id: UUID, appointment_id: UUID
 ) -> list[AppointmentAdditionalService]:

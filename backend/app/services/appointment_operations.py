@@ -14,6 +14,10 @@ from app.models.payment_transaction import PaymentAllocation
 from app.models.service import Service
 from app.models.workspace import Workspace
 from app.services.activity import ActivityActorType, record_activity_event
+from app.services.appointment_commerce import (
+    AppointmentCommerceError,
+    validate_additional_services_for_primary_change,
+)
 from app.services.appointment_confirmation import (
     can_customer_confirm_appointment,
     initial_confirmation_decision,
@@ -564,6 +568,19 @@ def reschedule_appointment_operation(
             ),
         )
     except BookingRuleError as exc:
+        raise AppointmentOperationError(str(exc)) from exc
+
+    try:
+        validate_additional_services_for_primary_change(
+            db,
+            workspace_id=workspace.id,
+            appointment_id=current.id,
+            primary_service_id=slot.service_id,
+            doctor_id=slot.doctor_id,
+            laser_device_key=slot.laser_device_key,
+            currency=slot.currency,
+        )
+    except AppointmentCommerceError as exc:
         raise AppointmentOperationError(str(exc)) from exc
 
     old_status = current.status

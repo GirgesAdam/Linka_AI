@@ -297,3 +297,18 @@ def test_reschedule_availability_uses_excluded_appointments_original_duration() 
     assert "busy_before_override = max(" in source
     assert "busy_after_override = max(" in source
     assert '"checked_in", "in_progress"' in source
+
+
+def test_internal_reschedule_uses_shared_additional_service_validation_before_mutation() -> None:
+    backend = Path(__file__).resolve().parent.parent
+    source = (backend / "app/services/appointment_operations.py").read_text(encoding="utf-8")
+    block = source.split("def reschedule_appointment_operation(", 1)[1].split(
+        "def update_operational_status_operation(", 1
+    )[0]
+
+    assert "validate_additional_services_for_primary_change(" in block
+    assert block.index("validate_additional_services_for_primary_change(") < block.index(
+        "current.status = \"rescheduled\""
+    )
+    assert "except AppointmentCommerceError as exc:" in block
+    assert "raise AppointmentOperationError(str(exc)) from exc" in block

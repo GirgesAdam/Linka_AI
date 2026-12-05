@@ -16,6 +16,9 @@ class _Db:
     def flush(self) -> None:
         self.flush_count += 1
 
+    def scalars(self, _stmt):
+        return SimpleNamespace(all=lambda: [])
+
     def scalar(self, _stmt):
         if self.package_device_key is None:
             raise AssertionError("unexpected scalar lookup")

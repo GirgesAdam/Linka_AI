@@ -43,6 +43,10 @@ from app.models.service import Service
 from app.models.workspace import Workspace
 from app.schemas.crm import normalize_phone
 from app.services.activity import record_activity_event
+from app.services.appointment_commerce import (
+    AppointmentCommerceError,
+    validate_additional_services_for_primary_change,
+)
 from app.services.appointment_operations import (
     add_appointment_history,
     cancel_pending_appointment_jobs,
@@ -895,6 +899,27 @@ def _replace_external_appointment(
             "External schedule changes are only supported while the appointment is pending or confirmed.",
             retryable=False,
         )
+    if int(desired["duration_minutes"]) != int(current.duration_minutes):
+        raise ClinicSyncRecordError(
+            "appointment_duration_change_requires_review",
+            "External schedule changes cannot alter the original appointment duration; staff review is required.",
+            retryable=False,
+        )
+    try:
+        validate_additional_services_for_primary_change(
+            db,
+            workspace_id=workspace.id,
+            appointment_id=current.id,
+            primary_service_id=desired["service_id"],
+            doctor_id=desired["doctor_id"],
+            laser_device_key=current.laser_device_key,
+            currency=desired["currency"],
+        )
+    except AppointmentCommerceError as exc:
+        raise ClinicSyncRecordError(
+            "additional_service_conflict", str(exc), retryable=False
+        ) from exc
+
     old_status = current.status
     old_start_at = current.start_at
     replacement = Appointment(
@@ -925,6 +950,21 @@ def _replace_external_appointment(
             ).hexdigest()[:44]
         ),
     )
+    # External schedule updates may move the visit, but must not rewrite its
+    # originally booked duration or device context.
+    replacement.duration_minutes = int(current.duration_minutes)
+    duration_delta = timedelta(minutes=int(current.duration_minutes))
+    busy_before = max(
+        current.start_at - current.busy_start_at, timedelta(0)
+    )
+    busy_after = max(
+        current.busy_end_at - current.end_at, timedelta(0)
+    )
+    replacement.end_at = desired["start_at"] + duration_delta
+    replacement.busy_start_at = desired["start_at"] - busy_before
+    replacement.busy_end_at = replacement.end_at + busy_after
+    replacement.laser_device_key = current.laser_device_key
+    replacement.laser_device_name = current.laser_device_name
     _set_appointment_status_timestamps(replacement, status=desired["status"], status_at=desired["status_at"])
     current.status = "rescheduled"
     db.flush()
