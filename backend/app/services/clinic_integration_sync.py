@@ -1543,6 +1543,51 @@ def _sync_payment(
             )
         resolved_allocations.append((appointment.id, amount_minor))
 
+    # External payment sync creates appointment allocations. Lock every target
+    # appointment before writing those allocations so rescheduling cannot miss
+    # an uncommitted payment row and leave it attached to the superseded visit.
+    allocation_appointment_ids = sorted(
+        {appointment_id for appointment_id, _amount in resolved_allocations},
+        key=str,
+    )
+    if allocation_appointment_ids:
+        locked_appointments = list(
+            db.scalars(
+                select(Appointment)
+                .where(
+                    Appointment.workspace_id == workspace.id,
+                    Appointment.id.in_(allocation_appointment_ids),
+                )
+                .order_by(Appointment.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+        )
+        if {row.id for row in locked_appointments} != set(allocation_appointment_ids):
+            raise ClinicSyncRecordError(
+                "missing_dependency",
+                "One or more payment allocation appointments no longer exist.",
+                retryable=True,
+            )
+
+        # A competing sync may have committed while this request waited for
+        # appointment locks. Recheck the external idempotency link before writes.
+        existing_link = _link_for_external(
+            db,
+            workspace_id=workspace.id,
+            entity_type="payment",
+            external_id=external_id,
+        )
+        if existing_link is not None:
+            metadata = dict(existing_link.metadata_json or {})
+            if metadata.get("sync_fingerprint") == fingerprint:
+                return "skipped"
+            raise ClinicSyncRecordError(
+                "immutable_financial_fact_changed",
+                "External financial fact changed after it was synchronized.",
+                retryable=False,
+            )
+
     reference_transaction: PaymentTransaction | None = None
     if transaction_type == "refund":
         assert record.reference_payment_external_id is not None
