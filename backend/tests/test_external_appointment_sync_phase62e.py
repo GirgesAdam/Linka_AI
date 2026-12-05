@@ -208,6 +208,12 @@ def _create_schema(engine) -> None:
         )
         """,
         """
+        CREATE TABLE vault_ledger_entries (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32) NOT NULL,
+            payment_transaction_id CHAR(32)
+        )
+        """,
+        """
         CREATE TABLE payment_allocations (
             id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), transaction_id CHAR(32),
             appointment_id CHAR(32), amount_minor INTEGER, created_at DATETIME
