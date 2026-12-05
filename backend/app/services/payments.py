@@ -1492,27 +1492,16 @@ def reallocate_appointment_payments_on_reschedule(
         .where(
             PaymentTransaction.workspace_id == workspace_id,
             PaymentTransaction.appointment_id == from_appointment_id,
-            PaymentTransaction.id.in_(transferable_transaction_ids),
+            PaymentTransaction.id.in_(single_visit_transaction_ids),
         )
-        .values(
-            appointment_id=(
-                select(PaymentAllocation.appointment_id)
-                .where(
-                    PaymentAllocation.workspace_id == workspace_id,
-                    PaymentAllocation.transaction_id == PaymentTransaction.id,
-                )
-                .limit(1)
-                .scalar_subquery()
-            )
-        )
+        .values(appointment_id=to_appointment_id)
     )
     db.execute(
         update(PaymentTransaction)
         .where(
             PaymentTransaction.workspace_id == workspace_id,
-            PaymentTransaction.appointment_id == to_appointment_id,
+            PaymentTransaction.appointment_id == from_appointment_id,
             PaymentTransaction.id.in_(transferable_transaction_ids),
-            PaymentTransaction.id.not_in(single_visit_transaction_ids),
         )
         .values(appointment_id=None)
     )
