@@ -32,7 +32,11 @@ from app.services.patient_packages import (
     release_visit_package_usages,
     transfer_package_usage,
 )
-from app.services.payments import reallocate_appointment_payments_on_reschedule
+from app.services.payments import (
+    PaymentOperationError,
+    ensure_appointment_payments_reallocatable,
+    reallocate_appointment_payments_on_reschedule,
+)
 from app.services.pulse_billing import (
     PulseBillingError,
     release_appointment_pulse_usage,
@@ -593,6 +597,15 @@ def reschedule_appointment_operation(
     except AppointmentCommerceError as exc:
         raise AppointmentOperationError(str(exc)) from exc
 
+    try:
+        ensure_appointment_payments_reallocatable(
+            db,
+            workspace_id=workspace.id,
+            appointment_id=current.id,
+        )
+    except PaymentOperationError as exc:
+        raise AppointmentOperationError(str(exc)) from exc
+
     old_status = current.status
     old_start = current.start_at
     old_end = current.end_at
@@ -650,12 +663,15 @@ def reschedule_appointment_operation(
         )
     except AppointmentCommerceError as exc:
         raise AppointmentOperationError(str(exc)) from exc
-    reallocate_appointment_payments_on_reschedule(
-        db,
-        workspace_id=workspace.id,
-        from_appointment_id=current.id,
-        to_appointment_id=replacement.id,
-    )
+    try:
+        reallocate_appointment_payments_on_reschedule(
+            db,
+            workspace_id=workspace.id,
+            from_appointment_id=current.id,
+            to_appointment_id=replacement.id,
+        )
+    except PaymentOperationError as exc:
+        raise AppointmentOperationError(str(exc)) from exc
     try:
         transfer_package_usage(
             db,

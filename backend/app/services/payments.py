@@ -20,6 +20,7 @@ from app.models.clinic_inventory import AppointmentProductLine
 from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.payment_transaction import PAYMENT_METHODS, PaymentAllocation, PaymentTransaction
 from app.models.pulse_billing import AppointmentPulseSettlement, PatientPulsePack
+from app.models.vault import VaultLedgerEntry
 from app.schemas.payments import AppointmentPaymentSummaryRead, PaymentTransactionRead
 from app.services.activity import record_activity_event
 
@@ -1289,23 +1290,14 @@ def record_refund(
     return transaction
 
 
-def reallocate_appointment_payments_on_reschedule(
-    db: Session,
-    *,
-    workspace_id: UUID,
-    from_appointment_id: UUID,
-    to_appointment_id: UUID,
-) -> None:
-    # Package and pulse-pack purchases are separate commercial facts attributed
-    # to their original visit. Move only service payments and refunds referencing
-    # those service payments; resource-sale payments/refunds stay on the origin visit.
+def _reschedulable_appointment_payment_ids(*, workspace_id: UUID):
     service_payment_ids = select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
         PaymentTransaction.transaction_type == "payment",
         PaymentTransaction.patient_package_id.is_(None),
         PaymentTransaction.patient_pulse_pack_id.is_(None),
     )
-    transferable_transaction_ids = select(PaymentTransaction.id).where(
+    return select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
         or_(
             and_(
@@ -1320,6 +1312,56 @@ def reallocate_appointment_payments_on_reschedule(
                 PaymentTransaction.reference_transaction_id.in_(service_payment_ids),
             ),
         ),
+    )
+
+
+def ensure_appointment_payments_reallocatable(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    appointment_id: UUID,
+) -> None:
+    """Reject rescheduling when a service allocation is already posted to the vault."""
+    posted_allocation_id = db.scalar(
+        select(PaymentAllocation.id)
+        .join(
+            VaultLedgerEntry,
+            (VaultLedgerEntry.workspace_id == PaymentAllocation.workspace_id)
+            & (VaultLedgerEntry.payment_transaction_id == PaymentAllocation.transaction_id),
+        )
+        .where(
+            PaymentAllocation.workspace_id == workspace_id,
+            PaymentAllocation.appointment_id == appointment_id,
+            PaymentAllocation.transaction_id.in_(
+                _reschedulable_appointment_payment_ids(workspace_id=workspace_id)
+            ),
+        )
+        .limit(1)
+    )
+    if posted_allocation_id is not None:
+        raise PaymentOperationError(
+            "This appointment has a posted service payment. Its financial allocation is "
+            "immutable; obtain staff financial review before rescheduling."
+        )
+
+
+def reallocate_appointment_payments_on_reschedule(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    from_appointment_id: UUID,
+    to_appointment_id: UUID,
+) -> None:
+    ensure_appointment_payments_reallocatable(
+        db,
+        workspace_id=workspace_id,
+        appointment_id=from_appointment_id,
+    )
+    # Package and pulse-pack purchases are separate commercial facts attributed
+    # to their original visit. Move only service payments and refunds referencing
+    # those service payments; resource-sale payments/refunds stay on the origin visit.
+    transferable_transaction_ids = _reschedulable_appointment_payment_ids(
+        workspace_id=workspace_id
     )
     db.execute(
         update(PaymentAllocation)

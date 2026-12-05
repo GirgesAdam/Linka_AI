@@ -56,6 +56,8 @@ from app.services.appointment_operations import (
 )
 from app.services.patient_packages import PackageOperationError, transfer_package_usage
 from app.services.payments import (
+    PaymentOperationError,
+    ensure_appointment_payments_reallocatable,
     reallocate_appointment_payments_on_reschedule,
     refresh_appointment_payment_snapshots,
     validate_allocation_total,
@@ -934,6 +936,17 @@ def _replace_external_appointment(
             "additional_service_conflict", str(exc), retryable=False
         ) from exc
 
+    try:
+        ensure_appointment_payments_reallocatable(
+            db,
+            workspace_id=workspace.id,
+            appointment_id=current.id,
+        )
+    except PaymentOperationError as exc:
+        raise ClinicSyncRecordError(
+            "posted_payment_allocation_immutable", str(exc), retryable=False
+        ) from exc
+
     old_status = current.status
     old_start_at = current.start_at
     replacement = Appointment(
@@ -1040,12 +1053,17 @@ def _replace_external_appointment(
         pulse_settlement.appointment_id = replacement.id
 
     db.flush()
-    reallocate_appointment_payments_on_reschedule(
-        db,
-        workspace_id=workspace.id,
-        from_appointment_id=current.id,
-        to_appointment_id=replacement.id,
-    )
+    try:
+        reallocate_appointment_payments_on_reschedule(
+            db,
+            workspace_id=workspace.id,
+            from_appointment_id=current.id,
+            to_appointment_id=replacement.id,
+        )
+    except PaymentOperationError as exc:
+        raise ClinicSyncRecordError(
+            "posted_payment_allocation_immutable", str(exc), retryable=False
+        ) from exc
     add_appointment_history(
         db,
         appointment=current,
