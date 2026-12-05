@@ -2797,6 +2797,12 @@ def test_pg17_internal_reschedule_transfers_fully_paid_service_payment(ctx, monk
         assert payment.origin_appointment_id == appointment_id
         assert replacement.amount_paid_minor == 50_000
         assert replacement.payment_status == "paid"
+        from app.services.payments import _appointment_charge_breakdown
+
+        assert _appointment_charge_breakdown(
+            db, workspace_id=ctx["workspace"].id, appointment=previous
+        )[-1] == 0
+        assert previous.amount_paid_minor == 0
         assert previous.status == "rescheduled"
 
 
