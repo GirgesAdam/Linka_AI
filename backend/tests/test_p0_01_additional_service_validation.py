@@ -4,9 +4,11 @@ from uuid import uuid4
 
 import pytest
 
+from app.services import appointment_operations
 from app.services import staff_appointment_edits as staff_edits
 from app.services.appointment_commerce import (
     AppointmentCommerceError,
+    ensure_no_appointment_product_lines_before_rescheduling,
     validate_additional_services_for_primary_change,
 )
 from app.services.booking import SlotCandidate
@@ -59,6 +61,58 @@ def _validate(db, line, *, primary_service_id=None, doctor_id=None, device="cand
         laser_device_key=device,
         currency=currency,
     )
+
+
+def test_product_line_guard_rejects_rescheduling_when_products_exist():
+    product_line_id = uuid4()
+    db = _ValidationDb(lines=[], scalar_values=(product_line_id,))
+    with pytest.raises(AppointmentCommerceError, match="product line items"):
+        ensure_no_appointment_product_lines_before_rescheduling(
+            db, workspace_id=uuid4(), appointment_id=uuid4()
+        )
+
+
+def test_product_line_guard_allows_rescheduling_without_products():
+    db = _ValidationDb(lines=[], scalar_values=(None,))
+    ensure_no_appointment_product_lines_before_rescheduling(
+        db, workspace_id=uuid4(), appointment_id=uuid4()
+    )
+
+
+def test_internal_reschedule_rejects_product_lines_before_slot_lookup_or_mutation(monkeypatch):
+    now = datetime.now(UTC)
+    appointment = SimpleNamespace(
+        id=uuid4(), status="confirmed", start_at=now + timedelta(days=2)
+    )
+    monkeypatch.setattr(
+        appointment_operations, "_locked_appointment", lambda *_args, **_kwargs: appointment
+    )
+    monkeypatch.setattr(
+        appointment_operations,
+        "ensure_no_appointment_product_lines_before_rescheduling",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AppointmentCommerceError(
+                "This appointment contains product line items that require staff review before rescheduling."
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        appointment_operations,
+        "find_exact_slot",
+        lambda *_args, **_kwargs: pytest.fail("slot lookup must not run after product-line rejection"),
+    )
+
+    with pytest.raises(appointment_operations.AppointmentOperationError, match="product line items"):
+        appointment_operations.reschedule_appointment_operation(
+            SimpleNamespace(),
+            workspace=SimpleNamespace(id=uuid4()),
+            appointment_id=appointment.id,
+            requested_start_at=now + timedelta(days=3),
+            changed_by_user_id=None,
+            now=now,
+        )
+
+    assert appointment.status == "confirmed"
 
 
 def test_primary_service_cannot_duplicate_existing_additional_service():

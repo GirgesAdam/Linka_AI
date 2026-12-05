@@ -147,6 +147,14 @@ def _create_schema(engine) -> None:
         )
         """,
         """
+        CREATE TABLE appointment_product_lines (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), appointment_id CHAR(32),
+            product_id CHAR(32), product_name VARCHAR(180), quantity INTEGER,
+            unit_price_minor INTEGER, currency VARCHAR(3), created_by_user_id CHAR(32),
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
         CREATE TABLE doctor_services (
             id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), doctor_id CHAR(32),
             service_id CHAR(32), custom_duration_minutes INTEGER,
@@ -670,4 +678,54 @@ def test_external_reschedule_cannot_change_original_appointment_duration(db_and_
     db.refresh(old)
     assert result.failed_count == 1
     assert old.status == "confirmed"
+    assert db.scalar(select(func.count()).select_from(Appointment)) == 1
+
+
+def test_external_reschedule_product_lines_require_staff_review_and_are_atomic(db_and_workspace, monkeypatch) -> None:
+    db, workspace, _patient = db_and_workspace
+    _sync(db, workspace, _record(), next_cursor="c1")
+    link = db.scalar(
+        select(ClinicIntegrationEntityLink).where(
+            ClinicIntegrationEntityLink.workspace_id == workspace.id,
+            ClinicIntegrationEntityLink.entity_type == "appointment",
+            ClinicIntegrationEntityLink.external_id == "A-1",
+        )
+    )
+    old = db.get(Appointment, UUID(link.canonical_id))
+
+    db.execute(
+        text(
+            "INSERT INTO appointment_product_lines "
+            "(id, workspace_id, appointment_id, product_id, product_name, quantity, unit_price_minor, currency) "
+            "VALUES (:id, :workspace_id, :appointment_id, :product_id, 'Test product', 1, 1000, 'EGP')"
+        ),
+        {
+            "id": uuid4().hex,
+            "workspace_id": workspace.id.hex,
+            "appointment_id": old.id.hex,
+            "product_id": uuid4().hex,
+        },
+    )
+    result = _sync(
+        db,
+        workspace,
+        _record(
+            start_at=START + timedelta(days=1),
+            status_at=NOW + timedelta(minutes=5),
+            source_updated_at=NOW + timedelta(minutes=5),
+        ),
+        cursor="c1",
+        next_cursor="c2",
+        now=NOW + timedelta(minutes=5),
+    )
+
+    db.flush()
+    db.refresh(old)
+    db.refresh(link)
+    assert result.failed_count == 1
+    failure = db.scalar(select(ClinicIntegrationSyncFailure).where(ClinicIntegrationSyncFailure.run_id == result.run_id))
+    assert failure.error_code == "appointment_product_lines_require_review"
+    assert db.execute(text("SELECT count(*) FROM appointment_product_lines")).scalar_one() == 1
+    assert old.status == "confirmed"
+    assert UUID(link.canonical_id) == old.id
     assert db.scalar(select(func.count()).select_from(Appointment)) == 1

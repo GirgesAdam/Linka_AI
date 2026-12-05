@@ -16,6 +16,7 @@ from app.models.workspace import Workspace
 from app.services.activity import ActivityActorType, record_activity_event
 from app.services.appointment_commerce import (
     AppointmentCommerceError,
+    ensure_no_appointment_product_lines_before_rescheduling,
     validate_additional_services_for_primary_change,
 )
 from app.services.appointment_confirmation import (
@@ -498,6 +499,12 @@ def reschedule_appointment_operation(
         raise AppointmentOperationError(
             "An appointment cannot be rescheduled after its start time. Use the operational status instead."
         )
+    try:
+        ensure_no_appointment_product_lines_before_rescheduling(
+            db, workspace_id=workspace.id, appointment_id=current.id
+        )
+    except AppointmentCommerceError as exc:
+        raise AppointmentOperationError(str(exc)) from exc
 
     new_branch_id = branch_id or current.branch_id
     new_doctor_id = doctor_id or current.doctor_id

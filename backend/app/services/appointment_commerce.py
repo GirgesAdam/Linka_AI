@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.models.activity_event import ActivityEvent
 from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
+from app.models.clinic_inventory import AppointmentProductLine
 from app.models.doctor_service import DoctorService
 from app.models.patient_package import PatientPackage
 from app.models.service import Service
@@ -191,6 +192,24 @@ def validate_additional_services_for_primary_change(
             raise AppointmentCommerceError(
                 "The proposed primary service currency is incompatible with an existing additional service."
             )
+
+
+def ensure_no_appointment_product_lines_before_rescheduling(
+    db: Session, *, workspace_id: UUID, appointment_id: UUID
+) -> None:
+    """Fail closed when product rows need staff review before a visit is moved."""
+    product_line_id = db.scalar(
+        select(AppointmentProductLine.id)
+        .where(
+            AppointmentProductLine.workspace_id == workspace_id,
+            AppointmentProductLine.appointment_id == appointment_id,
+        )
+        .limit(1)
+    )
+    if product_line_id is not None:
+        raise AppointmentCommerceError(
+            "This appointment contains product line items that require staff review before rescheduling."
+        )
 
 
 def list_additional_services(

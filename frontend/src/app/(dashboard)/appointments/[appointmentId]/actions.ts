@@ -133,6 +133,9 @@ export async function getAppointmentEditAvailability(input: {
 function serviceChangeError(error: unknown) {
   if (!(error instanceof TiaApiError)) return "تعذر تعديل الموعد. حاول مرة أخرى.";
   const detail = error.technicalMessage || "";
+  if (detail.includes("product line items that require staff review before rescheduling")) {
+    return "الموعد يحتوي على بنود منتجات تحتاج مراجعة الموظف قبل إعادة الجدولة. راجع بنود المنتجات أولاً.";
+  }
   if (detail.includes("proposed primary service is already attached")) {
     return "الخدمة المختارة موجودة بالفعل كخدمة إضافية في نفس الموعد. احذفها من الخدمات الإضافية أولاً أو اختار خدمة أساسية مختلفة.";
   }

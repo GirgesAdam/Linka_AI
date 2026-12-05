@@ -45,6 +45,7 @@ from app.schemas.crm import normalize_phone
 from app.services.activity import record_activity_event
 from app.services.appointment_commerce import (
     AppointmentCommerceError,
+    ensure_no_appointment_product_lines_before_rescheduling,
     validate_additional_services_for_primary_change,
 )
 from app.services.appointment_operations import (
@@ -899,6 +900,14 @@ def _replace_external_appointment(
             "External schedule changes are only supported while the appointment is pending or confirmed.",
             retryable=False,
         )
+    try:
+        ensure_no_appointment_product_lines_before_rescheduling(
+            db, workspace_id=workspace.id, appointment_id=current.id
+        )
+    except AppointmentCommerceError as exc:
+        raise ClinicSyncRecordError(
+            "appointment_product_lines_require_review", str(exc), retryable=False
+        ) from exc
     if int(desired["duration_minutes"]) != int(current.duration_minutes):
         raise ClinicSyncRecordError(
             "appointment_duration_change_requires_review",

@@ -292,6 +292,8 @@ test("server action forwards the package offer and preserves Next.js redirect er
   assert.match(actionsSource, /تم استخدام طلب الإضافة السابق ببيانات مختلفة/);
   assert.match(actionsSource, /if \(errorMessage\) redirect\(`\/appointments\/\$\{appointmentId\}\?visit_error=/);
   assert.doesNotMatch(actionsSource, /if \(errorMessage\) throw new Error\(errorMessage\)/);
+  assert.match(actionsSource, /detail\.includes\("product line items that require staff review before rescheduling"\)/);
+  assert.match(actionsSource, /الموعد يحتوي على بنود منتجات تحتاج مراجعة الموظف قبل إعادة الجدولة/);
   assert.match(actionsSource, /detail\.includes\("already attached"\)/);
   assert.match(actionsSource, /redirect\(`\/appointments\/\$\{appointmentId\}\?visit_error=\$\{encodeURIComponent\("عدد الـPulses لازم يكون رقم صحيح أكبر من صفر\."\)\}`\)/);
 });
