@@ -175,7 +175,7 @@ jobs:
               for key in ("tests", "failures", "errors", "skipped")
           }
           # Includes the P0-02 reschedule transfer and immutable-posted-allocation regressions.
-expected = {"tests": 55, "failures": 0, "errors": 0, "skipped": 0}
+          expected = {"tests": 55, "failures": 0, "errors": 0, "skipped": 0}
           if totals != expected:
               raise SystemExit(f"Existing-package regression did not execute all 55 cases: {totals}")
           print("EXISTING_PACKAGE_POSTGRES_17_6: 55 passed, 0 skipped")
