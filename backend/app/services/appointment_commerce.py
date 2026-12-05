@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models.activity_event import ActivityEvent
@@ -11,7 +11,7 @@ from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
 from app.models.clinic_inventory import AppointmentProductLine
 from app.models.doctor_service import DoctorService
-from app.models.patient_package import PatientPackage
+from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.service import Service
 from app.services.activity import ActivityActorType, record_activity_event
 from app.services.inventory import InventoryOperationError, configured_device_price
@@ -60,6 +60,7 @@ def _locked_appointment(
             Appointment.id == appointment_id,
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if appointment is None:
         raise AppointmentCommerceNotFound("Appointment not found.")
@@ -210,6 +211,57 @@ def ensure_no_appointment_product_lines_before_rescheduling(
         raise AppointmentCommerceError(
             "This appointment contains product line items that require staff review before rescheduling."
         )
+
+
+def transfer_additional_service_records_on_reschedule(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    from_appointment_id: UUID,
+    to_appointment_id: UUID,
+) -> None:
+    """Move add-on visit rows and their package-use links without rewriting ledger facts.
+
+    The appointment row must already be locked by the caller. Lock children in a
+    stable order and preserve PackageUsage identity, status, sessions, and used_at.
+    """
+    lines = list(
+        db.scalars(
+            select(AppointmentAdditionalService)
+            .where(
+                AppointmentAdditionalService.workspace_id == workspace_id,
+                AppointmentAdditionalService.appointment_id == from_appointment_id,
+            )
+            .order_by(AppointmentAdditionalService.id)
+            .with_for_update()
+        ).all()
+    )
+    line_ids = {line.id for line in lines}
+    usage_stmt = select(PackageUsage).where(
+        PackageUsage.workspace_id == workspace_id,
+        PackageUsage.appointment_additional_service_id.is_not(None),
+        or_(
+            PackageUsage.appointment_id == from_appointment_id,
+            PackageUsage.appointment_additional_service_id.in_(line_ids),
+        ),
+    )
+    usages = list(
+        db.scalars(usage_stmt.order_by(PackageUsage.id).with_for_update()).all()
+    )
+    if any(
+        usage.appointment_id != from_appointment_id
+        or usage.appointment_additional_service_id not in line_ids
+        for usage in usages
+    ):
+        raise AppointmentCommerceError(
+            "Additional-service package usage is inconsistent and requires staff review."
+        )
+
+    for line in lines:
+        line.appointment_id = to_appointment_id
+    for usage in usages:
+        usage.appointment_id = to_appointment_id
+    db.flush()
 
 
 def list_additional_services(
@@ -850,4 +902,3 @@ def purchase_package_for_additional_service(
         metadata={"package_id": package.id, "offer_id": offer.id},
     )
     return package
-

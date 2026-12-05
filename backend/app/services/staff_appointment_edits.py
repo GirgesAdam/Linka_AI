@@ -51,6 +51,7 @@ def _locked_appointment(
             Appointment.id == appointment_id,
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if appointment is None:
         raise StaffAppointmentEditNotFound("Appointment not found.")

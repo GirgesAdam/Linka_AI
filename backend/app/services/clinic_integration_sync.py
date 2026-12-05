@@ -25,7 +25,6 @@ from app.integrations.clinic.sync_contract import (
     ExternalPaymentSyncRecord,
 )
 from app.models.appointment import Appointment
-from app.models.appointment_additional_service import AppointmentAdditionalService
 from app.models.branch import Branch
 from app.models.clinic_integration import ClinicIntegration, ClinicIntegrationEntityLink
 from app.models.clinic_integration_sync import (
@@ -48,6 +47,7 @@ from app.services.activity import record_activity_event
 from app.services.appointment_commerce import (
     AppointmentCommerceError,
     ensure_no_appointment_product_lines_before_rescheduling,
+    transfer_additional_service_records_on_reschedule,
     validate_additional_services_for_primary_change,
 )
 from app.services.appointment_operations import (
@@ -207,14 +207,16 @@ def _link_for_external(
     workspace_id: UUID,
     entity_type: str,
     external_id: str,
+    for_update: bool = False,
 ) -> ClinicIntegrationEntityLink | None:
-    return db.scalar(
-        select(ClinicIntegrationEntityLink).where(
-            ClinicIntegrationEntityLink.workspace_id == workspace_id,
-            ClinicIntegrationEntityLink.entity_type == entity_type,
-            ClinicIntegrationEntityLink.external_id == external_id,
-        )
+    stmt = select(ClinicIntegrationEntityLink).where(
+        ClinicIntegrationEntityLink.workspace_id == workspace_id,
+        ClinicIntegrationEntityLink.entity_type == entity_type,
+        ClinicIntegrationEntityLink.external_id == external_id,
     )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return db.scalar(stmt)
 
 
 def _link_for_canonical(
@@ -985,17 +987,17 @@ def _replace_external_appointment(
     # The external provider represents a reschedule as a replacement row.
     # Keep the appointment's existing commerce snapshot and pulse audit records
     # attached to the replacement rather than marooning them on the old visit.
-    additional_services = db.scalars(
-        select(AppointmentAdditionalService)
-        .where(
-            AppointmentAdditionalService.workspace_id == workspace.id,
-            AppointmentAdditionalService.appointment_id == current.id,
+    try:
+        transfer_additional_service_records_on_reschedule(
+            db,
+            workspace_id=workspace.id,
+            from_appointment_id=current.id,
+            to_appointment_id=replacement.id,
         )
-        .order_by(AppointmentAdditionalService.id)
-        .with_for_update()
-    ).all()
-    for additional_service in additional_services:
-        additional_service.appointment_id = replacement.id
+    except AppointmentCommerceError as exc:
+        raise ClinicSyncRecordError(
+            "additional_service_transfer_conflict", str(exc), retryable=False
+        ) from exc
 
     pulse_usages = db.scalars(
         select(PulseUsage)
@@ -1086,11 +1088,15 @@ def _sync_appointment(
     desired_model_payload = _appointment_desired_model_payload(desired)
     desired_model_fingerprint = _fingerprint(desired_model_payload)
 
+    # External appointment writes use the same appointment lock as staff
+    # service/product edits. Lock order: integration row (page), entity link,
+    # appointment, then appointment child rows.
     link = _link_for_external(
         db,
         workspace_id=workspace.id,
         entity_type="appointment",
         external_id=external_id,
+        for_update=True,
     )
     if link is None:
         appointment = _create_external_appointment(
@@ -1115,7 +1121,15 @@ def _sync_appointment(
         )
         return "created"
 
-    appointment = db.get(Appointment, _link_uuid(link, entity_type="appointment"))
+    appointment = db.scalar(
+        select(Appointment)
+        .where(
+            Appointment.workspace_id == workspace.id,
+            Appointment.id == _link_uuid(link, entity_type="appointment"),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if appointment is None or appointment.workspace_id != workspace.id:
         raise ClinicSyncRecordError(
             "broken_entity_link",

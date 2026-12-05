@@ -17,6 +17,7 @@ from app.services.activity import ActivityActorType, record_activity_event
 from app.services.appointment_commerce import (
     AppointmentCommerceError,
     ensure_no_appointment_product_lines_before_rescheduling,
+    transfer_additional_service_records_on_reschedule,
     validate_additional_services_for_primary_change,
 )
 from app.services.appointment_confirmation import (
@@ -148,7 +149,9 @@ def _locked_appointment(
     )
     if patient_id is not None:
         stmt = stmt.where(Appointment.patient_id == patient_id)
-    appointment = db.scalar(stmt.with_for_update())
+    appointment = db.scalar(
+        stmt.with_for_update().execution_options(populate_existing=True)
+    )
     if appointment is None:
         raise AppointmentOperationNotFound("Appointment not found.")
     return appointment
@@ -637,6 +640,15 @@ def reschedule_appointment_operation(
     db.flush()
     db.add(replacement)
     db.flush()
+    try:
+        transfer_additional_service_records_on_reschedule(
+            db,
+            workspace_id=workspace.id,
+            from_appointment_id=current.id,
+            to_appointment_id=replacement.id,
+        )
+    except AppointmentCommerceError as exc:
+        raise AppointmentOperationError(str(exc)) from exc
     reallocate_appointment_payments_on_reschedule(
         db,
         workspace_id=workspace.id,

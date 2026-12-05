@@ -559,11 +559,16 @@ def add_appointment_product(
     unit_price_minor: int,
     created_by_user_id: UUID | None,
 ) -> AppointmentProductLine:
+    # Serialize product-line creation with appointment rescheduling. The
+    # appointment lock must be acquired before the stock row is locked.
     appointment = db.scalar(
-        select(Appointment).where(
+        select(Appointment)
+        .where(
             Appointment.workspace_id == workspace_id,
             Appointment.id == appointment_id,
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if appointment is None:
         raise InventoryNotFound("Appointment not found.")

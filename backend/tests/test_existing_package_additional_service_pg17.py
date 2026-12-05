@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 from app.api.dependencies.security import WorkspaceAccess, get_workspace_access
@@ -44,7 +46,11 @@ from app.models import (
     Workspace,
     WorkspaceMember,
 )
+from app.models.clinic_integration import ClinicIntegration, ClinicIntegrationEntityLink
 from app.services import appointment_commerce as commerce
+from app.services import appointment_operations as operations
+from app.services import clinic_integration_sync as sync_service
+from app.services import inventory as inventory_service
 from app.services.patient_packages import consume_visit_package_usages, package_read
 
 
@@ -71,6 +77,7 @@ def engine():
         "payment_transactions", "payment_allocations",
         "appointment_product_lines", "patient_pulse_packs",
         "appointment_pulse_settlements", "pulse_billing_settings", "pulse_usages",
+        "clinic_integrations", "clinic_integration_entity_links",
     }
     while True:
         before = len(tables)
@@ -855,3 +862,360 @@ def test_pg17_primary_service_change_validates_existing_additional_service_snaps
                 AppointmentAdditionalService.appointment_id == appointment_id,
             )
         ) == 1
+
+
+
+def _add_package_backed_additional_visit(ctx, db):
+    start = ctx["start"] + timedelta(days=40)
+    appointment = Appointment(
+        workspace_id=ctx["workspace"].id,
+        patient_id=ctx["patient"].id,
+        branch_id=ctx["appointment"].branch_id,
+        doctor_id=ctx["doctor"].id,
+        service_id=ctx["primary"].id,
+        start_at=start,
+        end_at=start + timedelta(minutes=30),
+        busy_start_at=start,
+        busy_end_at=start + timedelta(minutes=30),
+        duration_minutes=30,
+        price_minor=50_000,
+        currency="EGP",
+        laser_device_key="candela",
+        laser_device_name="Candela",
+        status="confirmed",
+        billing_context="standard",
+    )
+    db.add(appointment)
+    db.flush()
+    line = AppointmentAdditionalService(
+        workspace_id=ctx["workspace"].id,
+        appointment_id=appointment.id,
+        service_id=ctx["face"].id,
+        service_name="Face",
+        unit_price_minor=20_000,
+        currency="EGP",
+        laser_device_key="candela",
+        laser_device_name="Candela",
+        patient_package_id=ctx["face_pkg"].id,
+        billing_context="package_prepaid",
+    )
+    db.add(line)
+    db.flush()
+    usage = PackageUsage(
+        workspace_id=ctx["workspace"].id,
+        patient_package_id=ctx["face_pkg"].id,
+        appointment_id=appointment.id,
+        appointment_additional_service_id=line.id,
+        sessions_used=1,
+        status="reserved",
+    )
+    db.add(usage)
+    db.flush()
+    return appointment, line, usage
+
+
+def test_pg17_internal_reschedule_moves_additional_service_package_usage_and_consumes_on_replacement(
+    ctx, monkeypatch
+):
+    start = ctx["start"] + timedelta(days=40)
+    replacement_start = start + timedelta(days=2)
+    with ctx["sessions"]() as db:
+        appointment, line, usage = _add_package_backed_additional_visit(ctx, db)
+        appointment_id, line_id, usage_id = appointment.id, line.id, usage.id
+        db.commit()
+
+    slot = SimpleNamespace(
+        branch_id=ctx["appointment"].branch_id,
+        doctor_id=ctx["doctor"].id,
+        service_id=ctx["primary"].id,
+        start_at=replacement_start,
+        end_at=replacement_start + timedelta(minutes=30),
+        busy_start_at=replacement_start,
+        busy_end_at=replacement_start + timedelta(minutes=30),
+        duration_minutes=30,
+        price_minor=50_000,
+        currency="EGP",
+        laser_device_key="candela",
+        laser_device_name="Candela",
+    )
+    monkeypatch.setattr(operations, "find_exact_slot", lambda **_kwargs: slot)
+    monkeypatch.setattr(
+        operations,
+        "initial_confirmation_decision",
+        lambda **_kwargs: SimpleNamespace(status="confirmed", confirmed_at=None),
+    )
+    monkeypatch.setattr(operations, "reallocate_appointment_payments_on_reschedule", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "release_appointment_pulse_usage", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "transfer_campaign_booking_conversion", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "add_appointment_history", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "cancel_pending_appointment_jobs", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "record_activity_event", lambda *_a, **_k: None)
+
+    with ctx["sessions"]() as db:
+        replacement, previous = operations.reschedule_appointment_operation(
+            db,
+            workspace=ctx["workspace"],
+            appointment_id=appointment_id,
+            requested_start_at=replacement_start,
+            changed_by_user_id=ctx["user"].id,
+            now=start - timedelta(days=1),
+        )
+        replacement_id = replacement.id
+        assert previous.id == appointment_id
+        db.commit()
+
+        consume_visit_package_usages(
+            db,
+            appointment=replacement,
+            used_at=replacement_start + timedelta(minutes=30),
+        )
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        moved_line = db.get(AppointmentAdditionalService, line_id)
+        moved_usage = db.get(PackageUsage, usage_id)
+        assert moved_line.appointment_id == replacement_id
+        assert moved_line.patient_package_id == ctx["face_pkg"].id
+        assert moved_line.billing_context == "package_prepaid"
+        assert moved_line.unit_price_minor == 20_000
+        assert moved_usage.appointment_id == replacement_id
+        assert moved_usage.appointment_additional_service_id == line_id
+        assert moved_usage.patient_package_id == ctx["face_pkg"].id
+        assert moved_usage.sessions_used == 1
+        assert moved_usage.status == "consumed"
+        assert moved_usage.used_at == replacement_start + timedelta(minutes=30)
+        assert db.scalar(
+            select(func.count(PackageUsage.id)).where(
+                PackageUsage.workspace_id == ctx["workspace"].id,
+                PackageUsage.appointment_additional_service_id == line_id,
+            )
+        ) == 1
+
+
+def test_pg17_external_reschedule_moves_additional_service_package_usage_and_consumes_on_replacement(
+    ctx, monkeypatch
+):
+    start = ctx["start"] + timedelta(days=40)
+    replacement_start = start + timedelta(days=3)
+    with ctx["sessions"]() as db:
+        appointment, line, usage = _add_package_backed_additional_visit(ctx, db)
+        line_id, usage_id = line.id, usage.id
+        desired = {
+            "patient_id": appointment.patient_id,
+            "branch_id": appointment.branch_id,
+            "doctor_id": appointment.doctor_id,
+            "service_id": appointment.service_id,
+            "status": "confirmed",
+            "start_at": replacement_start,
+            "end_at": replacement_start + timedelta(minutes=30),
+            "busy_start_at": replacement_start,
+            "busy_end_at": replacement_start + timedelta(minutes=30),
+            "duration_minutes": 30,
+            "price_minor": appointment.price_minor,
+            "currency": appointment.currency,
+            "status_at": start - timedelta(days=1),
+        }
+        monkeypatch.setattr(sync_service, "reallocate_appointment_payments_on_reschedule", lambda *_a, **_k: None)
+        monkeypatch.setattr(sync_service, "add_appointment_history", lambda *_a, **_k: None)
+        monkeypatch.setattr(sync_service, "cancel_pending_appointment_jobs", lambda *_a, **_k: None)
+        monkeypatch.setattr(sync_service, "record_activity_event", lambda *_a, **_k: None)
+
+        replacement = sync_service._replace_external_appointment(
+            db,
+            workspace=ctx["workspace"],
+            current=appointment,
+            desired=desired,
+            external_id="pg17-external-additional-package",
+            run_id=uuid4(),
+        )
+        replacement_id = replacement.id
+        db.commit()
+
+        consume_visit_package_usages(
+            db,
+            appointment=replacement,
+            used_at=replacement_start + timedelta(minutes=30),
+        )
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        moved_line = db.get(AppointmentAdditionalService, line_id)
+        moved_usage = db.get(PackageUsage, usage_id)
+        assert moved_line.appointment_id == replacement_id
+        assert moved_line.patient_package_id == ctx["face_pkg"].id
+        assert moved_line.billing_context == "package_prepaid"
+        assert moved_usage.appointment_id == replacement_id
+        assert moved_usage.appointment_additional_service_id == line_id
+        assert moved_usage.patient_package_id == ctx["face_pkg"].id
+        assert moved_usage.sessions_used == 1
+        assert moved_usage.status == "consumed"
+        assert moved_usage.used_at == replacement_start + timedelta(minutes=30)
+        assert db.scalar(
+            select(func.count(PackageUsage.id)).where(
+                PackageUsage.workspace_id == ctx["workspace"].id,
+                PackageUsage.appointment_additional_service_id == line_id,
+            )
+        ) == 1
+
+
+def test_pg17_product_addition_serializes_with_reschedule_and_does_not_deduct_stock(ctx):
+    with ctx["sessions"]() as db:
+        appointment = db.get(Appointment, ctx["appointment"].id)
+        appointment.status = "confirmed"
+        product = ClinicProduct(
+            workspace_id=ctx["workspace"].id,
+            name="Concurrent Product Guard",
+            quantity_on_hand=12,
+        )
+        db.add(product)
+        db.commit()
+        product_id = product.id
+
+    with ctx["sessions"]() as reschedule_db:
+        locked = reschedule_db.scalar(
+            select(Appointment)
+            .where(Appointment.id == ctx["appointment"].id)
+            .with_for_update()
+        )
+        locked.status = "rescheduled"
+        with ctx["sessions"]() as product_db:
+            product_db.execute(text("SET LOCAL lock_timeout = '150ms'"))
+            with pytest.raises(DBAPIError):
+                inventory_service.add_appointment_product(
+                    product_db,
+                    workspace_id=ctx["workspace"].id,
+                    appointment_id=ctx["appointment"].id,
+                    product_id=product_id,
+                    quantity=1,
+                    unit_price_minor=1_000,
+                    created_by_user_id=ctx["user"].id,
+                )
+            product_db.rollback()
+        reschedule_db.commit()
+
+    with ctx["sessions"]() as db:
+        with pytest.raises(inventory_service.InventoryOperationError, match="status"):
+            inventory_service.add_appointment_product(
+                db,
+                workspace_id=ctx["workspace"].id,
+                appointment_id=ctx["appointment"].id,
+                product_id=product_id,
+                quantity=1,
+                unit_price_minor=1_000,
+                created_by_user_id=ctx["user"].id,
+            )
+        assert db.get(ClinicProduct, product_id).quantity_on_hand == 12
+        assert db.scalar(
+            select(func.count(AppointmentProductLine.id)).where(
+                AppointmentProductLine.workspace_id == ctx["workspace"].id,
+                AppointmentProductLine.appointment_id == ctx["appointment"].id,
+            )
+        ) == 0
+
+
+def test_pg17_external_sync_waits_for_appointment_lock_and_rechecks_idempotency(ctx, monkeypatch):
+    external_id = "pg17-appointment-lock"
+    with ctx["sessions"]() as db:
+        appointment = db.get(Appointment, ctx["appointment"].id)
+        integration = ClinicIntegration(
+            workspace_id=ctx["workspace"].id,
+            mode="external_api",
+            adapter_key="tia_database",
+            status="active",
+        )
+        db.add(integration)
+        db.flush()
+        db.add(
+            ClinicIntegrationEntityLink(
+                workspace_id=ctx["workspace"].id,
+                entity_type="appointment",
+                canonical_id=str(appointment.id),
+                external_id=external_id,
+                metadata_json={
+                    "ownership": "external_sync",
+                    "sync_fingerprint": "same-fingerprint",
+                    "applied_model_fingerprint": "same-fingerprint",
+                    "source_updated_at": None,
+                },
+            )
+        )
+        db.commit()
+
+    monkeypatch.setattr(sync_service, "_appointment_payload", lambda *_a, **_k: ({}, {}, None))
+    monkeypatch.setattr(sync_service, "_appointment_desired_model_payload", lambda _desired: {})
+    monkeypatch.setattr(sync_service, "_appointment_model_payload", lambda _appointment: {})
+    monkeypatch.setattr(sync_service, "_fingerprint", lambda _payload: "same-fingerprint")
+    record = SimpleNamespace(external_id=external_id)
+
+    with ctx["sessions"]() as appointment_writer:
+        appointment_writer.scalar(
+            select(Appointment)
+            .where(Appointment.id == ctx["appointment"].id)
+            .with_for_update()
+        )
+        with ctx["sessions"]() as sync_db:
+            sync_db.execute(text("SET LOCAL lock_timeout = '150ms'"))
+            with pytest.raises(DBAPIError):
+                sync_service._sync_appointment(
+                    sync_db,
+                    workspace=ctx["workspace"],
+                    record=record,
+                    run_id=uuid4(),
+                )
+            sync_db.rollback()
+        appointment_writer.commit()
+
+    with ctx["sessions"]() as db:
+        assert sync_service._sync_appointment(
+            db,
+            workspace=ctx["workspace"],
+            record=record,
+            run_id=uuid4(),
+        ) == "skipped"
+
+
+
+def test_pg17_additional_service_addition_serializes_with_reschedule_and_rechecks_status(ctx):
+    with ctx["sessions"]() as db:
+        appointment = db.get(Appointment, ctx["appointment"].id)
+        appointment.status = "confirmed"
+        db.commit()
+
+    with ctx["sessions"]() as reschedule_db:
+        locked = reschedule_db.scalar(
+            select(Appointment)
+            .where(Appointment.id == ctx["appointment"].id)
+            .with_for_update()
+        )
+        locked.status = "rescheduled"
+        with ctx["sessions"]() as service_db:
+            service_db.execute(text("SET LOCAL lock_timeout = '150ms'"))
+            with pytest.raises(DBAPIError):
+                commerce.add_additional_service(
+                    service_db,
+                    workspace_id=ctx["workspace"].id,
+                    appointment_id=ctx["appointment"].id,
+                    service_id=ctx["face"].id,
+                    created_by_user_id=ctx["user"].id,
+                    laser_device_key="candela",
+                )
+            service_db.rollback()
+        reschedule_db.commit()
+
+    with ctx["sessions"]() as db:
+        with pytest.raises(commerce.AppointmentCommerceError, match="rescheduled appointment"):
+            commerce.add_additional_service(
+                db,
+                workspace_id=ctx["workspace"].id,
+                appointment_id=ctx["appointment"].id,
+                service_id=ctx["face"].id,
+                created_by_user_id=ctx["user"].id,
+                laser_device_key="candela",
+            )
+        assert db.scalar(
+            select(func.count(AppointmentAdditionalService.id)).where(
+                AppointmentAdditionalService.workspace_id == ctx["workspace"].id,
+                AppointmentAdditionalService.appointment_id == ctx["appointment"].id,
+            )
+        ) == 0
+        assert package_read(db, db.get(PatientPackage, ctx["face_pkg"].id)).sessions_remaining == 2

@@ -150,6 +150,15 @@ def _create_schema(engine) -> None:
         )
         """,
         """
+        CREATE TABLE package_usages (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), patient_package_id CHAR(32),
+            appointment_id CHAR(32), appointment_additional_service_id CHAR(32),
+            external_id VARCHAR(128), sessions_used INTEGER, status VARCHAR(16),
+            used_at DATETIME, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
         CREATE TABLE appointment_product_lines (
             id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), appointment_id CHAR(32),
             product_id CHAR(32), product_name VARCHAR(180), quantity INTEGER,
