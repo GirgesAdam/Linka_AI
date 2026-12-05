@@ -212,7 +212,8 @@ def _appointment_charge_breakdown(
     service_price = int(appointment.price_minor)
     service_due = (
         0
-        if getattr(appointment, "billing_context", "standard")
+        if appointment.status == "rescheduled"
+        or getattr(appointment, "billing_context", "standard")
         in {"package_prepaid", "pulse_prepaid"}
         else service_price
     )
@@ -1344,6 +1345,102 @@ def ensure_appointment_payments_reallocatable(
             "immutable; obtain staff financial review before rescheduling."
         )
 
+    has_independent_sales = (
+        db.scalar(
+            select(PatientPackage.id)
+            .where(
+                PatientPackage.workspace_id == workspace_id,
+                PatientPackage.origin_appointment_id == appointment_id,
+                PatientPackage.status != "cancelled",
+            )
+            .limit(1)
+        )
+        is not None
+        or db.scalar(
+            select(PatientPulsePack.id)
+            .where(
+                PatientPulsePack.workspace_id == workspace_id,
+                PatientPulsePack.origin_appointment_id == appointment_id,
+                PatientPulsePack.status != "cancelled",
+            )
+            .limit(1)
+        )
+        is not None
+    )
+    if has_independent_sales:
+        ambiguous_external_payment_id = db.scalar(
+            select(PaymentAllocation.transaction_id)
+            .join(
+                PaymentTransaction,
+                (PaymentTransaction.workspace_id == PaymentAllocation.workspace_id)
+                & (PaymentTransaction.id == PaymentAllocation.transaction_id),
+            )
+            .where(
+                PaymentAllocation.workspace_id == workspace_id,
+                PaymentAllocation.appointment_id == appointment_id,
+                PaymentTransaction.source == "integration",
+                PaymentTransaction.transaction_type == "payment",
+                PaymentTransaction.patient_package_id.is_(None),
+                PaymentTransaction.patient_pulse_pack_id.is_(None),
+            )
+            .limit(1)
+        )
+        if ambiguous_external_payment_id is not None:
+            raise PaymentOperationError(
+                "An external payment cannot be classified as a visit payment or an "
+                "independent package/pulse sale. Staff financial review is required."
+            )
+
+
+def ensure_appointment_discount_reallocatable(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    appointment: Appointment,
+    replacement_service_id: UUID,
+    replacement_price_minor: int,
+    replacement_currency: str,
+) -> None:
+    discount_minor = int(getattr(appointment, "discount_minor", 0) or 0)
+    if discount_minor <= 0:
+        return
+    if (
+        appointment.service_id != replacement_service_id
+        or int(appointment.price_minor) != int(replacement_price_minor)
+        or appointment.currency != replacement_currency
+    ):
+        raise PaymentOperationError(
+            "This appointment has a discount and its service or price is changing. "
+            "Review the discount before rescheduling."
+        )
+    has_independent_sales = (
+        db.scalar(
+            select(PatientPackage.id)
+            .where(
+                PatientPackage.workspace_id == workspace_id,
+                PatientPackage.origin_appointment_id == appointment.id,
+                PatientPackage.status != "cancelled",
+            )
+            .limit(1)
+        )
+        is not None
+        or db.scalar(
+            select(PatientPulsePack.id)
+            .where(
+                PatientPulsePack.workspace_id == workspace_id,
+                PatientPulsePack.origin_appointment_id == appointment.id,
+                PatientPulsePack.status != "cancelled",
+            )
+            .limit(1)
+        )
+        is not None
+    )
+    if has_independent_sales:
+        raise PaymentOperationError(
+            "This appointment has a discount and independent package/pulse sales. "
+            "Review the discount before rescheduling."
+        )
+
 
 def reallocate_appointment_payments_on_reschedule(
     db: Session,
@@ -1372,6 +1469,24 @@ def reallocate_appointment_payments_on_reschedule(
         )
         .values(appointment_id=to_appointment_id)
     )
+    # Keep the compatibility appointment pointer only when the entire
+    # transaction is fully allocated to this one visit. Split or partially
+    # allocated transactions deliberately have no single appointment pointer.
+    single_visit_transaction_ids = (
+        select(PaymentAllocation.transaction_id)
+        .where(
+            PaymentAllocation.workspace_id == workspace_id,
+            PaymentAllocation.transaction_id.in_(transferable_transaction_ids),
+        )
+        .group_by(PaymentAllocation.transaction_id)
+        .having(
+            func.sum(PaymentAllocation.amount_minor)
+            == select(PaymentTransaction.amount_minor)
+            .where(PaymentTransaction.id == PaymentAllocation.transaction_id)
+            .scalar_subquery()
+        )
+        .having(func.count(func.distinct(PaymentAllocation.appointment_id)) == 1)
+    )
     db.execute(
         update(PaymentTransaction)
         .where(
@@ -1379,12 +1494,32 @@ def reallocate_appointment_payments_on_reschedule(
             PaymentTransaction.appointment_id == from_appointment_id,
             PaymentTransaction.id.in_(transferable_transaction_ids),
         )
-        .values(appointment_id=to_appointment_id)
+        .values(
+            appointment_id=(
+                select(PaymentAllocation.appointment_id)
+                .where(
+                    PaymentAllocation.workspace_id == workspace_id,
+                    PaymentAllocation.transaction_id == PaymentTransaction.id,
+                )
+                .limit(1)
+                .scalar_subquery()
+            )
+        )
+    )
+    db.execute(
+        update(PaymentTransaction)
+        .where(
+            PaymentTransaction.workspace_id == workspace_id,
+            PaymentTransaction.appointment_id == to_appointment_id,
+            PaymentTransaction.id.in_(transferable_transaction_ids),
+            PaymentTransaction.id.not_in(single_visit_transaction_ids),
+        )
+        .values(appointment_id=None)
     )
     refresh_appointment_payment_snapshots(
         db,
         workspace_id=workspace_id,
-        appointment_ids={to_appointment_id},
+        appointment_ids={from_appointment_id, to_appointment_id},
     )
 
 
