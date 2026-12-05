@@ -35,12 +35,12 @@ from app.models.clinic_integration_sync import (
 )
 from app.models.doctor import Doctor
 from app.models.patient import PATIENT_SOURCES, PATIENT_STATUSES, Patient
-from app.models.pulse_billing import AppointmentPulseSettlement, PulseUsage
 from app.models.payment_transaction import (
     PAYMENT_METHODS,
     PaymentAllocation,
     PaymentTransaction,
 )
+from app.models.pulse_billing import AppointmentPulseSettlement, PulseUsage
 from app.models.service import Service
 from app.models.workspace import Workspace
 from app.schemas.crm import normalize_phone
