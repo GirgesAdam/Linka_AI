@@ -1406,6 +1406,15 @@ def test_pg17_external_sync_refreshes_preloaded_appointment_after_lock_wait(ctx,
         appointment.status = "confirmed"
         initial_price = appointment.price_minor
         db.add(
+            ClinicIntegration(
+                workspace_id=ctx["workspace"].id,
+                mode="external_api",
+                adapter_key="tia_database",
+                status="active",
+            )
+        )
+        db.flush()
+        db.add(
             ClinicIntegrationEntityLink(
                 workspace_id=ctx["workspace"].id,
                 entity_type="appointment",
