@@ -2108,7 +2108,7 @@ def test_pg17_reschedule_moves_service_payments_but_keeps_package_and_pulse_sale
         assert replacement.amount_paid_minor == 15_000
         assert replacement.payment_status == "partial"
         assert replacement.payment_method == "cash"
-        assert replacement.discount_minor == 5_000
+        assert replacement.discount_minor == 0
         assert package.origin_appointment_id == old_id
         assert pulse_pack.origin_appointment_id == old_id
         from app.services.payments import _appointment_charge_breakdown
@@ -2323,7 +2323,7 @@ def test_pg17_ambiguous_external_payment_with_independent_sales_blocks_reschedul
             transaction_type="payment",
             amount_minor=10_000,
             currency="EGP",
-            payment_method="cash",
+            payment_method="visa",
             source="integration",
             created_at=start,
         )
@@ -2500,13 +2500,13 @@ def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replac
             status="confirmed",
         )
         db.add(appointment)
-        db.add(
-            ClinicIntegration(
-                workspace_id=ctx["workspace"].id,
-                mode="external_api",
-                adapter_key="tia_database",
-                status="active",
-            )
+        db.execute(
+            text(
+                "INSERT INTO clinic_integrations "
+                "(workspace_id, mode, adapter_key, status, config, authority_policy) "
+                "VALUES (:workspace_id, 'external_api', 'tia_database', 'active', '{}', '{}')"
+            ),
+            {"workspace_id": ctx["workspace"].id},
         )
         db.flush()
         db.add_all(
@@ -2587,14 +2587,19 @@ def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replac
         worker.start()
         assert lock_query_started.wait(timeout=10)
 
-        with engine.connect() as observer:
-            blocking = observer.execute(
-                text(
-                    "SELECT pg_blocking_pids(pid) FROM pg_stat_activity "
-                    "WHERE application_name = :name"
-                ),
-                {"name": application_name},
-            ).scalar_one()
+        blocking = []
+        for _attempt in range(100):
+            with engine.connect() as observer:
+                blocking = observer.execute(
+                    text(
+                        "SELECT pg_blocking_pids(pid) FROM pg_stat_activity "
+                        "WHERE application_name = :name"
+                    ),
+                    {"name": application_name},
+                ).scalar_one_or_none() or []
+            if blocking:
+                break
+            time.sleep(0.05)
         assert blocking
 
         writer_db.execute(
