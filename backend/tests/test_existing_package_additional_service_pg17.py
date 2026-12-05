@@ -6,6 +6,8 @@ Provide an isolated localhost-only EXISTING_PACKAGE_TEST_DATABASE_URL manually.
 from __future__ import annotations
 
 import os
+import threading
+import time
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -13,7 +15,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
@@ -865,8 +867,8 @@ def test_pg17_primary_service_change_validates_existing_additional_service_snaps
 
 
 
-def _add_package_backed_additional_visit(ctx, db):
-    start = ctx["start"] + timedelta(days=40)
+def _add_package_backed_additional_visit(ctx, db, *, start_offset_days=40):
+    start = ctx["start"] + timedelta(days=start_offset_days)
     appointment = Appointment(
         workspace_id=ctx["workspace"].id,
         patient_id=ctx["patient"].id,
@@ -1219,3 +1221,344 @@ def test_pg17_additional_service_addition_serializes_with_reschedule_and_recheck
             )
         ) == 0
         assert package_read(db, db.get(PatientPackage, ctx["face_pkg"].id)).sessions_remaining == 2
+
+
+def _reschedule_integrity_snapshot(db, workspace_id):
+    snapshot = {}
+    for model in (Appointment, AppointmentAdditionalService, PackageUsage):
+        rows = db.scalars(
+            select(model).where(model.workspace_id == workspace_id)
+        ).all()
+        values = [
+            (
+                str(row.id),
+                tuple(
+                    (column.name, repr(getattr(row, column.name)))
+                    for column in model.__table__.columns
+                ),
+            )
+            for row in rows
+        ]
+        snapshot[model.__tablename__] = tuple(
+            sorted(values, key=lambda item: item[0])
+        )
+    return snapshot
+
+
+def _corrupt_additional_package_usage(ctx, db, *, corruption, usage):
+    if corruption == "missing_usage":
+        db.delete(usage)
+    elif corruption == "package_mismatch":
+        usage.patient_package_id = ctx["main_pkg"].id
+    elif corruption == "appointment_mismatch":
+        decoy, _, _ = _add_package_backed_additional_visit(
+            ctx, db, start_offset_days=41
+        )
+        usage.appointment_id = decoy.id
+    elif corruption == "service_mismatch":
+        _, decoy_line, decoy_usage = _add_package_backed_additional_visit(
+            ctx, db, start_offset_days=41
+        )
+        db.delete(decoy_usage)
+        db.flush()
+        usage.appointment_additional_service_id = decoy_line.id
+    else:
+        raise AssertionError(f"Unknown package-usage corruption: {corruption}")
+    db.flush()
+
+
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "missing_usage",
+        "package_mismatch",
+        "appointment_mismatch",
+        "service_mismatch",
+    ],
+)
+@pytest.mark.parametrize("reschedule_path", ["internal", "external"])
+def test_pg17_inconsistent_additional_package_usage_rejects_reschedule_atomically(
+    ctx, monkeypatch, corruption, reschedule_path
+):
+    start = ctx["start"] + timedelta(days=40)
+    with ctx["sessions"]() as db:
+        appointment, _, usage = _add_package_backed_additional_visit(ctx, db)
+        appointment_id = appointment.id
+        _corrupt_additional_package_usage(
+            ctx,
+            db,
+            corruption=corruption,
+            usage=usage,
+        )
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        before = _reschedule_integrity_snapshot(db, ctx["workspace"].id)
+        original = db.get(Appointment, appointment_id)
+        if reschedule_path == "internal":
+            replacement_start = start + timedelta(days=2)
+            slot = SimpleNamespace(
+                branch_id=original.branch_id,
+                doctor_id=original.doctor_id,
+                service_id=original.service_id,
+                start_at=replacement_start,
+                end_at=replacement_start + timedelta(minutes=30),
+                busy_start_at=replacement_start,
+                busy_end_at=replacement_start + timedelta(minutes=30),
+                duration_minutes=30,
+                price_minor=original.price_minor,
+                currency=original.currency,
+                laser_device_key=original.laser_device_key,
+                laser_device_name=original.laser_device_name,
+            )
+            monkeypatch.setattr(operations, "find_exact_slot", lambda **_kwargs: slot)
+            monkeypatch.setattr(
+                operations,
+                "initial_confirmation_decision",
+                lambda *_args, **_kwargs: SimpleNamespace(
+                    status="confirmed", confirmed_at=None
+                ),
+            )
+            monkeypatch.setattr(
+                operations,
+                "reallocate_appointment_payments_on_reschedule",
+                lambda *_args, **_kwargs: None,
+            )
+            monkeypatch.setattr(
+                operations, "release_appointment_pulse_usage", lambda *_args, **_kwargs: None
+            )
+            monkeypatch.setattr(
+                operations,
+                "transfer_campaign_booking_conversion",
+                lambda *_args, **_kwargs: None,
+            )
+            monkeypatch.setattr(
+                operations, "add_appointment_history", lambda *_args, **_kwargs: None
+            )
+            monkeypatch.setattr(
+                operations,
+                "cancel_pending_appointment_jobs",
+                lambda *_args, **_kwargs: None,
+            )
+            monkeypatch.setattr(
+                operations, "record_activity_event", lambda *_args, **_kwargs: None
+            )
+
+            with pytest.raises(operations.AppointmentOperationError):
+                operations.reschedule_appointment_operation(
+                    db,
+                    workspace=ctx["workspace"],
+                    appointment_id=appointment_id,
+                    requested_start_at=replacement_start,
+                    changed_by_user_id=ctx["user"].id,
+                    now=start - timedelta(days=1),
+                )
+            # Match the booking route's explicit rollback on operation errors.
+            db.rollback()
+        else:
+            replacement_start = start + timedelta(days=3)
+            desired = {
+                "patient_id": original.patient_id,
+                "branch_id": original.branch_id,
+                "doctor_id": original.doctor_id,
+                "service_id": original.service_id,
+                "status": "confirmed",
+                "start_at": replacement_start,
+                "end_at": replacement_start + timedelta(minutes=30),
+                "busy_start_at": replacement_start,
+                "busy_end_at": replacement_start + timedelta(minutes=30),
+                "duration_minutes": original.duration_minutes,
+                "price_minor": original.price_minor,
+                "currency": original.currency,
+                "status_at": start - timedelta(days=1),
+            }
+            with pytest.raises(sync_service.ClinicSyncRecordError) as error:
+                # External sync wraps each record in a savepoint; preserve that
+                # transaction boundary while allowing the page to record failure.
+                with db.begin_nested():
+                    sync_service._replace_external_appointment(
+                        db,
+                        workspace=ctx["workspace"],
+                        current=original,
+                        desired=desired,
+                        external_id=f"pg17-invalid-package-{corruption}",
+                        run_id=uuid4(),
+                    )
+            assert error.value.code == "additional_service_transfer_conflict"
+            db.commit()
+
+    with ctx["sessions"]() as db:
+        after = _reschedule_integrity_snapshot(db, ctx["workspace"].id)
+        assert after == before
+        assert db.scalar(
+            select(func.count(Appointment.id)).where(
+                Appointment.workspace_id == ctx["workspace"].id,
+                Appointment.rescheduled_from_appointment_id == appointment_id,
+            )
+        ) == 0
+        assert db.get(Appointment, appointment_id).status == "confirmed"
+
+
+def test_pg17_external_sync_refreshes_preloaded_appointment_after_lock_wait(ctx, monkeypatch):
+    external_id = "pg17-stale-identity-map-refresh"
+    with ctx["sessions"]() as db:
+        appointment = db.get(Appointment, ctx["appointment"].id)
+        appointment.status = "confirmed"
+        initial_price = appointment.price_minor
+        db.add(
+            ClinicIntegrationEntityLink(
+                workspace_id=ctx["workspace"].id,
+                entity_type="appointment",
+                canonical_id=str(appointment.id),
+                external_id=external_id,
+                metadata_json={
+                    "ownership": "external_sync",
+                    "sync_fingerprint": "source:unchanged",
+                    "applied_model_fingerprint": f"model:{initial_price}",
+                    "source_updated_at": None,
+                },
+            )
+        )
+        db.commit()
+        appointment_id = appointment.id
+
+    desired = {
+        "patient_id": ctx["appointment"].patient_id,
+        "branch_id": ctx["appointment"].branch_id,
+        "doctor_id": ctx["appointment"].doctor_id,
+        "service_id": ctx["appointment"].service_id,
+        "status": "confirmed",
+        "start_at": ctx["appointment"].start_at,
+        "end_at": ctx["appointment"].end_at,
+        "busy_start_at": ctx["appointment"].busy_start_at,
+        "busy_end_at": ctx["appointment"].busy_end_at,
+        "duration_minutes": ctx["appointment"].duration_minutes,
+        "price_minor": initial_price,
+        "currency": ctx["appointment"].currency,
+        "status_at": ctx["start"],
+    }
+
+    monkeypatch.setattr(
+        sync_service,
+        "_appointment_payload",
+        lambda *_args, **_kwargs: ({"source_revision": "unchanged"}, desired, None),
+    )
+    monkeypatch.setattr(
+        sync_service,
+        "_appointment_desired_model_payload",
+        lambda _desired: {"price_minor": initial_price},
+    )
+    monkeypatch.setattr(
+        sync_service,
+        "_appointment_model_payload",
+        lambda row: {"price_minor": row.price_minor},
+    )
+    monkeypatch.setattr(
+        sync_service,
+        "_fingerprint",
+        lambda payload: (
+            f"model:{payload['price_minor']}"
+            if "price_minor" in payload
+            else "source:unchanged"
+        ),
+    )
+
+    writer_db = ctx["sessions"]()
+    writer_pid = writer_db.scalar(text("SELECT pg_backend_pid()"))
+    writer_appointment = writer_db.scalar(
+        select(Appointment)
+        .where(Appointment.id == appointment_id)
+        .with_for_update()
+    )
+    changed_price = initial_price + 12_345
+    writer_appointment.price_minor = changed_price
+
+    preload_complete = threading.Event()
+    start_sync = threading.Event()
+    appointment_lock_query_started = threading.Event()
+    worker_state = {}
+    engine = ctx["sessions"].kw["bind"]
+
+    def before_cursor_execute(_conn, _cursor, statement, _parameters, _context, _many):
+        normalized = " ".join(statement.lower().split())
+        if "from appointments" in normalized and "for update" in normalized:
+            appointment_lock_query_started.set()
+
+    event.listen(engine, "before_cursor_execute", before_cursor_execute)
+
+    def run_sync():
+        try:
+            with ctx["sessions"]() as sync_db:
+                stale_appointment = sync_db.get(Appointment, appointment_id)
+                worker_state["preloaded_price"] = stale_appointment.price_minor
+                worker_state["sync_pid"] = sync_db.scalar(
+                    text("SELECT pg_backend_pid()")
+                )
+                preload_complete.set()
+                if not start_sync.wait(timeout=10):
+                    raise AssertionError("Timed out waiting to start external sync.")
+                worker_state["outcome"] = sync_service._sync_appointment(
+                    sync_db,
+                    workspace=ctx["workspace"],
+                    record=SimpleNamespace(external_id=external_id),
+                    run_id=uuid4(),
+                )
+                sync_db.commit()
+        except BaseException as exc:
+            worker_state["error"] = exc
+
+    worker = threading.Thread(target=run_sync, daemon=True)
+    blocked_by_writer = False
+    try:
+        worker.start()
+        assert preload_complete.wait(timeout=10)
+        assert worker_state["preloaded_price"] == initial_price
+        start_sync.set()
+        assert appointment_lock_query_started.wait(timeout=10)
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with ctx["sessions"]() as observer:
+                blockers = observer.scalar(
+                    text("SELECT pg_blocking_pids(:pid)"),
+                    {"pid": worker_state["sync_pid"]},
+                )
+            if writer_pid in blockers:
+                blocked_by_writer = True
+                break
+            time.sleep(0.02)
+        assert blocked_by_writer, "External sync did not wait on the writer's appointment lock."
+
+        writer_db.commit()
+        worker.join(timeout=10)
+        assert not worker.is_alive(), "External sync worker did not finish after lock release."
+    finally:
+        event.remove(engine, "before_cursor_execute", before_cursor_execute)
+        if writer_db.in_transaction():
+            writer_db.rollback()
+        writer_db.close()
+        if worker.is_alive():
+            worker.join(timeout=10)
+
+    error = worker_state.get("error")
+    assert isinstance(error, sync_service.ClinicSyncRecordError)
+    assert error.code == "source_authority_conflict"
+    assert "outcome" not in worker_state
+
+    with ctx["sessions"]() as db:
+        persisted = db.get(Appointment, appointment_id)
+        link = db.scalar(
+            select(ClinicIntegrationEntityLink).where(
+                ClinicIntegrationEntityLink.workspace_id == ctx["workspace"].id,
+                ClinicIntegrationEntityLink.entity_type == "appointment",
+                ClinicIntegrationEntityLink.external_id == external_id,
+            )
+        )
+        assert persisted.price_minor == changed_price
+        assert link.metadata_json["applied_model_fingerprint"] == f"model:{initial_price}"
+        assert db.scalar(
+            select(func.count(Appointment.id)).where(
+                Appointment.workspace_id == ctx["workspace"].id,
+                Appointment.rescheduled_from_appointment_id == appointment_id,
+            )
+        ) == 0

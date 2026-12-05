@@ -248,15 +248,38 @@ def transfer_additional_service_records_on_reschedule(
     usages = list(
         db.scalars(usage_stmt.order_by(PackageUsage.id).with_for_update()).all()
     )
-    if any(
-        usage.appointment_id != from_appointment_id
-        or usage.appointment_additional_service_id not in line_ids
-        for usage in usages
-    ):
-        raise AppointmentCommerceError(
-            "Additional-service package usage is inconsistent and requires staff review."
-        )
+    lines_by_id = {line.id: line for line in lines}
+    usages_by_line: dict[UUID, list[PackageUsage]] = {}
+    for usage in usages:
+        line = lines_by_id.get(usage.appointment_additional_service_id)
+        if (
+            line is None
+            or usage.appointment_id != from_appointment_id
+            or line.appointment_id != from_appointment_id
+            or line.billing_context != "package_prepaid"
+            or line.patient_package_id is None
+            or usage.patient_package_id != line.patient_package_id
+        ):
+            raise AppointmentCommerceError(
+                "Additional-service package usage does not match its appointment, "
+                "service line, and patient package; staff review is required."
+            )
+        usages_by_line.setdefault(line.id, []).append(usage)
 
+    for line in lines:
+        linked_usages = usages_by_line.get(line.id, [])
+        if line.billing_context == "package_prepaid":
+            if line.patient_package_id is None or len(linked_usages) != 1:
+                raise AppointmentCommerceError(
+                    "Each package-prepaid additional service must have exactly one "
+                    "matching package usage; staff review is required."
+                )
+        elif linked_usages:
+            raise AppointmentCommerceError(
+                "Package usage is linked to an additional service that is not package-prepaid."
+            )
+
+    # Validate every package relationship before changing any source or target FK.
     for line in lines:
         line.appointment_id = to_appointment_id
     for usage in usages:

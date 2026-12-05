@@ -393,11 +393,11 @@ def test_external_reschedule_creates_replacement_moves_link_and_payment_allocati
         workspace_id=workspace.id,
         appointment_id=old.id,
         service_id=additional_service.id,
-        patient_package_id=uuid4(),
+        patient_package_id=None,
         service_name=additional_service.name,
         unit_price_minor=20_000,
         currency="EGP",
-        billing_context="package_prepaid",
+        billing_context="standard",
     )
     db.add(additional_line)
     db.flush()
@@ -470,8 +470,8 @@ def test_external_reschedule_creates_replacement_moves_link_and_payment_allocati
     assert replacement.rescheduled_from_appointment_id == old.id
     assert additional_line.appointment_id == replacement.id
     assert additional_line.service_id == additional_service.id
-    assert additional_line.patient_package_id is not None
-    assert additional_line.billing_context == "package_prepaid"
+    assert additional_line.patient_package_id is None
+    assert additional_line.billing_context == "standard"
     assert additional_line.unit_price_minor == 20_000
     assert pulse_usage.appointment_id == replacement.id
     assert pulse_usage.appointment_additional_service_id == additional_line.id
