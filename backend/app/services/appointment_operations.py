@@ -8,9 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.appointment import Appointment
-from app.models.clinic_integration import ClinicIntegrationEntityLink
 from app.models.appointment_status_history import AppointmentStatusHistory
 from app.models.automation_job import AutomationJob
+from app.models.clinic_integration import ClinicIntegrationEntityLink
 from app.models.payment_transaction import PaymentAllocation
 from app.models.service import Service
 from app.models.workspace import Workspace
