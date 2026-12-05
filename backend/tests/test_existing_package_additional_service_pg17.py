@@ -2497,6 +2497,14 @@ def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replac
             status="confirmed",
         )
         db.add(appointment)
+        db.add(
+            ClinicIntegration(
+                workspace_id=ctx["workspace"].id,
+                mode="external_api",
+                adapter_key="tia_database",
+                status="active",
+            )
+        )
         db.flush()
         db.add_all(
             [
