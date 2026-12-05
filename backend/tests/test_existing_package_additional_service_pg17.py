@@ -2156,24 +2156,41 @@ def test_pg17_posted_service_payment_blocks_reschedule_before_replacement(
             amount_minor=10_000,
             created_at=start,
         )
-        account = VaultAccount(
-            workspace_id=ctx["workspace"].id,
-            branch_id=appointment.branch_id,
-            kind="reception",
-            currency="EGP",
-        )
-        db.add_all([allocation, account])
-        db.flush()
-        db.add(
-            VaultLedgerEntry(
-                workspace_id=ctx["workspace"].id,
-                account_id=account.id,
-                kind="payment",
-                amount_minor=10_000,
-                payment_transaction_id=payment.id,
-                actor_user_id=ctx["user"].id,
+        db.add(allocation)
+        account = db.scalar(
+            select(VaultAccount).where(
+                VaultAccount.workspace_id == ctx["workspace"].id,
+                VaultAccount.branch_id == appointment.branch_id,
+                VaultAccount.kind == "reception",
+                VaultAccount.currency == "EGP",
             )
         )
+        if account is None:
+            account = VaultAccount(
+                workspace_id=ctx["workspace"].id,
+                branch_id=appointment.branch_id,
+                kind="reception",
+                currency="EGP",
+            )
+            db.add(account)
+            db.flush()
+        existing_entry = db.scalar(
+            select(VaultLedgerEntry).where(
+                VaultLedgerEntry.workspace_id == ctx["workspace"].id,
+                VaultLedgerEntry.payment_transaction_id == payment.id,
+            )
+        )
+        if existing_entry is None:
+            db.add(
+                VaultLedgerEntry(
+                    workspace_id=ctx["workspace"].id,
+                    account_id=account.id,
+                    kind="payment",
+                    amount_minor=10_000,
+                    payment_transaction_id=payment.id,
+                    actor_user_id=ctx["user"].id,
+                )
+            )
         db.commit()
         appointment_id = appointment.id
         allocation_id = allocation.id
