@@ -2499,7 +2499,7 @@ def test_pg17_discount_requires_review_when_service_price_changes(ctx):
             )
 
 
-def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replacement(ctx, engine):
+def test_pg17_external_payment_sync_waiting_on_reschedule_returns_retryable_conflict(ctx, engine):
     from app.integrations.clinic.sync_contract import (
         ExternalPaymentAllocationSyncRecord,
         ExternalPaymentSyncRecord,
@@ -2704,7 +2704,7 @@ def test_pg17_internal_reschedule_transfers_fully_paid_service_payment(ctx, monk
             workspace_id=ctx["workspace"].id,
             appointment_id=appointment_id,
             amount_minor=50_000,
-            payment_method="cash",
+            payment_method="visa",
             created_by_user_id=ctx["user"].id,
             idempotency_key="pg17-full-reschedule-payment",
         )
@@ -2786,7 +2786,7 @@ def test_pg17_staff_payment_and_refund_wait_for_reschedule_lock(
                 transaction_type="payment",
                 amount_minor=10_000,
                 currency="EGP",
-                payment_method="cash",
+                payment_method="visa",
                 source="staff",
                 created_at=start,
             )
