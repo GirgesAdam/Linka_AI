@@ -2499,7 +2499,7 @@ def test_pg17_discount_requires_review_when_service_price_changes(ctx):
             )
 
 
-def test_pg17_external_payment_sync_waiting_on_reschedule_returns_retryable_conflict(ctx, engine):
+def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replacement(ctx, engine, monkeypatch):
     from app.integrations.clinic.sync_contract import (
         ExternalPaymentAllocationSyncRecord,
         ExternalPaymentSyncRecord,
@@ -2510,6 +2510,7 @@ def test_pg17_external_payment_sync_waiting_on_reschedule_returns_retryable_conf
     external_appointment_id = "pg17-payment-appointment"
     application_name = "linka-p0-02-payment-sync-race"
     start = ctx["start"] + timedelta(days=82)
+    replacement_start = start + timedelta(days=2)
     with ctx["sessions"]() as db:
         appointment = Appointment(
             workspace_id=ctx["workspace"].id,
@@ -2587,6 +2588,15 @@ def test_pg17_external_payment_sync_waiting_on_reschedule_returns_retryable_conf
     writer_db = ctx["sessions"]()
     try:
         writer_db.execute(
+            select(ClinicIntegrationEntityLink)
+            .where(
+                ClinicIntegrationEntityLink.workspace_id == ctx["workspace"].id,
+                ClinicIntegrationEntityLink.entity_type == "appointment",
+                ClinicIntegrationEntityLink.external_id == external_appointment_id,
+            )
+            .with_for_update()
+        ).scalar_one()
+        writer_db.execute(
             select(Appointment)
             .where(
                 Appointment.workspace_id == ctx["workspace"].id,
@@ -2629,14 +2639,19 @@ def test_pg17_external_payment_sync_waiting_on_reschedule_returns_retryable_conf
             time.sleep(0.05)
         assert blocking
 
-        writer_db.execute(
-            update(Appointment)
-            .where(
-                Appointment.workspace_id == ctx["workspace"].id,
-                Appointment.id == appointment_id,
-            )
-            .values(status="rescheduled")
+        _stub_internal_reschedule_side_effects(
+            monkeypatch, ctx, replacement_start
         )
+        replacement, previous = operations.reschedule_appointment_operation(
+            writer_db,
+            workspace=ctx["workspace"],
+            appointment_id=appointment_id,
+            requested_start_at=replacement_start,
+            changed_by_user_id=ctx["user"].id,
+            now=start - timedelta(days=1),
+        )
+        replacement_id = replacement.id
+        assert previous.id == appointment_id
         writer_db.commit()
         worker.join(timeout=10)
         assert not worker.is_alive()
@@ -2655,10 +2670,44 @@ def test_pg17_external_payment_sync_waiting_on_reschedule_returns_retryable_conf
         assert db.scalar(
             select(func.count(PaymentTransaction.id)).where(
                 PaymentTransaction.workspace_id == ctx["workspace"].id,
-                PaymentTransaction.idempotency_key.is_not(None),
                 PaymentTransaction.source == "integration",
             )
         ) == 0
+        link = db.scalar(
+            select(ClinicIntegrationEntityLink).where(
+                ClinicIntegrationEntityLink.workspace_id == ctx["workspace"].id,
+                ClinicIntegrationEntityLink.entity_type == "appointment",
+                ClinicIntegrationEntityLink.external_id == external_appointment_id,
+            )
+        )
+        assert link.canonical_id == str(replacement_id)
+        assert _sync_payment(
+            db,
+            workspace=ctx["workspace"],
+            record=record,
+            run_id=uuid4(),
+        ) == "created"
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        payment_link = db.scalar(
+            select(ClinicIntegrationEntityLink).where(
+                ClinicIntegrationEntityLink.workspace_id == ctx["workspace"].id,
+                ClinicIntegrationEntityLink.entity_type == "payment",
+                ClinicIntegrationEntityLink.external_id == record.external_id,
+            )
+        )
+        assert payment_link is not None
+        payment = db.get(PaymentTransaction, UUID(payment_link.canonical_id))
+        allocation = db.scalar(
+            select(PaymentAllocation).where(
+                PaymentAllocation.workspace_id == ctx["workspace"].id,
+                PaymentAllocation.transaction_id == payment.id,
+            )
+        )
+        assert payment.source == "integration"
+        assert payment.appointment_id == replacement_id
+        assert allocation.appointment_id == replacement_id
         assert db.scalar(
             select(func.count(PaymentAllocation.id)).where(
                 PaymentAllocation.workspace_id == ctx["workspace"].id,
