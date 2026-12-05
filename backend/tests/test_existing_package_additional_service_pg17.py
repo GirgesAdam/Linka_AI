@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, func, select, text
+from sqlalchemy import create_engine, event, func, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
@@ -2469,7 +2469,7 @@ def test_pg17_discount_requires_review_when_service_price_changes(ctx):
             )
 
 
-def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replacement(ctx):
+def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replacement(ctx, engine):
     from app.integrations.clinic.sync_contract import (
         ExternalPaymentAllocationSyncRecord,
         ExternalPaymentSyncRecord,
