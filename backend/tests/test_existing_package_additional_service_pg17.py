@@ -1640,6 +1640,33 @@ def _stub_external_reschedule_side_effects(monkeypatch):
     monkeypatch.setattr(sync_service, "record_activity_event", lambda *_a, **_k: None)
 
 
+def _stub_internal_reschedule_side_effects(monkeypatch, ctx, replacement_start):
+    slot = SimpleNamespace(
+        branch_id=ctx["appointment"].branch_id,
+        doctor_id=ctx["doctor"].id,
+        service_id=ctx["primary"].id,
+        start_at=replacement_start,
+        end_at=replacement_start + timedelta(minutes=30),
+        busy_start_at=replacement_start,
+        busy_end_at=replacement_start + timedelta(minutes=30),
+        duration_minutes=30,
+        price_minor=50_000,
+        currency="EGP",
+        laser_device_key="candela",
+        laser_device_name="Candela",
+    )
+    monkeypatch.setattr(operations, "find_exact_slot", lambda **_kwargs: slot)
+    monkeypatch.setattr(
+        operations,
+        "initial_confirmation_decision",
+        lambda *_args, **_kwargs: SimpleNamespace(status="confirmed", confirmed_at=None),
+    )
+    monkeypatch.setattr(operations, "transfer_campaign_booking_conversion", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "add_appointment_history", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "cancel_pending_appointment_jobs", lambda *_a, **_k: None)
+    monkeypatch.setattr(operations, "record_activity_event", lambda *_a, **_k: None)
+
+
 def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line(ctx, monkeypatch):
     start = ctx["start"] + timedelta(days=40)
     replacement_start = start + timedelta(days=2)
@@ -2638,3 +2665,270 @@ def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replac
                 PaymentAllocation.appointment_id == appointment_id,
             )
         ) == 0
+
+
+def test_pg17_internal_reschedule_transfers_fully_paid_service_payment(ctx, monkeypatch):
+    from app.services import payments as payment_service
+
+    monkeypatch.setattr(
+        payment_service, "require_tia_workspace_domain_write", lambda *_a, **_k: None
+    )
+    start = ctx["start"] + timedelta(days=83)
+    replacement_start = start + timedelta(days=2)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            discount_minor=0,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="confirmed",
+        )
+        db.add(appointment)
+        db.commit()
+        appointment_id = appointment.id
+
+    with ctx["sessions"]() as db:
+        payment = payment_service.record_payment(
+            db,
+            workspace_id=ctx["workspace"].id,
+            appointment_id=appointment_id,
+            amount_minor=50_000,
+            payment_method="cash",
+            created_by_user_id=ctx["user"].id,
+            idempotency_key="pg17-full-reschedule-payment",
+        )
+        payment_id = payment.id
+        db.commit()
+
+    _stub_internal_reschedule_side_effects(monkeypatch, ctx, replacement_start)
+    with ctx["sessions"]() as db:
+        replacement, previous = operations.reschedule_appointment_operation(
+            db,
+            workspace=ctx["workspace"],
+            appointment_id=appointment_id,
+            requested_start_at=replacement_start,
+            changed_by_user_id=ctx["user"].id,
+            now=start - timedelta(days=1),
+        )
+        replacement_id = replacement.id
+        assert previous.id == appointment_id
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        replacement = db.get(Appointment, replacement_id)
+        previous = db.get(Appointment, appointment_id)
+        payment = db.get(PaymentTransaction, payment_id)
+        allocation = db.scalar(
+            select(PaymentAllocation).where(
+                PaymentAllocation.workspace_id == ctx["workspace"].id,
+                PaymentAllocation.transaction_id == payment_id,
+            )
+        )
+        assert allocation.appointment_id == replacement_id
+        assert payment.appointment_id == replacement_id
+        assert payment.origin_appointment_id == appointment_id
+        assert replacement.amount_paid_minor == 50_000
+        assert replacement.payment_status == "paid"
+        assert previous.status == "rescheduled"
+
+
+@pytest.mark.parametrize("operation", ["payment", "refund"])
+def test_pg17_staff_payment_and_refund_wait_for_reschedule_lock(
+    ctx, monkeypatch, engine, operation
+):
+    from app.services import payments as payment_service
+    from app.services.payments import PaymentOperationError
+
+    monkeypatch.setattr(
+        payment_service, "require_tia_workspace_domain_write", lambda *_a, **_k: None
+    )
+    start = ctx["start"] + timedelta(days=84)
+    replacement_start = start + timedelta(days=2)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="confirmed",
+        )
+        db.add(appointment)
+        db.flush()
+        payment_id = None
+        if operation == "refund":
+            payment = PaymentTransaction(
+                workspace_id=ctx["workspace"].id,
+                appointment_id=appointment.id,
+                origin_appointment_id=appointment.id,
+                patient_id=ctx["patient"].id,
+                created_by_user_id=ctx["user"].id,
+                transaction_type="payment",
+                amount_minor=10_000,
+                currency="EGP",
+                payment_method="cash",
+                source="staff",
+                created_at=start,
+            )
+            db.add(payment)
+            db.flush()
+            db.add(
+                PaymentAllocation(
+                    workspace_id=ctx["workspace"].id,
+                    transaction_id=payment.id,
+                    appointment_id=appointment.id,
+                    amount_minor=10_000,
+                    created_at=start,
+                )
+            )
+            payment_id = payment.id
+        db.commit()
+        appointment_id = appointment.id
+
+    _stub_internal_reschedule_side_effects(monkeypatch, ctx, replacement_start)
+    application_name = f"linka-p0-02-staff-{operation}-race"
+    lock_query_started = threading.Event()
+    worker_state = {}
+
+    def before_cursor_execute(_conn, _cursor, statement, _parameters, _context, _many):
+        if (
+            threading.current_thread().name == f"staff-{operation}-race"
+            and "FROM appointments" in statement
+            and "FOR UPDATE" in statement
+        ):
+            lock_query_started.set()
+
+    event.listen(engine, "before_cursor_execute", before_cursor_execute)
+    writer_db = ctx["sessions"]()
+    try:
+        writer_db.execute(
+            select(Appointment)
+            .where(
+                Appointment.workspace_id == ctx["workspace"].id,
+                Appointment.id == appointment_id,
+            )
+            .with_for_update()
+        ).scalar_one()
+
+        def payment_worker():
+            try:
+                with ctx["sessions"]() as worker_db:
+                    worker_db.execute(text(f"SET application_name = '{application_name}'"))
+                    if operation == "payment":
+                        payment_service.record_payment(
+                            worker_db,
+                            workspace_id=ctx["workspace"].id,
+                            appointment_id=appointment_id,
+                            amount_minor=1_000,
+                            payment_method="cash",
+                            created_by_user_id=ctx["user"].id,
+                        )
+                    else:
+                        payment_service.record_refund(
+                            worker_db,
+                            workspace_id=ctx["workspace"].id,
+                            appointment_id=appointment_id,
+                            payment_transaction_id=payment_id,
+                            amount_minor=1_000,
+                            reason="Concurrent refund regression",
+                            created_by_user_id=ctx["user"].id,
+                        )
+                    worker_db.commit()
+                    worker_state["outcome"] = "created"
+            except Exception as exc:
+                worker_state["error"] = exc
+
+        worker = threading.Thread(
+            target=payment_worker,
+            name=f"staff-{operation}-race",
+        )
+        worker.start()
+        assert lock_query_started.wait(timeout=10)
+
+        blocking = []
+        for _attempt in range(100):
+            with engine.connect() as observer:
+                blocking = observer.execute(
+                    text(
+                        "SELECT pg_blocking_pids(pid) FROM pg_stat_activity "
+                        "WHERE application_name = :name"
+                    ),
+                    {"name": application_name},
+                ).scalar_one_or_none() or []
+            if blocking:
+                break
+            time.sleep(0.05)
+        assert blocking
+
+        replacement, previous = operations.reschedule_appointment_operation(
+            writer_db,
+            workspace=ctx["workspace"],
+            appointment_id=appointment_id,
+            requested_start_at=replacement_start,
+            changed_by_user_id=ctx["user"].id,
+            now=start - timedelta(days=1),
+        )
+        replacement_id = replacement.id
+        assert previous.id == appointment_id
+        writer_db.commit()
+        worker.join(timeout=10)
+        assert not worker.is_alive()
+    finally:
+        event.remove(engine, "before_cursor_execute", before_cursor_execute)
+        if writer_db.in_transaction():
+            writer_db.rollback()
+        writer_db.close()
+
+    error = worker_state.get("error")
+    assert isinstance(error, PaymentOperationError)
+    assert "outcome" not in worker_state
+    if operation == "payment":
+        assert "Payments cannot be recorded" in str(error)
+    else:
+        assert "Refunds must be recorded on the replacement appointment" in str(error)
+
+    with ctx["sessions"]() as db:
+        assert db.get(Appointment, appointment_id).status == "rescheduled"
+        if operation == "payment":
+            assert db.scalar(
+                select(func.count(PaymentTransaction.id)).where(
+                    PaymentTransaction.workspace_id == ctx["workspace"].id,
+                    PaymentTransaction.appointment_id == replacement_id,
+                )
+            ) == 0
+        else:
+            moved_payment = db.get(PaymentTransaction, payment_id)
+            moved_allocation = db.scalar(
+                select(PaymentAllocation).where(
+                    PaymentAllocation.workspace_id == ctx["workspace"].id,
+                    PaymentAllocation.transaction_id == payment_id,
+                )
+            )
+            assert moved_payment.appointment_id == replacement_id
+            assert moved_allocation.appointment_id == replacement_id
+            assert db.scalar(
+                select(func.count(PaymentTransaction.id)).where(
+                    PaymentTransaction.workspace_id == ctx["workspace"].id,
+                    PaymentTransaction.transaction_type == "refund",
+                )
+            ) == 0
