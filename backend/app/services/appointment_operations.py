@@ -34,6 +34,7 @@ from app.services.patient_packages import (
 )
 from app.services.payments import (
     PaymentOperationError,
+    ensure_appointment_discount_reallocatable,
     ensure_appointment_payments_reallocatable,
     reallocate_appointment_payments_on_reschedule,
 )
@@ -595,6 +596,18 @@ def reschedule_appointment_operation(
             currency=slot.currency,
         )
     except AppointmentCommerceError as exc:
+        raise AppointmentOperationError(str(exc)) from exc
+
+    try:
+        ensure_appointment_discount_reallocatable(
+            db,
+            workspace_id=workspace.id,
+            appointment=current,
+            replacement_service_id=slot.service_id,
+            replacement_price_minor=slot.price_minor,
+            replacement_currency=slot.currency,
+        )
+    except PaymentOperationError as exc:
         raise AppointmentOperationError(str(exc)) from exc
 
     try:
