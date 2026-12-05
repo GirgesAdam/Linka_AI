@@ -2717,11 +2717,6 @@ def test_pg17_external_payment_sync_waiting_on_reschedule_retries_against_replac
 
 
 def test_pg17_internal_reschedule_transfers_fully_paid_service_payment(ctx, monkeypatch):
-    from app.services import payments as payment_service
-
-    monkeypatch.setattr(
-        payment_service, "require_tia_workspace_domain_write", lambda *_a, **_k: None
-    )
     start = ctx["start"] + timedelta(days=83)
     replacement_start = start + timedelta(days=2)
     with ctx["sessions"]() as db:
@@ -2744,20 +2739,33 @@ def test_pg17_internal_reschedule_transfers_fully_paid_service_payment(ctx, monk
             status="confirmed",
         )
         db.add(appointment)
-        db.commit()
-        appointment_id = appointment.id
-
-    with ctx["sessions"]() as db:
-        payment = payment_service.record_payment(
-            db,
+        db.flush()
+        payment = PaymentTransaction(
             workspace_id=ctx["workspace"].id,
-            appointment_id=appointment_id,
-            amount_minor=50_000,
-            payment_method="visa",
+            appointment_id=appointment.id,
+            origin_appointment_id=appointment.id,
+            patient_id=ctx["patient"].id,
             created_by_user_id=ctx["user"].id,
-            idempotency_key="pg17-full-reschedule-payment",
+            transaction_type="payment",
+            amount_minor=50_000,
+            currency="EGP",
+            payment_method="cash",
+            source="legacy_backfill",
+            created_at=start,
+        )
+        db.add(payment)
+        db.flush()
+        db.add(
+            PaymentAllocation(
+                workspace_id=ctx["workspace"].id,
+                transaction_id=payment.id,
+                appointment_id=appointment.id,
+                amount_minor=50_000,
+                created_at=start,
+            )
         )
         payment_id = payment.id
+        appointment_id = appointment.id
         db.commit()
 
     _stub_internal_reschedule_side_effects(monkeypatch, ctx, replacement_start)
@@ -2836,7 +2844,7 @@ def test_pg17_staff_payment_and_refund_wait_for_reschedule_lock(
                 amount_minor=10_000,
                 currency="EGP",
                 payment_method="visa",
-                source="staff",
+                source="legacy_backfill",
                 created_at=start,
             )
             db.add(payment)
