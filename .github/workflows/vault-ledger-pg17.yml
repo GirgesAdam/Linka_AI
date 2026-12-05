@@ -333,7 +333,7 @@ jobs:
             tests/test_existing_package_additional_service_pg17.py \
             tests/test_appointment_checkout_completion_pg17.py \
             --junitxml="$RUNNER_TEMP/vault-checkout-pg17.xml"
-          python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/vault-checkout-pg17.xml" 64
+          python tests/integration/vault_0099_ci_gate.py "$RUNNER_TEMP/vault-checkout-pg17.xml" 66
 
       - name: Verify Demo Reset financial immutability and atomic rollback on PostgreSQL 17.6
         run: |
