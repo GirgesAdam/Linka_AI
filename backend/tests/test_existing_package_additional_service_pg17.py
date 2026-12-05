@@ -2448,7 +2448,10 @@ def test_pg17_split_service_payment_compatibility_appointment_becomes_null(ctx):
 
 
 def test_pg17_discount_requires_review_when_service_price_changes(ctx):
-    from app.services.payments import PaymentOperationError, ensure_appointment_discount_reallocatable
+    from app.services.payments import (
+        PaymentOperationError,
+        ensure_appointment_discount_reallocatable,
+    )
 
     with ctx["sessions"]() as db:
         appointment = SimpleNamespace(
