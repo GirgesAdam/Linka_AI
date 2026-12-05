@@ -183,6 +183,12 @@ def _create_schema(engine) -> None:
         )
         """,
         """
+        CREATE TABLE patient_packages (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32),
+            origin_appointment_id CHAR(32), status VARCHAR(16) DEFAULT 'active'
+        )
+        """,
+        """
         CREATE TABLE patient_pulse_packs (
             id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), patient_id CHAR(32),
             origin_appointment_id CHAR(32), sale_price_minor INTEGER DEFAULT 0,
