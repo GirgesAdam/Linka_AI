@@ -183,10 +183,17 @@ def _create_schema(engine) -> None:
         )
         """,
         """
+        CREATE TABLE patient_packages (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32),
+            origin_appointment_id CHAR(32), purchase_transaction_id CHAR(32),
+            sale_price_minor INTEGER DEFAULT 0, status VARCHAR(16) DEFAULT 'active'
+        )
+        """,
+        """
         CREATE TABLE patient_pulse_packs (
             id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), patient_id CHAR(32),
-            origin_appointment_id CHAR(32), sale_price_minor INTEGER DEFAULT 0,
-            status VARCHAR(16) DEFAULT 'active'
+            origin_appointment_id CHAR(32), purchase_transaction_id CHAR(32),
+            sale_price_minor INTEGER DEFAULT 0, status VARCHAR(16) DEFAULT 'active'
         )
         """,
         """
@@ -205,6 +212,12 @@ def _create_schema(engine) -> None:
             overage_unit_price_minor INTEGER, overage_charge_minor INTEGER DEFAULT 0,
             resolved_at DATETIME, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE vault_ledger_entries (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32) NOT NULL,
+            payment_transaction_id CHAR(32)
         )
         """,
         """

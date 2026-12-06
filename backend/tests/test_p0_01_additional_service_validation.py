@@ -104,7 +104,7 @@ def test_internal_reschedule_rejects_product_lines_before_slot_lookup_or_mutatio
 
     with pytest.raises(appointment_operations.AppointmentOperationError, match="product line items"):
         appointment_operations.reschedule_appointment_operation(
-            SimpleNamespace(),
+            _ValidationDb(lines=[], scalar_values=(None,)),
             workspace=SimpleNamespace(id=uuid4()),
             appointment_id=appointment.id,
             requested_start_at=now + timedelta(days=3),

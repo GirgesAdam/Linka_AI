@@ -54,7 +54,12 @@ from app.services.appointment_operations import (
     add_appointment_history,
     cancel_pending_appointment_jobs,
 )
+from app.services.patient_packages import PackageOperationError, transfer_package_usage
 from app.services.payments import (
+    IndependentSaleOverpaymentError,
+    LegacyPaymentSnapshotMismatchError,
+    PaymentOperationError,
+    ensure_appointment_payments_reallocatable,
     reallocate_appointment_payments_on_reschedule,
     refresh_appointment_payment_snapshots,
     validate_allocation_total,
@@ -933,6 +938,25 @@ def _replace_external_appointment(
             "additional_service_conflict", str(exc), retryable=False
         ) from exc
 
+    try:
+        ensure_appointment_payments_reallocatable(
+            db,
+            workspace_id=workspace.id,
+            appointment_id=current.id,
+        )
+    except LegacyPaymentSnapshotMismatchError as exc:
+        raise ClinicSyncRecordError(
+            "legacy_payment_snapshot_requires_review", str(exc), retryable=False
+        ) from exc
+    except IndependentSaleOverpaymentError as exc:
+        raise ClinicSyncRecordError(
+            "package_pulse_sale_overpayment", str(exc), retryable=False
+        ) from exc
+    except PaymentOperationError as exc:
+        raise ClinicSyncRecordError(
+            "posted_payment_allocation_immutable", str(exc), retryable=False
+        ) from exc
+
     old_status = current.status
     old_start_at = current.start_at
     replacement = Appointment(
@@ -941,6 +965,7 @@ def _replace_external_appointment(
         branch_id=desired["branch_id"],
         doctor_id=desired["doctor_id"],
         service_id=desired["service_id"],
+        patient_package_id=current.patient_package_id,
         lead_id=current.lead_id,
         created_by_user_id=None,
         rescheduled_from_appointment_id=current.id,
@@ -952,10 +977,14 @@ def _replace_external_appointment(
         busy_end_at=desired["busy_end_at"],
         duration_minutes=desired["duration_minutes"],
         price_minor=desired["price_minor"],
+        discount_minor=0,
         currency=desired["currency"],
         payment_status=current.payment_status,
         amount_paid_minor=current.amount_paid_minor,
         payment_method=current.payment_method,
+        laser_pulses_used=current.laser_pulses_used,
+        billing_context=current.billing_context,
+        package_external_id=current.package_external_id,
         customer_note=current.customer_note,
         idempotency_key=(
             "extsync-reschedule:" + hashlib.sha256(
@@ -999,6 +1028,17 @@ def _replace_external_appointment(
             "additional_service_transfer_conflict", str(exc), retryable=False
         ) from exc
 
+    try:
+        transfer_package_usage(
+            db,
+            from_appointment=current,
+            to_appointment=replacement,
+        )
+    except PackageOperationError as exc:
+        raise ClinicSyncRecordError(
+            "primary_package_transfer_conflict", str(exc), retryable=False
+        ) from exc
+
     pulse_usages = db.scalars(
         select(PulseUsage)
         .where(
@@ -1023,12 +1063,25 @@ def _replace_external_appointment(
         pulse_settlement.appointment_id = replacement.id
 
     db.flush()
-    reallocate_appointment_payments_on_reschedule(
-        db,
-        workspace_id=workspace.id,
-        from_appointment_id=current.id,
-        to_appointment_id=replacement.id,
-    )
+    try:
+        reallocate_appointment_payments_on_reschedule(
+            db,
+            workspace_id=workspace.id,
+            from_appointment_id=current.id,
+            to_appointment_id=replacement.id,
+        )
+    except LegacyPaymentSnapshotMismatchError as exc:
+        raise ClinicSyncRecordError(
+            "legacy_payment_snapshot_requires_review", str(exc), retryable=False
+        ) from exc
+    except IndependentSaleOverpaymentError as exc:
+        raise ClinicSyncRecordError(
+            "package_pulse_sale_overpayment", str(exc), retryable=False
+        ) from exc
+    except PaymentOperationError as exc:
+        raise ClinicSyncRecordError(
+            "posted_payment_allocation_immutable", str(exc), retryable=False
+        ) from exc
     add_appointment_history(
         db,
         appointment=current,
@@ -1492,6 +1545,57 @@ def _sync_payment(
                 retryable=False,
             )
         resolved_allocations.append((appointment.id, amount_minor))
+
+    # External payment sync creates appointment allocations. Lock every target
+    # appointment before writing those allocations so rescheduling cannot miss
+    # an uncommitted payment row and leave it attached to the superseded visit.
+    allocation_appointment_ids = sorted(
+        {appointment_id for appointment_id, _amount in resolved_allocations},
+        key=str,
+    )
+    if allocation_appointment_ids:
+        locked_appointments = list(
+            db.scalars(
+                select(Appointment)
+                .where(
+                    Appointment.workspace_id == workspace.id,
+                    Appointment.id.in_(allocation_appointment_ids),
+                )
+                .order_by(Appointment.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+        )
+        if {row.id for row in locked_appointments} != set(allocation_appointment_ids):
+            raise ClinicSyncRecordError(
+                "missing_dependency",
+                "One or more payment allocation appointments no longer exist.",
+                retryable=True,
+            )
+        if any(row.status == "rescheduled" for row in locked_appointments):
+            raise ClinicSyncRecordError(
+                "appointment_rescheduled_during_payment_sync",
+                "The appointment was rescheduled while this payment was waiting for its lock; retry sync to resolve the replacement appointment.",
+                retryable=True,
+            )
+
+        # A competing sync may have committed while this request waited for
+        # appointment locks. Recheck the external idempotency link before writes.
+        existing_link = _link_for_external(
+            db,
+            workspace_id=workspace.id,
+            entity_type="payment",
+            external_id=external_id,
+        )
+        if existing_link is not None:
+            metadata = dict(existing_link.metadata_json or {})
+            if metadata.get("sync_fingerprint") == fingerprint:
+                return "skipped"
+            raise ClinicSyncRecordError(
+                "immutable_financial_fact_changed",
+                "External financial fact changed after it was synchronized.",
+                retryable=False,
+            )
 
     reference_transaction: PaymentTransaction | None = None
     if transaction_type == "refund":

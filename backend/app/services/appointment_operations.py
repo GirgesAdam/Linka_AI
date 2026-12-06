@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.models.appointment import Appointment
 from app.models.appointment_status_history import AppointmentStatusHistory
 from app.models.automation_job import AutomationJob
+from app.models.clinic_integration import ClinicIntegrationEntityLink
 from app.models.payment_transaction import PaymentAllocation
 from app.models.service import Service
 from app.models.workspace import Workspace
@@ -32,7 +33,11 @@ from app.services.patient_packages import (
     release_visit_package_usages,
     transfer_package_usage,
 )
-from app.services.payments import reallocate_appointment_payments_on_reschedule
+from app.services.payments import (
+    PaymentOperationError,
+    ensure_appointment_payments_reallocatable,
+    reallocate_appointment_payments_on_reschedule,
+)
 from app.services.pulse_billing import (
     PulseBillingError,
     release_appointment_pulse_usage,
@@ -486,6 +491,17 @@ def reschedule_appointment_operation(
                 raise AppointmentOperationError(RESCHEDULE_IDEMPOTENCY_CONFLICT)
             return existing, previous
 
+    # Keep external appointment links pointed at the replacement. Match the
+    # integration sync lock order: entity link first, then appointment.
+    external_appointment_link = db.scalar(
+        select(ClinicIntegrationEntityLink)
+        .where(
+            ClinicIntegrationEntityLink.workspace_id == workspace.id,
+            ClinicIntegrationEntityLink.entity_type == "appointment",
+            ClinicIntegrationEntityLink.canonical_id == str(appointment_id),
+        )
+        .with_for_update()
+    )
     current = _locked_appointment(
         db,
         workspace_id=workspace.id,
@@ -593,6 +609,15 @@ def reschedule_appointment_operation(
     except AppointmentCommerceError as exc:
         raise AppointmentOperationError(str(exc)) from exc
 
+    try:
+        ensure_appointment_payments_reallocatable(
+            db,
+            workspace_id=workspace.id,
+            appointment_id=current.id,
+        )
+    except PaymentOperationError as exc:
+        raise AppointmentOperationError(str(exc)) from exc
+
     old_status = current.status
     old_start = current.start_at
     old_end = current.end_at
@@ -623,6 +648,7 @@ def reschedule_appointment_operation(
         busy_end_at=slot.busy_end_at,
         duration_minutes=slot.duration_minutes,
         price_minor=slot.price_minor,
+        discount_minor=0,
         currency=slot.currency,
         laser_device_key=slot.laser_device_key,
         laser_device_name=slot.laser_device_name,
@@ -649,12 +675,15 @@ def reschedule_appointment_operation(
         )
     except AppointmentCommerceError as exc:
         raise AppointmentOperationError(str(exc)) from exc
-    reallocate_appointment_payments_on_reschedule(
-        db,
-        workspace_id=workspace.id,
-        from_appointment_id=current.id,
-        to_appointment_id=replacement.id,
-    )
+    try:
+        reallocate_appointment_payments_on_reschedule(
+            db,
+            workspace_id=workspace.id,
+            from_appointment_id=current.id,
+            to_appointment_id=replacement.id,
+        )
+    except PaymentOperationError as exc:
+        raise AppointmentOperationError(str(exc)) from exc
     try:
         transfer_package_usage(
             db,
@@ -734,6 +763,8 @@ def reschedule_appointment_operation(
             "laser_device_changed": device_changed,
         },
     )
+    if external_appointment_link is not None:
+        external_appointment_link.canonical_id = str(replacement.id)
     db.flush()
     return replacement, current
 
