@@ -70,7 +70,7 @@ def visit(ctx, checkout_tables):
     return ctx
 
 
-def checkout(ctx, *, amount=0, discount=0, key="checkout-1", **updates):
+def checkout(ctx, *, appointment_id=None, amount=0, discount=0, key="checkout-1", **updates):
     body = {
         "amount_minor": amount,
         "payment_method": "cash",
@@ -78,7 +78,7 @@ def checkout(ctx, *, amount=0, discount=0, key="checkout-1", **updates):
         "pulse_mode": "none",
     } | updates
     return ctx["client"].post(
-        "/payments/appointments/" + str(ctx["appointment"].id) + "/checkout",
+        "/payments/appointments/" + str(appointment_id or ctx["appointment"].id) + "/checkout",
         json=body,
         headers={"Idempotency-Key": key} if key else {},
     )
@@ -96,24 +96,25 @@ def make_standard(ctx):
         db.commit()
 
 
-def snapshot(ctx):
+def snapshot(ctx, appointment_id=None):
+    appointment_id = appointment_id or ctx["appointment"].id
     with ctx["sessions"]() as db:
-        appointment = db.get(Appointment, ctx["appointment"].id)
+        appointment = db.get(Appointment, appointment_id)
         usages = list(db.scalars(select(PackageUsage).where(
-            PackageUsage.appointment_id == appointment.id,
+            PackageUsage.appointment_id == appointment_id,
         )))
         return {
             "status": appointment.status,
             "completed_at": appointment.completed_at,
             "payments": db.scalar(select(func.count(PaymentTransaction.id)).where(
-                PaymentTransaction.appointment_id == appointment.id,
+                PaymentTransaction.appointment_id == appointment_id,
             )),
             "history": db.scalar(select(func.count(AppointmentStatusHistory.id)).where(
-                AppointmentStatusHistory.appointment_id == appointment.id,
+                AppointmentStatusHistory.appointment_id == appointment_id,
             )),
             "checkout_events": db.scalar(select(func.count(ActivityEvent.id)).where(
                 ActivityEvent.action == "appointment.checkout",
-                ActivityEvent.entity_id == appointment.id,
+                ActivityEvent.entity_id == appointment_id,
             )),
             "usage": tuple(sorted((str(u.id), u.status) for u in usages)),
         }
@@ -196,7 +197,7 @@ def test_completed_visit_can_receive_later_payment_without_recompletion(visit):
     assert snapshot(visit) == result
 
 
-def test_future_zero_balance_checkout_completes_without_fictional_payment(visit):
+def test_future_zero_and_paid_checkout_both_complete_atomically(visit):
     with visit["sessions"]() as db:
         appointment = db.get(Appointment, visit["appointment"].id)
         future = datetime.now(UTC) + timedelta(days=3)
@@ -205,34 +206,60 @@ def test_future_zero_balance_checkout_completes_without_fictional_payment(visit)
         appointment.busy_start_at = future
         appointment.busy_end_at = future + timedelta(minutes=30)
         db.commit()
-    result = checkout(visit, key="future-zero")
-    assert result.status_code == 200, result.text
-    state = snapshot(visit)
-    assert state["status"] == "completed"
-    assert state["completed_at"] is not None
-    assert state["payments"] == 0
-    assert state["history"] == 1
-    assert state["usage"][0][1] == "consumed"
+    zero_result = checkout(visit, key="future-zero")
+    assert zero_result.status_code == 200, zero_result.text
+    zero_state = snapshot(visit)
+    assert zero_state["status"] == "completed"
+    assert zero_state["completed_at"] is not None
+    assert zero_state["payments"] == 0
+    assert zero_state["history"] == 1
+    assert zero_state["usage"][0][1] == "consumed"
 
-
-def test_future_paid_checkout_records_payment_and_completes_in_one_operation(visit):
-    make_standard(visit)
     with visit["sessions"]() as db:
-        appointment = db.get(Appointment, visit["appointment"].id)
-        future = datetime.now(UTC) + timedelta(days=3)
-        appointment.start_at = future
-        appointment.end_at = future + timedelta(minutes=30)
-        appointment.busy_start_at = future
-        appointment.busy_end_at = future + timedelta(minutes=30)
+        original = db.get(Appointment, visit["appointment"].id)
+        paid_start = datetime.now(UTC) + timedelta(days=4)
+        paid_visit = Appointment(
+            workspace_id=original.workspace_id,
+            patient_id=original.patient_id,
+            branch_id=original.branch_id,
+            doctor_id=original.doctor_id,
+            doctor_assignment_known=original.doctor_assignment_known,
+            service_id=original.service_id,
+            laser_device_key=original.laser_device_key,
+            laser_device_name=original.laser_device_name,
+            status="confirmed",
+            source="staff",
+            start_at=paid_start,
+            end_at=paid_start + timedelta(minutes=30),
+            busy_start_at=paid_start,
+            busy_end_at=paid_start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50000,
+            discount_minor=0,
+            currency="EGP",
+            payment_status="unpaid",
+            amount_paid_minor=0,
+            payment_method="unknown",
+            billing_context="standard",
+        )
+        db.add(paid_visit)
+        db.flush()
+        paid_visit_id = paid_visit.id
         db.commit()
-    result = checkout(visit, amount=10000, key="future-paid-completion")
-    assert result.status_code == 200, result.text
-    state = snapshot(visit)
-    assert state["status"] == "completed"
-    assert state["completed_at"] is not None
-    assert state["payments"] == 1
-    assert state["history"] == 1
-    assert result.json()["balance_minor"] == 40000
+
+    paid_result = checkout(
+        visit,
+        appointment_id=paid_visit_id,
+        amount=10000,
+        key="future-paid-completion",
+    )
+    assert paid_result.status_code == 200, paid_result.text
+    paid_state = snapshot(visit, paid_visit_id)
+    assert paid_state["status"] == "completed"
+    assert paid_state["completed_at"] is not None
+    assert paid_state["payments"] == 1
+    assert paid_state["history"] == 1
+    assert paid_result.json()["balance_minor"] == 40000
 
 
 @pytest.mark.parametrize("status", ["cancelled", "no_show", "rescheduled"])
