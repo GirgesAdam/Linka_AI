@@ -1296,19 +1296,13 @@ def record_refund(
 
 
 def _reschedulable_appointment_payment_ids(*, workspace_id: UUID):
-    # Legacy sale rows can be identified through the pack's purchase_transaction_id
-    # even when the direct package/pulse foreign key is absent.
+    # Legacy Pulse sale rows can be identified through the pack's purchase_transaction_id
+    # even when the direct pulse-pack foreign key is absent.
     service_payment_ids = select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
         PaymentTransaction.transaction_type == "payment",
         PaymentTransaction.patient_package_id.is_(None),
         PaymentTransaction.patient_pulse_pack_id.is_(None),
-        ~PaymentTransaction.id.in_(
-            select(PatientPackage.purchase_transaction_id).where(
-                PatientPackage.workspace_id == workspace_id,
-                PatientPackage.purchase_transaction_id.is_not(None),
-            )
-        ),
         ~PaymentTransaction.id.in_(
             select(PatientPulsePack.purchase_transaction_id).where(
                 PatientPulsePack.workspace_id == workspace_id,
@@ -1389,13 +1383,6 @@ def ensure_appointment_payments_reallocatable(
             or_(
                 PaymentTransaction.patient_package_id.is_not(None),
                 PaymentTransaction.patient_pulse_pack_id.is_not(None),
-                PaymentTransaction.id.in_(
-                    select(PatientPackage.purchase_transaction_id).where(
-                        PatientPackage.workspace_id == workspace_id,
-                        PatientPackage.origin_appointment_id == appointment_id,
-                        PatientPackage.purchase_transaction_id.is_not(None),
-                    )
-                ),
                 PaymentTransaction.id.in_(
                     select(PatientPulsePack.purchase_transaction_id).where(
                         PatientPulsePack.workspace_id == workspace_id,
