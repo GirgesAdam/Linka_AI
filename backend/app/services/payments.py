@@ -1296,6 +1296,8 @@ def record_refund(
 
 
 def _reschedulable_appointment_payment_ids(*, workspace_id: UUID):
+    # Legacy sale rows can be identified through the pack's purchase_transaction_id
+    # even when the direct package/pulse foreign key is absent.
     service_payment_ids = select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
         PaymentTransaction.transaction_type == "payment",
