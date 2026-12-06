@@ -236,9 +236,9 @@ def test_actual_visit_server_action_on_pg17(visit, scenario, method, expected):
             ))
             assert usage.status == "consumed"
         if scenario == "future":
-            assert db.get(Appointment, visit["appointment"].id).status == "confirmed"
+            assert db.get(Appointment, visit["appointment"].id).status == "completed"
 
-        if scenario in {"package", "lost_after", "refund_lost", "pulse"}:
+        if scenario in {"package", "lost_after", "refund_lost", "pulse", "future"}:
             assert len(list(db.scalars(select(ActivityEvent).where(
                 ActivityEvent.workspace_id == wid, ActivityEvent.action == "appointment.checkout",
             )))) == 1

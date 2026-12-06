@@ -227,7 +227,7 @@ test("new package offers inherit the primary appointment device and no selector 
     ],
   });
   assert.match(html, /face-offer/);
-  assert.match(html, /جهاز الليزر \(يتبع الخدمة الأساسية\)/);
+  assert.doesNotMatch(html, /جهاز الليزر \(يتبع الخدمة الأساسية\)/);
   assert.match(html, /Candela Gentle/);
   assert.doesNotMatch(html, /name="laser_device_key"/);
   assert.doesNotMatch(html, /اختار الجهاز/);

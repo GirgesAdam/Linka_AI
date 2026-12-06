@@ -283,12 +283,12 @@ export function ManualAppointmentForm({
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <label>
-              <span className="mb-1.5 block text-xs font-bold text-slate-600">الاسم الأول</span>
+              <span className="mb-1.5 block text-xs font-bold text-slate-600">الاسم</span>
               <Input name="first_name" required maxLength={120} placeholder="الاسم" />
             </label>
             <label>
-              <span className="mb-1.5 block text-xs font-bold text-slate-600">اسم العائلة (اختياري)</span>
-              <Input name="last_name" maxLength={120} placeholder="اسم العائلة" />
+              <span className="mb-1.5 block text-xs font-bold text-slate-600">ID (اختياري)</span>
+              <Input name="customer_id" maxLength={200} dir="ltr" placeholder="ID" />
             </label>
             <label>
               <span className="mb-1.5 block text-xs font-bold text-slate-600">رقم الهاتف</span>

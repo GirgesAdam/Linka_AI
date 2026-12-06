@@ -5,10 +5,11 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, extract, func, select
+from sqlalchemy import case, extract, func, select, union_all
 from sqlalchemy.orm import Session
 
 from app.models.appointment import ACTIVE_APPOINTMENT_STATUSES, Appointment
+from app.models.appointment_additional_service import AppointmentAdditionalService
 from app.models.branch import Branch
 from app.models.doctor import Doctor
 from app.models.service import Service
@@ -615,6 +616,101 @@ def _lapsed_rate(
     )
 
 
+
+def _laser_pulse_usage_by_device(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    request: AnalyticsCatalogRunRequest,
+    period: _Period,
+) -> CatalogSpecialResult:
+    primary_usage = (
+        select(
+            Appointment.laser_device_key.label("device_key"),
+            func.coalesce(Appointment.laser_device_name, Appointment.laser_device_key).label("device_name"),
+            Appointment.laser_pulses_used.label("pulses_used"),
+        )
+        .where(
+            *_appointment_filters(workspace_id=workspace_id, request=request, period=period),
+            Appointment.laser_device_key.is_not(None),
+            Appointment.laser_pulses_used.is_not(None),
+            Appointment.laser_pulses_used > 0,
+        )
+    )
+    additional_usage = (
+        select(
+            AppointmentAdditionalService.laser_device_key.label("device_key"),
+            func.coalesce(
+                AppointmentAdditionalService.laser_device_name,
+                AppointmentAdditionalService.laser_device_key,
+            ).label("device_name"),
+            AppointmentAdditionalService.laser_pulses_used.label("pulses_used"),
+        )
+        .select_from(AppointmentAdditionalService)
+        .join(Appointment, Appointment.id == AppointmentAdditionalService.appointment_id)
+        .where(
+            Appointment.workspace_id == workspace_id,
+            AppointmentAdditionalService.workspace_id == workspace_id,
+            Appointment.status != "rescheduled",
+            Appointment.start_at < period.end,
+            AppointmentAdditionalService.laser_device_key.is_not(None),
+            AppointmentAdditionalService.laser_pulses_used.is_not(None),
+            AppointmentAdditionalService.laser_pulses_used > 0,
+            *([Appointment.start_at >= period.start] if period.start is not None else []),
+        )
+    )
+    usage = union_all(primary_usage, additional_usage).subquery()
+    raw = db.execute(
+        select(
+            usage.c.device_key,
+            func.max(usage.c.device_name).label("device_name"),
+            func.sum(usage.c.pulses_used).label("pulses_used"),
+            func.count().label("usage_records"),
+        )
+        .group_by(usage.c.device_key)
+        .order_by(func.sum(usage.c.pulses_used).desc(), usage.c.device_key)
+    ).all()
+    rows = [
+        AnalyticsBIResultRow(
+            key=f"device:{row.device_key}",
+            label=str(row.device_name or row.device_key),
+            metrics=[
+                _metric("pulses_used", "إجمالي الـPulses المستخدمة", _extract_int(row.pulses_used)),
+                _metric("usage_records", "سجلات الاستهلاك", _extract_int(row.usage_records)),
+            ],
+        )
+        for row in raw
+    ]
+    total_pulses = sum(_extract_int(row.pulses_used) for row in raw)
+    total_records = sum(_extract_int(row.usage_records) for row in raw)
+    definitions = [
+        "المجموع يشمل الاستهلاك الفعلي المسجل على الخدمة الأساسية والخدمات الإضافية.",
+        "كل استهلاك يُنسب إلى جهاز الليزر المحفوظ مع السجل نفسه، وليس إلى اسم الخدمة فقط.",
+        "الفترة تعتمد على وقت بداية الموعد. سجل الموعد الأصلي المعاد جدولته لا يُحتسب، ويُحتسب الموعد البديل مرة واحدة.",
+    ]
+    chart = AnalyticsCatalogChartDataRead(
+        labels=[row.label for row in rows],
+        series=[
+            AnalyticsCatalogChartSeriesRead(
+                key="pulses_used",
+                label="إجمالي الـPulses المستخدمة",
+                format="number",
+                values=[_extract_int(row.pulses_used) for row in raw],
+            )
+        ] if rows else [],
+    )
+    highlights = [
+        _metric("pulses_used", "إجمالي الـPulses المستخدمة", total_pulses),
+        _metric("devices_count", "أجهزة الليزر المستخدمة", len(rows)),
+        _metric("usage_records", "سجلات الاستهلاك", total_records),
+    ] if rows else []
+    answer = (
+        f"إجمالي الاستهلاك المسجل {total_pulses:,} Pulse على {len(rows)} جهاز ليزر."
+        if rows else "لا توجد أعداد Pulses مسجلة على أجهزة الليزر في الفترة المحددة."
+    )
+    return CatalogSpecialResult(period.label, answer, definitions, rows, chart, highlights)
+
+
 def execute_special_catalog_analysis(
     db: Session,
     *,
@@ -643,4 +739,6 @@ def execute_special_catalog_analysis(
         return _time_to_return(db, workspace_id=workspace_id, request=request, period=period, group_dimension="service")
     if analysis_key == "lapsed_rate":
         return _lapsed_rate(db, workspace_id=workspace_id, request=request, period=period)
+    if analysis_key == "laser_pulse_usage_by_device":
+        return _laser_pulse_usage_by_device(db, workspace_id=workspace_id, request=request, period=period)
     raise AnalyticsBIError("Unknown special analytics catalog analysis key.")

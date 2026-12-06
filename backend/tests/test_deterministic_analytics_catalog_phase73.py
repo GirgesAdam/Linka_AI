@@ -13,13 +13,28 @@ from app.services.analytics_catalog import _BY_KEY, _DEFINITIONS, run_catalog_an
 from tests.test_deterministic_analytics_catalog_phase72 import NOW, _engine, _metrics, _seed
 
 
-def _add_appointment(db: Session, ids: dict, *, patient: str, service: str, status: str, at: str, source: str = "phone") -> None:
+def _add_appointment(
+    db: Session,
+    ids: dict,
+    *,
+    patient: str,
+    service: str,
+    status: str,
+    at: str,
+    source: str = "phone",
+    laser_device_key: str | None = None,
+    laser_device_name: str | None = None,
+    laser_pulses_used: int | None = None,
+):
     aid = uuid4()
     db.execute(
         text(
             """
-            INSERT INTO appointments (id,workspace_id,patient_id,branch_id,doctor_id,service_id,status,source,start_at,end_at,created_at,updated_at)
-            VALUES (:id,:w,:p,:b,:d,:s,:status,:source,:at,:at,:at,:at)
+            INSERT INTO appointments (
+                id,workspace_id,patient_id,branch_id,doctor_id,service_id,status,source,start_at,end_at,
+                laser_device_key,laser_device_name,laser_pulses_used,created_at,updated_at
+            )
+            VALUES (:id,:w,:p,:b,:d,:s,:status,:source,:at,:at,:device_key,:device_name,:pulses,:at,:at)
             """
         ),
         {
@@ -32,8 +47,12 @@ def _add_appointment(db: Session, ids: dict, *, patient: str, service: str, stat
             "status": status,
             "source": source,
             "at": at,
+            "device_key": laser_device_key,
+            "device_name": laser_device_name,
+            "pulses": laser_pulses_used,
         },
     )
+    return aid
 
 
 def _seed_phase73(db: Session):
@@ -61,7 +80,7 @@ def _run(db: Session, ids: dict, key: str, **kwargs):
 
 def test_phase73_adds_complete_operational_and_retention_library() -> None:
     keys = {definition.key for definition in _DEFINITIONS}
-    assert len(_DEFINITIONS) == 35
+    assert len(_DEFINITIONS) == 36
     assert {
         "appointment_peak_weekdays",
         "appointment_peak_hours",
@@ -73,10 +92,64 @@ def test_phase73_adds_complete_operational_and_retention_library() -> None:
         "time_to_return_by_service",
         "branch_retention",
         "lapsed_rate",
+        "laser_pulse_usage_by_device",
     }.issubset(keys)
     assert _BY_KEY["appointment_peak_hours"].default_chart == "heatmap"
     assert _BY_KEY["no_show_peak_times"].default_chart == "heatmap"
     assert _BY_KEY["lapsed_rate"].default_inactivity_days == 180
+
+
+
+def test_laser_pulse_usage_is_summed_by_device_for_primary_and_additional_services() -> None:
+    engine = _engine()
+    with Session(engine) as db:
+        ids = _seed_phase73(db)
+        db.execute(
+            text("UPDATE appointments SET laser_device_key='candela_gentle', laser_device_name='Candela Gentle', laser_pulses_used=1200 WHERE id=:id"),
+            {"id": ids["laser_recent"].hex},
+        )
+        db.execute(
+            text("UPDATE appointments SET laser_device_key='prime_lase', laser_device_name='Prime Lase', laser_pulses_used=600 WHERE id=:id"),
+            {"id": ids["prp_recent"].hex},
+        )
+        _add_appointment(
+            db, ids, patient="recent", service="laser", status="completed", at="2026-08-24T18:00:00+00:00",
+            laser_device_key="candela_gentle", laser_device_name="Candela Gentle", laser_pulses_used=800,
+        )
+        _add_appointment(
+            db, ids, patient="recent", service="laser", status="rescheduled", at="2026-08-25T18:00:00+00:00",
+            laser_device_key="candela_gentle", laser_device_name="Candela Gentle", laser_pulses_used=9000,
+        )
+        extra_service_id = uuid4()
+        db.execute(
+            text("INSERT INTO services (id,workspace_id,name,currency,is_active) VALUES (:id,:w,'Laser add-on','EGP',1)"),
+            {"id": extra_service_id.hex, "w": ids["workspace"].hex},
+        )
+        db.execute(
+            text("""
+                INSERT INTO appointment_additional_services (
+                    id,workspace_id,appointment_id,service_id,service_name,unit_price_minor,
+                    laser_device_key,laser_device_name,laser_pulses_used,created_at,updated_at
+                ) VALUES (:id,:w,:appointment,:service,'Laser add-on',0,'candela_gentle','Candela Gentle',250,
+                    '2026-08-10T10:00:00+00:00','2026-08-10T10:00:00+00:00')
+            """),
+            {
+                "id": uuid4().hex,
+                "w": ids["workspace"].hex,
+                "appointment": ids["laser_recent"].hex,
+                "service": extra_service_id.hex,
+            },
+        )
+        db.commit()
+
+        result = _run(db, ids, "laser_pulse_usage_by_device", lookback_days=30)
+        by_device = {row.label: _metrics(row) for row in result.rows}
+        assert by_device["Candela Gentle"]["pulses_used"] == 2250
+        assert by_device["Candela Gentle"]["usage_records"] == 3
+        assert by_device["Prime Lase"]["pulses_used"] == 600
+        assert result.highlights[0].value == 2850
+        assert result.chart_data.labels == ["Candela Gentle", "Prime Lase"]
+        assert result.chart_data.series[0].values == [2250, 600]
 
 
 def test_peak_weekday_and_hour_analyses_are_database_aggregated() -> None:

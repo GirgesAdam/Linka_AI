@@ -248,7 +248,7 @@ function ScheduleViewToggle({ currentParams, date, branchId }: { currentParams: 
         <nav key={active} className={visibility + " flex-wrap gap-2"} aria-label="طريقة عرض المواعيد">
           {(["agenda", "grid"] as const).map((view) => (
             <Link key={view} href={scheduleHref({ ...currentParams, view }, date, branchId)} aria-current={active === view ? "true" : undefined} className={"inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-bold focus-visible:outline-2 focus-visible:outline-[var(--accent)] " + (active === view ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-slate-200 text-slate-700")}>
-              {view === "agenda" ? "قائمة" : "جدول الموارد"}
+              {view === "agenda" ? "قائمة" : "جدول"}
             </Link>
           ))}
         </nav>
@@ -797,11 +797,7 @@ export default async function AppointmentsPage({
     <>
       <PageHeader
         title="المواعيد"
-        description={
-          selectedPatient
-            ? `جدول مواعيد ${patientDetails.get(selectedPatient.id)?.name || "العميل"} حسب اليوم.`
-            : "جدول يومي واضح مبني على ساعات عمل العيادة."
-        }
+        description={selectedPatient ? `جدول مواعيد ${patientDetails.get(selectedPatient.id)?.name || "العميل"} حسب اليوم.` : ""}
         action={
           selectedPatient ? (
             <Link href={`/patients/${selectedPatient.id}`} className="inline-flex items-center gap-1 text-sm font-bold text-[var(--accent-strong)] hover:text-[var(--accent-strong)]">
