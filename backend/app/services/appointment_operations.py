@@ -570,7 +570,7 @@ def reschedule_appointment_operation(
                 "payment or package state is attached to the booking."
             )
 
-    if device_changed and int(current.laser_pulses_used or 0) > 0:
+    if device_changed and int(getattr(current, "laser_pulses_used", 0) or 0) > 0:
         raise AppointmentOperationError(
             "The laser device cannot be changed after actual pulse usage has been recorded."
         )
@@ -659,7 +659,7 @@ def reschedule_appointment_operation(
         laser_device_key=slot.laser_device_key,
         laser_device_name=slot.laser_device_name,
         laser_pulses_used=(
-            current.laser_pulses_used if current.billing_context != "pulse_prepaid" else 0
+            getattr(current, "laser_pulses_used", None) if current.billing_context != "pulse_prepaid" else 0
         ),
         payment_status=current.payment_status,
         amount_paid_minor=current.amount_paid_minor,

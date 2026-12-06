@@ -112,7 +112,7 @@ def test_reschedule_preserves_existing_payment_state() -> None:
     assert "duration_override_minutes=int(current.duration_minutes)" in source
     assert "busy_before_override=max(" in source
     assert "busy_after_override=max(" in source
-    assert 'if device_changed and int(current.laser_pulses_used or 0) > 0:' in source
+    assert 'if device_changed and int(getattr(current, "laser_pulses_used", 0) or 0) > 0:' in source
     assert 'laser_pulses_used=(' in source
     assert 'current.billing_context != "pulse_prepaid"' in source
 
