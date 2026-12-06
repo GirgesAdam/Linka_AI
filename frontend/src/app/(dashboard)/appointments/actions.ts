@@ -260,7 +260,7 @@ export async function createManualAppointment(previous: ManualAppointmentState, 
     let patientId = String(formData.get("patient_id") || "").trim();
     if (mode === "new") {
       const firstName = String(formData.get("first_name") || "").trim();
-      const lastName = String(formData.get("last_name") || "").trim();
+      const customerId = String(formData.get("customer_id") || "").trim();
       const phone = String(formData.get("phone") || "").trim();
       if (!firstName || !phone) return { ok: false, message: "اكتب اسم العميل ورقم الهاتف." };
       if (!RECEPTION_EGYPTIAN_MOBILE_PATTERN.test(phone)) return { ok: false, message: "رقم الهاتف لازم يكون 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015." };
@@ -268,7 +268,7 @@ export async function createManualAppointment(previous: ManualAppointmentState, 
       if (lookup.state !== "new") return { ok: false, message: "تغيّرت نتيجة البحث أو تعذر التأكد منها. أعد البحث قبل تسجيل العميل." };
       const patient = await tiaRequest<Patient>("/crm/patients", {
         method: "POST",
-        body: JSON.stringify({ first_name: firstName, last_name: lastName || null, phone, source: "phone", status: "active", preferred_language: "ar" }),
+        body: JSON.stringify({ first_name: firstName, customer_id: customerId || null, phone, source: "phone", status: "active", preferred_language: "ar" }),
       });
       patientId = patient.id;
     }

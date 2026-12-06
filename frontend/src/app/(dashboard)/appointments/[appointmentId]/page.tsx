@@ -231,11 +231,7 @@ export default async function AppointmentOperationsPage({
   );
   const overpaidMinor = Math.max(payments.net_paid_minor - payments.price_minor, 0);
   const canEditVisitCharges = ["pending", "confirmed", "checked_in", "in_progress", "completed"].includes(appointment.status);
-  const canCompleteCheckout = allowed.has("complete");
-  const canAcceptFuturePrepayment =
-    ["pending", "confirmed"].includes(appointment.status) &&
-    !canCompleteCheckout &&
-    payments.balance_minor > 0;
+  const canCompleteCheckout = ["pending", "confirmed", "checked_in", "in_progress"].includes(appointment.status);
   const canAcceptCompletedPayment =
     appointment.status === "completed" && payments.balance_minor > 0;
   const compatiblePackageOffers = packageOffers.filter(
@@ -404,6 +400,31 @@ export default async function AppointmentOperationsPage({
                   </form>
                 )}
               </div>
+
+              {!prepaidBacked && compatiblePackageOffers.length > 0 && canEditVisitCharges && (
+                <details className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3">
+                  <summary className="flex cursor-pointer items-center gap-2 text-sm font-black text-slate-900"><PackagePlus size={16} /> تحويل الجلسة الحالية إلى باكيدج</summary>
+                  <IdempotentMutationForm action={purchasePackageFromAppointment} storageKey={`linka:operation:appointment-package:${appointment.id}`} successHref={`/appointments/${appointment.id}?visit_saved=package`}>
+                    <input type="hidden" name="appointment_id" value={appointment.id} />
+                    <input type="hidden" name="patient_id" value={appointment.patient_id} />
+                    <label className="text-xs font-bold">
+                      الباكيدج
+                      <select name="offer_id" required defaultValue="" className="form-control mt-1.5 h-10 min-h-10">
+                        <option value="" disabled>اختار الباكيدج</option>
+                        {compatiblePackageOffers.map((offer) => (
+                          <option key={offer.id} value={offer.id}>
+                            {offer.sessions_count} جلسات{offer.device_name ? ` · ${offer.device_name}` : ""} · {formatMoney(offer.price_minor, offer.currency)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="rounded-xl border border-[var(--accent-border)] bg-white p-3 text-xs leading-5 text-slate-900">
+                      عند التأكيد هيتضاف سعر الباكيدج إلى إجمالي الزيارة، والجلسة الحالية هتتحسب تلقائيًا كأول جلسة منها بدل سعر الجلسة الفردية. الدفع نفسه بيتسجل من قسم المدفوعات تحت.
+                    </div>
+                    <div><PendingSubmitButton pendingLabel="???? ???????..."><PackagePlus size={15} /> إضافة الباكيدج للحساب واحتساب الجلسة</PendingSubmitButton></div>
+                  </IdempotentMutationForm>
+                </details>
+              )}
 
               {canEditService && services.length > 0 && (
                 <AppointmentServiceEditor
@@ -580,30 +601,6 @@ export default async function AppointmentOperationsPage({
                 </div>
               </details>
 
-              {!prepaidBacked && compatiblePackageOffers.length > 0 && canEditVisitCharges && (
-                <details className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3">
-                  <summary className="flex cursor-pointer items-center gap-2 text-sm font-black text-slate-900"><PackagePlus size={16} /> تحويل الجلسة الحالية إلى باكيدج</summary>
-                  <IdempotentMutationForm action={purchasePackageFromAppointment} storageKey={`linka:operation:appointment-package:${appointment.id}`} successHref={`/appointments/${appointment.id}?visit_saved=package`}>
-                    <input type="hidden" name="appointment_id" value={appointment.id} />
-                    <input type="hidden" name="patient_id" value={appointment.patient_id} />
-                    <label className="text-xs font-bold">
-                      الباكيدج
-                      <select name="offer_id" required defaultValue="" className="form-control mt-1.5 h-10 min-h-10">
-                        <option value="" disabled>اختار الباكيدج</option>
-                        {compatiblePackageOffers.map((offer) => (
-                          <option key={offer.id} value={offer.id}>
-                            {offer.sessions_count} جلسات{offer.device_name ? ` · ${offer.device_name}` : ""} · {formatMoney(offer.price_minor, offer.currency)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <div className="rounded-xl border border-[var(--accent-border)] bg-white p-3 text-xs leading-5 text-slate-900">
-                      عند التأكيد هيتضاف سعر الباكيدج إلى إجمالي الزيارة، والجلسة الحالية هتتحسب تلقائيًا كأول جلسة منها بدل سعر الجلسة الفردية. الدفع نفسه بيتسجل من قسم المدفوعات تحت.
-                    </div>
-                    <div><PendingSubmitButton pendingLabel="???? ???????..."><PackagePlus size={15} /> إضافة الباكيدج للحساب واحتساب الجلسة</PendingSubmitButton></div>
-                  </IdempotentMutationForm>
-                </details>
-              )}
 
               {overpaidMinor > 0 && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
@@ -687,7 +684,7 @@ export default async function AppointmentOperationsPage({
                   {payments.gross_paid_minor > 0 && <div className="flex justify-between gap-2"><dt>صافي المدفوع</dt><dd>{formatMoney(payments.net_paid_minor, payments.currency)}</dd></div>}
                 </dl>
                 {overpaidMinor > 0 && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">زيادة مدفوعة: {formatMoney(overpaidMinor, payments.currency)}. راجع سجل الاستردادات.</p>}
-              {(canCompleteCheckout || canAcceptFuturePrepayment || canAcceptCompletedPayment) && (
+              {(canCompleteCheckout || canAcceptCompletedPayment) && (
                 <AppointmentPaymentForm
                   key={checkoutReviewKey(payments, detail) + payments.financial_review}
                   expectedReview={checkoutReviewKey(payments, detail)}
@@ -728,7 +725,7 @@ export default async function AppointmentOperationsPage({
               )}
 
 
-                {!(canCompleteCheckout || canAcceptFuturePrepayment || canAcceptCompletedPayment) && <p className="text-sm text-[var(--muted)]">لا يوجد إجراء تحصيل متاح الآن وفق حالة الموعد والحساب.</p>}
+                {!(canCompleteCheckout || canAcceptCompletedPayment) && <p className="text-sm text-[var(--muted)]">لا يوجد إجراء تحصيل متاح الآن وفق حالة الموعد والحساب.</p>}
               </CardContent>
             </Card>
           </section>

@@ -198,7 +198,6 @@ export function AdditionalServiceForm({
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
             {primaryLaserDeviceKey ? (
               <>
-                <span className="text-[var(--muted)]">جهاز الليزر (يتبع الخدمة الأساسية):</span>
                 <b className="ms-1">{primaryLaserDeviceName || selectedDevice?.device_name || primaryLaserDeviceKey}</b>
                 {!selectedDevice && (
                   <p role="alert" className="mt-1 font-semibold text-amber-800">
@@ -477,9 +476,6 @@ export function AdditionalServiceForm({
       >
         <Plus size={14} /> {useNewPackage ? "إضافة الخدمة وشراء الباكيدج" : "إضافة للخدمة والحساب"}
       </PendingSubmitButton>
-      <div className="text-xs leading-5 text-[var(--muted)]">
-        الخدمة الإضافية لا تغيّر وقت الموعد المحجوز. لو اخترت Pulses، سعر الخدمة نفسها لا يُحسب مرة ثانية.
-      </div>
     </IdempotentMutationForm>
   );
 }

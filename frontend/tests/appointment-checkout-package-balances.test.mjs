@@ -152,14 +152,16 @@ test("API load failure cannot masquerade as no customer packages", () => {
   assert.doesNotMatch(empty, /role="alert"/);
 });
 
-test("zero-balance checkout has completion button and no payment-method prompt", () => {
+test("zero-balance checkout completes the session without a payment-method prompt", () => {
   const html = checkoutMarkup({ balanceMinor: 0, completesVisit: true });
-  assert.match(html, /إتمام الزيارة دون دفعة جديدة/);
-  assert.match(html, /ستصبح الزيارة مكتملة عند نجاح العملية/);
+  const completion = "اكتمال الجلسة";
+  const explanation = "ستصبح الجلسة مكتملة عند نجاح العملية";
+  assert.match(html, new RegExp(completion));
+  assert.match(html, new RegExp(explanation));
   assert.match(html, /name="payment_method" value="cash"/);
   assert.doesNotMatch(html, /type="radio" name="payment_method"/);
   assert.match(html, /name="expected_review" value="synthetic-review"/);
-  assert.match(html, /<button>إتمام الزيارة دون دفعة جديدة/);
+  assert.match(html, new RegExp("<button>" + completion));
 });
 
 test("future prepayment does not claim completion", () => {

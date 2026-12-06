@@ -139,7 +139,7 @@ export function AppointmentPaymentForm({
   const complex = billingChoice !== "standard" || requestedDiscount !== discountMinor;
   const reviewSignature = JSON.stringify([expectedReview, billingChoice, selectedOfferId, amount, discount, paymentMethod]);
   const canSubmit = Boolean(financialReview && preview && !pulseSelectionRequired && !packSelectionRequired && (!complex || reviewed === reviewSignature));
-  const actionLabel = completesVisit ? (amountMinor === 0 ? "إتمام الزيارة دون دفعة جديدة" : "تحصيل وإتمام الزيارة") : alreadyCompleted ? "تحصيل دفعة إضافية" : "تحصيل دفعة مقدمة";
+  const actionLabel = completesVisit ? "اكتمال الجلسة" : alreadyCompleted ? "تحصيل دفعة إضافية" : "تحصيل دفعة مقدمة";
   const methodLabel = ({ cash: "Cash", visa: "Visa", instapay: "InstaPay" } as Record<string, string>)[paymentMethod];
   return (
     <FinancialMutationForm
@@ -334,7 +334,7 @@ export function AppointmentPaymentForm({
           <div className="flex justify-between gap-2"><span>سيتم تحصيل</span><b>{formatMoney(preview.amount, currency)}</b></div>
           {preview.amount > 0 && <div className="flex justify-between gap-2"><span>وسيلة الدفع</span><b>{methodLabel}</b></div>}
           <div className="flex justify-between gap-2"><span>المتبقي بعد العملية (تقديري)</span><b>{formatMoney(preview.remaining, currency)}</b></div>
-          <p className="border-t border-[var(--border)] pt-2 font-semibold">{completesVisit ? "ستصبح الزيارة مكتملة عند نجاح العملية." : alreadyCompleted ? "ستظل الزيارة مكتملة." : "دفعة مقدمة؛ لن يكتمل الموعد قبل وقته."}</p>
+          <p className="border-t border-[var(--border)] pt-2 font-semibold">{completesVisit ? "ستصبح الجلسة مكتملة عند نجاح العملية." : "ستظل الجلسة مكتملة."}</p>
           {complex && <p className="text-xs text-[var(--muted)]">يتضمن الحساب تغيير خصم أو تسوية نبضات. راجع القيمة المعروضة؛ النظام يؤكد الحساب النهائي.</p>}
         </div>
       ) : <p role="status" className="text-sm text-amber-800">حدد وسيلة الدفع ومبلغًا صحيحًا ضمن المستحق. لا يجوز أن يجعل الخصم المدفوع أعلى من الإجمالي.</p>}
@@ -349,7 +349,7 @@ export function AppointmentPaymentForm({
       {!financialReview && <p role="alert" className="text-sm text-amber-900">خدمة تأكيد الحساب غير متاحة الآن. حدّث الصفحة قبل التحصيل.</p>}
       <PendingSubmitButton pendingLabel="جارٍ تنفيذ العملية..." disabled={!canSubmit} className="min-h-11 w-full">
         <CircleDollarSign size={15} />
-        {actionLabel}{preview && preview.amount > 0 ? " / " + formatMoney(preview.amount, currency) + " / " + methodLabel : ""}
+        {actionLabel}{!completesVisit && preview && preview.amount > 0 ? " / " + formatMoney(preview.amount, currency) + " / " + methodLabel : ""}
       </PendingSubmitButton>
     </FinancialMutationForm>
   );

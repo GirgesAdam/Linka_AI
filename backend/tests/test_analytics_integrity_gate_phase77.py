@@ -207,7 +207,7 @@ def test_phase77_integrity_gate_reconciles_large_fixture_and_smokes_all_analyses
         _seed_scale_rows(db, ids)
         _seed_campaign(db, ids)
         report = run_analytics_integrity_gate(db, workspace_id=ids["workspace"], now=NOW)
-        assert report.catalog_analysis_count == 35 == len(_DEFINITIONS)
+        assert report.catalog_analysis_count == 36 == len(_DEFINITIONS)
         assert report.catalog_failures == ()
         assert report.passed, [check for check in report.checks if not check.passed]
         assert {check.key for check in report.checks}.issuperset(

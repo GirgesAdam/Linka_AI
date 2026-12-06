@@ -118,8 +118,9 @@ def appointment_allowed_actions(
         else:
             actions.extend(("complete", "no_show"))
     elif appointment_status in {"checked_in", "in_progress"}:
-        # Legacy states stay readable but are no longer created by Linka. Allow
-        # existing rows to be closed without reintroducing those workflow steps.
+        # Legacy rows stay readable but are no longer created by Linka. Allow
+        # existing rows to be closed after their start without reintroducing
+        # those workflow steps.
         if now >= start_at:
             actions.extend(("complete", "no_show"))
 
@@ -569,6 +570,11 @@ def reschedule_appointment_operation(
                 "payment or package state is attached to the booking."
             )
 
+    if device_changed and int(getattr(current, "laser_pulses_used", 0) or 0) > 0:
+        raise AppointmentOperationError(
+            "The laser device cannot be changed after actual pulse usage has been recorded."
+        )
+
     try:
         slot = find_exact_slot(
             db=db,
@@ -652,6 +658,9 @@ def reschedule_appointment_operation(
         currency=slot.currency,
         laser_device_key=slot.laser_device_key,
         laser_device_name=slot.laser_device_name,
+        laser_pulses_used=(
+            getattr(current, "laser_pulses_used", None) if current.billing_context != "pulse_prepaid" else 0
+        ),
         payment_status=current.payment_status,
         amount_paid_minor=current.amount_paid_minor,
         payment_method=current.payment_method,
@@ -779,6 +788,7 @@ def update_operational_status_operation(
     patient_id: UUID | None = None,
     reason: str | None = None,
     actor_type: ActivityActorType = "staff",
+    allow_early_completion: bool = False,
     now: datetime | None = None,
 ) -> Appointment:
     appointment = _locked_appointment(
@@ -801,9 +811,13 @@ def update_operational_status_operation(
         )
 
     now = (now or datetime.now(UTC)).astimezone(UTC)
-    if target_status in {"completed", "no_show"} and now < appointment.start_at:
+    if target_status == "completed" and now < appointment.start_at and not allow_early_completion:
         raise AppointmentOperationError(
-            "An appointment cannot be completed or marked no-show before its start time."
+            "An appointment can only be completed early through checkout."
+        )
+    if target_status == "no_show" and now < appointment.start_at:
+        raise AppointmentOperationError(
+            "An appointment cannot be marked no-show before its start time."
         )
 
     if target_status == "completed":
