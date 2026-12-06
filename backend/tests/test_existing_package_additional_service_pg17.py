@@ -2077,6 +2077,7 @@ def test_pg17_reschedule_moves_service_payments_but_keeps_package_and_pulse_sale
         db.flush()
         package.purchase_transaction_id = package_payment.id
         pulse_pack.purchase_transaction_id = pulse_payment.id
+        assert pulse_payment.patient_pulse_pack_id is None
 
         service_refund = make_transaction(
             5_000, transaction_type="refund", reference_id=service_payment.id
@@ -2476,6 +2477,7 @@ def test_pg17_reschedule_guards_package_pulse_overpayment_after_discount(
         db.flush()
         package.purchase_transaction_id = package_payment.id
         pulse_pack.purchase_transaction_id = pulse_payment.id
+        assert pulse_payment.patient_pulse_pack_id is None
 
         transactions = [package_payment, pulse_payment]
         if package_refund_minor:

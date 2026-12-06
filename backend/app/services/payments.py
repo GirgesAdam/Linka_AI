@@ -1317,11 +1317,7 @@ def _reschedulable_appointment_payment_ids(*, workspace_id: UUID):
     return select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
         or_(
-            and_(
-                PaymentTransaction.transaction_type == "payment",
-                PaymentTransaction.patient_package_id.is_(None),
-                PaymentTransaction.patient_pulse_pack_id.is_(None),
-            ),
+            PaymentTransaction.id.in_(service_payment_ids),
             and_(
                 PaymentTransaction.transaction_type == "refund",
                 PaymentTransaction.patient_package_id.is_(None),
