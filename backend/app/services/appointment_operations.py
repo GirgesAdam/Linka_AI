@@ -108,23 +108,21 @@ def appointment_allowed_actions(
     actions: list[AppointmentOperationAction] = []
 
     if appointment_status == "pending":
-        actions.append("complete")
         if now < start_at:
             actions.extend(("confirm", "reschedule", "cancel"))
         else:
-            actions.append("no_show")
+            actions.extend(("complete", "no_show"))
     elif appointment_status == "confirmed":
-        actions.append("complete")
         if now < start_at:
             actions.extend(("reschedule", "cancel"))
         else:
-            actions.append("no_show")
+            actions.extend(("complete", "no_show"))
     elif appointment_status in {"checked_in", "in_progress"}:
-        # Legacy rows stay readable but are no longer created by Linka. They can
-        # be completed at any time, while no-show remains time-gated.
-        actions.append("complete")
+        # Legacy rows stay readable but are no longer created by Linka. Allow
+        # existing rows to be closed after their start without reintroducing
+        # those workflow steps.
         if now >= start_at:
-            actions.append("no_show")
+            actions.extend(("complete", "no_show"))
 
     return tuple(actions)
 

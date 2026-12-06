@@ -231,7 +231,7 @@ export default async function AppointmentOperationsPage({
   );
   const overpaidMinor = Math.max(payments.net_paid_minor - payments.price_minor, 0);
   const canEditVisitCharges = ["pending", "confirmed", "checked_in", "in_progress", "completed"].includes(appointment.status);
-  const canCompleteCheckout = allowed.has("complete");
+  const canCompleteCheckout = ["pending", "confirmed", "checked_in", "in_progress"].includes(appointment.status);
   const canAcceptCompletedPayment =
     appointment.status === "completed" && payments.balance_minor > 0;
   const compatiblePackageOffers = packageOffers.filter(
