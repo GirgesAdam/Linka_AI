@@ -35,6 +35,10 @@ class PaymentOperationNotFound(PaymentOperationError):
     pass
 
 
+class IndependentSaleOverpaymentError(PaymentOperationError):
+    pass
+
+
 @dataclass(frozen=True)
 class PaymentTotals:
     gross_paid_minor: int
@@ -1297,6 +1301,18 @@ def _reschedulable_appointment_payment_ids(*, workspace_id: UUID):
         PaymentTransaction.transaction_type == "payment",
         PaymentTransaction.patient_package_id.is_(None),
         PaymentTransaction.patient_pulse_pack_id.is_(None),
+        ~PaymentTransaction.id.in_(
+            select(PatientPackage.purchase_transaction_id).where(
+                PatientPackage.workspace_id == workspace_id,
+                PatientPackage.purchase_transaction_id.is_not(None),
+            )
+        ),
+        ~PaymentTransaction.id.in_(
+            select(PatientPulsePack.purchase_transaction_id).where(
+                PatientPulsePack.workspace_id == workspace_id,
+                PatientPulsePack.purchase_transaction_id.is_not(None),
+            )
+        ),
     )
     return select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
@@ -1368,6 +1384,96 @@ def ensure_appointment_payments_reallocatable(
                 "An external payment cannot be classified as a visit payment or an "
                 "independent package/pulse sale. Staff financial review is required."
             )
+
+        independent_sale_payment_ids = select(PaymentTransaction.id).where(
+            PaymentTransaction.workspace_id == workspace_id,
+            PaymentTransaction.transaction_type == "payment",
+            or_(
+                PaymentTransaction.patient_package_id.is_not(None),
+                PaymentTransaction.patient_pulse_pack_id.is_not(None),
+                PaymentTransaction.id.in_(
+                    select(PatientPackage.purchase_transaction_id).where(
+                        PatientPackage.workspace_id == workspace_id,
+                        PatientPackage.origin_appointment_id == appointment_id,
+                        PatientPackage.purchase_transaction_id.is_not(None),
+                    )
+                ),
+                PaymentTransaction.id.in_(
+                    select(PatientPulsePack.purchase_transaction_id).where(
+                        PatientPulsePack.workspace_id == workspace_id,
+                        PatientPulsePack.origin_appointment_id == appointment_id,
+                        PatientPulsePack.purchase_transaction_id.is_not(None),
+                    )
+                ),
+            ),
+        )
+        retained_sale_rows = db.execute(
+            select(PaymentTransaction.transaction_type, PaymentAllocation.amount_minor)
+            .join(
+                PaymentAllocation,
+                (PaymentAllocation.workspace_id == PaymentTransaction.workspace_id)
+                & (PaymentAllocation.transaction_id == PaymentTransaction.id),
+            )
+            .where(
+                PaymentTransaction.workspace_id == workspace_id,
+                PaymentAllocation.appointment_id == appointment_id,
+                or_(
+                    and_(
+                        PaymentTransaction.transaction_type == "payment",
+                        PaymentTransaction.id.in_(independent_sale_payment_ids),
+                    ),
+                    and_(
+                        PaymentTransaction.transaction_type == "refund",
+                        PaymentTransaction.reference_transaction_id.in_(
+                            independent_sale_payment_ids
+                        ),
+                    ),
+                ),
+            )
+        ).all()
+        retained_sale_payments_minor = sum(
+            int(amount_minor)
+            for transaction_type, amount_minor in retained_sale_rows
+            if transaction_type == "payment"
+        )
+        retained_sale_refunds_minor = sum(
+            int(amount_minor)
+            for transaction_type, amount_minor in retained_sale_rows
+            if transaction_type == "refund"
+        )
+        retained_sale_net_paid_minor = max(
+            retained_sale_payments_minor - retained_sale_refunds_minor,
+            0,
+        )
+
+        appointment = db.scalar(
+            select(Appointment).where(
+                Appointment.workspace_id == workspace_id,
+                Appointment.id == appointment_id,
+            )
+        )
+        if appointment is not None:
+            charge_breakdown = _appointment_charge_breakdown(
+                db,
+                workspace_id=workspace_id,
+                appointment=appointment,
+            )
+            # Product lines are rejected before rescheduling. Additional-service
+            # rows move to the replacement, and primary Pulse usage is moved or
+            # released. The original therefore retains only its independent
+            # Package/Pulse sales, with its original discount applied once.
+            retained_sale_due_minor = max(
+                int(charge_breakdown[3])
+                + int(charge_breakdown[4])
+                - max(int(appointment.discount_minor or 0), 0),
+                0,
+            )
+            if retained_sale_net_paid_minor > retained_sale_due_minor:
+                raise IndependentSaleOverpaymentError(
+                    "Package/Pulse sale payments retained on this appointment exceed "
+                    "the remaining amount due after discount. Staff financial review "
+                    "is required before rescheduling."
+                )
 
     posted_allocation_id = db.scalar(
         select(PaymentAllocation.id)

@@ -2070,7 +2070,9 @@ def test_pg17_reschedule_moves_service_payments_but_keeps_package_and_pulse_sale
 
         service_payment = make_transaction(20_000)
         package_payment = make_transaction(10_000, package_id=package.id)
-        pulse_payment = make_transaction(10_000, pulse_pack_id=pulse_pack.id)
+        # Initial Pulse Pack checkout links the sale through purchase_transaction_id;
+        # the transaction itself intentionally has no patient_pulse_pack_id.
+        pulse_payment = make_transaction(10_000)
         db.add_all([service_payment, package_payment, pulse_payment])
         db.flush()
         package.purchase_transaction_id = package_payment.id
@@ -2378,6 +2380,232 @@ def test_pg17_ambiguous_external_payment_with_independent_sales_blocks_reschedul
                 workspace_id=ctx["workspace"].id,
                 appointment_id=appointment.id,
             )
+
+
+@pytest.mark.parametrize("reschedule_path", ["internal", "external"])
+@pytest.mark.parametrize(
+    "discount_minor,package_refund_minor,pulse_refund_minor,should_block",
+    [
+        (5_000, 2_000, 1_000, True),   # 17,000 retained vs 15,000 due
+        (3_000, 2_000, 1_000, False),  # exact 17,000 retained vs 17,000 due
+        (5_000, 3_000, 2_000, False),  # exact 15,000 retained vs 15,000 due
+    ],
+)
+def test_pg17_reschedule_guards_package_pulse_overpayment_after_discount(
+    ctx,
+    monkeypatch,
+    reschedule_path,
+    discount_minor,
+    package_refund_minor,
+    pulse_refund_minor,
+    should_block,
+):
+    start = ctx["start"] + timedelta(days=86)
+    replacement_start = start + timedelta(days=2)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id,
+            doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id,
+            start_at=start,
+            end_at=start + timedelta(minutes=30),
+            busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30),
+            duration_minutes=30,
+            price_minor=50_000,
+            discount_minor=discount_minor,
+            currency="EGP",
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            status="confirmed",
+        )
+        db.add(appointment)
+        db.flush()
+
+        package = PatientPackage(
+            workspace_id=ctx["workspace"].id,
+            patient_id=ctx["patient"].id,
+            service_id=ctx["primary"].id,
+            origin_appointment_id=appointment.id,
+            name="Independent package sale",
+            sessions_purchased=3,
+            sale_price_minor=10_000,
+            laser_device_key="candela",
+            laser_device_name="Candela",
+            purchased_at=start - timedelta(days=1),
+            currency="EGP",
+            status="active",
+        )
+        pulse_pack = _make_pg17_pulse_pack(
+            ctx, db, origin_appointment_id=appointment.id
+        )
+        db.add(package)
+        db.flush()
+
+        def make_transaction(
+            amount_minor,
+            *,
+            transaction_type="payment",
+            package_id=None,
+            pulse_pack_id=None,
+            reference_id=None,
+        ):
+            return PaymentTransaction(
+                workspace_id=ctx["workspace"].id,
+                appointment_id=appointment.id,
+                origin_appointment_id=appointment.id,
+                patient_id=ctx["patient"].id,
+                created_by_user_id=ctx["user"].id,
+                reference_transaction_id=reference_id,
+                patient_package_id=package_id,
+                patient_pulse_pack_id=pulse_pack_id,
+                transaction_type=transaction_type,
+                amount_minor=amount_minor,
+                currency="EGP",
+                payment_method="cash",
+                source="legacy_backfill",
+                created_at=start,
+            )
+
+        package_payment = make_transaction(10_000, package_id=package.id)
+        # Match initial Pulse Pack checkout: linked by pack.purchase_transaction_id only.
+        pulse_payment = make_transaction(10_000)
+        db.add_all([package_payment, pulse_payment])
+        db.flush()
+        package.purchase_transaction_id = package_payment.id
+        pulse_pack.purchase_transaction_id = pulse_payment.id
+
+        transactions = [package_payment, pulse_payment]
+        if package_refund_minor:
+            transactions.append(
+                make_transaction(
+                    package_refund_minor,
+                    transaction_type="refund",
+                    reference_id=package_payment.id,
+                )
+            )
+        if pulse_refund_minor:
+            transactions.append(
+                make_transaction(
+                    pulse_refund_minor,
+                    transaction_type="refund",
+                    reference_id=pulse_payment.id,
+                )
+            )
+        db.add_all(transactions[2:])
+        db.flush()
+        for transaction in transactions:
+            db.add(
+                PaymentAllocation(
+                    workspace_id=ctx["workspace"].id,
+                    transaction_id=transaction.id,
+                    appointment_id=appointment.id,
+                    amount_minor=transaction.amount_minor,
+                    created_at=start,
+                )
+            )
+        db.commit()
+        appointment_id = appointment.id
+        desired = _external_reschedule_desired(appointment, replacement_start)
+
+    if reschedule_path == "internal":
+        _stub_internal_reschedule_side_effects(monkeypatch, ctx, replacement_start)
+        with ctx["sessions"]() as db:
+            if should_block:
+                with pytest.raises(
+                    operations.AppointmentOperationError,
+                    match="Package/Pulse sale payments retained",
+                ):
+                    operations.reschedule_appointment_operation(
+                        db,
+                        workspace=ctx["workspace"],
+                        appointment_id=appointment_id,
+                        requested_start_at=replacement_start,
+                        changed_by_user_id=ctx["user"].id,
+                        now=start - timedelta(days=1),
+                    )
+                db.rollback()
+            else:
+                replacement, _ = operations.reschedule_appointment_operation(
+                    db,
+                    workspace=ctx["workspace"],
+                    appointment_id=appointment_id,
+                    requested_start_at=replacement_start,
+                    changed_by_user_id=ctx["user"].id,
+                    now=start - timedelta(days=1),
+                )
+                replacement_id = replacement.id
+                db.commit()
+    else:
+        _stub_external_reschedule_side_effects(monkeypatch)
+        with ctx["sessions"]() as db:
+            current = db.get(Appointment, appointment_id)
+            if should_block:
+                with pytest.raises(sync_service.ClinicSyncRecordError) as error:
+                    with db.begin_nested():
+                        sync_service._replace_external_appointment(
+                            db,
+                            workspace=ctx["workspace"],
+                            current=current,
+                            desired=desired,
+                            external_id="pg17-sale-overpayment-reschedule",
+                            run_id=uuid4(),
+                        )
+                assert error.value.code == "package_pulse_sale_overpayment"
+                db.commit()
+            else:
+                replacement = sync_service._replace_external_appointment(
+                    db,
+                    workspace=ctx["workspace"],
+                    current=current,
+                    desired=desired,
+                    external_id="pg17-sale-overpayment-reschedule",
+                    run_id=uuid4(),
+                )
+                replacement_id = replacement.id
+                db.commit()
+
+    with ctx["sessions"]() as db:
+        original = db.get(Appointment, appointment_id)
+        replacement_count = db.scalar(
+            select(func.count(Appointment.id)).where(
+                Appointment.workspace_id == ctx["workspace"].id,
+                Appointment.rescheduled_from_appointment_id == appointment_id,
+            )
+        )
+        if should_block:
+            assert original.status == "confirmed"
+            assert original.discount_minor == discount_minor
+            assert replacement_count == 0
+            retained_rows = db.execute(
+                select(PaymentTransaction.transaction_type, PaymentAllocation.amount_minor)
+                .join(
+                    PaymentAllocation,
+                    (PaymentAllocation.workspace_id == PaymentTransaction.workspace_id)
+                    & (PaymentAllocation.transaction_id == PaymentTransaction.id),
+                )
+                .where(
+                    PaymentTransaction.workspace_id == ctx["workspace"].id,
+                    PaymentAllocation.appointment_id == appointment_id,
+                )
+            ).all()
+            assert sum(
+                amount for kind, amount in retained_rows if kind == "payment"
+            ) - sum(amount for kind, amount in retained_rows if kind == "refund") == (
+                20_000 - package_refund_minor - pulse_refund_minor
+            )
+        else:
+            replacement = db.get(Appointment, replacement_id)
+            assert original.status == "rescheduled"
+            assert original.discount_minor == discount_minor
+            assert replacement.discount_minor == 0
+            assert replacement_count == 1
+            assert original.amount_paid_minor == (
+                20_000 - package_refund_minor - pulse_refund_minor
+            )
+            assert original.payment_status == "paid"
 
 
 def test_pg17_split_service_payment_compatibility_appointment_becomes_null(ctx):

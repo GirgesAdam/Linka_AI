@@ -56,6 +56,7 @@ from app.services.appointment_operations import (
 )
 from app.services.patient_packages import PackageOperationError, transfer_package_usage
 from app.services.payments import (
+    IndependentSaleOverpaymentError,
     PaymentOperationError,
     ensure_appointment_payments_reallocatable,
     reallocate_appointment_payments_on_reschedule,
@@ -942,6 +943,10 @@ def _replace_external_appointment(
             workspace_id=workspace.id,
             appointment_id=current.id,
         )
+    except IndependentSaleOverpaymentError as exc:
+        raise ClinicSyncRecordError(
+            "package_pulse_sale_overpayment", str(exc), retryable=False
+        ) from exc
     except PaymentOperationError as exc:
         raise ClinicSyncRecordError(
             "posted_payment_allocation_immutable", str(exc), retryable=False
@@ -1060,6 +1065,10 @@ def _replace_external_appointment(
             from_appointment_id=current.id,
             to_appointment_id=replacement.id,
         )
+    except IndependentSaleOverpaymentError as exc:
+        raise ClinicSyncRecordError(
+            "package_pulse_sale_overpayment", str(exc), retryable=False
+        ) from exc
     except PaymentOperationError as exc:
         raise ClinicSyncRecordError(
             "posted_payment_allocation_immutable", str(exc), retryable=False
