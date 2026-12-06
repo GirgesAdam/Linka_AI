@@ -1295,12 +1295,38 @@ def record_refund(
     return transaction
 
 
+def _independent_sale_payment_ids(*, workspace_id: UUID):
+    """Classify Package/Pulse sale payments by direct FK or canonical purchase link."""
+    package_purchase_ids = select(PatientPackage.purchase_transaction_id).where(
+        PatientPackage.workspace_id == workspace_id,
+        PatientPackage.purchase_transaction_id.is_not(None),
+    )
+    pulse_purchase_ids = select(PatientPulsePack.purchase_transaction_id).where(
+        PatientPulsePack.workspace_id == workspace_id,
+        PatientPulsePack.purchase_transaction_id.is_not(None),
+    )
+    return select(PaymentTransaction.id).where(
+        PaymentTransaction.workspace_id == workspace_id,
+        PaymentTransaction.transaction_type == "payment",
+        or_(
+            PaymentTransaction.patient_package_id.is_not(None),
+            PaymentTransaction.patient_pulse_pack_id.is_not(None),
+            PaymentTransaction.id.in_(package_purchase_ids),
+            PaymentTransaction.id.in_(pulse_purchase_ids),
+        ),
+    )
+
+
 def _reschedulable_appointment_payment_ids(*, workspace_id: UUID):
+    independent_sale_payment_ids = _independent_sale_payment_ids(
+        workspace_id=workspace_id
+    )
     service_payment_ids = select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
         PaymentTransaction.transaction_type == "payment",
         PaymentTransaction.patient_package_id.is_(None),
         PaymentTransaction.patient_pulse_pack_id.is_(None),
+        PaymentTransaction.id.not_in(independent_sale_payment_ids),
     )
     return select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
@@ -1309,6 +1335,7 @@ def _reschedulable_appointment_payment_ids(*, workspace_id: UUID):
                 PaymentTransaction.transaction_type == "payment",
                 PaymentTransaction.patient_package_id.is_(None),
                 PaymentTransaction.patient_pulse_pack_id.is_(None),
+                PaymentTransaction.id.not_in(independent_sale_payment_ids),
             ),
             and_(
                 PaymentTransaction.transaction_type == "refund",
@@ -1350,6 +1377,9 @@ def ensure_appointment_payments_reallocatable(
         is not None
     )
     if has_independent_sales:
+        independent_sale_payment_ids = _independent_sale_payment_ids(
+            workspace_id=workspace_id
+        )
         ambiguous_external_payment_id = db.scalar(
             select(PaymentAllocation.transaction_id)
             .join(
@@ -1364,6 +1394,7 @@ def ensure_appointment_payments_reallocatable(
                 PaymentTransaction.transaction_type == "payment",
                 PaymentTransaction.patient_package_id.is_(None),
                 PaymentTransaction.patient_pulse_pack_id.is_(None),
+                PaymentTransaction.id.not_in(independent_sale_payment_ids),
             )
             .limit(1)
         )
@@ -1373,14 +1404,6 @@ def ensure_appointment_payments_reallocatable(
                 "independent package/pulse sale. Staff financial review is required."
             )
 
-        independent_sale_payment_ids = select(PaymentTransaction.id).where(
-            PaymentTransaction.workspace_id == workspace_id,
-            PaymentTransaction.transaction_type == "payment",
-            or_(
-                PaymentTransaction.patient_package_id.is_not(None),
-                PaymentTransaction.patient_pulse_pack_id.is_not(None),
-            ),
-        )
         retained_sale_rows = db.execute(
             select(PaymentTransaction.transaction_type, PaymentAllocation.amount_minor)
             .join(
