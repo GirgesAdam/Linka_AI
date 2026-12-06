@@ -164,7 +164,7 @@ if (scenario === "standard") {
 } else if (scenario === "future") {
   await expectStatus(recordAppointmentPayment, await form("100.00"), "success");
   const s = await current();
-  assert.equal(s.detail.appointment.status, "confirmed");
+  assert.equal(s.detail.appointment.status, "completed");
   assert.equal(s.payments.net_paid_minor, 10000);
 } else if (scenario === "reception") {
   await expectStatus(recordAppointmentPayment, await form("100.00"), "success");
