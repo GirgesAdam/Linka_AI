@@ -133,6 +133,9 @@ export async function getAppointmentEditAvailability(input: {
 function serviceChangeError(error: unknown) {
   if (!(error instanceof TiaApiError)) return "تعذر تعديل الموعد. حاول مرة أخرى.";
   const detail = error.technicalMessage || "";
+  if (detail.includes("laser device cannot be changed after actual pulse usage has been recorded")) {
+    return "?? ???? ????? ???? ?????? ??? ????? ??? ???Pulses ????????? ?????? ??? ?????? ??????.";
+  }
   if (detail.includes("product line items that require staff review before rescheduling")) {
     return "الموعد يحتوي على بنود منتجات تحتاج مراجعة الموظف قبل إعادة الجدولة. راجع بنود المنتجات أولاً.";
   }

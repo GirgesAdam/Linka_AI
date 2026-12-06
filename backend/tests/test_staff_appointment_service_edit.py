@@ -167,6 +167,26 @@ def test_staff_device_change_releases_incompatible_device_package(monkeypatch) -
     assert released == ["staff_laser_device_changed"]
 
 
+
+def test_staff_device_change_is_rejected_after_actual_pulse_usage(monkeypatch) -> None:
+    service_id = uuid4()
+    appointment = _appointment(service_id=service_id, package_backed=False)
+    appointment.laser_device_key = "candela_gentle"
+    appointment.laser_device_name = "Candela Gentle"
+    appointment.laser_pulses_used = 1250
+    monkeypatch.setattr(edits, "_locked_appointment", lambda *args, **kwargs: appointment)
+
+    with pytest.raises(edits.StaffAppointmentEditError, match="after actual pulse usage"):
+        edits.change_appointment_service(
+            _Db(),
+            workspace=SimpleNamespace(id=appointment.workspace_id),
+            appointment_id=appointment.id,
+            service_id=service_id,
+            laser_device_key="prime_lase",
+            changed_by_user_id=uuid4(),
+        )
+
+
 def test_completed_appointment_service_cannot_be_rewritten(monkeypatch) -> None:
     service_id = uuid4()
     appointment = _appointment(service_id=service_id, package_backed=False)

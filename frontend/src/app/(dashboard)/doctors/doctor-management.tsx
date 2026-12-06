@@ -211,7 +211,6 @@ export function ScheduleFields({ initialHours = [], devices, rows = [] }: { init
                 ) : (
                   <div className="text-xs text-slate-500">أضف فترة عمل لعرض أجهزة هذا اليوم.</div>
                 )}
-                <div className="mt-2 text-[10px] text-slate-400">الأجهزة النشطة محددة افتراضياً، ويمكن إلغاء غير المستخدم.</div>
               </div>
             ) : null}
           </section>

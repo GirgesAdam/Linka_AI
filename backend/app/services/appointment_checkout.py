@@ -131,15 +131,6 @@ def checkout_appointment(
         )
     now = datetime.now(UTC)
     is_open_visit = appointment.status != "completed"
-    is_future = now < appointment.start_at
-    if is_future and amount_minor == 0:
-        raise AppointmentCheckoutError(
-            "The appointment cannot be completed before its start time."
-        )
-    if appointment.status in {"checked_in", "in_progress"} and is_future:
-        raise AppointmentCheckoutError(
-            "A legacy in-progress appointment cannot be checked out before its start time."
-        )
     if appointment.status == "completed" and pulse_mode != "none":
         raise AppointmentCheckoutError(
             "Pulse settlement cannot be changed after appointment completion."
@@ -220,10 +211,10 @@ def checkout_appointment(
     except PaymentOperationError as exc:
         raise AppointmentCheckoutError(str(exc)) from exc
 
-    # Future visits may accept a legitimate prepayment, but stay booked.
-    # Already-completed visits can accept further payments without repeating
-    # the completion side effects or consuming more package sessions.
-    if is_open_visit and not is_future:
+    # Checkout is the single completion action: payment/discount and completion
+    # are committed together, regardless of the booked start time. Already-
+    # completed visits can receive later payments without repeating side effects.
+    if is_open_visit:
         try:
             update_operational_status_operation(
                 db,
@@ -232,6 +223,7 @@ def checkout_appointment(
                 target_status="completed",
                 changed_by_user_id=created_by_user_id,
                 reason="appointment_checkout_completed",
+                allow_early_completion=True,
                 now=now,
             )
         except AppointmentOperationError as exc:

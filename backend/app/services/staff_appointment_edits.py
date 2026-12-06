@@ -419,6 +419,10 @@ def change_appointment_service(
     service_changed = service_id != appointment.service_id
     doctor_changed = selected_doctor_id != appointment.doctor_id
     device_changed = normalized_device != (appointment.laser_device_key or None)
+    if device_changed and int(getattr(appointment, "laser_pulses_used", 0) or 0) > 0:
+        raise StaffAppointmentEditError(
+            "The laser device cannot be changed after actual pulse usage has been recorded."
+        )
     if not service_changed and not doctor_changed and not device_changed and start_at is None:
         return appointment
 

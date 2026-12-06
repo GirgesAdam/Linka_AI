@@ -196,7 +196,26 @@ def test_completed_visit_can_receive_later_payment_without_recompletion(visit):
     assert snapshot(visit) == result
 
 
-def test_future_zero_checkout_rejected_and_prepaid_checkout_remains_pending(visit):
+def test_future_zero_balance_checkout_completes_without_fictional_payment(visit):
+    with visit["sessions"]() as db:
+        appointment = db.get(Appointment, visit["appointment"].id)
+        future = datetime.now(UTC) + timedelta(days=3)
+        appointment.start_at = future
+        appointment.end_at = future + timedelta(minutes=30)
+        appointment.busy_start_at = future
+        appointment.busy_end_at = future + timedelta(minutes=30)
+        db.commit()
+    result = checkout(visit, key="future-zero")
+    assert result.status_code == 200, result.text
+    state = snapshot(visit)
+    assert state["status"] == "completed"
+    assert state["completed_at"] is not None
+    assert state["payments"] == 0
+    assert state["history"] == 1
+    assert state["usage"][0][1] == "consumed"
+
+
+def test_future_paid_checkout_records_payment_and_completes_in_one_operation(visit):
     make_standard(visit)
     with visit["sessions"]() as db:
         appointment = db.get(Appointment, visit["appointment"].id)
@@ -206,17 +225,14 @@ def test_future_zero_checkout_rejected_and_prepaid_checkout_remains_pending(visi
         appointment.busy_start_at = future
         appointment.busy_end_at = future + timedelta(minutes=30)
         db.commit()
-    no_charge = checkout(visit, key="future-zero")
-    assert no_charge.status_code == 409
-    assert snapshot(visit)["history"] == 0
-    prepay = checkout(visit, amount=10000, key="future-prepay")
-    assert prepay.status_code == 200, prepay.text
-    result = snapshot(visit)
-    assert result["status"] == "confirmed"
-    assert result["history"] == 0
-    assert result["completed_at"] is None
-    assert result["payments"] == 1
-    assert prepay.json()["balance_minor"] == 40000
+    result = checkout(visit, amount=10000, key="future-paid-completion")
+    assert result.status_code == 200, result.text
+    state = snapshot(visit)
+    assert state["status"] == "completed"
+    assert state["completed_at"] is not None
+    assert state["payments"] == 1
+    assert state["history"] == 1
+    assert result.json()["balance_minor"] == 40000
 
 
 @pytest.mark.parametrize("status", ["cancelled", "no_show", "rescheduled"])

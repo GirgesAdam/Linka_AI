@@ -16,11 +16,13 @@ def test_allowed_actions_follow_simplified_operational_state_machine() -> None:
     after = start + timedelta(minutes=1)
 
     assert appointment_allowed_actions(appointment_status="pending", start_at=start, now=before) == (
+        "complete",
         "confirm",
         "reschedule",
         "cancel",
     )
     assert appointment_allowed_actions(appointment_status="confirmed", start_at=start, now=before) == (
+        "complete",
         "reschedule",
         "cancel",
     )
@@ -33,9 +35,15 @@ def test_allowed_actions_follow_simplified_operational_state_machine() -> None:
         "no_show",
     )
     # Legacy rows stay closable without reintroducing check-in/in-progress steps.
+    assert appointment_allowed_actions(appointment_status="checked_in", start_at=start, now=before) == (
+        "complete",
+    )
     assert appointment_allowed_actions(appointment_status="checked_in", start_at=start, now=after) == (
         "complete",
         "no_show",
+    )
+    assert appointment_allowed_actions(appointment_status="in_progress", start_at=start, now=before) == (
+        "complete",
     )
     assert appointment_allowed_actions(appointment_status="in_progress", start_at=start, now=after) == (
         "complete",
@@ -110,6 +118,9 @@ def test_reschedule_preserves_existing_payment_state() -> None:
     assert "duration_override_minutes=int(current.duration_minutes)" in source
     assert "busy_before_override=max(" in source
     assert "busy_after_override=max(" in source
+    assert 'if device_changed and int(current.laser_pulses_used or 0) > 0:' in source
+    assert 'laser_pulses_used=(' in source
+    assert 'current.billing_context != "pulse_prepaid"' in source
 
 
 def test_appointment_operations_ui_uses_verified_slots_and_backend_actions() -> None:
@@ -151,13 +162,43 @@ def test_check_in_and_in_progress_are_not_exposed_as_new_operations() -> None:
     assert '"check_in" | "start_session"' not in types
 
 
-def test_completion_and_no_show_require_appointment_start_time() -> None:
+def test_completion_is_available_early_but_no_show_still_requires_start_time() -> None:
     backend = Path(__file__).resolve().parent.parent
     source = (backend / "app/services/appointment_operations.py").read_text(encoding="utf-8")
 
-    assert 'target_status in {"completed", "no_show"} and now < appointment.start_at' in source
+    assert 'actions.append("complete")' in source
+    assert 'target_status == "completed" and now < appointment.start_at and not allow_early_completion' in source
+    assert 'target_status == "no_show" and now < appointment.start_at' in source
     assert '"confirmed": {"completed", "no_show"}' in source
     assert '"pending": {"completed", "no_show"}' in source
+
+
+
+def test_manual_booking_uses_one_name_and_optional_existing_customer_id() -> None:
+    root = Path(__file__).resolve().parents[2]
+    form = (root / "frontend/src/app/(dashboard)/appointments/manual-appointment-form.tsx").read_text(encoding="utf-8")
+    actions = (root / "frontend/src/app/(dashboard)/appointments/actions.ts").read_text(encoding="utf-8")
+    patient_schema = (root / "backend/app/schemas/crm.py").read_text(encoding="utf-8")
+
+    assert 'name="first_name"' in form
+    assert 'name="customer_id"' in form
+    assert 'name="last_name"' not in form
+    assert 'customer_id: customerId || null' in actions
+    assert 'customer_id: str | None = None' in patient_schema
+
+
+def test_checkout_button_is_the_combined_session_completion_and_payment_action() -> None:
+    root = Path(__file__).resolve().parents[2]
+    form = (root / "frontend/src/app/(dashboard)/appointments/[appointmentId]/appointment-payment-form.tsx").read_text(encoding="utf-8")
+    checkout = (root / "backend/app/services/appointment_checkout.py").read_text(encoding="utf-8")
+    page = (root / "frontend/src/app/(dashboard)/appointments/[appointmentId]/page.tsx").read_text(encoding="utf-8")
+
+    assert 'completesVisit ? "اكتمال الجلسة"' in form
+    assert 'action={recordAppointmentPayment}' in form
+    assert "if is_open_visit:" in checkout
+    assert "allow_early_completion=True" in checkout
+    assert 'allowed.has("complete")' in page
+    assert "canAcceptFuturePrepayment" not in page
 
 
 def test_reschedule_canonical_contract_preserves_lineage_and_relationship_transfers() -> None:

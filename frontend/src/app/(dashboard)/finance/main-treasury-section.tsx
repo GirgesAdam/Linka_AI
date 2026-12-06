@@ -61,9 +61,6 @@ export function MainTreasurySection({
     <Card className="mb-5">
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Building2 size={18} /> الخزنة الرئيسية</CardTitle>
-        <p className="mt-1 text-xs text-slate-600">
-          الكاش المُورّد فعليًا والرصيد البنكي المسجل (Visa وInstaPay وإيداعات الكاش). الرصيد المسجل لا يثبت التسوية البنكية.
-        </p>
       </CardHeader>
       <CardContent className="space-y-6">
         {isDemo && (

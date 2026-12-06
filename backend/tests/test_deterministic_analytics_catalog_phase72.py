@@ -38,7 +38,15 @@ def _engine():
         CREATE TABLE appointments (
             id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), patient_id CHAR(32), branch_id CHAR(32),
             doctor_id CHAR(32), service_id CHAR(32), status VARCHAR(20), source VARCHAR(20), start_at DATETIME, end_at DATETIME,
+            laser_device_key VARCHAR(40), laser_device_name VARCHAR(120), laser_pulses_used INTEGER,
             created_at DATETIME, updated_at DATETIME
+        )
+        """,
+        """
+        CREATE TABLE appointment_additional_services (
+            id CHAR(32) PRIMARY KEY, workspace_id CHAR(32), appointment_id CHAR(32), service_id CHAR(32),
+            service_name VARCHAR(200), unit_price_minor INTEGER, laser_device_key VARCHAR(40),
+            laser_device_name VARCHAR(120), laser_pulses_used INTEGER, created_at DATETIME, updated_at DATETIME
         )
         """,
         """
@@ -124,7 +132,7 @@ def _metrics(row):
 
 
 def test_catalog_has_broad_deterministic_library_and_no_question_field() -> None:
-    assert len(_DEFINITIONS) == 35
+    assert len(_DEFINITIONS) == 36
     assert len({item.key for item in _DEFINITIONS}) == len(_DEFINITIONS)
     assert {item.category for item in _DEFINITIONS} == {
         "revenue", "patients", "appointments", "services", "doctors", "branches", "retention", "funnels"

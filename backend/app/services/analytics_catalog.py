@@ -274,6 +274,13 @@ _DEFINITIONS: tuple[_Definition, ...] = (
         ("export",), "custom", default_lookback_days=180, chart_metric_keys=("cancellation_rate",),
     ),
 
+    _Definition(
+        "laser_pulse_usage_by_device", "appointments", "استهلاك الـPulses حسب جهاز الليزر",
+        "إجمالي عدد الـPulses المستخدمة فعليًا لكل جهاز ليزر خلال الفترة المختارة، من الخدمات الأساسية والإضافية.",
+        "breakdown", "bar", ("bar", "table"), _PERIOD,
+        ("export",), "custom", default_lookback_days=90, chart_metric_keys=("pulses_used",),
+    ),
+
     # Services / retention
     _Definition(
         "service_popularity", "services", "الخدمات الأكثر حجزًا",
