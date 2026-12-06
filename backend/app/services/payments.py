@@ -1296,24 +1296,20 @@ def record_refund(
 
 
 def _reschedulable_appointment_payment_ids(*, workspace_id: UUID):
-    # Legacy Pulse sale rows can be identified through the pack's purchase_transaction_id
-    # even when the direct pulse-pack foreign key is absent.
     service_payment_ids = select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
         PaymentTransaction.transaction_type == "payment",
         PaymentTransaction.patient_package_id.is_(None),
         PaymentTransaction.patient_pulse_pack_id.is_(None),
-        ~PaymentTransaction.id.in_(
-            select(PatientPulsePack.purchase_transaction_id).where(
-                PatientPulsePack.workspace_id == workspace_id,
-                PatientPulsePack.purchase_transaction_id.is_not(None),
-            )
-        ),
     )
     return select(PaymentTransaction.id).where(
         PaymentTransaction.workspace_id == workspace_id,
         or_(
-            PaymentTransaction.id.in_(service_payment_ids),
+            and_(
+                PaymentTransaction.transaction_type == "payment",
+                PaymentTransaction.patient_package_id.is_(None),
+                PaymentTransaction.patient_pulse_pack_id.is_(None),
+            ),
             and_(
                 PaymentTransaction.transaction_type == "refund",
                 PaymentTransaction.patient_package_id.is_(None),
@@ -1383,13 +1379,6 @@ def ensure_appointment_payments_reallocatable(
             or_(
                 PaymentTransaction.patient_package_id.is_not(None),
                 PaymentTransaction.patient_pulse_pack_id.is_not(None),
-                PaymentTransaction.id.in_(
-                    select(PatientPulsePack.purchase_transaction_id).where(
-                        PatientPulsePack.workspace_id == workspace_id,
-                        PatientPulsePack.origin_appointment_id == appointment_id,
-                        PatientPulsePack.purchase_transaction_id.is_not(None),
-                    )
-                ),
             ),
         )
         retained_sale_rows = db.execute(

@@ -2070,14 +2070,13 @@ def test_pg17_reschedule_moves_service_payments_but_keeps_package_and_pulse_sale
 
         service_payment = make_transaction(20_000)
         package_payment = make_transaction(10_000, package_id=package.id)
-        # Legacy/incomplete Pulse sale rows may be linked only through purchase_transaction_id.
-        pulse_payment = make_transaction(10_000)
+        pulse_payment = make_transaction(10_000, pulse_pack_id=pulse_pack.id)
         db.add_all([service_payment, package_payment, pulse_payment])
         db.flush()
         package.purchase_transaction_id = package_payment.id
         pulse_pack.purchase_transaction_id = pulse_payment.id
         assert pulse_pack.purchase_transaction_id == pulse_payment.id
-        assert pulse_payment.patient_pulse_pack_id is None
+        assert pulse_payment.patient_pulse_pack_id == pulse_pack.id
 
         service_refund = make_transaction(
             5_000, transaction_type="refund", reference_id=service_payment.id
@@ -2471,14 +2470,13 @@ def test_pg17_reschedule_guards_package_pulse_overpayment_after_discount(
             )
 
         package_payment = make_transaction(10_000, package_id=package.id)
-        # Exercise a legacy/incomplete Pulse sale linked only by purchase_transaction_id.
-        pulse_payment = make_transaction(10_000)
+        pulse_payment = make_transaction(10_000, pulse_pack_id=pulse_pack.id)
         db.add_all([package_payment, pulse_payment])
         db.flush()
         package.purchase_transaction_id = package_payment.id
         pulse_pack.purchase_transaction_id = pulse_payment.id
         assert pulse_pack.purchase_transaction_id == pulse_payment.id
-        assert pulse_payment.patient_pulse_pack_id is None
+        assert pulse_payment.patient_pulse_pack_id == pulse_pack.id
 
         transactions = [package_payment, pulse_payment]
         if package_refund_minor:
