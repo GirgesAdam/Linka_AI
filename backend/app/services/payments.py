@@ -39,6 +39,10 @@ class IndependentSaleOverpaymentError(PaymentOperationError):
     pass
 
 
+class LegacyPaymentSnapshotMismatchError(PaymentOperationError):
+    pass
+
+
 @dataclass(frozen=True)
 class PaymentTotals:
     gross_paid_minor: int
@@ -1353,7 +1357,36 @@ def ensure_appointment_payments_reallocatable(
     workspace_id: UUID,
     appointment_id: UUID,
 ) -> None:
-    """Reject rescheduling when a service allocation is already posted to the vault."""
+    """Reject rescheduling when legacy snapshots or posted allocations need review."""
+    appointment = _locked_appointment(db, workspace_id=workspace_id, appointment_id=appointment_id)
+    snapshot_paid_minor = int(appointment.amount_paid_minor or 0)
+    if snapshot_paid_minor > 0:
+        rows = _ledger_rows(
+            db,
+            workspace_id=workspace_id,
+            appointment_id=appointment_id,
+        )
+        allocated_paid_minor = sum(
+            _row_amount_minor(row)
+            for row in rows
+            if _row_transaction(row).transaction_type == "payment"
+        )
+        allocated_refunded_minor = sum(
+            _row_amount_minor(row)
+            for row in rows
+            if _row_transaction(row).transaction_type == "refund"
+        )
+        allocated_net_paid_minor = max(
+            allocated_paid_minor - allocated_refunded_minor,
+            0,
+        )
+        if snapshot_paid_minor > allocated_net_paid_minor:
+            raise LegacyPaymentSnapshotMismatchError(
+                "This appointment has a paid amount in its legacy payment snapshot "
+                "that is not fully represented by payment allocations. Reconcile "
+                "the payment ledger before rescheduling."
+            )
+
     has_independent_sales = (
         db.scalar(
             select(PatientPackage.id)
