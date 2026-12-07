@@ -992,7 +992,7 @@ export default async function AppointmentsPage({
 
         <CardContent className="min-w-0 p-3 sm:p-4">
           <div className="mb-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-slate-700" aria-label="دليل حالات الجدول">
-            <span className="text-[var(--accent-strong)]">● موعد مسجل</span><span className="text-emerald-700">● فترة متاحة</span><span className="text-rose-700">● فترة مقفولة</span><span className="text-slate-600">● التوافر غير مؤكد</span><span className="text-amber-800">● حجز استثنائي</span>
+            <span className="text-[var(--accent-strong)]">● موعد مسجل</span><span className="text-emerald-700">● فترة متاحة</span><span className="text-rose-700">● فترة مقفولة</span><span className="text-amber-800">● حجز استثنائي</span>
           </div>
           {availabilityBlockState.failed && (
             <div role="alert" className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-950">
