@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 const links = [
   { href: "/finance", label: "نظرة عامة" },
   { href: "/finance/vaults", label: "الخزائن", admin: true },
-  { href: "/finance/reviews", label: "المراجعات المالية", admin: true },
   { href: "/finance/expenses", label: "المصروفات" },
 ];
 
