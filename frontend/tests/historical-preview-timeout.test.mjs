@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { createServer } from "node:http";
 import { createRequestSignal } from "../src/lib/tia/request-signal.ts";
@@ -178,18 +178,18 @@ test("service, pulse, team and finance edits return user-facing confirmations", 
   assert.match(financeExpensesPage, /ConfirmActionForm/);
 });
 
-test("finance vault and review routes are admin-only in navigation and on the server", () => {
+test("finance vault remains admin-only and the financial reviews route is removed", () => {
   const financeNav = read("../src/app/(dashboard)/finance/finance-nav.tsx");
   const financeAccess = read("../src/app/(dashboard)/finance/finance-access.ts");
   const vaultsPage = read("../src/app/(dashboard)/finance/vaults/page.tsx");
-  const reviewsPage = read("../src/app/(dashboard)/finance/reviews/page.tsx");
+  const reviewsPageUrl = new URL("../src/app/(dashboard)/finance/reviews/page.tsx", import.meta.url);
 
   assert.ok(financeNav.includes('href: "/finance/vaults", label: "الخزائن", admin: true'));
-  assert.ok(financeNav.includes('href: "/finance/reviews", label: "المراجعات المالية", admin: true'));
+  assert.ok(!financeNav.includes("/finance/reviews"));
   assert.ok(financeNav.includes("links.filter((link) => !link.admin || isAdmin)"));
   assert.ok(financeAccess.includes('context.workspace.role !== "admin"'));
   assert.ok(vaultsPage.includes("requireFinanceAdmin()"));
-  assert.ok(reviewsPage.includes("requireFinanceAdmin()"));
+  assert.equal(existsSync(reviewsPageUrl), false);
 });
 
 test("persisted historical batch summary restores detailed preview after action state is lost", () => {
