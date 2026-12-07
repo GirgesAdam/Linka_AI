@@ -51,10 +51,6 @@ const categoryLabels: Record<ExpenseCategory, string> = {
   taxes: "ضرائب ورسوم",
   other: "أخرى",
 };
-const expenseTypeLabels: Record<ExpenseType, string> = {
-  fixed: "مصروف ثابت",
-  variable: "مصروف متغير",
-};
 const categories = Object.entries(categoryLabels) as Array<[ExpenseCategory, string]>;
 function amountInputValue(minor: number) {
   return (minor / 100).toFixed(minor % 100 === 0 ? 0 : 2);
@@ -63,17 +59,11 @@ function amountInputValue(minor: number) {
 function ExpenseFields({ expense, defaultDate }: { expense?: Expense; defaultDate: string }) {
   return (
     <>
+      <input type="hidden" name="expense_type" value={expense?.expense_type || "variable"} />
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
         <label className="xl:col-span-2">
           <span className="mb-1.5 block text-xs font-bold text-slate-600">المصروف</span>
           <Input name="title" required maxLength={200} defaultValue={expense?.title || ""} placeholder="مثال: إيجار العيادة" />
-        </label>
-        <label>
-          <span className="mb-1.5 block text-xs font-bold text-slate-600">النوع</span>
-          <Select required name="expense_type" defaultValue={expense?.expense_type || "variable"}>
-            <option value="fixed">ثابت</option>
-            <option value="variable">متغير</option>
-          </Select>
         </label>
         <label>
           <span className="mb-1.5 block text-xs font-bold text-slate-600">التصنيف</span>
@@ -112,34 +102,15 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
     limit: String(expenseLimit),
   });
   const expenses = await tiaRequest<Expense[]>(`/finance/expenses?${query}`);
-  const currencies = [...new Set(expenses.map((expense) => expense.currency))];
-  const totals = expenses.length < expenseLimit ? currencies.flatMap((currency) =>
-    (["fixed", "variable"] as const).map((type) => ({
-      currency,
-      type,
-      amount: expenses.reduce((sum, expense) =>
-        expense.currency === currency && expense.expense_type === type ? sum + expense.amount_minor : sum, 0),
-    })),
-  ) : [];
 
   return (
     <>
-      <PageHeader title="المصروفات" description="سجّل المصروفات الثابتة والمتغيرة وراجع سجل الفترة." />
+      <PageHeader title="المصروفات" description="سجّل المصروفات وراجع سجل الفترة." />
       <ExpenseNotice notice={raw.notice} />
       <FinancePeriod period={profitability} />
-      {totals.length > 0 && totals.every(({ amount }) => Number.isSafeInteger(amount)) && (
-        <dl className="mb-5 grid gap-3 sm:grid-cols-2">
-          {totals.map(({ amount, currency, type }) => (
-            <div key={`${currency}-${type}`} className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
-              <dt className="text-sm font-semibold text-[var(--muted-strong)]">{type === "fixed" ? "إجمالي المصروفات الثابتة" : "إجمالي المصروفات المتغيرة"}</dt>
-              <dd className="mt-1 text-xl font-black tabular-nums">{formatMoney(amount, currency)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
       <Card id="add-expense" className="mb-5 scroll-mt-4">
         <CardHeader className="flex-row items-center justify-between gap-3">
-          <div><CardTitle>إضافة مصروف</CardTitle><p className="mt-1 text-xs text-[var(--muted)]">اختر هل المصروف ثابت أو متغير وسجله وقت حدوثه.</p></div>
+          <div><CardTitle>إضافة مصروف</CardTitle></div>
           <span className="grid size-9 place-items-center rounded-xl bg-teal-50 text-teal-700"><Plus size={17} /></span>
         </CardHeader>
         <CardContent>
@@ -158,12 +129,11 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
           {expenses.length ? (
             <div className="overflow-x-auto">
               <table aria-label="سجل المصروفات" className="w-full table-fixed text-sm">
-                <colgroup><col className="w-1/3" /><col /><col /><col /><col /></colgroup>
+                <colgroup><col className="w-1/3" /><col /><col /><col /></colgroup>
                 <thead className="border-b border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted-strong)]">
                   <tr>
                     <th scope="col" className="p-3 text-start">المصروف</th>
                     <th scope="col" className="p-3 text-start">التصنيف</th>
-                    <th scope="col" className="p-3 text-start">النوع</th>
                     <th scope="col" className="p-3 text-start">التاريخ</th>
                     <th scope="col" className="p-3 text-end">المبلغ</th>
                   </tr>
@@ -176,13 +146,11 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                         {expense.note && <p className="mt-1 break-words font-normal text-[var(--muted-strong)]">{expense.note}</p>}
                       </th>
                       <td className="p-3">{categoryLabels[expense.category]}</td>
-                      <td className="p-3">{expenseTypeLabels[expense.expense_type]}</td>
                       <td className="p-3 tabular-nums"><bdi>{expense.incurred_on}</bdi></td>
                       <td className="p-3 text-end font-black tabular-nums">{formatMoney(expense.amount_minor, expense.currency)}</td>
                     </tr>
-                    <tr><td colSpan={5} className="px-3 pb-3">
+                    <tr><td colSpan={4} className="px-3 pb-3">
                         {expense.is_vault_linked && (
-                          <p className="mt-3 rounded-lg bg-violet-50 p-2 text-xs font-semibold text-violet-800">مصروف خزنة الريسبشن؛ لا يمكن تعديله أو حذفه دون حركة تصحيح معتمدة.</p>
                         )}
                         {!expense.is_vault_linked && (
                           <div className="mt-3 border-t border-slate-100 pt-3">
