@@ -99,11 +99,6 @@ export function MainTreasurySection({
             </VaultActionForm>
           </section>
         )}
-        {treasury.unattributed_payment_count > 0 && (
-          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900" role="status">
-            توجد {treasury.unattributed_payment_count} حركة دفع غير مسندة. لم تدخل أرصدة خزنة خاطئة؛ يلزم مراجعتها قبل تسوية الحسابات.
-          </p>
-        )}
         <p className="text-sm text-[var(--muted-strong)]">توريدات الاستقبال اليوم <strong className="tabular-nums">{formatMoney(treasury.transfers_today_minor, treasury.currency)}</strong></p>
         <details open>
           <summary className="cursor-pointer font-bold"><Receipt size={17} className="inline" /> سجل حركات الخزنة الرئيسية</summary>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Banknote, CreditCard, Receipt, ShieldCheck, TrendingDown, TrendingUp, WalletCards } from "lucide-react";
+import { Banknote, CreditCard, Receipt, TrendingDown, TrendingUp, WalletCards } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -83,7 +83,6 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const quickLinks = [
     ...(workspace.role === "admin" ? [
       { href: "/finance/vaults", label: "الخزائن", icon: Banknote },
-      { href: "/finance/reviews", label: "المراجعات المالية", icon: ShieldCheck },
     ] : []),
     { href: `/finance/expenses?${period}`, label: "المصروفات", icon: Receipt },
   ];
