@@ -150,8 +150,6 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                       <td className="p-3 text-end font-black tabular-nums">{formatMoney(expense.amount_minor, expense.currency)}</td>
                     </tr>
                     <tr><td colSpan={4} className="px-3 pb-3">
-                        {expense.is_vault_linked && (
-                        )}
                         {!expense.is_vault_linked && (
                           <div className="mt-3 border-t border-slate-100 pt-3">
                             <details>
