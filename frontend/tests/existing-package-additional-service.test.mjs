@@ -26,7 +26,11 @@ const mutationFormSource = readFileSync(
 function htmlFor({
   serviceId = "face",
   primaryLaserDeviceKey = "candela",
-  primaryLaserDeviceName = "Candela Gentle",
+  deviceChoice = null,
+  devicePrices,
+  pulseDataLoadFailed = false,
+  devicePricesLoadFailed = false,
+  packageOffersLoadFailed = false,
   billingMethod = "package",
   patientPackageId = "face-package",
   packages,
@@ -37,7 +41,7 @@ function htmlFor({
 } = {}) {
   let index = 0;
   const selected = [
-    serviceId, billingMethod, "", "purchase_pack", "", patientPackageId, packageOfferId,
+    serviceId, billingMethod, "", "purchase_pack", "", patientPackageId, packageOfferId, deviceChoice,
   ];
   const mockReact = {
     ...React,
@@ -89,11 +93,11 @@ function htmlFor({
     patientId: "synthetic-patient",
     primaryServiceId: "primary",
     primaryLaserDeviceKey,
-    primaryLaserDeviceName,
+    pulseDataLoadFailed, devicePricesLoadFailed, packageOffersLoadFailed,
     appointmentStartAt: "2026-11-10T12:00:00+00:00",
     services: service ? [defaults[0], service] : defaults,
     packageOffers,
-    devicePrices: [{ service_id: "face", device_key: "candela", device_name: "Candela", price_minor: 20000, configured: true, currency: "EGP" }],
+    devicePrices: devicePrices ?? [{ service_id: "face", device_key: "candela", device_name: "Candela", price_minor: 20000, configured: true, currency: "EGP" }],
     patientPackages: packages ?? [{
       id: "face-package", service_id: "face", patient_id: "synthetic-patient",
       name: "Synthetic Face Package", laser_device_key: "candela", laser_device_name: "Candela",
@@ -199,7 +203,7 @@ test("new package purchase is offered for the selected service and device and ad
   assert.doesNotMatch(html, /<button disabled=""/);
 });
 
-test("new package offers inherit the primary appointment device and no selector is shown", () => {
+test("new package offers default to the primary device with independent device selection", () => {
   const html = htmlFor({
     billingMethod: "new_package",
     packageOfferId: "face-offer",
@@ -228,9 +232,8 @@ test("new package offers inherit the primary appointment device and no selector 
   });
   assert.match(html, /face-offer/);
   assert.doesNotMatch(html, /جهاز الليزر \(يتبع الخدمة الأساسية\)/);
-  assert.match(html, /Candela Gentle/);
-  assert.doesNotMatch(html, /name="laser_device_key"/);
-  assert.doesNotMatch(html, /اختار الجهاز/);
+  assert.match(html, /name="laser_device_key"/);
+  assert.match(html, /value="candela" selected=""/);
   assert.doesNotMatch(html, /wrong-service/);
   assert.doesNotMatch(html, /wrong-device/);
   assert.doesNotMatch(html, /wrong-currency/);
@@ -267,25 +270,52 @@ test("new non-laser service package accepts only a package offer without a devic
 });
 
 
-test("laser additional service is blocked when the primary appointment has no inherited device", () => {
+test("a unique compatible additional device is selected without a primary laser device", () => {
   const html = htmlFor({
     primaryLaserDeviceKey: null,
-    primaryLaserDeviceName: null,
-    billingMethod: "new_package",
-    packageOfferId: "",
-    packageOffers: [{
-      id: "face-offer", service_id: "face", service_name: "Face",
-      device_key: "candela", device_name: "Candela", sessions_count: 4,
-      price_minor: 400000, currency: "EGP",
-    }],
+    billingMethod: "standard",
   });
-  assert.match(html, /الخدمة الأساسية لا يوجد لها جهاز ليزر محدد/);
-  assert.doesNotMatch(html, /name="laser_device_key"/);
+  assert.match(html, /name="laser_device_key"/);
+  assert.match(html, /value="candela" selected=""/);
+  assert.doesNotMatch(html, /<button disabled=""/);
+});
+
+const multiDevicePrices = [
+  {service_id: "face", device_key: "candela", device_name: "Candela", price_minor: 20000, configured: true, currency: "EGP"},
+  {service_id: "face", device_key: "alex", device_name: "Alex", price_minor: 32000, configured: true, currency: "EGP"},
+  {service_id: "face", device_key: "unconfigured", device_name: "Unconfigured", price_minor: null, configured: false, currency: "EGP"},
+];
+
+test("selected alternate device drives standalone pricing and preserves the primary choice as an option", () => {
+  const html = htmlFor({deviceChoice: "alex", devicePrices: multiDevicePrices, billingMethod: "standard"});
+  assert.match(html, /value="alex" selected=""/);
+  assert.match(html, /value="candela"/);
+  assert.match(html, /320\.00 EGP/);
+  assert.doesNotMatch(html, /Unconfigured/);
+  assert.doesNotMatch(html, /<button disabled=""/);
+});
+
+test("switching the additional device invalidates a package belonging to the primary device", () => {
+  const html = htmlFor({deviceChoice: "alex", devicePrices: multiDevicePrices});
+  assert.doesNotMatch(html, /Synthetic Face Package/);
+  assert.match(html, /<button disabled=""/);
+});
+
+test("multiple alternate devices without a primary require explicit selection", () => {
+  const html = htmlFor({primaryLaserDeviceKey: null, devicePrices: multiDevicePrices, billingMethod: "standard"});
+  assert.match(html, /value="" disabled="" selected=""/);
+  assert.match(html, /<button disabled=""/);
+});
+
+test("failed price lookup blocks additional laser service submission", () => {
+  const html = htmlFor({devicePrices: [], devicePricesLoadFailed: true, billingMethod: "standard"});
+  assert.match(html, /role="alert"/);
   assert.match(html, /<button disabled=""/);
 });
 
 
 test("server action forwards the package offer and preserves Next.js redirect errors", () => {
+  assert.match(actionsSource, /laser_device_key: laserDeviceKey \|\| null/);
   assert.match(actionsSource, /package_offer_id: packageOfferId \|\| null/);
   assert.match(actionsSource, /import \{ redirect, unstable_rethrow \} from "next\/navigation"/);
   assert.equal((actionsSource.match(/unstable_rethrow\(error\);/g) || []).length, 11);

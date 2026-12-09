@@ -149,38 +149,43 @@ export default async function AppointmentOperationsPage({
     products,
     productLines,
     services,
-    devicePrices,
+    loadedDevicePrices,
     doctors,
     staff,
     additionalServices,
-    packageOffers,
+    loadedPackageOffers,
     pulseSettlement,
-    pulsePackOffers,
-    pulseSettings,
+    loadedPulsePackOffers,
+    loadedPulseSettings,
   ] = await Promise.all([
     tiaRequest<AppointmentOperationsDetail>(`/booking/appointments/${appointmentId}/operations`),
     tiaRequest<PaymentSummaryWithProducts>(`/payments/appointments/${appointmentId}`),
     tiaRequest<ClinicProduct[]>("/inventory/products").catch(() => []),
     tiaRequest<AppointmentProductLine[]>(`/inventory/appointments/${appointmentId}/products`).catch(() => []),
     tiaRequest<AppointmentServiceOption[]>("/clinic/services").catch(() => []),
-    tiaRequest<AppointmentDevicePrice[]>("/inventory/laser-prices").catch(() => []),
+    tiaRequest<AppointmentDevicePrice[]>("/inventory/laser-prices").catch(() => null),
     tiaRequest<Doctor[]>("/clinic/doctors").catch(() => []),
     tiaRequest<Staff[]>("/clinic/staff").catch(() => []),
     tiaRequest<AppointmentAdditionalService[]>(`/booking/appointments/${appointmentId}/additional-services`).catch(() => []),
-    tiaRequest<PackageOffer[]>("/booking/package-offers?active_only=true").catch(() => []),
+    tiaRequest<PackageOffer[]>("/booking/package-offers?active_only=true").catch(() => null),
     tiaRequest<AppointmentPulseSettlement | null>(`/booking/appointments/${appointmentId}/pulse-settlement`).catch(() => null),
-    tiaRequest<PulsePackOffer[]>("/booking/pulse-pack-offers?active_only=true").catch(() => []),
-    tiaRequest<PulseBillingSettings[]>("/booking/pulse-device-prices").catch(() => []),
+    tiaRequest<PulsePackOffer[]>("/booking/pulse-pack-offers?active_only=true").catch(() => null),
+    tiaRequest<PulseBillingSettings[]>("/booking/pulse-device-prices").catch(() => null),
   ]);
   const { appointment } = detail;
-  const [pulseBalances, loadedPatientPackages] = await Promise.all([
+  const [loadedPulseBalances, loadedPatientPackages] = await Promise.all([
     tiaRequest<PulseBalance[]>(
       `/booking/patients/${appointment.patient_id}/pulse-balance`,
-    ).catch(() => []),
+    ).catch(() => null),
     tiaRequest<PatientPackage[]>(
       `/booking/patients/${appointment.patient_id}/packages`,
     ).catch(() => null),
   ]);
+  const devicePrices = loadedDevicePrices ?? [];
+  const packageOffers = loadedPackageOffers ?? [];
+  const pulsePackOffers = loadedPulsePackOffers ?? [];
+  const pulseSettings = loadedPulseSettings ?? [];
+  const pulseBalances = loadedPulseBalances ?? [];
   const patientPackages = loadedPatientPackages ?? [];
   const packageLoadFailed = loadedPatientPackages === null;
   const allowed = new Set(detail.allowed_actions);
@@ -584,13 +589,15 @@ export default async function AppointmentOperationsPage({
                       patientId={appointment.patient_id}
                       primaryServiceId={appointment.service_id}
                       primaryLaserDeviceKey={laserAppointment.laser_device_key ?? null}
-                      primaryLaserDeviceName={laserAppointment.laser_device_name ?? null}
                       appointmentStartAt={appointment.start_at}
                       patientPackages={patientPackages}
                       packageLoadFailed={packageLoadFailed}
                       services={services}
                       packageOffers={packageOffers}
                       devicePrices={devicePrices}
+                      devicePricesLoadFailed={loadedDevicePrices === null}
+                      pulseDataLoadFailed={loadedPulseBalances === null || loadedPulsePackOffers === null || loadedPulseSettings === null}
+                      packageOffersLoadFailed={loadedPackageOffers === null}
                       pulseBalances={pulseBalances}
                       pulsePackOffers={pulsePackOffers}
                       pulseSettings={pulseSettings}
