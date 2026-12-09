@@ -1226,3 +1226,62 @@ def test_rejected_independent_correction_blocks_previous_proposal():
     assert changed.independent_device_selection_pending
     assert changed.proposal is None
     assert not booking_proposal_is_current(changed, proposal_id="old", now=NOW)
+
+
+def test_independent_devices_stateful_conversation_prices_then_books(monkeypatch):
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
+    from app.services.agent_v2.state_rules import booking_commercial_basis_key
+
+    catalog = _catalog(device_common=False)
+    for service in catalog["services"]:
+        service["currency"] = "EGP"
+    context = build_semantic_context(catalog)
+    def ref(kind, value):
+        return next(ref for ref, target in context.reference_map.items()
+                    if target.kind == kind and target.canonical_id == value)
+    first = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="book", execution_intent="execute",
+        entities=TurnEntities(
+            service=EntityReference(candidate_refs=[ref("service", A), ref("service", B)],
+                                    candidate_mode="set"),
+            service_device_selections=[
+                ServiceDeviceSelection(service_ref=ref("service", A), device_ref=ref("device", DEVICE)),
+                ServiceDeviceSelection(service_ref=ref("service", B), device_ref=ref("device", "device-2")),
+            ],
+            doctor=EntityReference(ref=ref("doctor", DOCTOR)),
+            branch=EntityReference(ref=ref("branch", BRANCH)),
+        ),
+    )])
+    second = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="continue_active", execution_intent="execute", active_task_relationship="continue",
+        continues_previous=True, entities=TurnEntities(
+            date=DateConstraint(mode="exact", start_date="2026-09-12"),
+            time=TimeConstraint(mode="exact", start_time="20:00"),
+        ),
+    )])
+    understandings = iter([first, second])
+    monkeypatch.setattr(stateful_harness, "interpret_customer_turn_v2", lambda **kw: next(understandings))
+    monkeypatch.setattr(stateful_harness, "compose_v2_customer_reply",
+                        lambda **kw: ("Deterministic reply", "test"))
+    slot = _slot(service_id=B)
+    slot.update(device_key="device-2", laser_device_key="device-2", laser_device_name="Device 2")
+    env = V2FixtureEnvironment(catalog=catalog, slots=[slot])
+    quoted = stateful_harness.run_v2_stateful_fixture_turn(
+        history=[HumanMessage(content="Book service A on device 1 and B on device 2")],
+        local_now=NOW, env=env, simulate_writes=True, turn_id="independent-first",
+    )
+    assert isinstance(quoted.active_task, BookingTaskState)
+    assert quoted.active_task.service_device_keys == {A: DEVICE, B: "device-2"}
+    assert quoted.active_task.derived.commercial_basis_presented_key == booking_commercial_basis_key(quoted.active_task)
+    assert all(trace.simulated_write is None for trace in quoted.traces)
+    assert any("service_catalog_set" in trace.read_kinds for trace in quoted.traces)
+    booked = stateful_harness.run_v2_stateful_fixture_turn(
+        history=[HumanMessage(content="September 12 at 20:00")],
+        local_now=NOW, env=env, active_task=quoted.active_task,
+        simulate_writes=True, turn_id="independent-second",
+    )
+    assert sum(trace.simulated_write is not None for trace in booked.traces) == 1
+    assert booked.traces[-1].simulated_write == "booking_proposal"
+    assert booked.active_task is None
+    assert booked.outcomes[-1].response_goal == "booking_completed"

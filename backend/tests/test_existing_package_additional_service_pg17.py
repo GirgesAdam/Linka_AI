@@ -81,7 +81,7 @@ def engine():
     db_engine = create_engine(raw, pool_pre_ping=True)
     tables = {
         "workspaces", "users", "workspace_members", "staff", "doctors",
-        "doctor_services", "branches", "patients", "services", "appointments",
+        "doctor_services", "branches", "patients", "services", "appointments", "booking_settings",
         "patient_packages", "package_usages", "appointment_additional_services",
         "clinic_laser_devices", "service_device_prices", "activity_events",
         "payment_transactions", "payment_allocations",
@@ -3645,3 +3645,105 @@ def test_pg17_independent_device_pulse_balance_overage_and_release(ctx):
         assert line.pulse_overage_charge_minor == 0
         assert appointment.laser_device_key == "candela"
         assert appointment.duration_minutes == 30
+
+
+@pytest.mark.parametrize("action", ["external_reschedule", "cancel", "no_show"])
+def test_pg17_two_device_pulse_lifecycle(ctx, monkeypatch, action):
+    start = ctx["start"] + timedelta(days=55)
+    used_at = start - timedelta(hours=1)
+    with ctx["sessions"]() as db:
+        appointment = Appointment(
+            workspace_id=ctx["workspace"].id, patient_id=ctx["patient"].id,
+            branch_id=ctx["appointment"].branch_id, doctor_id=ctx["doctor"].id,
+            service_id=ctx["primary"].id, start_at=start,
+            end_at=start + timedelta(minutes=30), busy_start_at=start,
+            busy_end_at=start + timedelta(minutes=30), duration_minutes=30,
+            price_minor=50000, currency="EGP", laser_device_key="candela",
+            laser_device_name="Candela", laser_pulses_used=120,
+            billing_context="pulse_prepaid", status="confirmed",
+        )
+        db.add(appointment)
+        db.flush()
+        primary_pack = _make_pg17_pulse_pack(ctx, db)
+        other_pack = _make_pg17_pulse_pack(ctx, db, device="other")
+        line = AppointmentAdditionalService(
+            workspace_id=appointment.workspace_id, appointment_id=appointment.id,
+            service_id=ctx["face"].id, service_name="Face", unit_price_minor=32000,
+            currency="EGP", laser_device_key="other", laser_device_name="Other",
+            billing_context="pulse_prepaid", laser_pulses_used=80,
+            pulse_resolution="balance", pulse_overage_charge_minor=0,
+        )
+        db.add(line)
+        db.flush()
+        rows = [
+            PulseUsage(workspace_id=appointment.workspace_id,
+                       patient_pulse_pack_id=primary_pack.id, appointment_id=appointment.id,
+                       pulses_used=120, status="consumed", used_at=used_at),
+            PulseUsage(workspace_id=appointment.workspace_id,
+                       patient_pulse_pack_id=other_pack.id, appointment_id=appointment.id,
+                       appointment_additional_service_id=line.id,
+                       pulses_used=80, status="consumed", used_at=used_at),
+        ]
+        settlement = AppointmentPulseSettlement(
+            workspace_id=appointment.workspace_id, appointment_id=appointment.id,
+            pulses_used=120, pulses_from_balance=120, deficit_pulses=0,
+            resolution="balance", overage_charge_minor=0, resolved_at=used_at,
+        )
+        db.add_all([*rows, settlement])
+        db.commit()
+        appointment_id, line_id, settlement_id = appointment.id, line.id, settlement.id
+        usage_ids = [row.id for row in rows]
+        pack_ids = [primary_pack.id, other_pack.id]
+        desired = _external_reschedule_desired(appointment, start + timedelta(days=1))
+
+    with ctx["sessions"]() as db:
+        appointment = db.get(Appointment, appointment_id)
+        if action == "external_reschedule":
+            _stub_external_reschedule_side_effects(monkeypatch)
+            result = sync_service._replace_external_appointment(
+                db, workspace=ctx["workspace"], current=appointment,
+                desired=desired, external_id="two-device-pulse-transfer", run_id=uuid4(),
+            )
+        else:
+            for name in ("add_appointment_history", "cancel_pending_appointment_jobs"):
+                monkeypatch.setattr(operations, name, lambda *_a, **_k: None)
+            if action == "cancel":
+                result = operations.cancel_appointment_operation(
+                    db, workspace=ctx["workspace"], appointment_id=appointment_id,
+                    changed_by_user_id=ctx["user"].id, reason="synthetic cancellation",
+                    now=start - timedelta(days=2),
+                )
+            else:
+                result = operations.update_operational_status_operation(
+                    db, workspace_id=ctx["workspace"].id, appointment_id=appointment_id,
+                    changed_by_user_id=ctx["user"].id, target_status="no_show",
+                    now=start + timedelta(hours=1),
+                )
+        result_id = result.id
+        db.commit()
+
+    with ctx["sessions"]() as db:
+        result = db.get(Appointment, result_id)
+        line = db.get(AppointmentAdditionalService, line_id)
+        settlement = db.get(AppointmentPulseSettlement, settlement_id)
+        usages = [db.get(PulseUsage, uid) for uid in usage_ids]
+        assert result.laser_device_key == "candela"
+        assert result.duration_minutes == 30
+        assert line.laser_device_key == "other"
+        assert line.appointment_id == settlement.appointment_id == result_id
+        assert [row.patient_pulse_pack_id for row in usages] == pack_ids
+        assert [row.appointment_additional_service_id for row in usages] == [None, line_id]
+        assert [row.appointment_id for row in usages] == [result_id, result_id]
+        if action == "external_reschedule":
+            assert db.get(Appointment, appointment_id).status == "rescheduled"
+            assert [row.status for row in usages] == ["consumed", "consumed"]
+            assert (result.laser_pulses_used, line.laser_pulses_used) == (120, 80)
+            assert settlement.pulses_used == 120
+        else:
+            assert result.status == ("cancelled" if action == "cancel" else "no_show")
+            assert [row.status for row in usages] == ["reversed", "reversed"]
+            assert (result.laser_pulses_used, line.laser_pulses_used) == (0, 0)
+            assert settlement.pulses_used == 0
+        assert db.scalar(select(func.count(PulseUsage.id)).where(
+            PulseUsage.patient_pulse_pack_id.in_(pack_ids)
+        )) == 2
