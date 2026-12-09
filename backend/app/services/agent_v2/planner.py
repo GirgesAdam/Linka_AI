@@ -2059,12 +2059,97 @@ def _safe_read_companion(step: PlanStep) -> bool:
     )
 
 
+def _plan_independent_compound_review(
+    turn: TiaTurnUnderstanding, context: PlannerContext
+) -> TurnPlan | None:
+    # Limit this entry point to fresh, fully specified same-anchor requests. The
+    # legacy grouped continuation cannot reconstruct independent device pairs.
+    if context.active_task is not None or len(turn.operations) < 2:
+        return None
+    if not any(op.entities.service_device_selections for op in turn.operations):
+        return None
+    if not all(
+        op.type == "book" and op.execution_intent == "execute"
+        and op.continuation_condition == "always"
+        and op.package_usage != "use_existing"
+        and op.selection is None
+        and op.entities.date is not None and op.entities.date.mode == "exact"
+        and op.entities.time is not None and op.entities.time.mode == "exact"
+        and op.entities.time.start_time_ambiguity == "none"
+        and op.clock_source != "bare_spoken_12h"
+        for op in turn.operations
+    ):
+        return None
+    anchors = {(op.entities.date.start_date, op.entities.time.start_time)
+               for op in turn.operations}
+    if len(anchors) != 1 or any(not item for item in next(iter(anchors))):
+        return None
+    catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+    if not isinstance(catalog, dict):
+        return None
+    steps = []
+    categories = set()
+    all_ids = set()
+    for index, operation in enumerate(turn.operations):
+        if operation.entities.service_device_selections:
+            params, ambiguous = _base_parameters(operation, context)
+            if any(ambiguous.values()):
+                return None
+            planned = _plan_independent_booking(index, operation, context, params, compound_book=False)
+            if planned.disposition != "read" or planned.response_goal != "answer_price":
+                return None
+            facts = dict(planned.facts)
+            ids = facts.get("requested_service_ids")
+            if not isinstance(ids, list) or not facts.get("service_device_keys"):
+                return None
+            availability = {key: facts[key] for key in
+                            ("service_id", "device_key", "doctor_id", "branch_id", "date", "time")
+                            if facts.get(key) is not None}
+        else:
+            planned = _plan_operation(index, operation, context, compound_book=True)
+            if planned.disposition != "read" or planned.write_intent is None:
+                return None
+            facts = dict(planned.facts)
+            # Only a singleton legacy companion is supported here. Never drop a
+            # canonical service set that was not represented in the operation.
+            if operation.entities.service is None or operation.entities.service.ref is None:
+                return None
+            ids = [str(facts.get("service_id") or "")]
+            availability = {key: facts[key] for key in
+                            ("service_id", "device_key", "doctor_id", "branch_id", "date", "time")
+                            if facts.get(key) is not None}
+        category = {service_operational_category(catalog, sid) for sid in ids}
+        if len(category) != 1 or None in category or categories.intersection(category):
+            return None
+        if all_ids.intersection(ids):
+            return None
+        categories.update(category)
+        all_ids.update(ids)
+        steps.append(planned.model_copy(update={
+            "reads": [ReadRequest(kind="availability", parameters=availability)],
+            "write_intent": None, "state_action": "none", "response_goal": "present_availability",
+            "facts": {**facts, "requested_service_ids": ids,
+                      "independent_device_operation": True,
+                      "independent_compound_review": True,
+                      "independent_compound_count": len(turn.operations),
+                      "compound_visit_group": "independent-compound-review",
+                      "compound_visit_grouped": True},
+        }))
+    return TurnPlan(steps=steps)
+
+
 def plan_turn(turn: TiaTurnUnderstanding, context: PlannerContext) -> TurnPlan:
     safety = _safety_handoff(turn)
     if safety is not None:
         return safety
 
     steps: list[PlanStep] = []
+    # A fully specified new cross-category request can use the existing read-only
+    # compound preflight and one atomic confirmation. No component write is emitted.
+    independent_compound = _plan_independent_compound_review(turn, context)
+    if independent_compound is not None:
+        return independent_compound
+    # Other explicit-pair compound shapes must not execute a subset.
     # Until the explicit-pair path is wired to compound preflight, never execute
     # just one component of a compound request or confirm a pre-correction proposal.
     booking_ops = [op for op in turn.operations

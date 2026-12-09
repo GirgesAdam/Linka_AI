@@ -1038,6 +1038,32 @@ def _confirmed_booking_proposal_facts(
     shaped = dict(facts)
     service_ids = proposal.get("service_ids")
     names = _canonical_service_names(service_ids, semantic_context=semantic_context)
+    visits = proposal.get("visits")
+    device_map = {}
+    for visit in visits if isinstance(visits, list) and visits else [proposal]:
+        if not isinstance(visit, dict):
+            continue
+        if visit.get("main_service_id") and visit.get("device_key"):
+            device_map[str(visit["main_service_id"])] = str(visit["device_key"])
+        additional = visit.get("additional_service_device_keys")
+        if isinstance(additional, dict):
+            device_map.update(additional)
+    independent = len(set(device_map.values())) > 1
+    if independent and isinstance(service_ids, list):
+        labels = []
+        for sid in service_ids:
+            service_name = _canonical_entity_name(
+                semantic_context, collection="services", canonical_id=sid, expected_kind="service",
+            )
+            if not service_name:
+                continue
+            chosen_name = _canonical_entity_name(
+                semantic_context, collection="devices", canonical_id=device_map.get(sid), expected_kind="device",
+            )
+            labels.append(f"{service_name} ({chosen_name})" if chosen_name else service_name)
+        if labels:
+            names = labels
+        shaped.pop("device_name", None)
     if names:
         shaped["service_name"] = " + ".join(names)
 
@@ -1065,7 +1091,7 @@ def _confirmed_booking_proposal_facts(
         canonical_id=proposal.get("device_key"),
         expected_kind="device",
     )
-    if device_name:
+    if device_name and not independent:
         shaped["device_name"] = device_name
     return shaped
 

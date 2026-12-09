@@ -1144,3 +1144,108 @@ def test_ra_g7_compound_proposal_continuation_restores_resources_and_rebuilds_pr
     assert len(prepared.steps) == 1
     assert prepared.steps[0].response_goal == "booking_proposal"
     assert prepared.steps[0].write_intent is None
+
+
+@pytest.mark.parametrize("case", ["valid", "missing_pair", "unavailable", "wrong_device", "wrong_duration"])
+def test_independent_device_compound_review_from_semantic_request(case):
+    from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
+    from app.services.agent_v2.state_rules import booking_proposal_is_current
+    from app.services.agent_v2.turn_normalization import (
+        collapse_booking_service_sets,
+        expand_multi_service_operations,
+        guard_multiple_booking_writes,
+    )
+
+    catalog = _mixed_category_catalog()
+    catalog["services"].append({
+        "id": SERVICE_C, "name": "Laser C", "duration_minutes": 15,
+        "operational_category": "laser", "requires_laser_device": True,
+        "laser_devices": [{"device_key": "deka", "device_name": "Deka",
+                           "configured": True, "duration_minutes": 15,
+                           "price_minor": 12000, "currency": "EGP"}],
+    })
+    catalog["doctors"][0]["service_ids"].append(SERVICE_C)
+    context = build_semantic_context(catalog)
+    def ref(kind, value):
+        return next(r for r, target in context.reference_map.items()
+                    if target.kind == kind and target.canonical_id == value)
+    pairs = [ServiceDeviceSelection(service_ref=ref("service", SERVICE_A),
+                                    device_ref=ref("device", "candela")),
+             ServiceDeviceSelection(service_ref=ref("service", SERVICE_C),
+                                    device_ref=ref("device", "deka"))]
+    if case == "missing_pair":
+        pairs.pop()
+    common = {"date": DateConstraint(mode="exact", start_date=DAY.isoformat()),
+              "time": TimeConstraint(mode="exact", start_time="12:00", start_time_ambiguity="none"),
+              "branch": EntityReference(ref=ref("branch", BRANCH))}
+    turn = TiaTurnUnderstanding(operations=[
+        TurnOperation(type="book", execution_intent="execute", entities=TurnEntities(
+            **common, service=EntityReference(candidate_refs=[ref("service", SERVICE_A),
+                           ref("service", SERVICE_C)], candidate_mode="set"),
+            doctor=EntityReference(ref=ref("doctor", DOCTOR_A)), service_device_selections=pairs,
+        )),
+        TurnOperation(type="book", execution_intent="execute", entities=TurnEntities(
+            **common, service=EntityReference(ref=ref("service", SERVICE_B)),
+            doctor=EntityReference(ref=ref("doctor", DOCTOR_B)),
+        )),
+    ])
+    turn, sets = collapse_booking_service_sets(turn, semantic_context=context, catalog=catalog)
+    turn, groups = expand_multi_service_operations(turn, semantic_context=context, booking_service_sets=sets)
+    now = datetime(2026, 9, 12, 12, tzinfo=UTC)
+    plan = plan_turn(turn, PlannerContext(semantic_context=context, active_task=None, now=now))
+    plan = tag_booking_service_sets(plan, service_sets=sets, catalog=catalog)
+    plan = guard_multiple_booking_writes(normalize_compound_turn_plan(
+        plan, catalog=catalog, operation_visit_groups=groups,
+    ))
+    assert all(step.write_intent is None for step in plan.steps)
+    if case == "missing_pair":
+        assert len(plan.steps) == 1 and plan.steps[0].disposition == "clarify"
+        return
+    assert len(plan.steps) == 2
+    assert all(step.facts["independent_compound_review"] for step in plan.steps)
+    assert plan.steps[0].facts["service_device_keys"] == {SERVICE_A: "candela", SERVICE_C: "deka"}
+    assert "service_device_keys" not in plan.steps[0].reads[0].parameters
+    end = "2026-09-20T09:45:00+00:00" if case == "wrong_duration" else "2026-09-20T09:30:00+00:00"
+    adapter = _Adapter({
+        (SERVICE_A, DAY): _result(SERVICE_A, [_slot(
+            SERVICE_A, DOCTOR_A, "2026-09-20T09:00:00+00:00", end,
+            device_key="deka" if case == "wrong_device" else "candela",
+        )]),
+        (SERVICE_B, DAY): _result(SERVICE_B, [] if case == "unavailable" else [_slot(
+            SERVICE_B, DOCTOR_B, end, "2026-09-20T10:30:00+00:00",
+        )]),
+    })
+    preflighted = preflight_compound_visit_plan(
+        plan, context=_context(adapter, catalog=catalog), timezone_name="Africa/Cairo",
+        visit_group_id="independent-review",
+    )
+    prepared, task = _prepare_cross_category_compound_proposal(
+        preflighted, current_task=None, workspace=SimpleNamespace(id=WORKSPACE),
+        patient=SimpleNamespace(id=PATIENT), catalog=catalog, now=now, turn_id="independent-review",
+    )
+    assert all(request.service_id != SERVICE_C for request in adapter.requests)
+    assert all(step.write_intent is None for step in prepared.steps)
+    if case != "valid":
+        assert task is None
+        assert len(prepared.steps) == 1
+        assert prepared.steps[0].facts["independent_compound_unresolved"]
+        return
+    assert task is not None and task.proposal is not None
+    summary = prepared.steps[0].facts["booking_proposal_summary"]
+    assert summary["services"] == ["Laser A (Candela)", "Laser C (Deka)", "Dermatology"]
+    assert summary["visits"][0]["services"] == ["Laser A (Candela)", "Laser C (Deka)"]
+    assert summary["visits"][0]["device_key"] is None
+    assert task.status == "awaiting_confirmation"
+    assert task.independent_service_devices
+    assert not task.write_authorization.authorized
+    assert len(task.proposal.visits) == 2
+    assert task.proposal.visits[0].additional_service_device_keys == {SERVICE_C: "deka"}
+    assert task.proposal.visits[1].service_ids == [SERVICE_B]
+    assert task.service_device_keys == {SERVICE_A: "candela", SERVICE_C: "deka"}
+    assert booking_proposal_is_current(task, proposal_id=task.proposal.proposal_id, now=now)
+    confirmed = plan_turn(TiaTurnUnderstanding(operations=[TurnOperation(
+        type="confirm_booking_proposal", execution_intent="execute", entities=TurnEntities(),
+    )]), PlannerContext(semantic_context=context, active_task=task, now=now))
+    assert len(confirmed.steps) == 1
+    assert confirmed.steps[0].write_intent.kind == "booking_proposal"
+    assert confirmed.steps[0].write_intent.parameters["proposal"]["visits"][0]["additional_service_device_keys"] == {SERVICE_C: "deka"}

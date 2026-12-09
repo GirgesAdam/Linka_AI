@@ -348,9 +348,14 @@ def booking_proposal_is_current(
                 proposal.main_service_id == state.constraints.service_id
                 and proposal.device_key == state.constraints.device_key
                 and set(proposal.service_ids) == set(state.requested_service_ids)
-                and {**proposal.additional_service_device_keys,
-                     **({proposal.main_service_id: proposal.device_key} if proposal.device_key else {})}
-                == state.service_device_keys
+                and {
+                    sid: key
+                    for visit in (proposal.visits or [proposal])
+                    for sid, key in {
+                        **visit.additional_service_device_keys,
+                        **({visit.main_service_id: visit.device_key} if visit.device_key else {}),
+                    }.items()
+                } == state.service_device_keys
             )
         )
         and proposal.proposal_id == proposal_id

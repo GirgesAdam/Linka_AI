@@ -237,6 +237,23 @@ def _service_names(catalog: dict[str, Any], service_ids: list[str]) -> list[str]
     return [by_id.get(service_id, service_id) for service_id in service_ids]
 
 
+def _service_device_labels(
+    catalog: dict[str, Any], service_ids: list[str], selection: dict[str, str]
+) -> list[str]:
+    """Use catalog display names, not device keys, to preserve each chosen pair."""
+    names = _service_names(catalog, service_ids)
+    rows = catalog.get("services") or []
+    result = []
+    for sid, name in zip(service_ids, names, strict=True):
+        selected = selection.get(sid)
+        row = next((r for r in rows if isinstance(r, dict) and str(r.get("id")) == sid), {})
+        device = next((d for d in (row.get("laser_devices") or [])
+                       if isinstance(d, dict) and d.get("device_key") == selected), {})
+        device_name = str(device.get("device_name") or "").strip()
+        result.append(f"{name} ({device_name})" if selected and device_name else name)
+    return result
+
+
 def _proposal_slot(reads: ReadExecutionBundle, *, start_at: str, doctor_id: str) -> dict[str, object] | None:
     for slot in _verified_availability_slots(reads):
         if str(slot.get("start_at") or "") != start_at:
@@ -551,13 +568,14 @@ def _prepare_booking_proposal(
         }), None
     proposal = proposal.model_copy(update={"additional_service_device_keys": resolved_keys})
     summary = {
-        "services": _service_names(catalog, requested),
+        "services": (_service_device_labels(catalog, requested, selection)
+                     if selection is not None else _service_names(catalog, requested)),
         "start_at": start_at.isoformat(),
         "end_at": end_at.isoformat(),
         "start_local": slot.get("start_local"),
         "doctor_name": slot.get("doctor_name"),
         "branch_name": slot.get("branch_name"),
-        "device_name": slot.get("laser_device_name"),
+        "device_name": None if selection is not None else slot.get("laser_device_name"),
     }
     explicit_booking_authorized = (
         operation is not None
@@ -653,6 +671,19 @@ def _prepare_cross_category_compound_proposal(
     now: datetime,
     turn_id: str,
 ) -> tuple[TurnPlan, BookingTaskState | None]:
+    independent_review = any(step.facts.get("independent_compound_review") is True for step in plan.steps)
+
+    def fail():
+        if not independent_review:
+            return plan, None
+        first = plan.steps[0]
+        return plan.model_copy(update={"steps": [first.model_copy(update={
+            "disposition": "clarify", "reads": [], "write_intent": None,
+            "state_action": "none", "response_goal": "clarification",
+            "clarification_field": "selection",
+            "facts": {**first.facts, "independent_compound_unresolved": True},
+        })]}), None
+
     def _verified_review_candidate(step: PlanStep) -> bool:
         return (
             step.write_intent is None
@@ -677,7 +708,14 @@ def _prepare_cross_category_compound_proposal(
         )
     ]
     if len(bookings) < 2:
-        return plan, None
+        return fail()
+    if independent_review and (
+        len(bookings) != len(plan.steps)
+        or any(step.facts.get("independent_compound_count") != len(bookings)
+               or step.facts.get("independent_compound_review") is not True
+               for step in bookings)
+    ):
+        return fail()
 
     def _proposal_group_key(step: PlanStep) -> str | None:
         return compound_write_group(step) or (
@@ -686,7 +724,7 @@ def _prepare_cross_category_compound_proposal(
 
     group_keys = {_proposal_group_key(step) for step in bookings}
     if None in group_keys or len(group_keys) != 1:
-        return plan, None
+        return fail()
 
     def _proposal_parameters(step: PlanStep) -> dict[str, object]:
         if step.write_intent is not None and step.write_intent.kind == "booking":
@@ -702,6 +740,7 @@ def _prepare_cross_category_compound_proposal(
                 "time",
                 "package_usage",
                 "package_id",
+                "service_device_keys",
             )
             if step.facts.get(key) is not None
         }
@@ -717,7 +756,7 @@ def _prepare_cross_category_compound_proposal(
         start_raw = step.facts.get("compound_verified_start_at")
         end_raw = step.facts.get("compound_verified_end_at")
         if not all((main_service_id, branch_id, doctor_id, start_raw, end_raw)):
-            return plan, None
+            return fail()
         requested_raw = step.facts.get("requested_service_ids")
         requested = (
             list(dict.fromkeys(str(item) for item in requested_raw if item not in (None, "")))
@@ -726,25 +765,39 @@ def _prepare_cross_category_compound_proposal(
         )
         categories = {service_operational_category(catalog, item) for item in requested}
         if len(requested) > 1 and (len(categories) != 1 or None in categories):
-            return plan, None
+            return fail()
         device_key = str(params.get("device_key") or "").strip() or None
-        expected_main = select_main_service_id(
-            catalog, requested, device_key=device_key
-        )
+        selection = params.get("service_device_keys")
+        if selection is not None:
+            if not isinstance(selection, dict) or selection != step.facts.get("service_device_keys"):
+                return fail()
+            try:
+                expected_main = select_main_service_id(catalog, requested, service_device_keys=selection)
+            except MultiServiceBookingError:
+                return fail()
+            if selection.get(main_service_id) != device_key:
+                return fail()
+        else:
+            expected_main = select_main_service_id(catalog, requested, device_key=device_key)
         if main_service_id != expected_main:
-            return plan, None
+            return fail()
         compatible_doctors = common_doctor_ids(catalog, requested, branch_id=branch_id)
         if doctor_id not in compatible_doctors:
-            return plan, None
+            return fail()
         laser_ids = laser_service_ids(catalog, requested)
-        if laser_ids:
+        if laser_ids and selection is None:
             common_devices = common_laser_device_keys(catalog, requested)
             if device_key not in common_devices:
-                return plan, None
-        elif device_key is not None:
-            return plan, None
+                return fail()
+        elif not laser_ids and device_key is not None:
+            return fail()
         start_at = datetime.fromisoformat(str(start_raw))
         end_at = datetime.fromisoformat(str(end_raw))
+        if selection is not None and end_at - start_at != timedelta(
+            minutes=effective_service_duration_minutes(catalog, main_service_id,
+                device_key=device_key, use_service_device_requirement=True)
+        ):
+            return fail()
         visit = BookingProposalVisit(
             service_ids=requested,
             main_service_id=main_service_id,
@@ -755,23 +808,26 @@ def _prepare_cross_category_compound_proposal(
             end_at=end_at,
             device_key=device_key,
             additional_service_device_keys={
-                item: device_key
-                for item in laser_ids
-                if item != main_service_id and device_key is not None
+                item: key for item, key in (
+                    selection if selection is not None else
+                    {sid: device_key for sid in laser_ids if device_key is not None}
+                ).items() if item != main_service_id
             },
             package_usage=str(params.get("package_usage") or "unspecified"),
             package_id=str(params["package_id"]) if params.get("package_id") else None,
         )
         visits.append(visit)
         all_services.extend(requested)
-        if device_key is not None:
+        if selection is not None:
+            service_devices.update(selection)
+        elif device_key is not None:
             service_devices.update({item: device_key for item in laser_ids})
 
     if len(all_services) != len(set(all_services)):
-        return plan, None
+        return fail()
     for previous, current in zip(visits, visits[1:], strict=False):
         if current.start_at < previous.end_at:
-            return plan, None
+            return fail()
 
     first = visits[0]
     proposal = BookingProposal(
@@ -826,6 +882,7 @@ def _prepare_cross_category_compound_proposal(
             constraints=constraints,
             requested_service_ids=all_services,
             service_device_keys=service_devices,
+            independent_service_devices=independent_review,
         )
     else:
         base_task = current_task.model_copy(
@@ -841,15 +898,17 @@ def _prepare_cross_category_compound_proposal(
         )
     proposal_task = attach_booking_proposal(base_task, proposal=proposal)
     summary = {
-        "services": _service_names(catalog, all_services),
+        "services": (_service_device_labels(catalog, all_services, service_devices)
+                     if independent_review else _service_names(catalog, all_services)),
         "visits": [
             {
-                "services": _service_names(catalog, visit.service_ids),
+                "services": (_service_device_labels(catalog, visit.service_ids, service_devices)
+                             if independent_review else _service_names(catalog, visit.service_ids)),
                 "start_at": visit.start_at.isoformat(),
                 "end_at": visit.end_at.isoformat(),
                 "doctor_id": visit.doctor_id,
                 "branch_id": visit.branch_id,
-                "device_key": visit.device_key,
+                "device_key": None if independent_review else visit.device_key,
             }
             for visit in visits
         ],
@@ -1175,19 +1234,21 @@ def _current_review_proposal_reference_plan(
         return None
     proposal = task.proposal
     summary: dict[str, object] = {
-        "services": _service_names(catalog, list(proposal.service_ids)),
+        "services": (_service_device_labels(catalog, list(proposal.service_ids), task.service_device_keys)
+                     if task.independent_service_devices else _service_names(catalog, list(proposal.service_ids))),
         "start_at": proposal.start_at.isoformat(),
         "end_at": proposal.end_at.isoformat(),
     }
     if proposal.visits:
         summary["visits"] = [
             {
-                "services": _service_names(catalog, list(visit.service_ids)),
+                "services": (_service_device_labels(catalog, list(visit.service_ids), task.service_device_keys)
+                             if task.independent_service_devices else _service_names(catalog, list(visit.service_ids))),
                 "start_at": visit.start_at.isoformat(),
                 "end_at": visit.end_at.isoformat(),
                 "doctor_id": visit.doctor_id,
                 "branch_id": visit.branch_id,
-                "device_key": visit.device_key,
+                "device_key": None if task.independent_service_devices else visit.device_key,
             }
             for visit in proposal.visits
         ]

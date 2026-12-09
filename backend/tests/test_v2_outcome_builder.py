@@ -1301,7 +1301,8 @@ def _booking_completion_context():
                             "device_key": "candela_gentle",
                             "device_name": "Candela Gentle",
                             "configured": True,
-                        }
+                        },
+                        {"device_key": "deka", "device_name": "Deka", "configured": True},
                     ],
                 },
                 {
@@ -1478,3 +1479,24 @@ def test_pilot10b_confirmed_booking_uses_workspace_local_time(
         text = deterministic_terminal_fallback(contract, arabic=False)
         assert "2 PM" in text
         assert "11 AM" not in text
+
+
+def test_confirmed_independent_device_proposal_names_each_service_device():
+    proposal = _confirmed_proposal_payload()
+    proposal["additional_service_device_keys"] = {"svc-underarm": "deka"}
+    operation = TurnOperation(type="confirm_booking_proposal", entities=TurnEntities(),
+                              execution_intent="execute")
+    outcome = build_step_outcome(
+        _confirm_proposal_step(proposal), turn=_turn(operation),
+        semantic_context=_booking_completion_context(),
+        action_result={"ok": True, "write_kind": "booking_proposal",
+                       "proposal_id": proposal["proposal_id"], "status": "confirmed"},
+        active_task_summary={"status": "awaiting_confirmation", "proposal": proposal},
+    )
+    assert outcome.status == "completed"
+    contract = build_customer_response_contract([outcome])
+    facts = {fact.key: fact.value for fact in contract.units[0].facts}
+    assert facts["service_name"] == "Underarm (Deka) + Bikini (Candela Gentle)"
+    assert "device_name" not in facts
+    text = deterministic_terminal_fallback(contract, arabic=False)
+    assert "Underarm (Deka)" in text and "Bikini (Candela Gentle)" in text
