@@ -170,6 +170,23 @@ def active_task_semantic_view(
                     requested_refs.append(ref)
         if requested_refs:
             safe["requested_service_refs"] = requested_refs
+            raw_device_keys = active_task.get("service_device_keys")
+            if isinstance(raw_device_keys, dict):
+                pairs = []
+                compatible = context.model_input.get("service_device_refs")
+                for service_id, device_key in raw_device_keys.items():
+                    service_ref = _entity_ref(service_id, kind="service", context=context)
+                    device_ref = _entity_ref(device_key, kind="device", context=context)
+                    if (
+                        service_ref in requested_refs
+                        and device_ref is not None
+                        and isinstance(compatible, dict)
+                        and isinstance(compatible.get(service_ref), list)
+                        and device_ref in compatible[service_ref]
+                    ):
+                        pairs.append({"service_ref": service_ref, "device_ref": device_ref})
+                if pairs:
+                    safe["service_device_selections"] = pairs
         else:
             grouped = active_task.get("grouped")
             if isinstance(grouped, dict):

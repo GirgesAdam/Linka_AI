@@ -681,9 +681,20 @@ def _service_commercial_truth(facts: dict[str, object]) -> CommercialTruth | Non
                 if not isinstance(raw, dict):
                     continue
                 device_name = str(raw.get("device_name") or "").strip() or None
+                raw_components = raw.get("components")
+                component_labels = [
+                    f"{component['service_name']} ({component['device_name']})"
+                    if component.get("device_name") else str(component.get("service_name") or "")
+                    for component in raw_components
+                    if isinstance(component, dict)
+                ] if isinstance(raw_components, list) else []
+                has_independent_devices = isinstance(raw_components, list) and any(
+                    isinstance(component, dict) and component.get("device_name")
+                    for component in raw_components
+                )
                 option = _commercial_option(
                     qualifier="device" if device_name is not None else "base",
-                    service_name=joined_name,
+                    service_name=(" + ".join(component_labels) if has_independent_devices else joined_name),
                     price=raw.get("total_price"),
                     currency_hint=raw.get("currency"),
                     device_name=device_name,

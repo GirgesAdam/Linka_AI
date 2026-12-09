@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from app.agents.v2.turn_contract import EntityReference, TiaTurnUnderstanding
+from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection, TiaTurnUnderstanding
 
 ReferenceKind = Literal["service", "doctor", "branch", "device", "appointment", "package"]
 
@@ -414,6 +414,36 @@ def _ground_entity(
     )
 
 
+def resolve_service_device_selections(
+    selections: list[ServiceDeviceSelection], context: SemanticContext
+) -> dict[str, str] | None:
+    """Resolve exact compatible pairs, or reject the entire selection atomically.
+
+    An invalid row must not disappear and turn an explicit selection into legacy
+    single-device inference. Catalog pricing is independently verified by reads/writes.
+    """
+    compatibility = context.model_input.get("service_device_refs")
+    if not isinstance(compatibility, dict):
+        return {} if not selections else None
+    resolved: dict[str, str] = {}
+    for selection in selections:
+        if not selection.service_ref or not selection.device_ref:
+            return None
+        service_id = context.resolve(selection.service_ref, expected_kind="service")
+        device_key = context.resolve(selection.device_ref, expected_kind="device")
+        allowed = compatibility.get(selection.service_ref)
+        if (
+            service_id is None
+            or device_key is None
+            or not isinstance(allowed, list)
+            or selection.device_ref not in allowed
+            or service_id in resolved
+        ):
+            return None
+        resolved[service_id] = device_key
+    return resolved
+
+
 def ground_turn_references(
     turn: TiaTurnUnderstanding,
     context: SemanticContext,
@@ -444,6 +474,21 @@ def ground_turn_references(
                     expected_kind="device",
                     context=context,
                 ),
+                "service_device_selections": [
+                    pair.model_copy(update={
+                        "service_ref": (
+                            pair.service_ref if pair.service_ref
+                            and context.resolve(pair.service_ref, expected_kind="service") is not None
+                            else None
+                        ),
+                        "device_ref": (
+                            pair.device_ref if pair.device_ref
+                            and context.resolve(pair.device_ref, expected_kind="device") is not None
+                            else None
+                        ),
+                    })
+                    for pair in operation.entities.service_device_selections
+                ],
                 "appointment": _ground_entity(
                     operation.entities.appointment,
                     expected_kind="appointment",

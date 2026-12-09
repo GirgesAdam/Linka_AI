@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.agents.v2.semantic_context import SemanticContext
+from app.agents.v2.semantic_context import SemanticContext, resolve_service_device_selections
 from app.agents.v2.time_resolution import classify_operation_bare_clock
 from app.agents.v2.turn_contract import DateConstraint, TiaTurnUnderstanding, TurnOperation
 from app.services.agent_v2.branch_task_resolution import resolve_scheduling_branch_parameters
@@ -980,6 +980,52 @@ def _plan_operation(
 ) -> PlanStep:
     params, ambiguous = _base_parameters(operation, context)
 
+    if operation.entities.service_device_selections:
+        selected = resolve_service_device_selections(
+            operation.entities.service_device_selections, context.semantic_context
+        )
+        # Until independent-device booking state and slot orchestration are wired,
+        # never let the legacy single-device write path drop an explicit selection.
+        if selected is None or operation.type != "pricing":
+            return _clarify(index=index, operation=operation, field="device")
+        if "package_sessions" in params or "package_id" in params:
+            return _clarify(index=index, operation=operation, field="device")
+        raw_ids = params.get("service_ids")
+        if isinstance(raw_ids, list) and raw_ids:
+            service_ids = [str(item) for item in raw_ids]
+        elif params.get("service_id"):
+            service_ids = [str(params["service_id"])]
+        elif isinstance(context.active_task, BookingTaskState):
+            service_ids = list(context.active_task.requested_service_ids)
+        else:
+            service_ids = list(selected)
+        required = {
+            target.canonical_id
+            for target in context.semantic_context.reference_map.values()
+            if target.kind == "service"
+            and target.canonical_id in service_ids
+            and target.metadata.get("requires_laser_device") is True
+        }
+        if set(selected) != required or len(service_ids) < 2:
+            return _clarify(index=index, operation=operation, field="device")
+        if params.get("device_key") and any(
+            key != params["device_key"] for key in selected.values()
+        ):
+            return _clarify(index=index, operation=operation, field="device")
+        read_parameters = {"service_ids": service_ids, "service_device_keys": selected}
+        return PlanStep(
+            operation_index=index,
+            operation_type=operation.type,
+            disposition="read",
+            reads=[ReadRequest(kind="service_catalog_set", parameters=read_parameters)],
+            state_action="none",
+            response_goal="answer_price",
+            facts={
+                "requested_service_ids": service_ids,
+                "visit_total_price": True,
+            },
+        )
+
     if operation.type == "confirm_booking_proposal":
         task = context.active_task
         if not isinstance(task, BookingTaskState) or task.proposal is None:
@@ -1179,7 +1225,15 @@ def _plan_operation(
                 read_parameters: dict[str, object] = {
                     "service_ids": active_service_ids,
                 }
-                if visit_device_key is not None:
+                independent_keys = {
+                    service_id: key
+                    for service_id, key in task.service_device_keys.items()
+                    if service_id in active_service_ids
+                }
+                if len(set(independent_keys.values())) > 1:
+                    read_parameters["service_device_keys"] = independent_keys
+                    visit_device_key = None
+                elif visit_device_key is not None:
                     read_parameters["device_key"] = visit_device_key
                 return PlanStep(
                     operation_index=index,

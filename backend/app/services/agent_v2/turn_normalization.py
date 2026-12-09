@@ -19,6 +19,7 @@ def _same_visit_signature(operation: TurnOperation) -> tuple[object, ...]:
         entities.doctor.model_dump_json() if entities.doctor is not None else None,
         entities.branch.model_dump_json() if entities.branch is not None else None,
         entities.device.model_dump_json() if entities.device is not None else None,
+        tuple(pair.model_dump_json() for pair in entities.service_device_selections),
         entities.date.model_dump_json() if entities.date is not None else None,
         entities.time.model_dump_json() if entities.time is not None else None,
         operation.package_usage,

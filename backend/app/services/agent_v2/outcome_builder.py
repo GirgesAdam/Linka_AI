@@ -521,6 +521,8 @@ def _read_facts(
                             "service_name": service_name,
                             "price": price,
                             "currency": component_currency,
+                            **({"device_name": str(component["device_name"])}
+                               if component.get("device_name") else {}),
                         }
                     )
                 if len(components) != len(raw_components):
