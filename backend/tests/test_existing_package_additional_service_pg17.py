@@ -881,7 +881,11 @@ def test_pg17_primary_service_change_validates_existing_additional_service_snaps
 
 
 
-def _add_package_backed_additional_visit(ctx, db, *, start_offset_days=40):
+def _add_package_backed_additional_visit(ctx, db, *, start_offset_days=40, device="candela"):
+    if device != "candela":
+        package = db.get(PatientPackage, ctx["face_pkg"].id)
+        package.laser_device_key = device
+        package.laser_device_name = device.title()
     start = ctx["start"] + timedelta(days=start_offset_days)
     appointment = Appointment(
         workspace_id=ctx["workspace"].id,
@@ -910,8 +914,8 @@ def _add_package_backed_additional_visit(ctx, db, *, start_offset_days=40):
         service_name="Face",
         unit_price_minor=20_000,
         currency="EGP",
-        laser_device_key="candela",
-        laser_device_name="Candela",
+        laser_device_key=device,
+        laser_device_name=device.title(),
         patient_package_id=ctx["face_pkg"].id,
         billing_context="package_prepaid",
     )
@@ -930,13 +934,14 @@ def _add_package_backed_additional_visit(ctx, db, *, start_offset_days=40):
     return appointment, line, usage
 
 
+@pytest.mark.parametrize("device", ["candela", "other"])
 def test_pg17_internal_reschedule_moves_additional_service_package_usage_and_consumes_on_replacement(
-    ctx, monkeypatch
+    ctx, monkeypatch, device
 ):
     start = ctx["start"] + timedelta(days=40)
     replacement_start = start + timedelta(days=2)
     with ctx["sessions"]() as db:
-        appointment, line, usage = _add_package_backed_additional_visit(ctx, db)
+        appointment, line, usage = _add_package_backed_additional_visit(ctx, db, device=device)
         appointment_id, line_id, usage_id = appointment.id, line.id, usage.id
         db.commit()
 
@@ -993,6 +998,8 @@ def test_pg17_internal_reschedule_moves_additional_service_package_usage_and_con
         assert moved_line.appointment_id == replacement_id
         assert moved_line.patient_package_id == ctx["face_pkg"].id
         assert moved_line.billing_context == "package_prepaid"
+        assert moved_line.laser_device_key == device
+        assert db.get(Appointment, replacement_id).laser_device_key == "candela"
         assert moved_line.unit_price_minor == 20_000
         assert moved_usage.appointment_id == replacement_id
         assert moved_usage.appointment_additional_service_id == line_id
@@ -1008,13 +1015,14 @@ def test_pg17_internal_reschedule_moves_additional_service_package_usage_and_con
         ) == 1
 
 
+@pytest.mark.parametrize("device", ["candela", "other"])
 def test_pg17_external_reschedule_moves_additional_service_package_usage_and_consumes_on_replacement(
-    ctx, monkeypatch
+    ctx, monkeypatch, device
 ):
     start = ctx["start"] + timedelta(days=40)
     replacement_start = start + timedelta(days=3)
     with ctx["sessions"]() as db:
-        appointment, line, usage = _add_package_backed_additional_visit(ctx, db)
+        appointment, line, usage = _add_package_backed_additional_visit(ctx, db, device=device)
         line_id, usage_id = line.id, usage.id
         desired = {
             "patient_id": appointment.patient_id,
@@ -1060,6 +1068,8 @@ def test_pg17_external_reschedule_moves_additional_service_package_usage_and_con
         assert moved_line.appointment_id == replacement_id
         assert moved_line.patient_package_id == ctx["face_pkg"].id
         assert moved_line.billing_context == "package_prepaid"
+        assert moved_line.laser_device_key == device
+        assert db.get(Appointment, replacement_id).laser_device_key == "candela"
         assert moved_usage.appointment_id == replacement_id
         assert moved_usage.appointment_additional_service_id == line_id
         assert moved_usage.patient_package_id == ctx["face_pkg"].id
@@ -1587,11 +1597,11 @@ def test_pg17_external_sync_refreshes_preloaded_appointment_after_lock_wait(ctx,
         ) == 0
 
 
-def _make_pg17_pulse_pack(ctx, db, *, origin_appointment_id=None):
+def _make_pg17_pulse_pack(ctx, db, *, origin_appointment_id=None, device="candela"):
     offer = PulsePackOffer(
         workspace_id=ctx["workspace"].id,
-        device_key="candela",
-        device_name="Candela",
+        device_key=device,
+        device_name=device.title(),
         pulses_count=1000,
         price_minor=10_000,
         currency="EGP",
@@ -1606,8 +1616,8 @@ def _make_pg17_pulse_pack(ctx, db, *, origin_appointment_id=None):
         origin_appointment_id=origin_appointment_id,
         purchase_transaction_id=None,
         created_by_user_id=ctx["user"].id,
-        device_key="candela",
-        device_name="Candela",
+        device_key=device,
+        device_name=device.title(),
         pulses_purchased=1000,
         sale_price_minor=10_000,
         standalone_pulse_price_minor_at_purchase=100,
@@ -1672,7 +1682,8 @@ def _stub_internal_reschedule_side_effects(monkeypatch, ctx, replacement_start):
     monkeypatch.setattr(operations, "record_activity_event", lambda *_a, **_k: None)
 
 
-def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line(ctx, monkeypatch):
+@pytest.mark.parametrize("device", ["candela", "other"])
+def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line(ctx, monkeypatch, device):
     start = ctx["start"] + timedelta(days=40)
     replacement_start = start + timedelta(days=2)
     used_at = start - timedelta(hours=1)
@@ -1705,8 +1716,8 @@ def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line
             service_name="Face",
             unit_price_minor=20_000,
             currency="EGP",
-            laser_device_key="candela",
-            laser_device_name="Candela",
+            laser_device_key=device,
+            laser_device_name=device.title(),
             billing_context="pulse_prepaid",
             laser_pulses_used=120,
             pulse_resolution="balance",
@@ -1714,7 +1725,7 @@ def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line
         )
         db.add(line)
         db.flush()
-        pack = _make_pg17_pulse_pack(ctx, db)
+        pack = _make_pg17_pulse_pack(ctx, db, device=device)
         usage = PulseUsage(
             workspace_id=ctx["workspace"].id,
             patient_pulse_pack_id=pack.id,
@@ -1775,6 +1786,9 @@ def test_pg17_internal_reschedule_moves_additional_service_pulse_usage_with_line
         replacement = db.get(Appointment, replacement_id)
         assert moved_line.appointment_id == replacement_id
         assert moved_line.billing_context == "pulse_prepaid"
+        assert moved_line.laser_device_key == device
+        assert replacement.laser_device_key == "candela"
+        assert db.get(PatientPulsePack, moved_usage.patient_pulse_pack_id).device_key == device
         assert moved_line.laser_pulses_used == 120
         assert moved_line.pulse_resolution == "overage"
         assert moved_line.pulse_overage_unit_price_minor == 100
@@ -3541,3 +3555,93 @@ def test_pg17_independent_additional_device_price_time_and_replay(ctx):
         assert db.scalar(select(func.count(AppointmentAdditionalService.id)).where(
             AppointmentAdditionalService.appointment_id == appointment_id
         )) == 1
+
+
+def _configure_other_device_price(ctx, db):
+    db.add(ServiceDevicePrice(
+        workspace_id=ctx["workspace"].id, service_id=ctx["face"].id,
+        device_key="other", device_name="Other",
+        duration_minutes=25, price_minor=32000, currency="EGP",
+    ))
+    db.flush()
+
+
+def test_pg17_independent_device_existing_package_isolated(ctx):
+    with ctx["sessions"]() as db:
+        _configure_other_device_price(ctx, db)
+        pack = PatientPackage(
+            workspace_id=ctx["workspace"].id, patient_id=ctx["patient"].id,
+            service_id=ctx["face"].id, name="Other Device Face Package",
+            sessions_purchased=3, sale_price_minor=90000,
+            purchased_at=ctx["start"] - timedelta(days=10),
+            laser_device_key="other", laser_device_name="Other",
+        )
+        db.add(pack)
+        db.flush()
+        pack_id = pack.id
+        db.commit()
+    before = _financial_snapshot(ctx)
+    rejected = post(ctx, key="wrong-device-package", device="other")
+    assert rejected.status_code == 409, rejected.text
+    assert "different laser device" in rejected.text
+    assert _financial_snapshot(ctx) == before
+    result = post(ctx, key="correct-other-package", device="other", package_id=pack_id)
+    assert result.status_code == 201, result.text
+    assert result.json()["laser_device_key"] == "other"
+    assert result.json()["patient_package_id"] == str(pack_id)
+    assert state(ctx)["face_remaining"] == 2
+    assert state(ctx)["main_remaining"] == 1
+    assert summary(ctx)["balance_minor"] == 0
+    with ctx["sessions"]() as db:
+        assert package_read(db, db.get(PatientPackage, pack_id)).sessions_remaining == 2
+
+
+def test_pg17_independent_device_pulse_balance_overage_and_release(ctx):
+    from app.services.pulse_billing import release_appointment_pulse_usage
+
+    with ctx["sessions"]() as db:
+        _configure_other_device_price(ctx, db)
+        primary = _make_pg17_pulse_pack(ctx, db)
+        secondary = _make_pg17_pulse_pack(ctx, db, device="other")
+        primary_id, secondary_id = primary.id, secondary.id
+        for device, rate in [("candela", 100), ("other", 250)]:
+            db.add(PulseBillingSettings(
+                workspace_id=ctx["workspace"].id, device_key=device,
+                overage_price_minor=rate, currency="EGP",
+            ))
+        db.commit()
+
+    before = _financial_snapshot(ctx)
+    rejected = post(ctx, key="other-balance-short", device="other",
+                    patient_package_id=None, pulse_mode="use_balance", pulses_used=1100)
+    assert rejected.status_code == 409, rejected.text
+    assert "short by 100 pulses" in rejected.text
+    assert _financial_snapshot(ctx) == before
+    result = post(ctx, key="other-overage", device="other",
+                  patient_package_id=None, pulse_mode="overage", pulses_used=1100)
+    assert result.status_code == 201, result.text
+    line_id = UUID(result.json()["id"])
+    assert result.json()["laser_device_key"] == "other"
+    assert result.json()["laser_pulses_used"] == 1100
+    assert result.json()["pulse_overage_charge_minor"] == 25000
+    with ctx["sessions"]() as db:
+        rows = list(db.scalars(select(PulseUsage).where(
+            PulseUsage.appointment_additional_service_id == line_id
+        )))
+        assert len(rows) == 1
+        assert rows[0].patient_pulse_pack_id == secondary_id
+        assert rows[0].pulses_used == 1000
+        assert rows[0].status == "consumed"
+        assert db.scalar(select(func.count(PulseUsage.id)).where(
+            PulseUsage.patient_pulse_pack_id == primary_id
+        )) == 0
+        appointment = db.get(Appointment, ctx["appointment"].id)
+        release_appointment_pulse_usage(db, appointment=appointment,
+            changed_by_user_id=ctx["user"].id, reason="test-release")
+        db.commit()
+        assert rows[0].status == "reversed"
+        line = db.get(AppointmentAdditionalService, line_id)
+        assert line.laser_pulses_used == 0
+        assert line.pulse_overage_charge_minor == 0
+        assert appointment.laser_device_key == "candela"
+        assert appointment.duration_minutes == 30
