@@ -151,7 +151,6 @@ def validate_additional_services_for_primary_change(
         db, workspace_id=workspace_id, service_id=primary_service_id
     )
     primary_category = (primary.operational_category or "").strip().casefold()
-    primary_device = (laser_device_key or "").strip() or None
     primary_currency = (currency or "").strip().upper()
 
     for line in lines:
@@ -186,9 +185,11 @@ def validate_additional_services_for_primary_change(
 
         if additional.requires_laser_device:
             line_device = (line.laser_device_key or "").strip() or None
-            if primary_device is None or line_device != primary_device:
+            # Existing line devices are independent historical snapshots. Do not
+            # reprice or revalidate their current catalog activation on a primary edit.
+            if line_device is None:
                 raise AppointmentCommerceError(
-                    "The proposed primary laser device is incompatible with an existing additional service."
+                    "An existing additional laser service is missing its laser device; staff review is required."
                 )
         if (line.currency or "").strip().upper() != primary_currency:
             raise AppointmentCommerceError(
@@ -371,11 +372,15 @@ def add_additional_service(
         else "standard" if pulse_mode == "none"
         else "pulse"
     )
+    explicit_device = laser_device_key.strip() if laser_device_key is not None else None
+    if explicit_device == "":
+        raise AppointmentCommerceError("Select a valid additional service laser device.")
+    requested_device = explicit_device or (appointment.laser_device_key or "").strip() or None
     request_identity = {
         "service_id": str(service_id),
         "patient_package_id": str(patient_package_id) if patient_package_id else None,
         "package_offer_id": str(package_offer_id) if package_offer_id else None,
-        "laser_device_key": (appointment.laser_device_key or "").strip() or None,
+        "laser_device_key": requested_device,
         "billing_intent": billing_intent,
         "pulse_mode": pulse_mode,
         "pulses_used": pulses_used,
@@ -441,6 +446,12 @@ def add_additional_service(
                 raise AppointmentCommerceError(
                     "Additional service operation cannot be safely replayed."
                 )
+            # Old receipts stored the primary device as request identity, even for
+            # non-laser lines. An explicit choice must also match the persisted line.
+            if explicit_device is not None and replay_line.laser_device_key != explicit_device:
+                raise AppointmentCommerceError(
+                    "Idempotency key was already used for a different additional service."
+                )
             return replay_line
     if patient_package_id is not None and package_offer_id is not None:
         raise AppointmentCommerceError(
@@ -490,19 +501,17 @@ def add_additional_service(
             "This additional service is already attached to the appointment."
         )
 
-    # Additional laser services inherit the primary appointment device; the
-    # legacy request argument is intentionally ignored.
-    normalized_device = (
-        (appointment.laser_device_key or "").strip() or None
-        if service.requires_laser_device
-        else None
-    )
+    # An omitted device retains the legacy inheritance behavior. An explicit
+    # selection is validated independently and never reserves another time slot.
+    if explicit_device is not None and not service.requires_laser_device:
+        raise AppointmentCommerceError("A non-laser additional service cannot select a laser device.")
+    normalized_device = requested_device if service.requires_laser_device else None
     device_key = None
     device_name = None
     if service.requires_laser_device:
         if normalized_device is None:
             raise AppointmentCommerceError(
-                "The primary appointment must have a laser device assigned before adding this service."
+                "Select a laser device for the additional service."
             )
         try:
             device_price = configured_device_price(
@@ -529,11 +538,6 @@ def add_additional_service(
         raise AppointmentCommerceError(
             "The additional service currency must match the appointment currency."
         )
-    if service.requires_laser_device and device_key != appointment.laser_device_key:
-        raise AppointmentCommerceError(
-            "Same-category laser services in one appointment must use the same laser device."
-        )
-
     package_offer = None
     if package_offer_id is not None:
         try:

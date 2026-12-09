@@ -666,7 +666,8 @@ def test_additional_service_can_be_added_with_new_package_offer_atomically(monke
     assert added_event["metadata"]["package_id"] == package.id
 
 
-def test_additional_laser_service_inherits_primary_appointment_device(monkeypatch) -> None:
+@pytest.mark.parametrize("selected, expected", [(None, "candela_gentle"), ("prime_lase", "prime_lase")])
+def test_additional_laser_service_uses_selected_or_inherited_device(monkeypatch, selected, expected) -> None:
     appointment = _editable_appointment_for_service_edit()
     appointment.laser_device_key = "candela_gentle"
     service = SimpleNamespace(
@@ -680,13 +681,13 @@ def test_additional_laser_service_inherits_primary_appointment_device(monkeypatc
     offer = SimpleNamespace(
         id=uuid4(),
         service_id=service.id,
-        device_key="candela_gentle",
+        device_key=expected,
         currency="EGP",
     )
     package = SimpleNamespace(id=uuid4())
     device_price = SimpleNamespace(
-        device_key="candela_gentle",
-        device_name="Candela Gentle",
+        device_key=expected,
+        device_name="Selected Device",
         price_minor=200000,
         currency="EGP",
     )
@@ -751,21 +752,22 @@ def test_additional_laser_service_inherits_primary_appointment_device(monkeypatc
         workspace_id=appointment.workspace_id,
         appointment_id=appointment.id,
         service_id=service.id,
-        laser_device_key="a-different-device-selected-by-an-old-client",
+        laser_device_key=selected,
         created_by_user_id=uuid4(),
         package_offer_id=offer.id,
     )
 
-    assert configured_devices == ["candela_gentle"]
-    assert result.laser_device_key == "candela_gentle"
-    assert result.laser_device_name == "Candela Gentle"
+    assert configured_devices == [expected]
+    assert result.laser_device_key == expected
+    assert result.laser_device_name == "Selected Device"
+    assert appointment.laser_device_key == "candela_gentle"
     assert result.unit_price_minor == 200000
     assert result.patient_package_id == package.id
     assert purchase_kwargs["offer_id"] == offer.id
     assert usage.status == "reserved"
 
 
-def test_additional_laser_service_requires_primary_device_and_ignores_legacy_choice(monkeypatch) -> None:
+def test_additional_laser_service_requires_device_when_no_primary_device(monkeypatch) -> None:
     appointment = _editable_appointment_for_service_edit()
     service = SimpleNamespace(
         id=uuid4(),
@@ -794,19 +796,19 @@ def test_additional_laser_service_requires_primary_device_and_ignores_legacy_cho
     monkeypatch.setattr(
         commerce,
         "configured_device_price",
-        lambda *args, **kwargs: pytest.fail("A client-supplied device must not override the appointment."),
+        lambda *args, **kwargs: pytest.fail("Missing device must fail before price lookup."),
     )
 
     with pytest.raises(
         commerce.AppointmentCommerceError,
-        match="primary appointment must have a laser device assigned",
+        match="Select a laser device for the additional service",
     ):
         commerce.add_additional_service(
             _AddDb(),
             workspace_id=appointment.workspace_id,
             appointment_id=appointment.id,
             service_id=service.id,
-            laser_device_key="candela_gentle",
+            laser_device_key=None,
             created_by_user_id=uuid4(),
         )
 
@@ -892,7 +894,11 @@ def test_additional_service_create_contract_rejects_mixed_package_and_pulse_bill
         service_id=service_id,
         package_offer_id=uuid4(),
     )
-    assert "laser_device_key" not in AdditionalServiceCreate.model_fields
+    assert valid.laser_device_key is None
+    selected = AdditionalServiceCreate(service_id=service_id, laser_device_key="prime_lase")
+    assert selected.laser_device_key == "prime_lase"
+    with pytest.raises(ValidationError):
+        AdditionalServiceCreate(service_id=service_id, laser_device_key="x" * 41)
     assert valid.package_offer_id is not None
 
 
@@ -952,3 +958,57 @@ def test_additional_service_new_package_offer_idempotent_replay_does_not_repurch
 
     assert result is replay_line
 
+
+
+@pytest.mark.parametrize(
+    "stored_device, requested_device, persisted_device, accepted",
+    [
+        ("prime_lase", "prime_lase", "prime_lase", True),
+        ("prime_lase", "candela_gentle", "prime_lase", False),
+        ("candela_gentle", None, "candela_gentle", True),
+        ("candela_gentle", None, None, True),  # legacy non-laser receipt
+        ("candela_gentle", "candela_gentle", None, False),
+    ],
+)
+def test_additional_service_device_bound_idempotency(
+    monkeypatch, stored_device, requested_device, persisted_device, accepted
+):
+    appointment = _editable_appointment_for_service_edit()
+    appointment.laser_device_key = "candela_gentle"
+    service_id, line_id = uuid4(), uuid4()
+    line = SimpleNamespace(id=line_id, service_id=service_id, laser_device_key=persisted_device)
+    previous = SimpleNamespace(metadata_json={
+        "service_id": str(service_id),
+        "patient_package_id": None,
+        "package_offer_id": None,
+        "laser_device_key": stored_device,
+        "billing_intent": "standard",
+        "pulse_mode": "none",
+        "pulses_used": None,
+        "pulse_pack_offer_id": None,
+        "line_id": str(line_id),
+        "device_key": persisted_device,
+    })
+
+    class ReplayDb:
+        def __init__(self):
+            self.values = iter([previous, line])
+
+        def scalar(self, _stmt):
+            return next(self.values)
+
+    monkeypatch.setattr(commerce, "_locked_appointment", lambda *a, **kw: appointment)
+    monkeypatch.setattr(commerce, "_active_service", lambda *a, **kw: pytest.fail("Replay must not reprice."))
+    kwargs = dict(
+        workspace_id=appointment.workspace_id,
+        appointment_id=appointment.id,
+        service_id=service_id,
+        created_by_user_id=None,
+        laser_device_key=requested_device,
+        idempotency_key="device-retry",
+    )
+    if accepted:
+        assert commerce.add_additional_service(ReplayDb(), **kwargs) is line
+    else:
+        with pytest.raises(commerce.AppointmentCommerceError, match="Idempotency key"):
+            commerce.add_additional_service(ReplayDb(), **kwargs)

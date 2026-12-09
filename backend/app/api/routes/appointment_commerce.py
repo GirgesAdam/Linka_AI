@@ -31,6 +31,7 @@ router = APIRouter()
 
 class AdditionalServiceCreate(BaseModel):
     service_id: UUID
+    laser_device_key: str | None = Field(default=None, min_length=1, max_length=40)
     pulse_mode: Literal["none", "use_balance", "purchase_pack", "overage"] = "none"
     pulses_used: int | None = Field(default=None, gt=0, le=10_000_000)
     pulse_pack_offer_id: UUID | None = None
@@ -150,6 +151,7 @@ def create_additional_service(
             appointment_id=appointment_id,
             service_id=payload.service_id,
             created_by_user_id=access.user.id,
+            laser_device_key=payload.laser_device_key,
             pulse_mode=payload.pulse_mode,
             pulses_used=payload.pulses_used,
             pulse_pack_offer_id=payload.pulse_pack_offer_id,

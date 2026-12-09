@@ -531,6 +531,7 @@ def get_appointment_payment_summary(
     ))
     service_state = reviewed_rows(AppointmentAdditionalService, (
         AppointmentAdditionalService.id, AppointmentAdditionalService.service_id,
+        AppointmentAdditionalService.laser_device_key,
         AppointmentAdditionalService.unit_price_minor, AppointmentAdditionalService.billing_context,
         AppointmentAdditionalService.patient_package_id, AppointmentAdditionalService.laser_pulses_used,
         AppointmentAdditionalService.pulse_resolution, AppointmentAdditionalService.pulse_overage_charge_minor,

@@ -857,16 +857,21 @@ def test_pg17_primary_service_change_validates_existing_additional_service_snaps
             laser_device_key="candela",
             currency="EGP",
         )
-        with pytest.raises(commerce.AppointmentCommerceError, match="laser device"):
-            commerce.validate_additional_services_for_primary_change(
-                db,
-                workspace_id=workspace_id,
-                appointment_id=appointment_id,
-                primary_service_id=ctx["primary"].id,
-                doctor_id=ctx["doctor"].id,
-                laser_device_key="other",
-                currency="EGP",
+        commerce.validate_additional_services_for_primary_change(
+            db,
+            workspace_id=workspace_id,
+            appointment_id=appointment_id,
+            primary_service_id=ctx["primary"].id,
+            doctor_id=ctx["doctor"].id,
+            laser_device_key="other",
+            currency="EGP",
+        )
+        assert db.scalar(
+            select(AppointmentAdditionalService.laser_device_key).where(
+                AppointmentAdditionalService.workspace_id == workspace_id,
+                AppointmentAdditionalService.appointment_id == appointment_id,
             )
+        ) == "candela"
         assert db.scalar(
             select(func.count(AppointmentAdditionalService.id)).where(
                 AppointmentAdditionalService.workspace_id == workspace_id,
@@ -3493,3 +3498,46 @@ def test_pg17_staff_payment_and_refund_wait_for_reschedule_lock(
                     PaymentTransaction.transaction_type == "refund",
                 )
             ) == 0
+
+
+def test_pg17_independent_additional_device_price_time_and_replay(ctx):
+    appointment_id = ctx["appointment"].id
+    workspace_id = ctx["workspace"].id
+
+    def schedule_snapshot(db):
+        appt = db.get(Appointment, appointment_id)
+        return (
+            appt.laser_device_key, appt.start_at, appt.end_at,
+            appt.busy_start_at, appt.busy_end_at, appt.duration_minutes,
+            db.scalar(select(func.count(Appointment.id)).where(
+                Appointment.workspace_id == workspace_id
+            )),
+        )
+
+    with ctx["sessions"]() as db:
+        before = schedule_snapshot(db)
+        db.add(ServiceDevicePrice(
+            workspace_id=workspace_id, service_id=ctx["face"].id,
+            device_key="other", device_name="Other",
+            duration_minutes=25, price_minor=32000, currency="EGP",
+        ))
+        db.commit()
+
+    request = dict(key="cross-device-standard", device="other", patient_package_id=None)
+    first = post(ctx, **request)
+    assert first.status_code == 201, first.text
+    assert first.json()["laser_device_key"] == "other"
+    assert first.json()["unit_price_minor"] == 32000
+    assert summary(ctx)["additional_services_total_minor"] == 32000
+    financial = _financial_snapshot(ctx)
+    replay = post(ctx, **request)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["id"] == first.json()["id"]
+    wrong = post(ctx, **(request | {"device": "candela"}))
+    _assert_rejected_without_side_effects(ctx, wrong, financial)
+
+    with ctx["sessions"]() as db:
+        assert schedule_snapshot(db) == before
+        assert db.scalar(select(func.count(AppointmentAdditionalService.id)).where(
+            AppointmentAdditionalService.appointment_id == appointment_id
+        )) == 1
