@@ -531,6 +531,7 @@ def run_v2_stateful_fixture_turn(
         understanding,
         semantic_context=semantic_context,
         booking_service_sets=booking_service_sets,
+        active_task=initial_booking_task,
     )
     narrowed_booking_task = explicitly_narrow_grouped_booking_task(
         understanding,

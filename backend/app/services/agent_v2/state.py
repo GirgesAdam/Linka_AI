@@ -276,6 +276,8 @@ class BookingTaskState(StrictStateModel):
     constraints: CustomerConstraints = Field(default_factory=CustomerConstraints)
     requested_service_ids: list[str] = Field(default_factory=list)
     service_device_keys: dict[str, str] = Field(default_factory=dict)
+    independent_service_devices: bool = False
+    independent_device_selection_pending: bool = False
     proposal: BookingProposal | None = None
     grouped: GroupedBookingState | None = None
     derived: DerivedBookingState = Field(default_factory=DerivedBookingState)

@@ -3,7 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection, TiaTurnUnderstanding
+from app.agents.v2.turn_contract import (
+    EntityReference,
+    ServiceDeviceSelection,
+    TiaTurnUnderstanding,
+)
 
 ReferenceKind = Literal["service", "doctor", "branch", "device", "appointment", "package"]
 
@@ -367,6 +371,10 @@ def build_semantic_context(
         model_input=model_input,
         reference_map=reference_map,
         server_metadata={
+            "booking_service_catalog": {
+                "services": [dict(row) for row in services if isinstance(row, dict)]
+                if isinstance(services, list) else [],
+            },
             "clinic_operating_hours": _clinic_operating_hours(clinic_catalog),
             "branch_resolution_catalog": {
                 "primary_branch_id": clinic_catalog.get("primary_branch_id"),

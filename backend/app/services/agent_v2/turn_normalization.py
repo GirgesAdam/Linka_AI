@@ -19,7 +19,7 @@ def _same_visit_signature(operation: TurnOperation) -> tuple[object, ...]:
         entities.doctor.model_dump_json() if entities.doctor is not None else None,
         entities.branch.model_dump_json() if entities.branch is not None else None,
         entities.device.model_dump_json() if entities.device is not None else None,
-        tuple(pair.model_dump_json() for pair in entities.service_device_selections),
+        tuple(pair.model_dump_json() for pair in getattr(entities, "service_device_selections", [])),
         entities.date.model_dump_json() if entities.date is not None else None,
         entities.time.model_dump_json() if entities.time is not None else None,
         operation.package_usage,
@@ -232,6 +232,15 @@ def collapse_booking_service_sets(
     normalized: list[TurnOperation] = []
     service_sets: dict[int, list[str]] = {}
     for operation in turn.operations:
+        # An explicit pairing must remain attached to its complete semantic service set.
+        # The planner will validate category and device authority before planning one visit.
+        if getattr(operation.entities, "service_device_selections", []) or (
+            active_task is not None and active_task.independent_service_devices
+            and operation.type in {"book", "continue_active"}
+            and not operation.fresh_task and operation.active_task_relationship != "replace"
+        ):
+            normalized.append(operation)
+            continue
         entity = operation.entities.service
         operation_type = getattr(operation, "type", None)
         execution_intent = getattr(operation, "execution_intent", "execute")
@@ -596,6 +605,8 @@ _MAX_OPERATIONS = 6
 
 
 def _service_set(operation: TurnOperation) -> list[str]:
+    if getattr(operation.entities, "service_device_selections", []):
+        return []
     if operation.type not in _EXPANDABLE_OPERATION_TYPES:
         return []
     service = operation.entities.service
@@ -727,6 +738,7 @@ def expand_multi_service_operations(
     *,
     semantic_context: SemanticContext | None = None,
     booking_service_sets: dict[int, list[str]] | None = None,
+    active_task: BookingTaskState | None = None,
 ) -> tuple[TiaTurnUnderstanding, dict[int, str]]:
     """Expand one semantic multi-service visit into addressable component operations.
 
@@ -739,7 +751,11 @@ def expand_multi_service_operations(
     projected = 0
     service_sets: list[list[str]] = []
     for operation in turn.operations:
-        refs = _service_set(operation)
+        refs = [] if (
+            active_task is not None and active_task.independent_service_devices
+            and operation.type in {"book", "continue_active"}
+            and not operation.fresh_task and operation.active_task_relationship != "replace"
+        ) else _service_set(operation)
         service_sets.append(refs)
         projected += len(refs) if len(refs) > 1 else 1
     if projected > _MAX_OPERATIONS:

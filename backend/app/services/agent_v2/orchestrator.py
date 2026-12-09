@@ -75,6 +75,7 @@ from app.services.agent_v2.multi_service_booking import (
     MultiServiceBookingError,
     common_doctor_ids,
     common_laser_device_keys,
+    effective_service_duration_minutes,
     laser_service_ids,
     resolve_additional_services,
     select_main_service_id,
@@ -302,6 +303,17 @@ def _prepare_booking_proposal(
             }
         ), None
     if (
+        isinstance(current_task, BookingTaskState) and current_task.independent_service_devices
+        and intent is not None and intent.kind == "booking" and step.disposition == "write_ready"
+        and (current_task.independent_device_selection_pending
+             or step.facts.get("booking_proposal_required") is not True
+             or not isinstance(requested_raw, list))
+    ):
+        return step.model_copy(update={
+            "disposition": "blocked", "write_intent": None, "response_goal": "clarification",
+            "facts": {**step.facts, "independent_device_selection_missing": True},
+        }), None
+    if (
         (step.disposition != "write_ready" and not verified_non_write_candidate)
         or intent is None
         or intent.kind != "booking"
@@ -327,9 +339,41 @@ def _prepare_booking_proposal(
     requested_laser_ids = laser_service_ids(catalog, requested)
     common_device_keys = common_laser_device_keys(catalog, requested)
     visit_device_key = str(params.get("device_key") or "").strip() or None
-    expected_main_service_id = select_main_service_id(
-        catalog, requested, device_key=visit_device_key
-    )
+    raw_selection = params.get("service_device_keys")
+    independent = raw_selection is not None
+    selection: dict[str, str] | None = None
+    if independent:
+        try:
+            if not isinstance(raw_selection, dict):
+                raise MultiServiceBookingError("Invalid service device selection.", dimension="device")
+            selection = dict(raw_selection)
+            if (
+                step.facts.get("service_device_keys") != selection
+                or selection.get(main_service_id) != visit_device_key
+                or (isinstance(current_task, BookingTaskState)
+                    and current_task.independent_service_devices
+                    and current_task.service_device_keys != selection)
+            ):
+                raise MultiServiceBookingError("Service device selection changed.", dimension="device")
+            expected_main_service_id = select_main_service_id(
+                catalog, requested, service_device_keys=selection
+            )
+        except MultiServiceBookingError:
+            return step.model_copy(update={
+                "disposition": "clarify", "write_intent": None,
+                "response_goal": "clarification", "clarification_field": "device",
+                "facts": {**step.facts, "independent_device_selection_invalid": True},
+            }), None
+    elif isinstance(current_task, BookingTaskState) and current_task.independent_service_devices:
+        return step.model_copy(update={
+            "disposition": "blocked", "write_intent": None,
+            "response_goal": "clarification", "clarification_field": "device",
+            "facts": {**step.facts, "independent_device_selection_missing": True},
+        }), None
+    else:
+        expected_main_service_id = select_main_service_id(
+            catalog, requested, device_key=visit_device_key
+        )
     if main_service_id != expected_main_service_id:
         return step.model_copy(
             update={
@@ -343,7 +387,7 @@ def _prepare_booking_proposal(
                 },
             }
         ), None
-    if requested_laser_ids and (
+    if not independent and requested_laser_ids and (
         not common_device_keys or visit_device_key not in common_device_keys
     ):
         return step.model_copy(
@@ -405,6 +449,21 @@ def _prepare_booking_proposal(
                 "facts": {**step.facts, "booking_proposal_invalid_time": True},
             }
         ), None
+    if independent and (
+        str(slot.get("service_id") or "") != main_service_id
+        or str(slot.get("branch_id") or "") != branch_id
+        or (str(slot.get("laser_device_key") or slot.get("device_key") or "").strip() or None)
+        != visit_device_key
+        or end_at - start_at != timedelta(minutes=effective_service_duration_minutes(
+            catalog, main_service_id, device_key=visit_device_key,
+            use_service_device_requirement=True,
+        ))
+    ):
+        return step.model_copy(update={
+            "disposition": "blocked", "write_intent": None,
+            "response_goal": "requested_time_unavailable",
+            "facts": {**step.facts, "independent_device_slot_mismatch": True},
+        }), None
     if not _proposal_matches_current_exact_time(
         current_task,
         start_at=start_at,
@@ -446,9 +505,12 @@ def _prepare_booking_proposal(
         end_at=end_at,
         device_key=visit_device_key,
         additional_service_device_keys={
-            service_id: visit_device_key
-            for service_id in requested_laser_ids
-            if service_id != main_service_id and visit_device_key is not None
+            service_id: key
+            for service_id, key in (
+                selection if selection is not None else
+                {sid: visit_device_key for sid in requested_laser_ids if visit_device_key is not None}
+            ).items()
+            if service_id != main_service_id
         },
         package_usage=str(params.get("package_usage") or "unspecified"),
         package_id=(str(params["package_id"]) if params.get("package_id") else None),
@@ -478,15 +540,16 @@ def _prepare_booking_proposal(
                 },
             }
         ), None
-    proposal = proposal.model_copy(
-        update={
-            "additional_service_device_keys": {
-                str(item.service_id): item.device_key
-                for item in resolved
-                if item.device_key is not None
-            }
-        }
-    )
+    resolved_keys = {
+        str(item.service_id): item.device_key for item in resolved if item.device_key is not None
+    }
+    if independent and resolved_keys != proposal.additional_service_device_keys:
+        return step.model_copy(update={
+            "disposition": "blocked", "write_intent": None,
+            "response_goal": "clarification", "clarification_field": "device",
+            "facts": {**step.facts, "independent_device_selection_changed": True},
+        }), None
+    proposal = proposal.model_copy(update={"additional_service_device_keys": resolved_keys})
     summary = {
         "services": _service_names(catalog, requested),
         "start_at": start_at.isoformat(),
@@ -556,12 +619,12 @@ def _attach_verified_booking_proposal_to_task(
     timezone_name: str,
 ) -> BookingTaskState:
     local_start = proposal.start_at.astimezone(ZoneInfo(timezone_name))
-    proposal_devices = dict(task.service_device_keys)
     proposal_laser_ids = laser_service_ids(catalog, list(proposal.service_ids))
-    if proposal.device_key is not None:
-        proposal_devices.update(
-            {service_id: proposal.device_key for service_id in proposal_laser_ids}
-        )
+    proposal_devices = {
+        service_id: proposal.device_key for service_id in proposal_laser_ids
+        if proposal.device_key is not None
+    }
+    proposal_devices.update(proposal.additional_service_device_keys)
     selected = apply_verified_booking_slot_selection(
         task,
         selected_slot_ref=selected_option_ref,
@@ -891,6 +954,8 @@ def _verified_booking_selection_plan(
     """Plan one fresh verification for a concrete server-owned booking slot."""
     if not isinstance(task, BookingTaskState) or task.status != "awaiting_slot":
         return None
+    if task.independent_device_selection_pending:
+        return None
     if (
         decision is None
         or getattr(decision, "action", None) != "select_presented_option"
@@ -965,7 +1030,15 @@ def _verified_booking_selection_plan(
             validated_context,
         )
     laser_ids = laser_service_ids(catalog, requested)
-    if laser_ids:
+    selection = dict(task.service_device_keys) if task.independent_service_devices else None
+    if selection is not None:
+        try:
+            main_service_id = select_main_service_id(catalog, requested, service_device_keys=selection)
+        except MultiServiceBookingError:
+            return None
+        if slot_service_id != main_service_id or selection.get(main_service_id) != device_key:
+            return None
+    elif laser_ids:
         common_devices = common_laser_device_keys(catalog, requested)
         if device_key is None or device_key not in common_devices:
             return (
@@ -993,7 +1066,8 @@ def _verified_booking_selection_plan(
     elif device_key is not None:
         return None
 
-    main_service_id = select_main_service_id(catalog, requested, device_key=device_key)
+    if selection is None:
+        main_service_id = select_main_service_id(catalog, requested, device_key=device_key)
     date_constraint = DateConstraint(mode="exact", start_date=start_local[:10])
     time_constraint = TimeConstraint(
         mode="exact",
@@ -1012,12 +1086,15 @@ def _verified_booking_selection_plan(
         params["device_key"] = device_key
     if task.derived.selected_package_id is not None:
         params["package_id"] = task.derived.selected_package_id
+    availability_params = dict(params)
+    if selection is not None:
+        params["service_device_keys"] = selection
 
     step = PlanStep(
         operation_index=0,
         operation_type="book",
         disposition="read",
-        reads=[ReadRequest(kind="availability", parameters=dict(params))],
+        reads=[ReadRequest(kind="availability", parameters=availability_params)],
         write_intent=WriteIntent(
             kind="booking",
             authorized=True,
@@ -1230,7 +1307,17 @@ def _grouped_visit_reference_understanding(
 
     laser_ids = laser_service_ids(catalog, requested)
     device_key: str | None = None
-    if laser_ids:
+    if task.independent_service_devices:
+        try:
+            main = select_main_service_id(catalog, requested, service_device_keys=task.service_device_keys)
+        except MultiServiceBookingError:
+            return None
+        device_key = task.service_device_keys.get(main)
+        if device_keys != ({device_key} if device_key else set()) or any(
+            str(slot.get("service_id") or "") != main for slot in verified_slots
+        ):
+            return None
+    elif laser_ids:
         if len(device_keys) != 1:
             return None
         device_key = next(iter(device_keys))
@@ -1243,7 +1330,7 @@ def _grouped_visit_reference_understanding(
     if branch_id is not None:
         resource_task = apply_booking_branch_change(resource_task, branch_id=branch_id)
     resource_task = apply_booking_doctor_change(resource_task, doctor_id=doctor_id)
-    if device_key is not None:
+    if device_key is not None and not task.independent_service_devices:
         resource_task = apply_booking_device_change(resource_task, device_key=device_key)
         resource_task = resource_task.model_copy(
             update={
@@ -3477,6 +3564,7 @@ def orchestrate_v2_turn(
         understanding,
         semantic_context=semantic_context,
         booking_service_sets=booking_service_sets,
+        active_task=initial_booking_task,
     )
     narrowed_booking_task = explicitly_narrow_grouped_booking_task(
         understanding,

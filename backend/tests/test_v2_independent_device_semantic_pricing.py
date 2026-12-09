@@ -4,11 +4,17 @@ from types import SimpleNamespace
 import pytest
 
 from app.agents.v2.semantic_context import (
-    build_semantic_context, ground_turn_references, resolve_service_device_selections,
+    build_semantic_context,
+    ground_turn_references,
+    resolve_service_device_selections,
 )
 from app.agents.v2.semantic_state_view import with_safe_task_context
 from app.agents.v2.turn_contract import (
-    EntityReference, ServiceDeviceSelection, TiaTurnUnderstanding, TurnEntities, TurnOperation,
+    EntityReference,
+    ServiceDeviceSelection,
+    TiaTurnUnderstanding,
+    TurnEntities,
+    TurnOperation,
 )
 from app.services.agent_v2.planner import PlannerContext, ReadRequest, plan_turn
 from app.services.agent_v2.read_executor import ReadExecutionContext, _read_service_catalog_set
@@ -127,7 +133,9 @@ def test_explicit_price_read_rejects_missing_or_invalid_pairs(mapping):
 def test_booking_cannot_drop_explicit_pairs_into_old_single_device_path():
     context = build_semantic_context(catalog())
     step = plan_turn(turn(context, kind="book"), PlannerContext(semantic_context=context, active_task=None, now=NOW)).steps[0]
-    assert step.disposition == "clarify"
+    assert step.disposition == "read"
+    assert step.state_action == "start_booking"
+    assert step.facts["service_device_keys"] == {A: "candela", B: "prime_lase"}
     assert step.write_intent is None
 
 
@@ -185,3 +193,113 @@ def test_pricing_outcome_retains_component_device_names():
     assert truth.kind == "visit_service_total"
     assert "Candela" in truth.options[0].service_name
     assert "Prime_Lase" in truth.options[0].service_name
+
+
+def test_explicit_booking_normalization_and_state_transition_preserve_pairs():
+    from app.services.agent_v2.active_task_progress import plan_active_task_progress
+    from app.services.agent_v2.state_executor import apply_step_state
+    from app.services.agent_v2.turn_normalization import (
+        collapse_booking_service_sets,
+        expand_multi_service_operations,
+    )
+
+    data = catalog()
+    context = build_semantic_context(data)
+    understanding, sets = collapse_booking_service_sets(turn(context, kind="book"),
+        semantic_context=context, catalog=data)
+    understanding, groups = expand_multi_service_operations(understanding,
+        semantic_context=context, booking_service_sets=sets)
+    assert len(understanding.operations) == 1 and not groups
+    step = plan_turn(understanding, PlannerContext(
+        semantic_context=context, active_task=None, now=NOW)).steps[0]
+    result = _read_service_catalog_set(step.reads[0], ReadExecutionContext(
+        db=SimpleNamespace(), workspace=SimpleNamespace(), patient=SimpleNamespace(),
+        now=NOW, catalog=data, adapter=None))
+    from app.services.agent_v2.read_executor import ReadExecutionBundle
+    state = apply_step_state(None, step=step, operation=understanding.operations[0],
+        reads=ReadExecutionBundle(results=[result]), now=NOW, turn_id="new", catalog=data).active_task
+    assert state.independent_service_devices
+    assert state.service_device_keys == {A: "candela", B: "prime_lase"}
+    assert state.requested_service_ids == [A, B]
+    assert state.constraints.service_id == A
+    assert state.write_authorization.authorized
+    assert plan_active_task_progress(state, operation_index=0, context=context).clarification_field == "date"
+
+    # An explicit correction of one service preserves the other and invalidates the old price.
+    data["services"][1]["laser_devices"].append({
+        "device_key": "candela", "device_name": "Candela", "duration_minutes": 10,
+        "price_minor": 20000, "configured": True, "currency": "EGP",
+    })
+    context = build_semantic_context(data)
+    correction = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="continue_active", active_task_relationship="continue",
+        entities=TurnEntities(service_device_selections=[
+            ServiceDeviceSelection(service_ref=ref(context, "service", B),
+                                   device_ref=ref(context, "device", "candela")),
+        ]),
+    )])
+    patch = plan_turn(correction, PlannerContext(
+        semantic_context=context, active_task=state, now=NOW)).steps[0]
+    assert patch.state_action == "update_active"
+    updated = apply_step_state(state, step=patch, operation=correction.operations[0],
+        reads=None, now=NOW, turn_id="correction", catalog=data).active_task
+    assert updated.service_device_keys == {A: "candela", B: "candela"}
+    assert updated.independent_service_devices
+    assert updated.derived.commercial_basis_presented_key is None
+    assert updated.proposal is None and updated.option_snapshot is None
+
+
+def test_independent_booking_incomplete_selection_fails_closed():
+    context = build_semantic_context(catalog())
+    step = plan_turn(turn(context, kind="book", pairs=selections(context)[:1]),
+        PlannerContext(semantic_context=context, active_task=None, now=NOW)).steps[0]
+    assert step.disposition == "clarify"
+    assert step.write_intent is None
+    assert step.facts["independent_device_selection_pending"]
+    assert step.facts["missing_device_service_ids"] == [B]
+
+
+def test_missing_pair_is_collected_without_losing_first_choice():
+    from app.services.agent_v2.active_task_progress import plan_active_task_progress
+    from app.services.agent_v2.state_executor import apply_step_state
+
+    data = catalog()
+    context = build_semantic_context(data)
+    first = turn(context, kind="book", pairs=selections(context)[:1])
+    step = plan_turn(first, PlannerContext(semantic_context=context, active_task=None, now=NOW)).steps[0]
+    pending = apply_step_state(None, step=step, operation=first.operations[0], reads=None,
+                              now=NOW, turn_id="partial", catalog=data).active_task
+    assert pending.independent_service_devices and pending.independent_device_selection_pending
+    assert pending.service_device_keys == {A: "candela"}
+    assert pending.requested_service_ids == [A, B]
+    blocked = plan_active_task_progress(pending, operation_index=0, context=context)
+    assert blocked.write_intent is None and blocked.clarification_field == "device"
+
+    # Ordinary device choice is unambiguous when only one service is missing a device.
+    followup = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="continue_active", active_task_relationship="continue",
+        entities=TurnEntities(device=EntityReference(ref=ref(context, "device", "prime_lase"))),
+    )])
+    patch = plan_turn(followup, PlannerContext(semantic_context=context, active_task=pending, now=NOW)).steps[0]
+    assert patch.state_action == "update_active"
+    complete = apply_step_state(pending, step=patch, operation=followup.operations[0], reads=None,
+                               now=NOW, turn_id="complete", catalog=data).active_task
+    assert not complete.independent_device_selection_pending
+    assert complete.service_device_keys == {A: "candela", B: "prime_lase"}
+    assert plan_active_task_progress(complete, operation_index=0, context=context).reads[0].kind == "service_catalog_set"
+
+
+def test_compound_request_with_explicit_pairs_does_not_book_a_subset():
+    context = build_semantic_context(catalog())
+    understanding = turn(context, kind="book")
+    understanding = understanding.model_copy(update={"operations": [
+        understanding.operations[0],
+        TurnOperation(type="book", entities=TurnEntities(
+            service=EntityReference(ref=ref(context, "service", A))
+        )),
+    ]})
+    plan = plan_turn(understanding, PlannerContext(semantic_context=context, active_task=None, now=NOW))
+    assert len(plan.steps) == 1
+    assert plan.steps[0].disposition == "clarify"
+    assert plan.steps[0].write_intent is None
+    assert plan.steps[0].state_action == "none"

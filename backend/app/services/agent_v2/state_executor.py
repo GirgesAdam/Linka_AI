@@ -6,6 +6,7 @@ from typing import Any
 
 from app.agents.v2.turn_contract import ClockSource, DateConstraint, TimeConstraint, TurnOperation
 from app.services.agent_v2.multi_service_booking import (
+    MultiServiceBookingError,
     common_laser_device_keys,
     laser_service_ids,
     select_main_service_id,
@@ -40,6 +41,7 @@ from app.services.agent_v2.state_rules import (
     apply_reschedule_time_change,
     attach_option_snapshot,
     bind_verified_booking_package,
+    booking_commercial_basis_key,
     invalidate_booking_package_selection,
     invalidate_booking_slot_selection,
     preserve_task_for_side_read,
@@ -339,7 +341,8 @@ def _apply_booking_updates(
             service_ids=[str(item) for item in requested if item not in (None, "")],
         )
     if (
-        updated.requested_service_ids
+        not updated.independent_service_devices
+        and updated.requested_service_ids
         and updated.constraints.service_id
         and updated.constraints.device_key
     ):
@@ -359,17 +362,34 @@ def reconcile_booking_service_set_state(
     *,
     catalog: dict[str, Any],
     service_device_keys: dict[str, str] | None = None,
+    selection_pending: bool | None = None,
 ) -> BookingTaskState:
     """Re-derive booking authority from the current canonical requested service set."""
     if not state.requested_service_ids:
         return state
 
-    if service_device_keys is not None:
-        main_service_id = select_main_service_id(
-            catalog, state.requested_service_ids, service_device_keys=service_device_keys
-        )
+    if service_device_keys is not None or state.independent_service_devices:
+        selected = service_device_keys if service_device_keys is not None else state.service_device_keys
+        if selection_pending is True or (
+            service_device_keys is None and state.independent_device_selection_pending
+        ):
+            return apply_booking_service_device_selection(
+                state, main_service_id=state.constraints.service_id or state.requested_service_ids[0],
+                service_device_keys=selected, pending=True,
+            )
+        try:
+            main_service_id = select_main_service_id(
+                catalog, state.requested_service_ids, service_device_keys=selected
+            )
+        except MultiServiceBookingError:
+            # Do not fall back to a shared device when explicit choices become stale.
+            # Progress must request clarification instead of booking.
+            return apply_booking_service_device_selection(
+                state, main_service_id=state.constraints.service_id or state.requested_service_ids[0],
+                service_device_keys=selected, pending=True,
+            )
         return apply_booking_service_device_selection(
-            state, main_service_id=main_service_id, service_device_keys=service_device_keys
+            state, main_service_id=main_service_id, service_device_keys=selected
         )
 
     current = state
@@ -705,7 +725,10 @@ def _preserve_verified_window_snapshot(
     step: PlanStep,
     now: datetime,
 ) -> BookingTaskState:
-    if step.facts.get("verified_availability_window_narrowing") is not True:
+    if (
+        step.facts.get("verified_availability_window_narrowing") is not True
+        or before.service_device_keys != current.service_device_keys
+    ):
         return current
     snapshot = before.option_snapshot
     if snapshot is None or not snapshot.is_current(task_version=before.version, now=now):
@@ -816,6 +839,20 @@ def apply_step_state(
         return StateTransition(active_task=None, changed=before is not None, reason="cancel_active")
 
     current = active_task
+    if (
+        isinstance(current, BookingTaskState)
+        and step.facts.get("independent_device_selection_rejected") is True
+    ):
+        # An unresolved correction is not permission to confirm the previous quote.
+        if current.independent_service_devices and current.constraints.service_id:
+            current = apply_booking_service_device_selection(
+                current, main_service_id=current.constraints.service_id,
+                service_device_keys=current.service_device_keys, pending=True,
+            )
+        else:
+            current = invalidate_booking_slot_selection(current)
+        return StateTransition(active_task=current, changed=current != before,
+                               reason="independent_device_selection_rejected")
     if step.state_action == "replace_active":
         if operation.type == "book":
             current = _new_booking_state(
@@ -904,7 +941,13 @@ def apply_step_state(
         return StateTransition(active_task=None, changed=before is not None, reason="state_cleared")
 
     if isinstance(current, BookingTaskState) and catalog is not None:
-        current = reconcile_booking_service_set_state(current, catalog=catalog)
+        raw_device_map = step.facts.get("service_device_keys")
+        current = reconcile_booking_service_set_state(
+            current, catalog=catalog,
+            service_device_keys=raw_device_map if isinstance(raw_device_map, dict) else None,
+            selection_pending=step.facts.get("independent_device_selection_pending") is True
+                if isinstance(raw_device_map, dict) else None,
+        )
 
     commercial_read_verified = False
     if reads is not None and isinstance(current, BookingTaskState):
@@ -1019,7 +1062,11 @@ def apply_step_state(
 
     if isinstance(current, BookingTaskState) and commercial_read_verified:
         commercial_key = step.facts.get("commercial_basis_key")
-        if current.constraints.package_usage == "use_existing":
+        if current.independent_service_devices:
+            expected_key = booking_commercial_basis_key(current)
+            if current.independent_device_selection_pending or commercial_key != expected_key:
+                commercial_key = None
+        elif current.constraints.package_usage == "use_existing":
             commercial_key = (
                 f"{current.constraints.service_id}|{current.constraints.device_key or 'none'}|package"
                 if current.constraints.service_id is not None

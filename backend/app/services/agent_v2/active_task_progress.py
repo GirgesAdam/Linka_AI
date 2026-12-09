@@ -15,6 +15,7 @@ from app.services.agent_v2.state_rules import (
     apply_booking_time_change,
     apply_reschedule_branch_change,
     apply_reschedule_time_change,
+    booking_commercial_basis_key,
 )
 
 
@@ -449,6 +450,8 @@ def adapt_matching_active_task_step(
     now: datetime | None = None,
 ) -> PlanStep:
     """Merge continuations or mark an explicit fresh task for safe replacement."""
+    if step.facts.get("independent_device_operation") is True:
+        return step
     if (
         isinstance(active_task, BookingTaskState)
         and step.facts.get("verified_booking_slot_selection") is True
@@ -814,6 +817,8 @@ def persist_initial_task_intent(
     context: SemanticContext,
 ) -> PlanStep:
     """Keep an explicit booking intent alive even when the first turn needs clarification."""
+    if step.facts.get("independent_device_operation") is True:
+        return step
     if step.disposition != "clarify" or step.state_action != "none":
         return step
     if operation.type != "book":
@@ -1212,12 +1217,7 @@ def _common_visit_device_keys(
 
 
 def _commercial_basis_key(state: BookingTaskState) -> str | None:
-    service_id = state.constraints.service_id
-    if service_id is None:
-        return None
-    path = "package" if state.constraints.package_usage == "use_existing" else "standalone"
-    device = state.constraints.device_key or "none"
-    return f"{service_id}|{device}|{path}"
+    return booking_commercial_basis_key(state)
 
 
 def _booking_device_price_read(
@@ -1284,7 +1284,23 @@ def _booking_progress(
     laser_service_ids = _booking_laser_service_ids(state, context)
     requires_device = bool(laser_service_ids)
     common_device_keys = _common_visit_device_keys(laser_service_ids, context)
-    if requires_device and not common_device_keys:
+    independent = state.independent_service_devices
+    if independent:
+        mapping = state.service_device_keys
+        valid = (
+            set(mapping) == set(laser_service_ids)
+            and all(key in _common_visit_device_keys([sid], context) for sid, key in mapping.items())
+            and state.constraints.device_key == mapping.get(service_id)
+        )
+        if not valid or state.independent_device_selection_pending:
+            return PlanStep(
+                operation_index=operation_index, operation_type="continue_active",
+                disposition="clarify", state_action="none",
+                response_goal="clarification", clarification_field="device",
+                facts={"independent_device_selection_invalid": True},
+            )
+        params["service_device_keys"] = dict(mapping)
+    if requires_device and not independent and not common_device_keys:
         return PlanStep(
             operation_index=operation_index,
             operation_type="continue_active",
@@ -1300,6 +1316,7 @@ def _booking_progress(
         )
     if (
         requires_device
+        and not independent
         and state.constraints.device_key is not None
         and state.constraints.device_key not in common_device_keys
     ):
@@ -1325,7 +1342,7 @@ def _booking_progress(
                 "device_anchor_service_id": laser_service_ids[0],
             },
         )
-    if requires_device and state.constraints.device_key is None:
+    if requires_device and not independent and state.constraints.device_key is None:
         device_price_read = _booking_device_price_read(
             state,
             laser_service_ids=laser_service_ids,
@@ -1373,6 +1390,7 @@ def _booking_progress(
     # proved the same standalone device price to the customer.
     if (
         not commercial_presented
+        and not independent
         and requires_device
         and state.constraints.package_usage != "use_existing"
         and state.derived.commercial_basis_presented_device_key == state.constraints.device_key
@@ -1385,6 +1403,8 @@ def _booking_progress(
                 parameters={
                     "service_ids": list(state.requested_service_ids),
                     **(
+                        {"service_device_keys": dict(state.service_device_keys)}
+                        if independent else
                         {"device_key": state.constraints.device_key}
                         if state.constraints.device_key is not None
                         else {}
@@ -1414,6 +1434,7 @@ def _booking_progress(
         reads = [commercial_read]
         if state.constraints.date is not None:
             availability_params = dict(params)
+            availability_params.pop("service_device_keys", None)
             if not main_requires_device:
                 availability_params.pop("device_key", None)
             reads.append(ReadRequest(kind="availability", parameters=availability_params))
@@ -1454,6 +1475,7 @@ def _booking_progress(
 
     exact_time = state.constraints.time is not None and state.constraints.time.mode == "exact"
     availability_params = dict(params)
+    availability_params.pop("service_device_keys", None)
     if not main_requires_device:
         availability_params.pop("device_key", None)
     proposal_reads = []
@@ -1464,6 +1486,8 @@ def _booking_progress(
                 parameters={
                     "service_ids": list(state.requested_service_ids),
                     **(
+                        {"service_device_keys": dict(state.service_device_keys)}
+                        if independent else
                         {"device_key": state.constraints.device_key}
                         if state.constraints.device_key is not None
                         else {}

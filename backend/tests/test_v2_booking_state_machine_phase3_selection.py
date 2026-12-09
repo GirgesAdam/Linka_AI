@@ -1028,3 +1028,201 @@ def test_stateful_natural_exact_time_candidate_persists_verified_proposal() -> N
     assert final_task.derived.commercial_basis_presented_key == f"{B}|{DEVICE}|standalone"
     assert final_task.derived.selected_slot_ref is None
     assert final_task.write_authorization.authorized is False
+
+
+def _independent_task():
+    from app.services.agent_v2.state_executor import reconcile_booking_service_set_state
+    task = _task().model_copy(update={
+        "constraints": CustomerConstraints(
+            service_id=B, branch_id=BRANCH, doctor_id=DOCTOR, device_key="device-2",
+            date=DateConstraint(mode="exact", start_date="2026-09-12"),
+            time=TimeConstraint(mode="exact", start_time="20:00"),
+        ),
+        "option_snapshot": None,
+        "status": "collecting",
+    })
+    return reconcile_booking_service_set_state(
+        task, catalog=_catalog(device_common=False),
+        service_device_keys={A: DEVICE, B: "device-2"},
+    )
+
+
+def test_independent_progress_prices_complete_set_but_reads_primary_availability_only():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.services.agent_v2.active_task_progress import plan_active_task_progress
+
+    task = _independent_task()
+    context = build_semantic_context(_catalog(device_common=False))
+    step = plan_active_task_progress(task, operation_index=0, context=context)
+    assert step.response_goal == "answer_price"
+    price, availability = step.reads
+    assert price.kind == "service_catalog_set"
+    assert price.parameters == {"service_ids": [A, B], "service_device_keys": {A: DEVICE, B: "device-2"}}
+    assert availability.kind == "availability"
+    assert availability.parameters["service_id"] == B
+    assert availability.parameters["device_key"] == "device-2"
+    assert "service_device_keys" not in availability.parameters
+    assert step.facts["service_device_keys"] == task.service_device_keys
+
+
+def test_independent_state_reconcile_does_not_overwrite_unchanged_map():
+    from app.services.agent_v2.state_executor import reconcile_booking_service_set_state
+
+    task = _independent_task()
+    unchanged = reconcile_booking_service_set_state(task, catalog=_catalog(device_common=False))
+    assert unchanged is task
+    assert unchanged.independent_service_devices
+    assert unchanged.service_device_keys == {A: DEVICE, B: "device-2"}
+
+
+@pytest.mark.parametrize("bad", [None, "service", "device", "duration", "mapping", "missing_map", "resolver"])
+def test_independent_proposal_requires_exact_main_slot_and_preserves_device_mapping(bad):
+
+    task = _independent_task()
+    task = task.model_copy(update={"write_authorization": WriteAuthorization(
+        operation="booking", authorized=True, source_turn_id="turn", granted_at=NOW,
+    )})
+    fresh_slot = _slot(service_id=B)
+    fresh_slot["device_key"] = fresh_slot["laser_device_key"] = "device-2"
+    params = {
+        "service_id": B, "branch_id": BRANCH, "doctor_id": DOCTOR,
+        "start_at": fresh_slot["start_at"], "device_key": "device-2",
+        "service_device_keys": {A: DEVICE, B: "device-2"},
+    }
+    facts = {**params, "requested_service_ids": [A, B], "booking_proposal_required": True}
+    if bad == "service":
+        fresh_slot["service_id"] = A
+    elif bad == "device":
+        fresh_slot["device_key"] = fresh_slot["laser_device_key"] = DEVICE
+    elif bad == "duration":
+        fresh_slot["end_at"] = "2026-09-12T20:40:00+03:00"
+    elif bad == "mapping":
+        params["service_device_keys"] = {A: "device-2", B: "device-2"}
+    elif bad == "missing_map":
+        params.pop("service_device_keys")
+        facts.pop("service_device_keys")
+    step = PlanStep(
+        operation_index=0, operation_type="book", disposition="write_ready",
+        facts=facts, state_action="update_active",
+        write_intent=WriteIntent(kind="booking", authorized=True, parameters=params,
+                                 requires_verification=False),
+    )
+    seen = []
+
+    def resolve(proposal):
+        seen.append(proposal)
+        return [SimpleNamespace(service_id=A, device_key=("device-2" if bad == "resolver" else DEVICE))]
+
+    prepared, proposal = _prepare_booking_proposal(
+        step, operation=TurnOperation(type="book", entities=TurnEntities()),
+        reads=ReadExecutionBundle(results=[ReadResult(
+            kind="availability", ok=True, payload={"slots": [fresh_slot]},
+        )]),
+        current_task=task, db=object(),
+        workspace=SimpleNamespace(id="workspace", timezone="Africa/Cairo"),
+        patient=SimpleNamespace(id="patient"), catalog=_catalog(device_common=False),
+        now=NOW, turn_id="independent", additional_service_resolver=resolve,
+    )
+    if bad is not None:
+        assert proposal is None
+        assert prepared.write_intent is None
+        if bad != "resolver":
+            assert not seen
+        return
+    assert proposal is not None
+    assert proposal.main_service_id == B
+    assert proposal.device_key == "device-2"
+    assert proposal.additional_service_device_keys == {A: DEVICE}
+    assert proposal.end_at - proposal.start_at == timedelta(minutes=20)
+    final = _attach_verified_booking_proposal_to_task(
+        task, proposal=proposal, selected_option_ref=None,
+        catalog=_catalog(device_common=False), timezone_name="Africa/Cairo",
+    )
+    assert final.service_device_keys == {A: DEVICE, B: "device-2"}
+    assert final.proposal is not None
+    assert final.proposal.additional_service_device_keys == {A: DEVICE}
+
+
+@pytest.mark.parametrize("wrong_service", [False, True])
+def test_verified_independent_slot_selection_requires_primary_service(wrong_service):
+    task = _independent_task()
+    slot = _slot(service_id=A if wrong_service else B)
+    slot["device_key"] = slot["laser_device_key"] = DEVICE if wrong_service else "device-2"
+    snapshot = OptionSnapshot(
+        snapshot_id="independent", purpose="booking_slot", task_version=task.version,
+        created_at=NOW - timedelta(minutes=1), expires_at=NOW + timedelta(minutes=10),
+        options=[OptionChoice(ref="slot-1", label="20:00", payload=slot)],
+    )
+    task = task.model_copy(update={"status": "awaiting_slot", "option_snapshot": snapshot})
+    context = _context()
+    context["availability_reference_options"][0]["service_id"] = slot["service_id"]
+    context["availability_reference_options"][0]["slot"] = slot
+    planned = _selection_plan(task=task, catalog=_catalog(device_common=False), context=context)
+    if wrong_service:
+        assert planned is None
+        return
+    assert planned is not None
+    step = planned[0].steps[0]
+    assert step.write_intent.parameters["service_device_keys"] == task.service_device_keys
+    assert step.reads[0].parameters["service_id"] == B
+    assert "service_device_keys" not in step.reads[0].parameters
+
+
+def test_raw_independent_snapshot_selection_never_uses_legacy_direct_write():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    task = _independent_task()
+    slot = _slot(service_id=B)
+    slot["device_key"] = slot["laser_device_key"] = "device-2"
+    task = task.model_copy(update={
+        "status": "awaiting_slot",
+        "option_snapshot": OptionSnapshot(
+            snapshot_id="independent", purpose="booking_slot", task_version=task.version,
+            created_at=NOW - timedelta(minutes=1), expires_at=NOW + timedelta(minutes=10),
+            options=[OptionChoice(ref="slot-1", label="20:00", payload=slot)],
+        ),
+    })
+    turn = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="select_active", selection=Selection(kind="ref", ref="slot-1"),
+        entities=TurnEntities(),
+    )])
+    step = plan_turn(turn, PlannerContext(
+        semantic_context=build_semantic_context(_catalog(device_common=False)),
+        active_task=task, now=NOW,
+    )).steps[0]
+    assert step.write_intent is None
+    assert step.state_action == "update_active"
+    assert step.facts["service_device_keys"] == task.service_device_keys
+
+
+def test_rejected_independent_correction_blocks_previous_proposal():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+    from app.services.agent_v2.state import BookingProposal
+    from app.services.agent_v2.state_rules import booking_proposal_is_current
+
+    task = _independent_task()
+    proposal = BookingProposal(
+        proposal_id="old", patient_id="patient", service_ids=[A, B], main_service_id=B, additional_service_ids=[A],
+        branch_id=BRANCH, doctor_id=DOCTOR, device_key="device-2",
+        additional_service_device_keys={A: DEVICE},
+        start_at=NOW + timedelta(hours=2), end_at=NOW + timedelta(hours=2, minutes=20),
+        task_version=task.version, proposal_version=1, created_at=NOW,
+        expires_at=NOW + timedelta(minutes=15),
+    )
+    task = task.model_copy(update={"status": "awaiting_confirmation", "proposal": proposal})
+    assert booking_proposal_is_current(task, proposal_id="old", now=NOW)
+    turn = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="continue_active", entities=TurnEntities(
+            service_device_selections=[{"service_ref": "invalid", "device_ref": "invalid"}]
+        ),
+    )])
+    data = _catalog(device_common=False)
+    step = plan_turn(turn, PlannerContext(semantic_context=build_semantic_context(data),
+                                        active_task=task, now=NOW)).steps[0]
+    changed = apply_step_state(task, step=step, operation=turn.operations[0],
+        reads=None, now=NOW, turn_id="correction", catalog=data).active_task
+    assert changed.independent_device_selection_pending
+    assert changed.proposal is None
+    assert not booking_proposal_is_current(changed, proposal_id="old", now=NOW)
