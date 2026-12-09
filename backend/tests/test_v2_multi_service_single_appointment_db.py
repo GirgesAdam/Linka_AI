@@ -5,6 +5,8 @@ from datetime import UTC, datetime, time, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
@@ -384,7 +386,8 @@ def _add_device_price(
     db.flush()
 
 
-def test_same_visit_laser_services_persist_one_shared_device() -> None:
+@pytest.mark.parametrize("additional_device", ["candela", "deka"])
+def test_same_visit_laser_services_persist_independent_devices(additional_device) -> None:
     with _db_session() as db:
         workspace, patient, branch, doctor, main, additional, _, _, start_local = _fixture(db)
         _add_device_price(
@@ -398,13 +401,13 @@ def test_same_visit_laser_services_persist_one_shared_device() -> None:
             db,
             workspace=workspace,
             service=additional,
-            device_key="candela",
+            device_key=additional_device,
             duration_minutes=30,
         )
         proposal = _proposal(patient, branch, doctor, main, additional, start_local).model_copy(
             update={
                 "device_key": "candela",
-                "additional_service_device_keys": {str(additional.id): "candela"},
+                "additional_service_device_keys": {str(additional.id): additional_device},
             }
         )
 
@@ -427,8 +430,9 @@ def test_same_visit_laser_services_persist_one_shared_device() -> None:
         )
         assert appointment is not None and line is not None
         assert appointment.laser_device_key == "candela"
-        assert line.laser_device_key == "candela"
-        assert {appointment.laser_device_key, line.laser_device_key} == {"candela"}
+        assert line.laser_device_key == additional_device
+        assert appointment.duration_minutes == 45
+        assert appointment.end_at - appointment.start_at == timedelta(minutes=45)
 
 
 def test_additional_laser_cannot_auto_switch_to_its_sole_other_device() -> None:

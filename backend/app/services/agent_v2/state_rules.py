@@ -172,6 +172,36 @@ def apply_booking_device_change(
     return _next_booking_state(state, constraints=constraints, derived=derived)
 
 
+def apply_booking_service_device_selection(
+    state: BookingTaskState,
+    *,
+    main_service_id: str,
+    service_device_keys: dict[str, str],
+) -> BookingTaskState:
+    """Atomically install a catalog-validated selection for one canonical visit."""
+    main_device = service_device_keys.get(main_service_id)
+    if (
+        state.constraints.service_id == main_service_id
+        and state.constraints.device_key == main_device
+        and state.service_device_keys == service_device_keys
+    ):
+        return state
+    constraints = state.constraints.model_copy(
+        update={"service_id": main_service_id, "device_key": main_device}
+    )
+    derived = _booking_derived(
+        state,
+        clear_availability=True,
+        clear_package=True,
+        reset_doctor_compatibility=True,
+        reset_device_compatibility=True,
+        clear_commercial_basis=True,
+    )
+    return _next_booking_state(state, constraints=constraints, derived=derived).model_copy(
+        update={"service_device_keys": dict(service_device_keys), "grouped": None}
+    )
+
+
 def apply_booking_date_change(
     state: BookingTaskState,
     *,

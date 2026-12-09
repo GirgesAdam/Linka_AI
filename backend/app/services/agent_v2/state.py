@@ -174,11 +174,8 @@ class BookingProposalVisit(StrictStateModel):
             raise ValueError("booking proposal visit end_at must be after start_at.")
         if set(self.additional_service_device_keys) - set(self.additional_service_ids):
             raise ValueError("booking proposal visit device map contains a non-additional service.")
-        if self.additional_service_device_keys:
-            if self.device_key is None:
-                raise ValueError("booking proposal visit laser devices require a visit device.")
-            if any(value != self.device_key for value in self.additional_service_device_keys.values()):
-                raise ValueError("booking proposal visit cannot split laser devices within one appointment.")
+        if any(not value.strip() for value in self.additional_service_device_keys.values()):
+            raise ValueError("booking proposal visit additional device keys must be non-empty.")
         return self
 
 
@@ -231,6 +228,7 @@ class BookingProposal(StrictStateModel):
                 or self.start_at != first.start_at
                 or self.end_at != first.end_at
                 or self.device_key != first.device_key
+                or self.additional_service_device_keys != first.additional_service_device_keys
             ):
                 raise ValueError("compound booking proposal compatibility summary must mirror first visit.")
             for previous, current in zip(self.visits, self.visits[1:], strict=False):
@@ -248,14 +246,8 @@ class BookingProposal(StrictStateModel):
             raise ValueError("booking proposal versions must be positive.")
         if set(self.additional_service_device_keys) - set(self.additional_service_ids):
             raise ValueError("booking proposal device map contains a non-additional service.")
-        if self.additional_service_device_keys:
-            if self.device_key is None:
-                raise ValueError("booking proposal additional laser devices require a visit device.")
-            if any(
-                device_key != self.device_key
-                for device_key in self.additional_service_device_keys.values()
-            ):
-                raise ValueError("booking proposal cannot split laser devices within one visit.")
+        if any(not value.strip() for value in self.additional_service_device_keys.values()):
+            raise ValueError("booking proposal additional device keys must be non-empty.")
         return self
 
     def is_current(self, *, task_version: int, now: datetime) -> bool:

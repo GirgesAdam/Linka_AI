@@ -30,6 +30,7 @@ from app.services.agent_v2.state_rules import (
     apply_booking_package_usage_change,
     apply_booking_requested_services_change,
     apply_booking_service_change,
+    apply_booking_service_device_selection,
     apply_booking_time_change,
     apply_reschedule_branch_change,
     apply_reschedule_date_change,
@@ -357,10 +358,19 @@ def reconcile_booking_service_set_state(
     state: BookingTaskState,
     *,
     catalog: dict[str, Any],
+    service_device_keys: dict[str, str] | None = None,
 ) -> BookingTaskState:
     """Re-derive booking authority from the current canonical requested service set."""
     if not state.requested_service_ids:
         return state
+
+    if service_device_keys is not None:
+        main_service_id = select_main_service_id(
+            catalog, state.requested_service_ids, service_device_keys=service_device_keys
+        )
+        return apply_booking_service_device_selection(
+            state, main_service_id=main_service_id, service_device_keys=service_device_keys
+        )
 
     current = state
     laser_ids = laser_service_ids(catalog, current.requested_service_ids)

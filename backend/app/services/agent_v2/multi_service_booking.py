@@ -64,6 +64,7 @@ def select_main_service_id(
     service_ids: list[str],
     *,
     device_key: str | None = None,
+    service_device_keys: dict[str, str] | None = None,
 ) -> str:
     # DOMAIN CONTRACT: this chooses a persistence/execution representative only.
     # It must never turn one requested service into a semantically primary service;
@@ -79,7 +80,17 @@ def select_main_service_id(
             if len(common_devices) == 1:
                 selected_device = common_devices[0]
 
+    if service_device_keys is not None:
+        # This path is used only when device choices are resolved for the whole
+        # service set. Never silently substitute the main device for a missing pair.
+        validate_service_device_keys(catalog, ordered, service_device_keys)
+
     def duration(service_id: str) -> int:
+        if service_device_keys is not None:
+            return effective_service_duration_minutes(
+                catalog, service_id, device_key=service_device_keys.get(service_id),
+                use_service_device_requirement=True,
+            )
         if selected_device is not None:
             return effective_service_duration_minutes(
                 catalog, service_id, device_key=selected_device
@@ -189,15 +200,39 @@ def common_laser_device_keys(catalog: dict[str, Any], service_ids: list[str]) ->
     return common
 
 
+def validate_service_device_keys(
+    catalog: dict[str, Any], service_ids: list[str], service_device_keys: dict[str, str]
+) -> None:
+    """Validate a complete service/device selection against the canonical catalog."""
+    laser_ids = set(laser_service_ids(catalog, service_ids))
+    if set(service_device_keys) != laser_ids:
+        raise MultiServiceBookingError(
+            "A device choice is required for each requested laser service and only those services.",
+            dimension="device",
+        )
+    for service_id, key in service_device_keys.items():
+        if key not in configured_laser_device_keys(catalog, service_id):
+            raise MultiServiceBookingError(
+                "The selected laser device is not configured for this service.",
+                dimension="device",
+            )
+
+
 def effective_service_duration_minutes(
     catalog: dict[str, Any],
     service_id: str,
     *,
     device_key: str | None = None,
+    use_service_device_requirement: bool = False,
 ) -> int:
     """Return the booking duration for one service from canonical backend facts."""
     category = service_operational_category(catalog, service_id)
-    if category != "laser":
+    row = _catalog_service_row(catalog, service_id)
+    requires_device = (
+        row.get("requires_laser_device") is True
+        if use_service_device_requirement else category == "laser"
+    )
+    if not requires_device:
         return service_duration_minutes(catalog, service_id)
     selected_device = (device_key or "").strip() or None
     if selected_device is None:
@@ -205,7 +240,6 @@ def effective_service_duration_minutes(
             "A selected configured laser device is required to determine service duration.",
             dimension="device",
         )
-    row = _catalog_service_row(catalog, service_id)
     variants = row.get("laser_devices")
     if not isinstance(variants, list):
         raise MultiServiceBookingError(
@@ -238,6 +272,7 @@ def category_group_duration_minutes(
     service_ids: list[str],
     *,
     device_key: str | None = None,
+    service_device_keys: dict[str, str] | None = None,
 ) -> int:
     ordered = list(dict.fromkeys(str(item) for item in service_ids if str(item)))
     if not ordered:
@@ -247,8 +282,14 @@ def category_group_duration_minutes(
         raise MultiServiceBookingError(
             "Only services with the same known operational category can share one appointment."
         )
+    if service_device_keys is not None:
+        validate_service_device_keys(catalog, ordered, service_device_keys)
     return max(
-        effective_service_duration_minutes(catalog, item, device_key=device_key)
+        effective_service_duration_minutes(
+            catalog, item,
+            device_key=(service_device_keys.get(item) if service_device_keys is not None else device_key),
+            use_service_device_requirement=service_device_keys is not None,
+        )
         for item in ordered
     )
 
@@ -332,7 +373,7 @@ def validate_additional_service_compatibility(
     if bool(service.requires_laser_device):
         if normalized_device is None:
             raise MultiServiceBookingError(
-                "A compatible visit-level laser device must be selected for every requested laser service.",
+                "A compatible laser device must be selected for every requested laser service.",
                 dimension="device",
             )
         try:
@@ -361,16 +402,23 @@ def resolve_additional_services(
     resolved: list[AdditionalServiceResolution] = []
     for raw_service_id in proposal.additional_service_ids:
         service_id = UUID(raw_service_id)
-        resolved.append(
-            validate_additional_service_compatibility(
-                db,
-                workspace=workspace,
-                branch_id=branch_id,
-                doctor_id=doctor_id,
-                service_id=service_id,
-                device_key=proposal.device_key,
-            )
+        explicit_device = proposal.additional_service_device_keys.get(raw_service_id)
+        # Preserve historical proposals with an omitted map. A supplied pair must
+        # survive validation exactly; never downgrade it to a non-laser service.
+        item = validate_additional_service_compatibility(
+            db,
+            workspace=workspace,
+            branch_id=branch_id,
+            doctor_id=doctor_id,
+            service_id=service_id,
+            device_key=explicit_device if explicit_device is not None else proposal.device_key,
         )
+        if explicit_device is not None and item.device_key != explicit_device:
+            raise MultiServiceBookingError(
+                "Additional service device selection does not match the service.",
+                dimension="device",
+            )
+        resolved.append(item)
     return resolved
 
 

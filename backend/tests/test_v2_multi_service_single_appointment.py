@@ -724,11 +724,12 @@ def test_d6_grouped_explicit_pm_executes_one_pending_appointment_with_shared_vis
     assert result["main_service_id"] == COMBO
     assert result["additional_service_ids"] == [FULL_ARMS]
 
-def test_ra6_confirmation_creates_one_bikini_appointment_plus_underarm_on_same_device(monkeypatch) -> None:
+@pytest.mark.parametrize("additional_device", ["candela", "prime_lase"])
+def test_ra6_confirmation_creates_one_bikini_appointment_plus_underarm(monkeypatch, additional_device) -> None:
     proposal = _proposal(services=[UNDERARM, BIKINI]).model_copy(
         update={
             "device_key": "candela",
-            "additional_service_device_keys": {UNDERARM: "candela"},
+            "additional_service_device_keys": {UNDERARM: additional_device},
         }
     )
     assert proposal.main_service_id == BIKINI
@@ -745,7 +746,7 @@ def test_ra6_confirmation_creates_one_bikini_appointment_plus_underarm_on_same_d
     monkeypatch.setattr(
         "app.services.agent_v2.multi_service_booking.resolve_additional_services",
         lambda *_args, **_kwargs: [
-            AdditionalServiceResolution(service_id=UUID(UNDERARM), device_key="candela")
+            AdditionalServiceResolution(service_id=UUID(UNDERARM), device_key=additional_device)
         ],
     )
     monkeypatch.setattr(
@@ -792,7 +793,7 @@ def test_ra6_confirmation_creates_one_bikini_appointment_plus_underarm_on_same_d
 
     assert created == [
         ("appointment", "candela"),
-        (f"additional:{UNDERARM}", "candela"),
+        (f"additional:{UNDERARM}", additional_device),
     ]
     assert result["main_service_id"] == BIKINI
     assert result["additional_service_ids"] == [UNDERARM]
@@ -874,3 +875,124 @@ def test_compound_booking_proposal_executes_all_visits_inside_one_savepoint(monk
         )
     assert calls == [UNDERARM, BIKINI]
     assert db.savepoint.saw_exception is True
+
+
+def _cross_device_catalog():
+    catalog = _catalog()
+    for row in catalog["services"]:
+        if row["id"] in {UNDERARM, BIKINI}:
+            row.update(
+                operational_category="laser",
+                requires_laser_device=True,
+                laser_devices=[
+                    {"device_key": "candela", "duration_minutes": 25, "price_minor": 10000},
+                    {"device_key": "prime_lase", "duration_minutes": 40, "price_minor": 20000},
+                ],
+            )
+    return catalog
+
+
+def test_cross_device_main_selection_uses_effective_duration_and_stable_ties():
+    catalog = _cross_device_catalog()
+    services = [BIKINI, UNDERARM]
+    mapping = {BIKINI: "candela", UNDERARM: "prime_lase"}
+    assert select_main_service_id(catalog, services, service_device_keys=mapping) == UNDERARM
+    assert multi_service_booking.category_group_duration_minutes(
+        catalog, services, service_device_keys=mapping
+    ) == 40
+    assert select_main_service_id(
+        catalog, services, service_device_keys={BIKINI: "candela", UNDERARM: "candela"}
+    ) == BIKINI
+
+
+@pytest.mark.parametrize("mapping", [
+    {BIKINI: "candela"},
+    {BIKINI: "candela", UNDERARM: "unknown"},
+    {BIKINI: "candela", UNDERARM: "prime_lase", COMBO: "candela"},
+])
+def test_cross_device_selection_rejects_incomplete_or_unverified_pairs(mapping):
+    with pytest.raises(multi_service_booking.MultiServiceBookingError):
+        select_main_service_id(
+            _cross_device_catalog(), [BIKINI, UNDERARM], service_device_keys=mapping
+        )
+
+
+@pytest.mark.parametrize("main_device", ["candela", None])
+def test_proposal_roundtrip_and_resolution_preserves_independent_device(monkeypatch, main_device):
+    data = _proposal(services=[UNDERARM, BIKINI]).model_dump()
+    data.update(
+        device_key=main_device,
+        additional_service_device_keys={UNDERARM: "prime_lase"},
+    )
+    proposal = BookingProposal.model_validate(data)
+    assert BookingProposal.model_validate_json(proposal.model_dump_json()) == proposal
+    calls = []
+
+    def validate(*args, **kwargs):
+        calls.append(kwargs["device_key"])
+        return AdditionalServiceResolution(kwargs["service_id"], kwargs["device_key"])
+
+    monkeypatch.setattr(multi_service_booking, "validate_additional_service_compatibility", validate)
+    items = multi_service_booking.resolve_additional_services(
+        SimpleNamespace(), workspace=SimpleNamespace(), proposal=proposal
+    )
+    assert calls == ["prime_lase"]
+    assert items == [AdditionalServiceResolution(UUID(UNDERARM), "prime_lase")]
+
+
+def test_proposal_resolution_rejects_explicit_device_on_nonlaser(monkeypatch):
+    data = _proposal(services=[UNDERARM, BIKINI]).model_dump()
+    data.update(device_key="candela", additional_service_device_keys={UNDERARM: "prime_lase"})
+    proposal = BookingProposal.model_validate(data)
+    monkeypatch.setattr(
+        multi_service_booking, "validate_additional_service_compatibility",
+        lambda *args, **kwargs: AdditionalServiceResolution(kwargs["service_id"], None),
+    )
+    with pytest.raises(multi_service_booking.MultiServiceBookingError):
+        multi_service_booking.resolve_additional_services(
+            SimpleNamespace(), workspace=SimpleNamespace(), proposal=proposal
+        )
+
+
+@pytest.mark.parametrize("mapping", [{COMBO: "candela"}, {UNDERARM: ""}])
+def test_proposal_rejects_unknown_service_or_empty_additional_device(mapping):
+    from pydantic import ValidationError
+    data = _proposal(services=[UNDERARM, BIKINI]).model_dump()
+    data.update(device_key="candela", additional_service_device_keys=mapping)
+    with pytest.raises(ValidationError):
+        BookingProposal.model_validate(data)
+
+
+def test_independent_device_selection_invalidates_old_proposal_even_when_main_unchanged():
+    from app.services.agent_v2.state_executor import reconcile_booking_service_set_state
+
+    catalog = _cross_device_catalog()
+    data = _proposal(services=[UNDERARM, BIKINI]).model_dump()
+    data.update(
+        main_service_id=UNDERARM,
+        additional_service_ids=[BIKINI],
+        device_key="prime_lase",
+        additional_service_device_keys={BIKINI: "prime_lase"},
+    )
+    proposal = BookingProposal.model_validate(data)
+    task = _task(proposal=proposal).model_copy(update={
+        "constraints": CustomerConstraints(service_id=UNDERARM, device_key="prime_lase"),
+        "service_device_keys": {UNDERARM: "prime_lase", BIKINI: "prime_lase"},
+    })
+    task = task.model_copy(update={"derived": task.derived.model_copy(update={
+        "availability_snapshot_id": "old-availability",
+        "selected_slot_ref": "old-slot",
+        "commercial_basis_presented_key": "old-price",
+    })})
+    mapping = {UNDERARM: "prime_lase", BIKINI: "candela"}
+    changed = reconcile_booking_service_set_state(task, catalog=catalog, service_device_keys=mapping)
+    assert changed.constraints.service_id == UNDERARM
+    assert changed.constraints.device_key == "prime_lase"
+    assert changed.service_device_keys == mapping
+    assert changed.version == task.version + 1
+    assert changed.proposal is None
+    assert changed.option_snapshot is None
+    assert changed.derived.availability_snapshot_id is None
+    assert changed.derived.selected_slot_ref is None
+    assert changed.derived.commercial_basis_presented_key is None
+    assert reconcile_booking_service_set_state(changed, catalog=catalog, service_device_keys=mapping) is changed

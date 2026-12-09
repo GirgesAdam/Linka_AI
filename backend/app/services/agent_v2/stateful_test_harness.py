@@ -255,7 +255,10 @@ def _fixture_additional_service_resolver(
         row = services.get(str(service_id))
         if row is None:
             return []
-        device_key = proposal.device_key if row.get("requires_laser_device") is True else None
+        device_key = (
+            proposal.additional_service_device_keys.get(service_id, proposal.device_key)
+            if row.get("requires_laser_device") is True else None
+        )
         resolved.append(SimpleNamespace(service_id=service_id, device_key=device_key))
     return resolved
 
