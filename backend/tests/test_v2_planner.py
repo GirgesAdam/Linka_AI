@@ -25,7 +25,6 @@ from app.services.agent_v2.planner import (
     plan_turn,
 )
 from app.services.agent_v2.read_executor import ReadExecutionBundle
-from app.services.agent_v2.write_policy import advance_step_with_write_policies
 from app.services.agent_v2.state import (
     BookingTaskState,
     CustomerConstraints,
@@ -36,6 +35,7 @@ from app.services.agent_v2.state import (
     RescheduleTaskState,
     WriteAuthorization,
 )
+from app.services.agent_v2.write_policy import advance_step_with_write_policies
 
 NOW = datetime(2026, 9, 11, 15, 0, tzinfo=UTC)
 
