@@ -516,7 +516,7 @@ def tag_booking_service_sets(
     steps = []
     for step in plan.steps:
         requested = service_sets.get(step.operation_index)
-        if not requested:
+        if step.facts.get("_independent_compound_draft") is not None or not requested:
             steps.append(step)
             continue
         facts = {

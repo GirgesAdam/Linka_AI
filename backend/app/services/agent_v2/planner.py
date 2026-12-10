@@ -31,6 +31,8 @@ from app.services.agent_v2.reference_resolution import (
 from app.services.agent_v2.state import (
     ActiveTaskState,
     BookingTaskState,
+    CustomerConstraints,
+    GroupedBookingState,
     OptionChoice,
     OptionSnapshot,
     RescheduleTaskState,
@@ -2148,6 +2150,223 @@ def _plan_independent_compound_review(
     return TurnPlan(steps=steps)
 
 
+def _plan_independent_compound_draft(
+    turn: TiaTurnUnderstanding, context: PlannerContext
+) -> TurnPlan | None:
+    """Collect a known compound service set without ever authorizing a component write.
+
+    A draft stores canonical constraints, never model reference tokens or old slots.
+    Only exact shared anchors and complete compatible device pairs enter preflight.
+    """
+    catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+    if not isinstance(catalog, dict):
+        return None
+    task = context.active_task
+    prior = task if isinstance(task, BookingTaskState) and task.independent_service_devices else None
+    ops = turn.operations
+    components: list[CustomerConstraints] = []
+    if any(any(getattr(op.entities, name) is not None for name in (
+        "appointment", "package", "package_sessions", "pulse_count",
+        "marketing_consent", "follow_up_at_local",
+    )) for op in ops):
+        return None
+
+    if prior is not None and prior.grouped is not None:
+        if len(ops) != 1:
+            return None
+        op = ops[0]
+        if (op.type not in {"book", "continue_active"}
+                or op.execution_intent != "execute"
+                or op.active_task_relationship != "continue"
+                or op.fresh_task or op.selection is not None
+                or op.continuation_condition != "always"
+                or op.grouped_booking_action != "preserve_group"
+                or op.package_usage != "unspecified"
+                or op.cleared_active_task_fields or op.active_task_relative_date is not None):
+            return None
+        components = list(prior.grouped.components)
+        params, ambiguous = _base_parameters(op, context)
+        if any(ambiguous.values()):
+            return None
+        ids = [c.service_id for c in components if c.service_id is not None]
+        scoped = params.get("service_ids") or ([params["service_id"]] if params.get("service_id") else [])
+        if op.entities.service is not None and (
+            not scoped or any(context.semantic_context.resolve(ref, expected_kind="service") is None
+                             for ref in op.entities.service.candidate_refs)
+        ):
+            return None
+        if set(scoped) - set(ids):
+            return None
+        required = set(laser_service_ids(catalog, ids))
+        pairs = resolve_service_device_selections(
+            op.entities.service_device_selections, context.semantic_context
+        ) if op.entities.service_device_selections else {}
+        if pairs is None:
+            return None
+        if op.entities.device is not None:
+            missing = [c.service_id for c in components if c.service_id in required and not c.device_key]
+            target = scoped[0] if len(scoped) == 1 else missing[0] if len(missing) == 1 else None
+            if pairs or not target or not params.get("device_key"):
+                return None
+            pairs = {target: str(params["device_key"])}
+        if set(pairs) - required or any(key not in configured_laser_device_keys(catalog, sid)
+                                         for sid, key in pairs.items()):
+            return None
+        # A doctor or branch update must identify the affected category.
+        if op.entities.doctor is not None and (not scoped or not params.get("doctor_id")):
+            return None
+        if op.entities.branch is not None and not params.get("branch_id"):
+            return None
+        scoped_categories = {service_operational_category(catalog, sid) for sid in scoped}
+        if len(scoped_categories) > 1 and op.entities.doctor is not None:
+            return None
+        if not (pairs or op.entities.date is not None or op.entities.time is not None
+                or op.entities.doctor is not None or op.entities.branch is not None):
+            return None
+        updated = []
+        for c in components:
+            changes = {}
+            if c.service_id in pairs:
+                changes["device_key"] = pairs[c.service_id]
+            if op.entities.date is not None:
+                changes["date"] = op.entities.date
+            if op.entities.time is not None:
+                changes["time"] = op.entities.time
+                changes["time_clock_source"] = op.clock_source
+            if service_operational_category(catalog, c.service_id) in scoped_categories:
+                if op.entities.doctor is not None:
+                    changes["doctor_id"] = params["doctor_id"]
+            if op.entities.branch is not None:
+                changes["branch_id"] = params["branch_id"]
+                changes["doctor_id"] = (params.get("doctor_id")
+                    if service_operational_category(catalog, c.service_id) in scoped_categories else None)
+            updated.append(c.model_copy(update=changes))
+        components = updated
+    else:
+        if task is not None or len(ops) < 2 or not any(op.entities.service_device_selections for op in ops):
+            return None
+        seen_categories = set()
+        for index, op in enumerate(ops):
+            if (op.type != "book" or op.execution_intent != "execute"
+                    or op.continuation_condition != "always" or op.selection is not None
+                    or op.package_usage != "unspecified"):
+                return None
+            params, ambiguous = _base_parameters(op, context)
+            if any(ambiguous.values()):
+                return None
+            ids = params.get("service_ids") or ([params["service_id"]] if params.get("service_id") else [])
+            if not ids or op.entities.service is None or any(
+                context.semantic_context.resolve(ref, expected_kind="service") is None
+                for ref in op.entities.service.candidate_refs
+            ):
+                return None
+            categories = {service_operational_category(catalog, sid) for sid in ids}
+            if len(categories) != 1 or None in categories or seen_categories.intersection(categories):
+                return None
+            seen_categories.update(categories)
+            required = set(laser_service_ids(catalog, ids))
+            if op.entities.service_device_selections:
+                planned = _plan_independent_booking(index, op, context, params, compound_book=False)
+                if planned.facts.get("independent_device_selection_rejected"):
+                    return None
+                keys = planned.facts.get("service_device_keys")
+                if not isinstance(keys, dict):
+                    return None
+            elif len(ids) == 1 and not required and op.entities.device is None:
+                keys = {}
+            else:
+                return None
+            if op.entities.doctor is not None and not params.get("doctor_id"):
+                return None
+            if op.entities.branch is not None and not params.get("branch_id"):
+                return None
+            for sid in ids:
+                components.append(CustomerConstraints(
+                    service_id=sid, device_key=keys.get(sid),
+                    doctor_id=params.get("doctor_id"), branch_id=params.get("branch_id"),
+                    date=op.entities.date, time=op.entities.time, time_clock_source=op.clock_source,
+                ))
+
+    ids = [c.service_id for c in components if c.service_id is not None]
+    if len(ids) != len(components) or len(set(ids)) != len(ids):
+        return None
+    groups = {}
+    for c in components:
+        category = service_operational_category(catalog, c.service_id)
+        if category is None:
+            return None
+        groups.setdefault(category, []).append(c)
+    if len(groups) < 2:
+        return None
+    required = set(laser_service_ids(catalog, ids))
+    keys = {c.service_id: c.device_key for c in components if c.device_key}
+    if set(keys) - required or any(key not in configured_laser_device_keys(catalog, sid)
+                                  for sid, key in keys.items()):
+        return None
+
+    # A single shared anchor may be stated once. Conflicting anchors are not merged.
+    dates = {c.date.start_date for c in components if c.date and c.date.mode == "exact"}
+    times = {c.time.start_time for c in components if c.time and c.time.mode == "exact"
+             and c.time.start_time_ambiguity == "none"}
+    if len(dates) > 1 or len(times) > 1:
+        return None
+    date = DateConstraint(mode="exact", start_date=next(iter(dates))) if dates and None not in dates else None
+    clock = TimeConstraint(mode="exact", start_time=next(iter(times))) if times and None not in times else None
+    if any(c.date and c.date.mode != "exact" for c in components):
+        date = None
+    if any(c.time and (c.time.mode != "exact" or c.time.start_time_ambiguity != "none") for c in components):
+        clock = None
+    components = [c.model_copy(update={"date": date, "time": clock,
+                  "time_clock_source": "literal_24h" if clock else "unspecified"}) for c in components]
+    draft = GroupedBookingState(components=components).model_dump(mode="json")
+    common_facts = {"independent_device_operation": True,
+                    "_independent_compound_draft": draft,
+                    "requested_service_ids": ids}
+    missing = required - set(keys)
+    if missing or date is None or clock is None:
+        field = "device" if missing else "date" if date is None else "time"
+        return TurnPlan(steps=[PlanStep(
+            operation_index=0, operation_type=ops[0].type, disposition="clarify",
+            clarification_field=field, response_goal="clarification",
+            facts={**common_facts, "missing_device_service_ids": [sid for sid in ids if sid in missing]},
+        )])
+
+    steps = []
+    for index, group in enumerate(groups.values()):
+        group_ids = [c.service_id for c in group]
+        selection = {sid: keys[sid] for sid in group_ids if sid in keys}
+        try:
+            main = select_main_service_id(catalog, group_ids, service_device_keys=selection)
+        except MultiServiceBookingError:
+            return None
+        doctors = {c.doctor_id for c in group if c.doctor_id}
+        branches = {c.branch_id for c in group if c.branch_id}
+        if len(doctors) > 1 or len(branches) > 1:
+            return None
+        availability = {"service_id": main, "date": date.model_dump(mode="json"),
+                        "time": clock.model_dump(mode="json")}
+        if selection.get(main):
+            availability["device_key"] = selection[main]
+        if doctors:
+            availability["doctor_id"] = next(iter(doctors))
+        if branches:
+            availability["branch_id"] = next(iter(branches))
+        steps.append(PlanStep(
+            operation_index=index, operation_type="book", disposition="read",
+            reads=[ReadRequest(kind="availability", parameters=availability)],
+            response_goal="present_availability",
+            facts={**common_facts, **availability, "requested_service_ids": group_ids,
+                   "service_device_keys": selection,
+                   "independent_compound_review": True,
+                   "independent_compound_count": len(groups),
+                   "compound_visit_group": "independent-compound-review",
+                   "compound_visit_grouped": True},
+        ))
+    # Only preflight sees synthetic per-category indexes; it must collapse to the
+    # real operation zero before the orchestrator executes any response step.
+    return TurnPlan(steps=steps)
+
+
 def plan_turn(turn: TiaTurnUnderstanding, context: PlannerContext) -> TurnPlan:
     safety = _safety_handoff(turn)
     if safety is not None:
@@ -2159,6 +2378,9 @@ def plan_turn(turn: TiaTurnUnderstanding, context: PlannerContext) -> TurnPlan:
     independent_compound = _plan_independent_compound_review(turn, context)
     if independent_compound is not None:
         return independent_compound
+    draft = _plan_independent_compound_draft(turn, context)
+    if draft is not None:
+        return draft
     # Other explicit-pair compound shapes must not execute a subset.
     # Until the explicit-pair path is wired to compound preflight, never execute
     # just one component of a compound request or confirm a pre-correction proposal.

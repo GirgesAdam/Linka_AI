@@ -281,7 +281,7 @@ def _tag_semantic_visit_groups(
     tagged: list[PlanStep] = []
     for step in steps:
         group_key = operation_visit_groups.get(step.operation_index)
-        if group_key is not None:
+        if group_key is not None and step.facts.get("_independent_compound_draft") is None:
             step = step.model_copy(
                 update={
                     "facts": {

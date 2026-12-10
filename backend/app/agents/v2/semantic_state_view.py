@@ -187,7 +187,7 @@ def active_task_semantic_view(
                         pairs.append({"service_ref": service_ref, "device_ref": device_ref})
                 if pairs:
                     safe["service_device_selections"] = pairs
-        else:
+        if not requested_refs or active_task.get("independent_service_devices") is True:
             grouped = active_task.get("grouped")
             if isinstance(grouped, dict):
                 raw_components = grouped.get("components")

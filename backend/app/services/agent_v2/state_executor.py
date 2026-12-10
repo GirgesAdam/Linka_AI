@@ -17,6 +17,7 @@ from app.services.agent_v2.state import (
     ActiveTaskState,
     BookingTaskState,
     CustomerConstraints,
+    GroupedBookingState,
     OptionChoice,
     RescheduleTarget,
     RescheduleTaskState,
@@ -848,11 +849,32 @@ def apply_step_state(
         return StateTransition(active_task=None, changed=before is not None, reason="cancel_active")
 
     current = active_task
+    draft = step.facts.get("_independent_compound_draft")
+    if isinstance(draft, dict) and step.disposition == "clarify" and step.write_intent is None:
+        grouped = GroupedBookingState.model_validate(draft)
+        ids = [c.service_id for c in grouped.components if c.service_id is not None]
+        keys = {c.service_id: c.device_key for c in grouped.components if c.service_id and c.device_key}
+        state = BookingTaskState(
+            constraints=grouped.components[0], grouped=grouped,
+            requested_service_ids=ids, service_device_keys=keys,
+            independent_service_devices=True, independent_device_selection_pending=True,
+            write_authorization=WriteAuthorization(operation="booking", authorized=False),
+            version=(current.version + 1 if isinstance(current, BookingTaskState) else 1),
+        )
+        return StateTransition(active_task=state, changed=True, reason="independent_compound_draft")
     if (
         isinstance(current, BookingTaskState)
         and step.facts.get("independent_device_selection_rejected") is True
     ):
         # An unresolved correction is not permission to confirm the previous quote.
+        if current.independent_service_devices and current.grouped is not None:
+            # Do not reuse the previous draft after a rejected ambiguous correction.
+            current = current.model_copy(update={
+                "grouped": None, "proposal": None, "option_snapshot": None,
+                "status": "collecting", "independent_device_selection_pending": True,
+                "write_authorization": WriteAuthorization(operation="booking", authorized=False),
+                "version": current.version + 1,
+            })
         if current.independent_service_devices and current.constraints.service_id:
             current = apply_booking_service_device_selection(
                 current, main_service_id=current.constraints.service_id,

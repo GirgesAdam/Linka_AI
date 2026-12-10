@@ -679,6 +679,7 @@ def _prepare_cross_category_compound_proposal(
             return plan, None
         first = plan.steps[0]
         return plan.model_copy(update={"steps": [first.model_copy(update={
+            "operation_index": 0 if first.facts.get("_independent_compound_draft") else first.operation_index,
             "disposition": "clarify", "reads": [], "write_intent": None,
             "state_action": "none", "response_goal": "clarification",
             "clarification_field": "selection",

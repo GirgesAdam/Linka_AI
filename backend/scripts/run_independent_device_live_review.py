@@ -102,11 +102,24 @@ def main():
     assert first.active_task.derived.commercial_basis_presented_key == booking_commercial_basis_key(first.active_task)
     assert all(t.simulated_write is None for t in first.traces)
 
-    completed, _ = run(
+    completed, history = run(
         "احجزي يوم الجمعة 11 ديسمبر 2026 الساعة 8 بالليل",
         name="booking-complete", history=history, previous=first,
     )
     writes = [t.simulated_write for t in completed.traces if t.simulated_write is not None]
+    if not writes:
+        assert isinstance(completed.active_task, BookingTaskState)
+        assert completed.active_task.status == "awaiting_confirmation"
+        proposal = completed.active_task.proposal
+        assert proposal is not None
+        assert proposal.additional_service_device_keys == {A: "candela"}
+        assert proposal.main_service_id == B and proposal.device_key == "deka"
+        assert proposal.start_at.astimezone(TZ).isoformat() == "2026-12-11T20:00:00+02:00"
+        completed, _ = run(
+            "أيوه أكدي الحجز",
+            name="booking-confirm", history=history, previous=completed,
+        )
+        writes = [t.simulated_write for t in completed.traces if t.simulated_write is not None]
     assert writes == ["booking_proposal"], writes
     assert completed.active_task is None
     outcomes = [outcome for outcome in completed.outcomes if outcome.status == "completed"]

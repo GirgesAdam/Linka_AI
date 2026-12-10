@@ -1146,7 +1146,7 @@ def test_ra_g7_compound_proposal_continuation_restores_resources_and_rebuilds_pr
     assert prepared.steps[0].write_intent is None
 
 
-@pytest.mark.parametrize("case", ["valid", "missing_pair", "unavailable", "wrong_device", "wrong_duration"])
+@pytest.mark.parametrize("case", ["valid", "missing_pair", "missing_timing", "unavailable", "wrong_device", "wrong_duration"])
 def test_independent_device_compound_review_from_semantic_request(case):
     from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
     from app.services.agent_v2.state_rules import booking_proposal_is_current
@@ -1189,6 +1189,10 @@ def test_independent_device_compound_review_from_semantic_request(case):
             doctor=EntityReference(ref=ref("doctor", DOCTOR_B)),
         )),
     ])
+    if case == "missing_timing":
+        turn = turn.model_copy(update={"operations": [op.model_copy(update={
+            "entities": op.entities.model_copy(update={"date": None, "time": None})
+        }) for op in turn.operations]})
     turn, sets = collapse_booking_service_sets(turn, semantic_context=context, catalog=catalog)
     turn, groups = expand_multi_service_operations(turn, semantic_context=context, booking_service_sets=sets)
     now = datetime(2026, 9, 12, 12, tzinfo=UTC)
@@ -1198,8 +1202,100 @@ def test_independent_device_compound_review_from_semantic_request(case):
         plan, catalog=catalog, operation_visit_groups=groups,
     ))
     assert all(step.write_intent is None for step in plan.steps)
+    if case == "missing_timing":
+        from app.services.agent_v2.state_executor import apply_step_state
+        assert plan.steps[0].clarification_field == "date"
+        draft = apply_step_state(None, step=plan.steps[0], operation=turn.operations[0],
+            reads=None, now=now, turn_id="draft-date", catalog=catalog).active_task
+        assert draft.service_device_keys == {SERVICE_A: "candela", SERVICE_C: "deka"}
+        date_op = TurnOperation(type="continue_active", execution_intent="execute",
+            active_task_relationship="continue", entities=TurnEntities(
+                date=DateConstraint(mode="exact", start_date=DAY.isoformat())))
+        date_plan = plan_turn(TiaTurnUnderstanding(operations=[date_op]),
+            PlannerContext(semantic_context=context, active_task=draft, now=now))
+        assert date_plan.steps[0].clarification_field == "time"
+        draft = apply_step_state(draft, step=date_plan.steps[0], operation=date_op,
+            reads=None, now=now, turn_id="draft-time", catalog=catalog).active_task
+        time_op = TurnOperation(type="continue_active", execution_intent="execute",
+            active_task_relationship="continue", entities=TurnEntities(
+                time=TimeConstraint(mode="exact", start_time="12:00")))
+        plan = plan_turn(TiaTurnUnderstanding(operations=[time_op]),
+            PlannerContext(semantic_context=context, active_task=draft, now=now))
+        assert len(plan.steps) == 2 and all(step.write_intent is None for step in plan.steps)
+        assert plan.steps[0].facts["service_device_keys"] == {SERVICE_A: "candela", SERVICE_C: "deka"}
+        adapter = _Adapter({
+            (SERVICE_A, DAY): _result(SERVICE_A, [_slot(
+                SERVICE_A, DOCTOR_A, "2026-09-20T09:00:00+00:00", "2026-09-20T09:30:00+00:00",
+                device_key="candela",
+            )]),
+            (SERVICE_B, DAY): _result(SERVICE_B, [_slot(
+                SERVICE_B, DOCTOR_B, "2026-09-20T09:30:00+00:00", "2026-09-20T10:15:00+00:00",
+            )]),
+        })
+        verified = preflight_compound_visit_plan(plan, context=_context(adapter, catalog=catalog),
+            timezone_name="Africa/Cairo", visit_group_id="draft-timing")
+        reply_plan, ready = _prepare_cross_category_compound_proposal(verified,
+            current_task=draft, workspace=SimpleNamespace(id=WORKSPACE),
+            patient=SimpleNamespace(id=PATIENT), catalog=catalog, now=now, turn_id="resume-time")
+        assert ready is not None and ready.proposal is not None
+        assert ready.proposal.service_ids == [SERVICE_A, SERVICE_C, SERVICE_B]
+        assert ready.proposal.visits[0].additional_service_device_keys == {SERVICE_C: "deka"}
+        assert not ready.write_authorization.authorized
+        assert len(reply_plan.steps) == 1 and reply_plan.steps[0].write_intent is None
+        return
     if case == "missing_pair":
+        from app.services.agent_v2.state_executor import apply_step_state
+
         assert len(plan.steps) == 1 and plan.steps[0].disposition == "clarify"
+        assert plan.steps[0].clarification_field == "device"
+        draft = apply_step_state(None, step=plan.steps[0], operation=turn.operations[0],
+            reads=None, now=now, turn_id="draft", catalog=catalog).active_task
+        assert draft.grouped is not None
+        assert draft.requested_service_ids == [SERVICE_A, SERVICE_C, SERVICE_B]
+        assert draft.service_device_keys == {SERVICE_A: "candela"}
+        assert draft.proposal is None and not draft.write_authorization.authorized
+        invalid_op = TurnOperation(type="continue_active", execution_intent="execute",
+            active_task_relationship="continue", entities=TurnEntities(
+                service=EntityReference(ref=ref("service", SERVICE_C)),
+                device=EntityReference(ref=ref("device", "candela"))))
+        rejected = plan_turn(TiaTurnUnderstanding(operations=[invalid_op]),
+            PlannerContext(semantic_context=context, active_task=draft, now=now))
+        assert rejected.steps[0].write_intent is None
+        invalidated = apply_step_state(draft, step=rejected.steps[0], operation=invalid_op,
+            reads=None, now=now, turn_id="invalid", catalog=catalog).active_task
+        assert invalidated.grouped is None and invalidated.proposal is None
+        assert not invalidated.write_authorization.authorized
+        assert invalidated.requested_service_ids == draft.requested_service_ids
+
+        # Persistence round-trip retains canonical choices, not ephemeral model refs.
+        draft = type(draft).model_validate(draft.model_dump(mode="json"))
+        continuation = TiaTurnUnderstanding(operations=[TurnOperation(
+            type="continue_active", execution_intent="execute", active_task_relationship="continue",
+            entities=TurnEntities(device=EntityReference(ref=ref("device", "deka"))),
+        )])
+        resumed = plan_turn(continuation, PlannerContext(semantic_context=context, active_task=draft, now=now))
+        assert len(resumed.steps) == 2
+        assert all(step.write_intent is None for step in resumed.steps)
+        adapter = _Adapter({
+            (SERVICE_A, DAY): _result(SERVICE_A, [_slot(
+                SERVICE_A, DOCTOR_A, "2026-09-20T09:00:00+00:00", "2026-09-20T09:30:00+00:00",
+                device_key="candela",
+            )]),
+            (SERVICE_B, DAY): _result(SERVICE_B, [_slot(
+                SERVICE_B, DOCTOR_B, "2026-09-20T09:30:00+00:00", "2026-09-20T10:15:00+00:00",
+            )]),
+        })
+        verified = preflight_compound_visit_plan(resumed, context=_context(adapter, catalog=catalog),
+            timezone_name="Africa/Cairo", visit_group_id="draft-resume")
+        reply_plan, ready = _prepare_cross_category_compound_proposal(verified,
+            current_task=draft, workspace=SimpleNamespace(id=WORKSPACE),
+            patient=SimpleNamespace(id=PATIENT), catalog=catalog, now=now, turn_id="resume")
+        assert ready is not None and ready.proposal is not None
+        assert ready.proposal.service_ids == [SERVICE_A, SERVICE_C, SERVICE_B]
+        assert ready.proposal.visits[0].additional_service_device_keys == {SERVICE_C: "deka"}
+        assert not ready.write_authorization.authorized
+        assert len(reply_plan.steps) == 1 and reply_plan.steps[0].operation_index == 0
+        assert reply_plan.steps[0].write_intent is None
         return
     assert len(plan.steps) == 2
     assert all(step.facts["independent_compound_review"] for step in plan.steps)
