@@ -82,7 +82,7 @@ def main():
         for outcome in price.outcomes
         for variant in (outcome.facts.get("visit_price") or {}).get("variants", [])
     ]
-    assert len(variants) == 1 and variants[0].get("total_price") == 770, variants
+    assert len(variants) == 1 and variants[0].get("total_price") == "770.00 EGP", variants
 
     first, history = run(
         "عايزة احجز اندر ارم على كانديلا وبيكيني على ديكا في نفس الجلسة مع Dr. Test في Test Branch",
