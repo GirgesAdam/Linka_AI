@@ -865,7 +865,7 @@ def _bare_reschedule_ack_operation(**updates) -> TurnOperation:
         type="reschedule",
         execution_intent="informational",
         continues_previous=True,
-        **updates,
+        **{"entities": TurnEntities(), **updates},
     )
 
 
