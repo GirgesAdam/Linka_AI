@@ -136,7 +136,8 @@ def _persisted_task_payload(active_task: ActiveTaskState) -> dict[str, object]:
                     active_task.grouped.components, component_payloads, strict=False
                 ):
                     _inject_unresolved_spoken_period_hint(
-                        constraints=component, payload=component_payload
+                        constraints=component, payload=component_payload,
+                        preserve_explicit_period=active_task.independent_service_devices,
                     )
     else:
         _inject_unresolved_spoken_period_hint(

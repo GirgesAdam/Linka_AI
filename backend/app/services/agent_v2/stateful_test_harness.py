@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from langchain_core.messages import BaseMessage, HumanMessage
 
+from app.agents.explicit_time import extract_single_explicit_hhmm
 from app.agents.v2.availability_pagination import (
     availability_windows_from_outcome_facts,
     select_availability_window_page,
@@ -609,6 +610,7 @@ def run_v2_stateful_fixture_turn(
             semantic_context=semantic_context,
             active_task=planner_active_task,
             now=local_now,
+            explicit_user_time=extract_single_explicit_hhmm(latest_customer_text),
         ),
     )
     plan = tag_booking_service_sets(

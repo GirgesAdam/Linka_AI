@@ -1434,7 +1434,8 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch):
     second = TiaTurnUnderstanding(operations=[TurnOperation(
         type="continue_active", execution_intent="execute", active_task_relationship="continue",
         entities=TurnEntities(date=DateConstraint(mode="exact", start_date="2026-12-11"),
-                              time=TimeConstraint(mode="exact", start_time="20:00")),
+                              time=TimeConstraint(mode="exact", start_time="08:00",
+                                  start_time_ambiguity="twelve_hour")),
     )])
     third = TiaTurnUnderstanding(operations=[TurnOperation(
         type="confirm_booking_proposal", execution_intent="execute", entities=TurnEntities(),

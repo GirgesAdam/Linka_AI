@@ -8,7 +8,10 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.v2.semantic_context import SemanticContext, resolve_service_device_selections
-from app.agents.v2.time_resolution import classify_operation_bare_clock
+from app.agents.v2.time_resolution import (
+    classify_operation_bare_clock,
+    resolve_bare_clock_constraint,
+)
 from app.agents.v2.turn_contract import (
     DateConstraint,
     TiaTurnUnderstanding,
@@ -2231,7 +2234,23 @@ def _plan_independent_compound_draft(
             if op.entities.date is not None:
                 changes["date"] = op.entities.date
             if op.entities.time is not None:
-                changes["time"] = op.entities.time
+                incoming = op.entities.time
+                # The runtime's literal HH:MM extraction is stronger than the
+                # model's ambiguous 12-hour rendering of the same clock.
+                literal = context.explicit_user_time
+                if literal and incoming.mode == "exact" and incoming.start_time:
+                    try:
+                        explicit_clock = datetime.strptime(literal, "%H:%M").time()
+                        semantic_clock = datetime.strptime(incoming.start_time, "%H:%M").time()
+                    except ValueError:
+                        return None
+                    if (explicit_clock.minute == semantic_clock.minute
+                        and explicit_clock.hour % 12 == semantic_clock.hour % 12):
+                        incoming = incoming.model_copy(update={
+                            "start_time": literal, "start_time_ambiguity": "none",
+                            "spoken_period_hint": "none",
+                        })
+                changes["time"] = incoming
                 changes["time_clock_source"] = op.clock_source
             if service_operational_category(catalog, c.service_id) in scoped_categories:
                 if op.entities.doctor is not None:
@@ -2306,19 +2325,39 @@ def _plan_independent_compound_draft(
 
     # A single shared anchor may be stated once. Conflicting anchors are not merged.
     dates = {c.date.start_date for c in components if c.date and c.date.mode == "exact"}
-    times = {c.time.start_time for c in components if c.time and c.time.mode == "exact"
-             and c.time.start_time_ambiguity == "none"}
-    if len(dates) > 1 or len(times) > 1:
+    if len(dates) > 1:
         return None
     date = DateConstraint(mode="exact", start_date=next(iter(dates))) if dates and None not in dates else None
-    clock = TimeConstraint(mode="exact", start_time=next(iter(times))) if times and None not in times else None
     if any(c.date and c.date.mode != "exact" for c in components):
         date = None
-    if any(c.time and (c.time.mode != "exact" or c.time.start_time_ambiguity != "none") for c in components):
-        clock = None
-    components = [c.model_copy(update={"date": date, "time": clock,
-                  "time_clock_source": "literal_24h" if clock else "unspecified"}) for c in components]
+    clocks = [c.time for c in components if c.time is not None]
+    clock = None
+    if clocks and all(c.mode == "exact" and c.start_time for c in clocks):
+        if len({(c.start_time, c.start_time_ambiguity, c.spoken_period_hint) for c in clocks}) > 1:
+            return None
+        candidate = clocks[0]
+        if candidate.start_time_ambiguity == "none":
+            clock = candidate
+        elif candidate.start_time_ambiguity == "twelve_hour":
+            resolved = [
+                resolve_bare_clock_constraint(candidate, date_constraint=date,
+                    context=context.semantic_context, branch_id=c.branch_id)
+                for c in components
+            ]
+            if all(r.status == "resolved" and r.constraint is not None for r in resolved):
+                values = {r.constraint.start_time for r in resolved}
+                if len(values) == 1:
+                    clock = resolved[0].constraint
+    # Keep an unresolved typed clock for a later date or explicit period reply;
+    # it cannot reach preflight until all branch interpretations agree.
+    stored_clock = clock or (clocks[0] if clocks and all(c == clocks[0] for c in clocks) else None)
+    components = [c.model_copy(update={"date": date, "time": stored_clock,
+                  "time_clock_source": ("bare_spoken_12h" if stored_clock and
+                    stored_clock.start_time_ambiguity == "twelve_hour" else "unspecified")}) for c in components]
     draft = GroupedBookingState(components=components).model_dump(mode="json")
+    if stored_clock and stored_clock.start_time_ambiguity == "twelve_hour":
+        for component in draft["components"]:
+            component["time"]["spoken_period_hint"] = stored_clock.spoken_period_hint
     common_facts = {"independent_device_operation": True,
                     "_independent_compound_draft": draft,
                     "requested_service_ids": ids}
