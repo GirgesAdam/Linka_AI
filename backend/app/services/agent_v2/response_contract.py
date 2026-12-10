@@ -703,7 +703,10 @@ def _service_commercial_truth(facts: dict[str, object]) -> CommercialTruth | Non
                     options.append(option)
         return CommercialTruth(
             kind="visit_service_total" if options else "price_unavailable",
-            service_name=" + ".join(service_names) or None,
+            service_name=(
+                options[0].service_name if len(options) == 1
+                else " + ".join(service_names) or None
+            ),
             options=tuple(options),
             complete_set=True,
         )

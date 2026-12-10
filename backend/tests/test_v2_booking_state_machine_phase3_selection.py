@@ -1285,6 +1285,7 @@ def test_independent_devices_stateful_conversation_prices_then_books(monkeypatch
     assert booked.traces[-1].simulated_write == "booking_proposal"
     assert booked.active_task is None
     assert booked.outcomes[-1].response_goal == "booking_completed"
+    assert booked.outcomes[-1].facts["service_name"] == "Service A (Device 1) + Service B (Device 2)"
 
 
 @pytest.mark.parametrize("hint,expected", [("am", "08:00"), ("pm", "20:00")])

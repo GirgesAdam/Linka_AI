@@ -321,6 +321,9 @@ def _execute_step(
         advanced,
         simulate_writes=simulate_writes,
     )
+    # Match runtime: shape the successful outcome using the verified task
+    # before the completion transition clears its proposal.
+    outcome_task = _task_dict(task_after_transition) if action_result is not None else None
     if action_result is not None:
         task_after_transition = complete_state_after_action(
             task_after_transition,
@@ -334,7 +337,8 @@ def _execute_step(
         semantic_context=semantic_context,
         reads=bundle if bundle.results else None,
         action_result=action_result,
-        active_task_summary=None,
+        active_task_summary=outcome_task,
+        timezone_name=timezone_name,
     )
     trace = V2HarnessStepTrace(
         operation_index=advanced.operation_index,

@@ -109,7 +109,12 @@ def main():
     writes = [t.simulated_write for t in completed.traces if t.simulated_write is not None]
     assert writes == ["booking_proposal"], writes
     assert completed.active_task is None
-    assert any(outcome.status == "completed" for outcome in completed.outcomes)
+    outcomes = [outcome for outcome in completed.outcomes if outcome.status == "completed"]
+    assert len(outcomes) == 1
+    assert outcomes[0].facts.get("service_name") == "Underarm (Candela) + Bikini (Deka)", outcomes[0].facts
+    assert outcomes[0].facts.get("start_local") == "2026-12-11T20:00:00+02:00"
+    for label in ("Underarm", "Bikini", "Candela", "Deka"):
+        assert label.casefold() in completed.reply.casefold(), completed.reply
     print("INDEPENDENT DEVICE LIVE REVIEW PASSED", flush=True)
 
 
