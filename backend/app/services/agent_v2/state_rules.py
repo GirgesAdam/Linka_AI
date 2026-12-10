@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
 
 from app.agents.v2.turn_contract import ClockSource, DateConstraint, PackageUsage, TimeConstraint
@@ -17,6 +18,17 @@ from app.services.agent_v2.state import (
 )
 
 TIME_CORRECTION_AUTHORITY_FACT = "_time_correction_authority"
+
+
+def booking_commercial_basis_key(state: BookingTaskState) -> str | None:
+    service_id = state.constraints.service_id
+    if service_id is None:
+        return None
+    path = "package" if state.constraints.package_usage == "use_existing" else "standalone"
+    key = f"{service_id}|{state.constraints.device_key or 'none'}|{path}"
+    if state.independent_service_devices:
+        key += "|" + json.dumps(state.service_device_keys, sort_keys=True, separators=(",", ":"))
+    return key
 
 
 def _booking_derived(
@@ -172,6 +184,41 @@ def apply_booking_device_change(
     return _next_booking_state(state, constraints=constraints, derived=derived)
 
 
+def apply_booking_service_device_selection(
+    state: BookingTaskState,
+    *,
+    main_service_id: str,
+    service_device_keys: dict[str, str],
+    pending: bool = False,
+) -> BookingTaskState:
+    """Install a grounded selection; incomplete selections carry no booking authority."""
+    main_device = service_device_keys.get(main_service_id)
+    if (
+        state.constraints.service_id == main_service_id
+        and state.constraints.device_key == main_device
+        and state.service_device_keys == service_device_keys
+        and state.independent_service_devices
+        and state.independent_device_selection_pending == pending
+    ):
+        return state
+    constraints = state.constraints.model_copy(
+        update={"service_id": main_service_id, "device_key": main_device}
+    )
+    derived = _booking_derived(
+        state,
+        clear_availability=True,
+        clear_package=True,
+        reset_doctor_compatibility=True,
+        reset_device_compatibility=True,
+        clear_commercial_basis=True,
+    )
+    return _next_booking_state(state, constraints=constraints, derived=derived).model_copy(
+        update={"service_device_keys": dict(service_device_keys), "grouped": None,
+                "independent_service_devices": True,
+                "independent_device_selection_pending": pending}
+    )
+
+
 def apply_booking_date_change(
     state: BookingTaskState,
     *,
@@ -294,6 +341,23 @@ def booking_proposal_is_current(
     proposal = state.proposal
     return (
         proposal is not None
+        and not state.independent_device_selection_pending
+        and (
+            not state.independent_service_devices
+            or (
+                proposal.main_service_id == state.constraints.service_id
+                and proposal.device_key == state.constraints.device_key
+                and set(proposal.service_ids) == set(state.requested_service_ids)
+                and {
+                    sid: key
+                    for visit in (proposal.visits or [proposal])
+                    for sid, key in {
+                        **visit.additional_service_device_keys,
+                        **({visit.main_service_id: visit.device_key} if visit.device_key else {}),
+                    }.items()
+                } == state.service_device_keys
+            )
+        )
         and proposal.proposal_id == proposal_id
         and proposal.is_current(task_version=state.version, now=now)
     )

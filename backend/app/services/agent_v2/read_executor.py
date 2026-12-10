@@ -22,6 +22,7 @@ from app.integrations.clinic.registry import get_clinic_adapter
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.services.agent_v2.branch_resolution import resolve_single_location_branch_id
+from app.services.agent_v2.multi_service_booking import common_doctor_ids
 from app.services.agent_v2.planner import PlanStep, ReadKind, ReadRequest, VerificationFacts
 from app.services.booking import BookingCompatibilityError, BookingRuleError
 from app.services.clinic_knowledge_base import relevant_knowledge_context
@@ -607,6 +608,21 @@ def _read_service_catalog_set(
         and bool(service.get("laser_devices"))
     ]
 
+    raw_selection = request.parameters.get("service_device_keys")
+    selected_by_service: dict[str, str] | None = None
+    if raw_selection is not None:
+        laser_ids = {
+            str(service.get("id") or service.get("service_id"))
+            for service in laser_services
+        }
+        if (
+            not isinstance(raw_selection, dict)
+            or set(raw_selection) != laser_ids
+            or any(not isinstance(key, str) or not key.strip() for key in raw_selection.values())
+        ):
+            return ReadResult(kind=request.kind, ok=False, error_code="invalid_service_device_selection")
+        selected_by_service = dict(raw_selection)
+
     common_device_keys: list[str] = []
     if laser_services:
         first_devices = laser_services[0].get("laser_devices")
@@ -632,7 +648,10 @@ def _read_service_catalog_set(
             common_device_keys = [key for key in common_device_keys if key in allowed]
 
     candidate_device_keys: list[str | None]
-    if selected_device_key is not None:
+    if selected_by_service is not None:
+        # Exactly one set of independently selected prices, never a Cartesian product.
+        candidate_device_keys = [None]
+    elif selected_device_key is not None:
         candidate_device_keys = (
             [selected_device_key]
             if not laser_services or selected_device_key in common_device_keys
@@ -652,6 +671,12 @@ def _read_service_catalog_set(
         valid = True
         for service in services:
             service_name = str(service.get("name") or "").strip()
+            service_id = str(service.get("id") or service.get("service_id"))
+            component_device = (
+                selected_by_service.get(service_id)
+                if selected_by_service is not None else device_key
+            )
+            current_device_name = None
             requires_device = service.get("requires_laser_device") is True or bool(
                 service.get("laser_devices")
             )
@@ -664,7 +689,7 @@ def _read_service_catalog_set(
                         for row in device_rows
                         if isinstance(row, dict)
                         and row.get("configured") is not False
-                        and str(row.get("device_key") or "") == str(device_key or "")
+                        and str(row.get("device_key") or "") == str(component_device or "")
                     ),
                     None,
                 )
@@ -674,7 +699,7 @@ def _read_service_catalog_set(
                 price_minor = int(matched["price_minor"])
                 row_currency = str(matched.get("currency") or service.get("currency") or "").upper()
                 current_device_name = str(matched.get("device_name") or "").strip() or None
-                if device_name is None:
+                if device_name is None and selected_by_service is None:
                     device_name = current_device_name
             else:
                 if service.get("price_minor") is None:
@@ -692,6 +717,7 @@ def _read_service_catalog_set(
                     "service_name": service_name,
                     "price_minor": price_minor,
                     "currency": row_currency,
+                    **({"device_name": current_device_name} if selected_by_service is not None else {}),
                 }
             )
         if valid and currency is not None and len(components) == len(services):
@@ -704,6 +730,9 @@ def _read_service_catalog_set(
                 }
             )
 
+    if selected_by_service is not None and not variants:
+        return ReadResult(kind=request.kind, ok=False, error_code="invalid_service_device_selection")
+
     return ReadResult(
         kind=request.kind,
         ok=True,
@@ -712,7 +741,7 @@ def _read_service_catalog_set(
             "service_names": [str(service.get("name") or "") for service in services],
             "variants": variants,
             "device_required": bool(laser_services),
-            "device_resolved": selected_device_key is not None,
+            "device_resolved": selected_by_service is not None or selected_device_key is not None,
         },
     )
 
@@ -892,6 +921,15 @@ def _read_availability(
         return ReadResult(kind=request.kind, ok=False, error_code="missing_date"), VerificationFacts()
 
     branch_id = str(params.get("branch_id") or _single_location_branch_id(context))
+    raw_service_ids = params.get("requested_service_ids")
+    compatible_doctor_ids: set[str] | None = None
+    if isinstance(raw_service_ids, list) and raw_service_ids:
+        requested_service_ids = list(dict.fromkeys(
+            str(item) for item in raw_service_ids if item not in (None, "")
+        ))
+        compatible_doctor_ids = set(common_doctor_ids(
+            _catalog(context), requested_service_ids, branch_id=branch_id,
+        ))
     doctor_id = str(params["doctor_id"]) if params.get("doctor_id") else None
     raw_doctor_ids = params.get("doctor_ids")
     requested_doctors = (
@@ -975,12 +1013,20 @@ def _read_availability(
                         device_key is None
                         or str(slot.laser_device_key or "") == device_key
                     )
+                    and (
+                        compatible_doctor_ids is None
+                        or str(slot.doctor_id) in compatible_doctor_ids
+                    )
                     and slot.start_at.astimezone(availability_tz).date() == booking_date
                 )
             matches = [
                 slot
                 for slot in availability.slots
-                if _slot_matches_time(
+                if (
+                    compatible_doctor_ids is None
+                    or str(slot.doctor_id) in compatible_doctor_ids
+                )
+                and _slot_matches_time(
                     slot,
                     timezone_name=availability.timezone,
                     constraint=params.get("time"),

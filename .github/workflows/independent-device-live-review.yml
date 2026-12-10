@@ -1,0 +1,61 @@
+name: Independent Device Live Review
+
+# Only the owner-controlled feature branch. Never runs from a pull_request or main.
+# Uses the repository model secret, not staging/production environment secrets.
+on:
+  push:
+    branches: [feature/multi-device-additional-services]
+    paths:
+      - .github/workflows/independent-device-live-review.yml
+      - backend/scripts/run_independent_device_live_review.py
+      - backend/app/agents/v2/**
+      - backend/app/services/agent_v2/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: independent-device-live-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-conversations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONPATH: "."
+      ENVIRONMENT: test
+      # In-memory harness does not use a database. Fail closed if a DB call is added.
+      DATABASE_URL: postgresql+psycopg://unused:unused@127.0.0.1:1/unused
+      MIGRATION_DATABASE_URL: postgresql+psycopg://unused:unused@127.0.0.1:1/unused
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_test_unused
+      SUPABASE_SECRET_KEY: sb_secret_test_unused
+      LLM_PROVIDER: openai
+      OPENAI_MODEL: gpt-6-luna
+      OPENAI_FALLBACK_MODEL: gpt-5-mini
+      OPENAI_REASONING_EFFORT: low
+      OPENAI_FALLBACK_REASONING_EFFORT: low
+      LLM_TIMEOUT_SECONDS: "60"
+      LLM_MAX_RETRIES: "0"
+      LLM_REALTIME_MAX_RETRIES: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Run synthetic Arabic conversations
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          test -n "$OPENAI_API_KEY"
+          python scripts/run_independent_device_live_review.py

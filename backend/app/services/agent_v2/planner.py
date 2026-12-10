@@ -1,15 +1,32 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.agents.v2.semantic_context import SemanticContext
-from app.agents.v2.time_resolution import classify_operation_bare_clock
-from app.agents.v2.turn_contract import DateConstraint, TiaTurnUnderstanding, TurnOperation
+from app.agents.v2.semantic_context import SemanticContext, resolve_service_device_selections
+from app.agents.v2.time_resolution import (
+    classify_operation_bare_clock,
+    resolve_bare_clock_constraint,
+)
+from app.agents.v2.turn_contract import (
+    DateConstraint,
+    TiaTurnUnderstanding,
+    TimeConstraint,
+    TurnOperation,
+)
 from app.services.agent_v2.branch_task_resolution import resolve_scheduling_branch_parameters
+from app.services.agent_v2.multi_service_booking import (
+    MultiServiceBookingError,
+    configured_laser_device_keys,
+    laser_service_ids,
+    select_main_service_id,
+    service_operational_category,
+    validate_service_device_keys,
+)
 from app.services.agent_v2.outcome import ResponseGoal
 from app.services.agent_v2.reference_resolution import (
     customer_safe_reference_option,
@@ -18,6 +35,8 @@ from app.services.agent_v2.reference_resolution import (
 from app.services.agent_v2.state import (
     ActiveTaskState,
     BookingTaskState,
+    CustomerConstraints,
+    GroupedBookingState,
     OptionChoice,
     OptionSnapshot,
     RescheduleTaskState,
@@ -646,6 +665,46 @@ def _plan_select_active(index: int, operation: TurnOperation, context: PlannerCo
         return _clarify(index=index, operation=operation, field="selection")
 
     if purpose == "booking_slot":
+        if isinstance(state, BookingTaskState) and state.independent_service_devices:
+            # Never let the legacy direct-write selection path discard the service map.
+            # A verified displayed reference is handled by the orchestrator; a raw
+            # snapshot selection here must restart normal price/availability progression.
+            if (
+                state.independent_device_selection_pending
+                or snapshot != state.option_snapshot
+                or not snapshot.is_current(task_version=state.version, now=context.now)
+            ):
+                return _clarify(index=index, operation=operation, field="selection")
+            payload = selected.payload
+            device = payload.get("laser_device_key") or payload.get("device_key")
+            if (
+                payload.get("service_id") != state.constraints.service_id
+                or device != state.constraints.device_key
+                or not payload.get("doctor_id") or not payload.get("branch_id")
+            ):
+                return _clarify(index=index, operation=operation, field="selection")
+            try:
+                local_start = datetime.fromisoformat(str(payload.get("start_local") or ""))
+                date = DateConstraint(mode="exact", start_date=local_start.date().isoformat())
+                time = TimeConstraint(mode="exact", start_time=local_start.strftime("%H:%M"),
+                                      start_time_ambiguity="none")
+            except (ValueError, TypeError):
+                return _clarify(index=index, operation=operation, field="selection")
+            return PlanStep(
+                operation_index=index, operation_type=operation.type, disposition="state_update",
+                state_action="update_active", response_goal="clarification",
+                facts={
+                    "service_id": state.constraints.service_id, "device_key": device,
+                    "doctor_id": payload["doctor_id"], "branch_id": payload["branch_id"],
+                    "date": date.model_dump(mode="json"), "time": time.model_dump(mode="json"),
+                    "verified_booking_slot_selection": True,
+                    "verified_availability_reference": True,
+                    "verified_selection_time": time.model_dump(mode="json"),
+                    "requested_service_ids": list(state.requested_service_ids),
+                    "service_device_keys": dict(state.service_device_keys),
+                    "independent_device_operation": True, "booking_proposal_required": True,
+                },
+            )
         commercial_key = (
             f"{state.constraints.service_id}|{state.constraints.device_key or 'none'}|"
             f"{'package' if state.constraints.package_usage == 'use_existing' else 'standalone'}"
@@ -971,6 +1030,319 @@ def _plan_verified_availability_reference(
     )
 
 
+def _plan_independent_booking(
+    index: int,
+    operation: TurnOperation,
+    context: PlannerContext,
+    params: dict[str, object],
+    *,
+    compound_book: bool,
+) -> PlanStep:
+    """Plan a single laser visit from explicit, server-grounded pairs."""
+    task = context.active_task
+    continuing = (
+        isinstance(task, BookingTaskState)
+        and not operation.fresh_task
+        and operation.active_task_relationship != "replace"
+    )
+    if (
+        continuing
+        and operation.execution_intent == "execute"
+        and operation.type in {"book", "continue_active"}
+        and "time" in set(operation.active_task_corrected_fields)
+        and operation.entities.time is not None
+        and task.constraints.time is not None
+        and (
+            operation.entities.time.mode,
+            operation.entities.time.start_time,
+            operation.entities.time.end_time,
+            operation.entities.time.start_time_ambiguity,
+            operation.entities.time.end_time_ambiguity,
+            operation.entities.time.spoken_period_hint,
+        ) == (
+            task.constraints.time.mode,
+            task.constraints.time.start_time,
+            task.constraints.time.end_time,
+            task.constraints.time.start_time_ambiguity,
+            task.constraints.time.end_time_ambiguity,
+            task.constraints.time.spoken_period_hint,
+        )
+    ):
+        return PlanStep(
+            operation_index=index, operation_type=operation.type,
+            disposition="clarify", state_action="update_active",
+            response_goal="clarification", clarification_field="time",
+            facts={
+                "independent_device_operation": True,
+                TIME_CORRECTION_AUTHORITY_FACT: "conflict",
+            },
+        )
+    def reject(field="device"):
+        return PlanStep(
+            operation_index=index, operation_type=operation.type, disposition="clarify",
+            response_goal="clarification", clarification_field=field,
+            state_action="none",
+            facts={"independent_device_operation": True, "independent_device_selection_rejected": True},
+        )
+
+    if compound_book:
+        return reject()
+    if operation.entities.service_device_selections:
+        pairs = resolve_service_device_selections(
+            operation.entities.service_device_selections, context.semantic_context
+        )
+        if pairs is None:
+            return reject()
+    else:
+        pairs = {}
+    raw_ids = params.get("service_ids")
+    explicit_ids = (
+        list(dict.fromkeys(str(item) for item in raw_ids))
+        if isinstance(raw_ids, list) and raw_ids
+        else [str(params["service_id"])] if params.get("service_id") else []
+    )
+    if operation.entities.service is not None:
+        entity = operation.entities.service
+        refs = [entity.ref] if entity.ref else list(entity.candidate_refs)
+        if not refs or any(
+            not ref or context.semantic_context.resolve(ref, expected_kind="service") is None
+            for ref in refs
+        ):
+            return reject("service")
+        if entity.candidate_refs and entity.candidate_mode != "set":
+            return reject("service")
+    if operation.entities.device is not None:
+        # A single outstanding service can use the familiar device-choice reply.
+        if not continuing or pairs or not isinstance(task, BookingTaskState):
+            return reject()
+        catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+        if not isinstance(catalog, dict):
+            return reject()
+        required = set(laser_service_ids(catalog, task.requested_service_ids))
+        selected_ids = set(task.service_device_keys)
+        if task.constraints.service_id and task.constraints.device_key:
+            selected_ids.add(task.constraints.service_id)
+        missing = [
+            sid for sid in task.requested_service_ids
+            if sid in required and sid not in selected_ids
+        ]
+        target = explicit_ids[0] if len(explicit_ids) == 1 else missing[0] if len(missing) == 1 else None
+        if target is None or not params.get("device_key"):
+            return reject()
+        pairs = {target: str(params["device_key"])}
+    if operation.selection is not None:
+        return reject()
+    old_ids: list[str] = []
+    old_keys: dict[str, str] = {}
+    if continuing:
+        assert isinstance(task, BookingTaskState)
+        old_ids = list(task.requested_service_ids) or (
+            [task.constraints.service_id] if task.constraints.service_id else []
+        )
+        old_keys = dict(task.service_device_keys)
+        if task.constraints.service_id and task.constraints.device_key:
+            old_keys.setdefault(task.constraints.service_id, task.constraints.device_key)
+    if operation.grouped_booking_action == "remove_other_components":
+        if not explicit_ids:
+            return reject("service")
+        service_ids = explicit_ids
+    elif continuing:
+        if set(explicit_ids) - set(old_ids) and operation.grouped_booking_action != "preserve_group":
+            return reject("service")
+        service_ids = list(dict.fromkeys([*old_ids, *explicit_ids]))
+    else:
+        service_ids = explicit_ids or list(pairs)
+    if not service_ids or set(pairs) - set(service_ids):
+        return reject("service")
+    selected = {sid: old_keys[sid] for sid in service_ids if sid in old_keys}
+    selected.update(pairs)
+    catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+    if not isinstance(catalog, dict):
+        return reject()
+    try:
+        # Preserve the established operational-category boundary.
+        if {service_operational_category(catalog, sid) for sid in service_ids} != {"laser"}:
+            return reject("service")
+        required = set(laser_service_ids(catalog, service_ids))
+        if any(sid not in required or key not in configured_laser_device_keys(catalog, sid)
+               for sid, key in selected.items()):
+            return reject()
+        if continuing and task.independent_device_selection_pending and not pairs:
+            return reject()
+        missing = required - set(selected)
+        main = (
+            (
+                task.constraints.service_id
+                if continuing
+                and task.constraints.service_id in service_ids
+                and selected.get(task.constraints.service_id)
+                else next((sid for sid in service_ids if selected.get(sid)), service_ids[0])
+            )
+            if missing else select_main_service_id(catalog, service_ids, service_device_keys=selected)
+        )
+    except MultiServiceBookingError:
+        return reject()
+    main_requires_device = main in required
+    main_device_key = selected.get(main)
+    if not missing and main_requires_device and not main_device_key:
+        return reject()
+    if len(service_ids) == 1 and not continuing:
+        # Preserve the existing single-service contract for fresh requests.
+        return reject()
+    if operation.entities.doctor is not None and not params.get("doctor_id"):
+        return reject("doctor")
+    if operation.entities.branch is not None and not params.get("branch_id"):
+        return reject("branch")
+    safe_params = {
+        key: value for key, value in params.items()
+        if key in {"doctor_id", "branch_id", "date", "time", "package_usage", "package_id"}
+    }
+    safe_params.update(
+        service_id=main, device_key=selected.get(main),
+        service_device_keys=selected, requested_service_ids=service_ids,
+        booking_proposal_required=True, multi_service_single_appointment=len(service_ids) > 1,
+        independent_device_operation=True,
+    )
+    if "doctor" in set(operation.cleared_active_task_fields):
+        safe_params["doctor_id"] = None
+    if safe_params.get("package_id") is not None:
+        if safe_params.get("package_usage") == "avoid_existing":
+            return _clarify(index=index, operation=operation, field="package", goal="ask_package_choice")
+        safe_params["package_usage"] = "use_existing"
+    if missing:
+        return PlanStep(
+            operation_index=index, operation_type=operation.type, disposition="clarify",
+            state_action=(
+                "none" if operation.execution_intent != "execute"
+                else "update_active" if continuing
+                else "replace_active" if task is not None
+                else "start_booking"
+            ),
+            response_goal="clarification", clarification_field="device",
+            facts={**safe_params, "independent_device_selection_pending": True,
+                   "missing_device_service_ids": [sid for sid in service_ids if sid in missing]},
+        )
+    if operation.execution_intent != "execute":
+        inherited_date = (
+            task.constraints.date.model_dump(mode="json")
+            if continuing and task.constraints.date is not None else None
+        )
+        inherited_time = (
+            task.constraints.time.model_dump(mode="json")
+            if continuing and task.constraints.time is not None else None
+        )
+        if safe_params.get("package_usage") == "use_existing":
+            package_parameters: dict[str, object] = {
+                "service_id": main, "usable_only": True,
+            }
+            if main_device_key is not None:
+                package_parameters["device_key"] = main_device_key
+            if safe_params.get("package_id") is not None:
+                package_parameters["package_id"] = safe_params["package_id"]
+            return PlanStep(
+                operation_index=index, operation_type=operation.type, disposition="read",
+                reads=[ReadRequest(kind="customer_packages", parameters=package_parameters)],
+                state_action="none", response_goal="package_information",
+                facts={
+                    **safe_params, "requested_service_ids": service_ids,
+                    "service_device_keys": selected, "independent_device_operation": True,
+                },
+            )
+        date_value = safe_params.get("date") or inherited_date
+        if date_value is None:
+            return PlanStep(
+                operation_index=index, operation_type=operation.type, disposition="clarify",
+                state_action="none", response_goal="clarification", clarification_field="date",
+                facts={
+                    "requested_service_ids": service_ids, "service_device_keys": selected,
+                    "independent_device_operation": True,
+                },
+            )
+        doctor_value = safe_params.get("doctor_id")
+        if doctor_value is None and continuing and "doctor" not in set(operation.cleared_active_task_fields):
+            doctor_value = task.constraints.doctor_id
+        branch_value = safe_params.get("branch_id")
+        if branch_value is None and continuing:
+            branch_value = task.constraints.branch_id
+        time_value = safe_params.get("time") or inherited_time
+        availability_params = {
+            "service_id": main, "requested_service_ids": service_ids,
+            "date": date_value,
+            **({"device_key": main_device_key} if main_device_key is not None else {}),
+            **({"doctor_id": doctor_value} if doctor_value is not None else {}),
+            **({"branch_id": branch_value} if branch_value is not None else {}),
+            **({"time": time_value} if time_value is not None else {}),
+        }
+        return PlanStep(
+            operation_index=index, operation_type=operation.type, disposition="read",
+            reads=[ReadRequest(kind="availability", parameters=availability_params)],
+            state_action="none", response_goal="present_availability",
+            facts={
+                "requested_service_ids": service_ids, "service_device_keys": selected,
+                "independent_device_operation": True,
+                "service_requires_laser_device": main_requires_device,
+                "exact_time_requested": bool(time_value and time_value.get("mode") == "exact"),
+            },
+        )
+    commercial_path = "package" if safe_params.get("package_usage") == "use_existing" else "standalone"
+    commercial_key = f"{main}|{main_device_key or 'none'}|{commercial_path}|" + json.dumps(
+        selected, sort_keys=True, separators=(",", ":")
+    )
+    if continuing:
+        if safe_params.get("package_usage") == "use_existing":
+            package_parameters: dict[str, object] = {
+                "service_id": main, "usable_only": True,
+            }
+            if main_device_key is not None:
+                package_parameters["device_key"] = main_device_key
+            if safe_params.get("package_id") is not None:
+                package_parameters["package_id"] = safe_params["package_id"]
+            return PlanStep(
+                operation_index=index, operation_type=operation.type, disposition="read",
+                reads=[ReadRequest(kind="customer_packages", parameters=package_parameters)],
+                state_action="update_active", response_goal="package_information",
+                facts={
+                    **safe_params, "service_requires_laser_device": main_requires_device,
+                    "booking_commercial_basis_step": True, "booking_device_price_step": True,
+                    "commercial_basis_key": commercial_key,
+                    "booking_next_field": "booking" if operation.entities.date is not None else "date",
+                },
+            )
+        return PlanStep(
+            operation_index=index, operation_type=operation.type, disposition="state_update",
+            state_action="update_active", response_goal="clarification", facts=safe_params,
+        )
+    if operation.type != "book":
+        return reject("intent")
+    # Price/package and availability verification are owned by ordinary task progression.
+    if safe_params.get("package_usage") == "use_existing":
+        package_parameters: dict[str, object] = {
+            "service_id": main, "usable_only": True,
+        }
+        if main_device_key is not None:
+            package_parameters["device_key"] = main_device_key
+        if safe_params.get("package_id") is not None:
+            package_parameters["package_id"] = safe_params["package_id"]
+        read = ReadRequest(kind="customer_packages", parameters=package_parameters)
+    else:
+        read = ReadRequest(kind="service_catalog_set", parameters={
+            "service_ids": service_ids, "service_device_keys": selected,
+        })
+    return PlanStep(
+        operation_index=index, operation_type=operation.type, disposition="read",
+        state_action="replace_active" if task is not None else "start_booking",
+        reads=[read],
+        response_goal="package_information" if safe_params.get("package_usage") == "use_existing" else "answer_price",
+        facts={
+            **safe_params, "service_requires_laser_device": main_requires_device,
+            "booking_commercial_basis_step": True, "booking_device_price_step": True,
+            "commercial_basis_key": commercial_key,
+            "booking_next_field": "booking" if operation.entities.date is not None else "date",
+            "exact_time_requested": operation.entities.time is not None and operation.entities.time.mode == "exact",
+        },
+    )
+
+
 def _plan_operation(
     index: int,
     operation: TurnOperation,
@@ -979,6 +1351,67 @@ def _plan_operation(
     compound_book: bool = False,
 ) -> PlanStep:
     params, ambiguous = _base_parameters(operation, context)
+
+    independent_booking_path = (
+        operation.type in {"book", "continue_active"}
+        and (
+            operation.entities.service_device_selections
+            or (isinstance(context.active_task, BookingTaskState)
+                and context.active_task.independent_service_devices
+                and not operation.fresh_task
+                and operation.active_task_relationship != "replace")
+        )
+    )
+    if independent_booking_path and ambiguous.get("package"):
+        return _clarify(index=index, operation=operation, field="package", goal="ask_package_choice")
+    if independent_booking_path:
+        return _plan_independent_booking(
+            index, operation, context, params, compound_book=compound_book
+        )
+
+    if operation.entities.service_device_selections:
+        selected = resolve_service_device_selections(
+            operation.entities.service_device_selections, context.semantic_context
+        )
+        if selected is None or operation.type != "pricing":
+            return _clarify(index=index, operation=operation, field="device")
+        if "package_sessions" in params or "package_id" in params:
+            return _clarify(index=index, operation=operation, field="device")
+        raw_ids = params.get("service_ids")
+        if isinstance(raw_ids, list) and raw_ids:
+            service_ids = [str(item) for item in raw_ids]
+        elif params.get("service_id"):
+            service_ids = [str(params["service_id"])]
+        elif isinstance(context.active_task, BookingTaskState):
+            service_ids = list(context.active_task.requested_service_ids)
+        else:
+            service_ids = list(selected)
+        required = {
+            target.canonical_id
+            for target in context.semantic_context.reference_map.values()
+            if target.kind == "service"
+            and target.canonical_id in service_ids
+            and target.metadata.get("requires_laser_device") is True
+        }
+        if set(selected) != required or len(service_ids) < 2:
+            return _clarify(index=index, operation=operation, field="device")
+        if params.get("device_key") and any(
+            key != params["device_key"] for key in selected.values()
+        ):
+            return _clarify(index=index, operation=operation, field="device")
+        read_parameters = {"service_ids": service_ids, "service_device_keys": selected}
+        return PlanStep(
+            operation_index=index,
+            operation_type=operation.type,
+            disposition="read",
+            reads=[ReadRequest(kind="service_catalog_set", parameters=read_parameters)],
+            state_action="none",
+            response_goal="answer_price",
+            facts={
+                "requested_service_ids": service_ids,
+                "visit_total_price": True,
+            },
+        )
 
     if operation.type == "confirm_booking_proposal":
         task = context.active_task
@@ -1152,6 +1585,23 @@ def _plan_operation(
             if not active_service_ids and task.constraints.service_id is not None:
                 active_service_ids = [task.constraints.service_id]
             active_service_ids = list(dict.fromkeys(active_service_ids))
+            if task.independent_service_devices and len(active_service_ids) > 1:
+                catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+                if task.independent_device_selection_pending or not isinstance(catalog, dict):
+                    return _clarify(index=index, operation=operation, field="device")
+                try:
+                    validate_service_device_keys(catalog, active_service_ids, task.service_device_keys)
+                except MultiServiceBookingError:
+                    return _clarify(index=index, operation=operation, field="device")
+                # Cross-category compounds have one representative per visit. The
+                # global longest service may belong to a later visit; validate the
+                # durable representative only against its own stored device pair.
+                representative = task.constraints.service_id
+                if (
+                    representative not in active_service_ids
+                    or task.constraints.device_key != task.service_device_keys.get(representative)
+                ):
+                    return _clarify(index=index, operation=operation, field="device")
             grouped_device_keys = (
                 [component.device_key for component in task.grouped.components]
                 if task.grouped is not None
@@ -1179,7 +1629,15 @@ def _plan_operation(
                 read_parameters: dict[str, object] = {
                     "service_ids": active_service_ids,
                 }
-                if visit_device_key is not None:
+                independent_keys = {
+                    service_id: key
+                    for service_id, key in task.service_device_keys.items()
+                    if service_id in active_service_ids
+                }
+                if len(set(independent_keys.values())) > 1:
+                    read_parameters["service_device_keys"] = independent_keys
+                    visit_device_key = None
+                elif visit_device_key is not None:
                     read_parameters["device_key"] = visit_device_key
                 return PlanStep(
                     operation_index=index,
@@ -1772,12 +2230,462 @@ def _safe_read_companion(step: PlanStep) -> bool:
     )
 
 
+def _plan_independent_compound_review(
+    turn: TiaTurnUnderstanding, context: PlannerContext
+) -> TurnPlan | None:
+    # Rebuild a complete explicit restatement from scratch; never reuse a
+    # component's previous time, price or device as implicit write authority.
+    existing = context.active_task
+    if len(turn.operations) < 2:
+        return None
+    if existing is not None and (
+        not isinstance(existing, BookingTaskState) or not existing.independent_service_devices
+    ):
+        return None
+    if existing is not None:
+        context = replace(context, active_task=None)
+    if not any(op.entities.service_device_selections for op in turn.operations):
+        return None
+    if not all(
+        op.type == "book" and op.execution_intent == "execute"
+        and op.continuation_condition == "always"
+        and op.package_usage != "use_existing"
+        and op.selection is None
+        and op.entities.date is not None and op.entities.date.mode == "exact"
+        and op.entities.time is not None and op.entities.time.mode == "exact"
+        and op.entities.time.start_time_ambiguity == "none"
+        and op.clock_source != "bare_spoken_12h"
+        for op in turn.operations
+    ):
+        return None
+    anchors = {(op.entities.date.start_date, op.entities.time.start_time)
+               for op in turn.operations}
+    if len(anchors) != 1 or any(not item for item in next(iter(anchors))):
+        return None
+    catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+    if not isinstance(catalog, dict):
+        return None
+    steps = []
+    categories = set()
+    all_ids = set()
+    for index, operation in enumerate(turn.operations):
+        if operation.entities.service_device_selections:
+            params, ambiguous = _base_parameters(operation, context)
+            if any(ambiguous.values()):
+                return None
+            planned = _plan_independent_booking(index, operation, context, params, compound_book=False)
+            if planned.disposition != "read" or planned.response_goal != "answer_price":
+                return None
+            facts = dict(planned.facts)
+            ids = facts.get("requested_service_ids")
+            if not isinstance(ids, list) or not facts.get("service_device_keys"):
+                return None
+            availability = {key: facts[key] for key in
+                            ("service_id", "device_key", "doctor_id", "branch_id", "date", "time")
+                            if facts.get(key) is not None}
+        else:
+            planned = _plan_operation(index, operation, context, compound_book=True)
+            if planned.disposition != "read" or planned.write_intent is None:
+                return None
+            facts = dict(planned.facts)
+            # Only a singleton legacy companion is supported here. Never drop a
+            # canonical service set that was not represented in the operation.
+            if operation.entities.service is None or operation.entities.service.ref is None:
+                return None
+            ids = [str(facts.get("service_id") or "")]
+            availability = {key: facts[key] for key in
+                            ("service_id", "device_key", "doctor_id", "branch_id", "date", "time")
+                            if facts.get(key) is not None}
+        category = {service_operational_category(catalog, sid) for sid in ids}
+        if len(category) != 1 or None in category or categories.intersection(category):
+            return None
+        if all_ids.intersection(ids):
+            return None
+        categories.update(category)
+        all_ids.update(ids)
+        steps.append(planned.model_copy(update={
+            "reads": [ReadRequest(kind="availability", parameters=availability)],
+            "write_intent": None, "state_action": "none", "response_goal": "present_availability",
+            "facts": {**facts, "requested_service_ids": ids,
+                      "independent_device_operation": True,
+                      "independent_compound_review": True,
+                      "independent_compound_count": len(turn.operations),
+                      "compound_visit_group": "independent-compound-review",
+                      "compound_visit_grouped": True},
+        }))
+    if existing is not None and all_ids != set(existing.requested_service_ids):
+        # Narrowing/replacement is a different customer action, not a restatement.
+        return None
+    return TurnPlan(steps=steps)
+
+
+def _plan_independent_compound_draft(
+    turn: TiaTurnUnderstanding, context: PlannerContext
+) -> TurnPlan | None:
+    """Collect a known compound service set without ever authorizing a component write.
+
+    A draft stores canonical constraints, never model reference tokens or old slots.
+    Only exact shared anchors and complete compatible device pairs enter preflight.
+    """
+    catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+    if not isinstance(catalog, dict):
+        return None
+    task = context.active_task
+    prior = task if isinstance(task, BookingTaskState) and task.independent_service_devices else None
+    ops = turn.operations
+    components: list[CustomerConstraints] = []
+    if any(any(getattr(op.entities, name) is not None for name in (
+        "appointment", "package", "package_sessions", "pulse_count",
+        "marketing_consent", "follow_up_at_local",
+    )) for op in ops):
+        return None
+
+    if prior is not None and prior.grouped is not None:
+        if len(ops) != 1:
+            return None
+        op = ops[0]
+        if (op.type not in {"book", "continue_active"}
+                or op.execution_intent != "execute"
+                or op.active_task_relationship != "continue"
+                or op.fresh_task or op.selection is not None
+                or op.continuation_condition != "always"
+                or op.grouped_booking_action != "preserve_group"
+                or op.package_usage != "unspecified"
+                or op.cleared_active_task_fields or op.active_task_relative_date is not None):
+            return None
+        components = list(prior.grouped.components)
+        params, ambiguous = _base_parameters(op, context)
+        if any(ambiguous.values()):
+            return None
+        ids = [c.service_id for c in components if c.service_id is not None]
+        scoped = params.get("service_ids") or ([params["service_id"]] if params.get("service_id") else [])
+        if op.entities.service is not None and (
+            not scoped or any(context.semantic_context.resolve(ref, expected_kind="service") is None
+                             for ref in op.entities.service.candidate_refs)
+        ):
+            return None
+        if set(scoped) - set(ids):
+            return None
+        required = set(laser_service_ids(catalog, ids))
+        pairs = resolve_service_device_selections(
+            op.entities.service_device_selections, context.semantic_context
+        ) if op.entities.service_device_selections else {}
+        if pairs is None:
+            return None
+        if op.entities.device is not None:
+            missing = [c.service_id for c in components if c.service_id in required and not c.device_key]
+            target = scoped[0] if len(scoped) == 1 else missing[0] if len(missing) == 1 else None
+            if pairs or not target or not params.get("device_key"):
+                return None
+            pairs = {target: str(params["device_key"])}
+        if set(pairs) - required or any(key not in configured_laser_device_keys(catalog, sid)
+                                         for sid, key in pairs.items()):
+            return None
+        # A doctor or branch update must identify the affected category.
+        if op.entities.doctor is not None and (not scoped or not params.get("doctor_id")):
+            return None
+        if op.entities.branch is not None and not params.get("branch_id"):
+            return None
+        scoped_categories = {service_operational_category(catalog, sid) for sid in scoped}
+        all_categories = {
+            service_operational_category(catalog, component.service_id)
+            for component in components
+        }
+        if len(scoped_categories) > 1 and op.entities.doctor is not None:
+            return None
+        if (
+            (op.entities.date is not None or op.entities.time is not None)
+            and scoped_categories
+            and scoped_categories != all_categories
+        ):
+            # Compound preflight has one shared start anchor for the sequential visit.
+            # A correction scoped to only one category must not silently move the others.
+            return TurnPlan(steps=[PlanStep(
+                operation_index=0,
+                operation_type=op.type,
+                disposition="clarify",
+                state_action="update_active",
+                response_goal="clarification",
+                clarification_field="selection",
+                facts={
+                    "independent_device_operation": True,
+                    "independent_compound_scope_ambiguous": True,
+                },
+            )])
+        if not (pairs or op.entities.date is not None or op.entities.time is not None
+                or op.entities.doctor is not None or op.entities.branch is not None):
+            return None
+        updated = []
+        for c in components:
+            changes = {}
+            if c.service_id in pairs:
+                changes["device_key"] = pairs[c.service_id]
+            if op.entities.date is not None:
+                changes["date"] = op.entities.date
+            if op.entities.time is not None:
+                incoming = op.entities.time
+                # The runtime's literal HH:MM extraction is stronger than the
+                # model's ambiguous 12-hour rendering of the same clock.
+                literal = context.explicit_user_time
+                if literal and incoming.mode == "exact" and incoming.start_time:
+                    try:
+                        explicit_clock = datetime.strptime(literal, "%H:%M").time()
+                        semantic_clock = datetime.strptime(incoming.start_time, "%H:%M").time()
+                    except ValueError:
+                        return None
+                    if (explicit_clock.minute == semantic_clock.minute
+                        and explicit_clock.hour % 12 == semantic_clock.hour % 12):
+                        incoming = incoming.model_copy(update={
+                            "start_time": literal, "start_time_ambiguity": "none",
+                            "spoken_period_hint": "none",
+                        })
+                changes["time"] = incoming
+                changes["time_clock_source"] = op.clock_source
+            if service_operational_category(catalog, c.service_id) in scoped_categories:
+                if op.entities.doctor is not None:
+                    changes["doctor_id"] = params["doctor_id"]
+            if op.entities.branch is not None:
+                category = service_operational_category(catalog, c.service_id)
+                branch_scope = scoped_categories or all_categories
+                if category in branch_scope:
+                    changes["branch_id"] = params["branch_id"]
+                    changes["doctor_id"] = params.get("doctor_id") if scoped_categories else None
+            updated.append(c.model_copy(update=changes))
+        components = updated
+    else:
+        if task is not None or len(ops) < 2 or not any(op.entities.service_device_selections for op in ops):
+            return None
+        seen_categories = set()
+        for index, op in enumerate(ops):
+            if (op.type != "book" or op.execution_intent != "execute"
+                    or op.continuation_condition != "always" or op.selection is not None
+                    or op.package_usage != "unspecified"):
+                return None
+            params, ambiguous = _base_parameters(op, context)
+            if any(ambiguous.values()):
+                return None
+            ids = params.get("service_ids") or ([params["service_id"]] if params.get("service_id") else [])
+            if not ids or op.entities.service is None or any(
+                context.semantic_context.resolve(ref, expected_kind="service") is None
+                for ref in op.entities.service.candidate_refs
+            ):
+                return None
+            categories = {service_operational_category(catalog, sid) for sid in ids}
+            if len(categories) != 1 or None in categories or seen_categories.intersection(categories):
+                return None
+            seen_categories.update(categories)
+            required = set(laser_service_ids(catalog, ids))
+            if op.entities.service_device_selections:
+                planned = _plan_independent_booking(index, op, context, params, compound_book=False)
+                if planned.facts.get("independent_device_selection_rejected"):
+                    return None
+                keys = planned.facts.get("service_device_keys")
+                if not isinstance(keys, dict):
+                    return None
+            elif len(ids) == 1 and not required and op.entities.device is None:
+                keys = {}
+            else:
+                return None
+            if op.entities.doctor is not None and not params.get("doctor_id"):
+                return None
+            if op.entities.branch is not None and not params.get("branch_id"):
+                return None
+            for sid in ids:
+                components.append(CustomerConstraints(
+                    service_id=sid, device_key=keys.get(sid),
+                    doctor_id=params.get("doctor_id"), branch_id=params.get("branch_id"),
+                    date=op.entities.date, time=op.entities.time, time_clock_source=op.clock_source,
+                ))
+
+    ids = [c.service_id for c in components if c.service_id is not None]
+    if len(ids) != len(components) or len(set(ids)) != len(ids):
+        return None
+    groups = {}
+    for c in components:
+        category = service_operational_category(catalog, c.service_id)
+        if category is None:
+            return None
+        groups.setdefault(category, []).append(c)
+    if len(groups) < 2:
+        return None
+    required = set(laser_service_ids(catalog, ids))
+    keys = {c.service_id: c.device_key for c in components if c.device_key}
+    if set(keys) - required or any(key not in configured_laser_device_keys(catalog, sid)
+                                  for sid, key in keys.items()):
+        return None
+
+    # A single shared anchor may be stated once. Conflicting anchors are not merged.
+    dates = {c.date.start_date for c in components if c.date and c.date.mode == "exact"}
+    if len(dates) > 1:
+        return None
+    date = DateConstraint(mode="exact", start_date=next(iter(dates))) if dates and None not in dates else None
+    if any(c.date and c.date.mode != "exact" for c in components):
+        date = None
+    clocks = [c.time for c in components if c.time is not None]
+    clock = None
+    if clocks and all(c.mode == "exact" and c.start_time for c in clocks):
+        if len({(c.start_time, c.start_time_ambiguity, c.spoken_period_hint) for c in clocks}) > 1:
+            return None
+        candidate = clocks[0]
+        if candidate.start_time_ambiguity == "none":
+            clock = candidate
+        elif candidate.start_time_ambiguity == "twelve_hour":
+            resolved = [
+                resolve_bare_clock_constraint(candidate, date_constraint=date,
+                    context=context.semantic_context, branch_id=c.branch_id)
+                for c in components
+            ]
+            if all(r.status == "resolved" and r.constraint is not None for r in resolved):
+                values = {r.constraint.start_time for r in resolved}
+                if len(values) == 1:
+                    clock = resolved[0].constraint
+    # Keep an unresolved typed clock for a later date or explicit period reply;
+    # it cannot reach preflight until all branch interpretations agree.
+    stored_clock = clock or (clocks[0] if clocks and all(c == clocks[0] for c in clocks) else None)
+    components = [c.model_copy(update={"date": date, "time": stored_clock,
+                  "time_clock_source": ("bare_spoken_12h" if stored_clock and
+                    stored_clock.start_time_ambiguity == "twelve_hour" else "unspecified")}) for c in components]
+    draft = GroupedBookingState(components=components).model_dump(mode="json")
+    if stored_clock and stored_clock.start_time_ambiguity == "twelve_hour":
+        for component in draft["components"]:
+            component["time"]["spoken_period_hint"] = stored_clock.spoken_period_hint
+    common_facts = {"independent_device_operation": True,
+                    "_independent_compound_draft": draft,
+                    "requested_service_ids": ids}
+    missing = required - set(keys)
+    if missing or date is None or clock is None:
+        field = "device" if missing else "date" if date is None else "time"
+        return TurnPlan(steps=[PlanStep(
+            operation_index=0, operation_type=ops[0].type, disposition="clarify",
+            clarification_field=field, response_goal="clarification",
+            facts={**common_facts, "missing_device_service_ids": [sid for sid in ids if sid in missing]},
+        )])
+
+    steps = []
+    for index, group in enumerate(groups.values()):
+        group_ids = [c.service_id for c in group]
+        selection = {sid: keys[sid] for sid in group_ids if sid in keys}
+        try:
+            main = select_main_service_id(catalog, group_ids, service_device_keys=selection)
+        except MultiServiceBookingError:
+            return None
+        doctors = {c.doctor_id for c in group if c.doctor_id}
+        branches = {c.branch_id for c in group if c.branch_id}
+        if len(doctors) > 1 or len(branches) > 1:
+            return None
+        availability = {"service_id": main, "date": date.model_dump(mode="json"),
+                        "time": clock.model_dump(mode="json")}
+        if selection.get(main):
+            availability["device_key"] = selection[main]
+        if doctors:
+            availability["doctor_id"] = next(iter(doctors))
+        if branches:
+            availability["branch_id"] = next(iter(branches))
+        steps.append(PlanStep(
+            operation_index=index, operation_type="book", disposition="read",
+            reads=[ReadRequest(kind="availability", parameters=availability)],
+            response_goal="present_availability",
+            facts={**common_facts, **availability, "requested_service_ids": group_ids,
+                   "service_device_keys": selection,
+                   "independent_compound_review": True,
+                   "independent_compound_count": len(groups),
+                   "compound_visit_group": "independent-compound-review",
+                   "compound_visit_grouped": True},
+        ))
+    # Only preflight sees synthetic per-category indexes; it must collapse to the
+    # real operation zero before the orchestrator executes any response step.
+    return TurnPlan(steps=steps)
+
+
 def plan_turn(turn: TiaTurnUnderstanding, context: PlannerContext) -> TurnPlan:
     safety = _safety_handoff(turn)
     if safety is not None:
         return safety
 
     steps: list[PlanStep] = []
+    task = context.active_task
+    booking_ops = [
+        op for op in turn.operations
+        if op.type in {"book", "reschedule", "continue_active", "select_active", "confirm_booking_proposal"}
+    ]
+    stale_service_ids: list[str] = []
+    if isinstance(task, BookingTaskState) and task.independent_service_devices:
+        catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+        if isinstance(catalog, dict):
+            for service_id in task.requested_service_ids:
+                try:
+                    service_operational_category(catalog, service_id)
+                except MultiServiceBookingError:
+                    stale_service_ids.append(service_id)
+    explicit_replacement = any(
+        op.type in {"book", "reschedule"}
+        and (op.fresh_task or op.active_task_relationship == "replace")
+        for op in booking_ops
+    )
+    if stale_service_ids and booking_ops and not explicit_replacement:
+        first = next(i for i, op in enumerate(turn.operations) if op in booking_ops)
+        return TurnPlan(steps=[PlanStep(
+            operation_index=first, operation_type=turn.operations[first].type,
+            disposition="clarify", state_action="cancel_active",
+            response_goal="clarification", clarification_field="service",
+            facts={
+                "independent_device_operation": True,
+                "independent_booking_catalog_stale": True,
+                "stale_service_ids": stale_service_ids,
+            },
+        )])
+    # A fully specified new cross-category request can use the existing read-only
+    # compound preflight and one atomic confirmation. No component write is emitted.
+    independent_compound = _plan_independent_compound_review(turn, context)
+    if independent_compound is not None:
+        return independent_compound
+    draft = _plan_independent_compound_draft(turn, context)
+    if draft is not None:
+        return draft
+    # Other explicit-pair compound shapes must not execute a subset.
+    # Until the explicit-pair path is wired to compound preflight, never execute
+    # just one component of a compound request or confirm a pre-correction proposal.
+    catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+    compound_active = False
+    if (
+        isinstance(task, BookingTaskState)
+        and task.independent_service_devices
+        and isinstance(catalog, dict)
+        and not stale_service_ids
+    ):
+        try:
+            compound_active = len({
+                service_operational_category(catalog, sid) for sid in task.requested_service_ids
+            }) > 1
+        except MultiServiceBookingError:
+            compound_active = False
+    # Incomplete modifications cannot degrade a compound request into one visit.
+    # A plain confirmation of a current proposal is the only write path here.
+    compound_correction = compound_active and any(
+        not (
+            op.type in {"book", "reschedule"}
+            and (op.fresh_task or op.active_task_relationship == "replace")
+        )
+        and (
+            op.type != "confirm_booking_proposal"
+            or op.entities != type(op.entities)()
+            or op.selection is not None
+            or op.execution_intent != "execute"
+        )
+        for op in booking_ops
+    )
+    if compound_correction or (len(booking_ops) > 1 and (
+        any(op.entities.service_device_selections for op in booking_ops)
+        or (isinstance(task, BookingTaskState) and task.independent_service_devices)
+    )):
+        first = next(i for i, op in enumerate(turn.operations) if op in booking_ops)
+        return TurnPlan(steps=[PlanStep(
+            operation_index=first, operation_type=turn.operations[first].type,
+            disposition="clarify", state_action="none",
+            response_goal="clarification", clarification_field="selection",
+            facts={"independent_device_operation": True,
+                   "independent_device_selection_rejected": True},
+        )])
     executable_book_indexes = {
         index
         for index, operation in enumerate(turn.operations)

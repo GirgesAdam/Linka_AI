@@ -315,11 +315,26 @@ class AppointmentSelector(StrictContractModel):
     time: TimeConstraint | None = None
 
 
+class ServiceDeviceSelection(StrictContractModel):
+    """One explicitly associated service and laser device, using ephemeral refs."""
+
+    service_ref: str | None = None
+    device_ref: str | None = None
+
+
 class TurnEntities(StrictContractModel):
     service: EntityReference | None = None
     doctor: EntityReference | None = None
     branch: EntityReference | None = None
     device: EntityReference | None = None
+    service_device_selections: list[ServiceDeviceSelection] = Field(
+        default_factory=list,
+        description=(
+            "Explicit service/device associations, not alternative devices. "
+            "Use only supplied service and device refs. Each row describes one service "
+            "and its selected device. Do not invent a device choice for another service."
+        ),
+    )
     appointment: EntityReference | None = None
     package: EntityReference | None = None
     date: DateConstraint | None = None

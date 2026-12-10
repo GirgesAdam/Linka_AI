@@ -681,9 +681,20 @@ def _service_commercial_truth(facts: dict[str, object]) -> CommercialTruth | Non
                 if not isinstance(raw, dict):
                     continue
                 device_name = str(raw.get("device_name") or "").strip() or None
+                raw_components = raw.get("components")
+                component_labels = [
+                    f"{component['service_name']} ({component['device_name']})"
+                    if component.get("device_name") else str(component.get("service_name") or "")
+                    for component in raw_components
+                    if isinstance(component, dict)
+                ] if isinstance(raw_components, list) else []
+                has_independent_devices = isinstance(raw_components, list) and any(
+                    isinstance(component, dict) and component.get("device_name")
+                    for component in raw_components
+                )
                 option = _commercial_option(
                     qualifier="device" if device_name is not None else "base",
-                    service_name=joined_name,
+                    service_name=(" + ".join(component_labels) if has_independent_devices else joined_name),
                     price=raw.get("total_price"),
                     currency_hint=raw.get("currency"),
                     device_name=device_name,
@@ -692,7 +703,10 @@ def _service_commercial_truth(facts: dict[str, object]) -> CommercialTruth | Non
                     options.append(option)
         return CommercialTruth(
             kind="visit_service_total" if options else "price_unavailable",
-            service_name=" + ".join(service_names) or None,
+            service_name=(
+                options[0].service_name if len(options) == 1
+                else " + ".join(service_names) or None
+            ),
             options=tuple(options),
             complete_set=True,
         )
@@ -1684,6 +1698,10 @@ def _availability_facts(goal: ResponseGoal, facts: dict[str, object]) -> list[Re
 
 
 def _terminal_facts(goal: ResponseGoal, outcome: TurnOutcome) -> list[ResponseFact]:
+    confirmed_visits = outcome.facts.get("confirmed_visits")
+    if goal == "booking_completed" and isinstance(confirmed_visits, list) and len(confirmed_visits) > 1:
+        return [_make_fact(goal=goal, key="confirmed_visits", value=confirmed_visits,
+                           required=True, complete_set=True)]
     result: list[ResponseFact] = []
     seen: set[str] = set()
     for target_key, source_keys in _TERMINAL_FACT_SOURCES:

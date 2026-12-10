@@ -95,8 +95,9 @@ def _inject_unresolved_spoken_period_hint(
     *,
     constraints: object,
     payload: object,
+    preserve_explicit_period: bool = False,
 ) -> None:
-    """Persist only unresolved 10/11 disambiguation without polluting general serialization."""
+    """Persist unresolved period authority without exposing it in general serialization."""
     time_constraint = getattr(constraints, "time", None)
     if time_constraint is None or not isinstance(payload, dict):
         return
@@ -107,7 +108,8 @@ def _inject_unresolved_spoken_period_hint(
     except ValueError:
         return
     if (
-        parsed_start.hour not in {10, 11}
+        (parsed_start.hour not in {10, 11}
+         and not (preserve_explicit_period and 1 <= parsed_start.hour <= 9))
         or getattr(time_constraint, "start_time_ambiguity", "none") != "twelve_hour"
         or hint not in {"am", "pm"}
     ):
@@ -123,7 +125,8 @@ def _persisted_task_payload(active_task: ActiveTaskState) -> dict[str, object]:
         payload["status"] = _BOOKING_WIRE_STATUS_BY_INTERNAL_STATUS[active_task.status]
         constraints_payload = payload.get("constraints")
         _inject_unresolved_spoken_period_hint(
-            constraints=active_task.constraints, payload=constraints_payload
+            constraints=active_task.constraints, payload=constraints_payload,
+            preserve_explicit_period=active_task.independent_service_devices,
         )
         grouped_payload = payload.get("grouped")
         if active_task.grouped is not None and isinstance(grouped_payload, dict):
@@ -133,7 +136,8 @@ def _persisted_task_payload(active_task: ActiveTaskState) -> dict[str, object]:
                     active_task.grouped.components, component_payloads, strict=False
                 ):
                     _inject_unresolved_spoken_period_hint(
-                        constraints=component, payload=component_payload
+                        constraints=component, payload=component_payload,
+                        preserve_explicit_period=active_task.independent_service_devices,
                     )
     else:
         _inject_unresolved_spoken_period_hint(

@@ -100,7 +100,8 @@ def test_phase73_adds_complete_operational_and_retention_library() -> None:
 
 
 
-def test_laser_pulse_usage_is_summed_by_device_for_primary_and_additional_services() -> None:
+@pytest.mark.parametrize("additional_device", ["candela_gentle", "prime_lase"])
+def test_laser_pulse_usage_is_summed_by_device_for_primary_and_additional_services(additional_device) -> None:
     engine = _engine()
     with Session(engine) as db:
         ids = _seed_phase73(db)
@@ -130,7 +131,7 @@ def test_laser_pulse_usage_is_summed_by_device_for_primary_and_additional_servic
                 INSERT INTO appointment_additional_services (
                     id,workspace_id,appointment_id,service_id,service_name,unit_price_minor,
                     laser_device_key,laser_device_name,laser_pulses_used,created_at,updated_at
-                ) VALUES (:id,:w,:appointment,:service,'Laser add-on',0,'candela_gentle','Candela Gentle',250,
+                ) VALUES (:id,:w,:appointment,:service,'Laser add-on',0,:device_key,:device_name,250,
                     '2026-08-10T10:00:00+00:00','2026-08-10T10:00:00+00:00')
             """),
             {
@@ -138,18 +139,20 @@ def test_laser_pulse_usage_is_summed_by_device_for_primary_and_additional_servic
                 "w": ids["workspace"].hex,
                 "appointment": ids["laser_recent"].hex,
                 "service": extra_service_id.hex,
+                "device_key": additional_device,
+                "device_name": "Candela Gentle" if additional_device == "candela_gentle" else "Prime Lase",
             },
         )
         db.commit()
 
         result = _run(db, ids, "laser_pulse_usage_by_device", lookback_days=30)
         by_device = {row.label: _metrics(row) for row in result.rows}
-        assert by_device["Candela Gentle"]["pulses_used"] == 2250
-        assert by_device["Candela Gentle"]["usage_records"] == 3
-        assert by_device["Prime Lase"]["pulses_used"] == 600
+        assert by_device["Candela Gentle"]["pulses_used"] == (2250 if additional_device == "candela_gentle" else 2000)
+        assert by_device["Candela Gentle"]["usage_records"] == (3 if additional_device == "candela_gentle" else 2)
+        assert by_device["Prime Lase"]["pulses_used"] == (600 if additional_device == "candela_gentle" else 850)
         assert result.highlights[0].value == 2850
         assert result.chart_data.labels == ["Candela Gentle", "Prime Lase"]
-        assert result.chart_data.series[0].values == [2250, 600]
+        assert result.chart_data.series[0].values == ([2250, 600] if additional_device == "candela_gentle" else [2000, 850])
 
 
 def test_peak_weekday_and_hour_analyses_are_database_aggregated() -> None:

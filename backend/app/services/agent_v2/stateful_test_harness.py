@@ -4,9 +4,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from langchain_core.messages import BaseMessage, HumanMessage
 
+from app.agents.explicit_time import extract_single_explicit_hhmm
 from app.agents.v2.availability_pagination import (
     availability_windows_from_outcome_facts,
     select_availability_window_page,
@@ -23,6 +25,7 @@ from app.agents.v2.semantic_state_view import (
 )
 from app.agents.v2.turn_contract import Selection, TiaTurnUnderstanding, TurnEntities, TurnOperation
 from app.agents.v2.turn_interpreter import interpret_customer_turn_v2
+from app.integrations.clinic.base import AvailabilityResult, AvailabilitySlot
 from app.services.agent_v2.active_task_progress import (
     adapt_matching_active_task_step,
     persist_initial_task_intent,
@@ -30,6 +33,7 @@ from app.services.agent_v2.active_task_progress import (
     resolve_pending_bare_clock_period,
 )
 from app.services.agent_v2.compound_turn_policy import normalize_compound_turn_plan
+from app.services.agent_v2.compound_visit_preflight import preflight_compound_visit_plan
 from app.services.agent_v2.grouped_booking_continuity import (
     explicitly_narrow_grouped_booking_task,
     restore_grouped_booking_understanding,
@@ -39,6 +43,7 @@ from app.services.agent_v2.orchestrator import (
     _current_review_proposal_reference_plan,
     _grouped_visit_reference_understanding,
     _prepare_booking_proposal,
+    _prepare_cross_category_compound_proposal,
     _verified_booking_selection_plan,
 )
 from app.services.agent_v2.outcome import TurnOutcome
@@ -50,7 +55,7 @@ from app.services.agent_v2.planner import (
     advance_step_after_verification,
     plan_turn,
 )
-from app.services.agent_v2.read_executor import ReadExecutionBundle
+from app.services.agent_v2.read_executor import ReadExecutionBundle, ReadExecutionContext
 from app.services.agent_v2.reference_resolution import build_availability_reference_options
 from app.services.agent_v2.state import ActiveTaskState, BookingProposal, BookingTaskState
 from app.services.agent_v2.state_executor import (
@@ -255,7 +260,10 @@ def _fixture_additional_service_resolver(
         row = services.get(str(service_id))
         if row is None:
             return []
-        device_key = proposal.device_key if row.get("requires_laser_device") is True else None
+        device_key = (
+            proposal.additional_service_device_keys.get(service_id, proposal.device_key)
+            if row.get("requires_laser_device") is True else None
+        )
         resolved.append(SimpleNamespace(service_id=service_id, device_key=device_key))
     return resolved
 
@@ -318,6 +326,9 @@ def _execute_step(
         advanced,
         simulate_writes=simulate_writes,
     )
+    # Match runtime: shape the successful outcome using the verified task
+    # before the completion transition clears its proposal.
+    outcome_task = _task_dict(task_after_transition) if action_result is not None else None
     if action_result is not None:
         task_after_transition = complete_state_after_action(
             task_after_transition,
@@ -331,7 +342,8 @@ def _execute_step(
         semantic_context=semantic_context,
         reads=bundle if bundle.results else None,
         action_result=action_result,
-        active_task_summary=None,
+        active_task_summary=outcome_task,
+        timezone_name=timezone_name,
     )
     trace = V2HarnessStepTrace(
         operation_index=advanced.operation_index,
@@ -343,6 +355,40 @@ def _execute_step(
         outcome=outcome,
     )
     return trace, outcome, task_after_transition
+
+
+class _FixtureCompoundAdapter:
+    """Availability only, with the same filters as a real adapter."""
+    def __init__(self, fixture: V2FixtureEnvironment, timezone_name: str):
+        self.fixture = fixture
+        self.timezone_name = timezone_name
+
+    def get_availability(self, request):
+        slots = []
+        for raw in self.fixture.slots:
+            start = datetime.fromisoformat(str(raw["start_at"]))
+            key = raw.get("laser_device_key") or raw.get("device_key")
+            if (raw.get("service_id") != request.service_id
+                or raw.get("branch_id") != request.branch_id
+                or start.astimezone(ZoneInfo(self.timezone_name)).date() != request.booking_date
+                or (request.doctor_id and raw.get("doctor_id") != request.doctor_id)
+                or (request.laser_device_key and key != request.laser_device_key)):
+                continue
+            slots.append(AvailabilitySlot(
+                branch_id=request.branch_id, branch_name=raw.get("branch_name"),
+                doctor_id=str(raw["doctor_id"]), doctor_name=raw.get("doctor_name"),
+                service_id=request.service_id, service_name=raw.get("service_name"),
+                start_at=start, end_at=datetime.fromisoformat(str(raw["end_at"])),
+                duration_minutes=int(raw["duration_minutes"]), price_minor=int(raw["price_minor"]),
+                currency=str(raw["currency"]), laser_device_key=key,
+                laser_device_name=raw.get("laser_device_name"),
+            ))
+        return AvailabilityResult(
+            timezone=self.timezone_name, branch_id=request.branch_id, branch_name=None,
+            service_id=request.service_id, service_name=None,
+            service_duration_minutes=None, service_price_minor=None, service_currency=None,
+            slots=tuple(slots),
+        )
 
 
 def run_v2_stateful_fixture_turn(
@@ -528,6 +574,7 @@ def run_v2_stateful_fixture_turn(
         understanding,
         semantic_context=semantic_context,
         booking_service_sets=booking_service_sets,
+        active_task=initial_booking_task,
     )
     narrowed_booking_task = explicitly_narrow_grouped_booking_task(
         understanding,
@@ -563,6 +610,7 @@ def run_v2_stateful_fixture_turn(
             semantic_context=semantic_context,
             active_task=planner_active_task,
             now=local_now,
+            explicit_user_time=extract_single_explicit_hhmm(latest_customer_text),
         ),
     )
     plan = tag_booking_service_sets(
@@ -605,6 +653,22 @@ def run_v2_stateful_fixture_turn(
         )
 
     current_task: ActiveTaskState | None = narrowed_booking_task or active_task
+    if any(step.facts.get("independent_compound_review") is True for step in plan.steps):
+        workspace = SimpleNamespace(id="fixture-workspace", timezone=timezone_name, primary_branch_id=None)
+        patient = SimpleNamespace(id="fixture-patient")
+        plan = preflight_compound_visit_plan(
+            plan, context=ReadExecutionContext(
+                db=object(), workspace=workspace, patient=patient, now=local_now,
+                catalog=fixture.catalog, adapter=_FixtureCompoundAdapter(fixture, timezone_name),
+            ), timezone_name=timezone_name, visit_group_id=resolved_turn_id,
+        )
+        plan, candidate = _prepare_cross_category_compound_proposal(
+            plan, current_task=current_task if isinstance(current_task, BookingTaskState) else None,
+            workspace=workspace, patient=patient, catalog=fixture.catalog,
+            now=local_now, turn_id=resolved_turn_id,
+        )
+        if candidate is not None:
+            current_task = candidate
     traces: list[V2HarnessStepTrace] = []
     outcomes: list[TurnOutcome] = []
 
@@ -633,7 +697,15 @@ def run_v2_stateful_fixture_turn(
                 catalog=fixture.catalog,
             )
             current_task = initial_transition.active_task
-            if current_task is None:
+            explicit_package_verification = (
+                effective_step.facts.get("package_id") not in (None, "")
+                and any(
+                    read.kind == "customer_packages"
+                    and read.parameters.get("package_id") == effective_step.facts.get("package_id")
+                    for read in effective_step.reads
+                )
+            )
+            if current_task is None or explicit_package_verification:
                 trace, outcome, current_task = _execute_step(
                     step=effective_step,
                     operation=operation,

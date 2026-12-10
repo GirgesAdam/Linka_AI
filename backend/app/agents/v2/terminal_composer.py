@@ -54,6 +54,7 @@ class TerminalComposerValidationError(RuntimeError):
 
 _RENDERABLE_FACT_KEYS = frozenset(
     {
+        "confirmed_visits",
         "service_name",
         "doctor_name",
         "device_name",
@@ -71,6 +72,7 @@ _RENDERABLE_FACT_KEYS = frozenset(
 
 _DEFAULT_FACT_KEYS_BY_GOAL: dict[str, tuple[str, ...]] = {
     "booking_completed": (
+        "confirmed_visits",
         "service_name",
         "start_local",
         "date",
@@ -677,6 +679,21 @@ def _render_fact(fact: ResponseFact, *, arabic: bool) -> str | None:
     key = fact.key
     value = fact.value
 
+    if key == "confirmed_visits":
+        if not isinstance(value, list):
+            raise TerminalComposerValidationError("Invalid confirmed visit facts.")
+        parts = []
+        for visit in value:
+            if not isinstance(visit, dict):
+                raise TerminalComposerValidationError("Invalid confirmed visit.")
+            label = _clean_scalar(visit["service_name"])
+            start = _format_datetime(visit["start_local"], arabic=arabic)
+            part = f"{label}: {start}"
+            if visit.get("doctor_name"):
+                doctor = _clean_scalar(visit["doctor_name"])
+                part += f"، مع {doctor}" if arabic else f", with {doctor}"
+            parts.append(part)
+        return ("؛ " if arabic else "; ").join(parts)
     if key == "service_name":
         text = _clean_scalar(value)
         return f"لخدمة {text}" if arabic else f"for {text}"

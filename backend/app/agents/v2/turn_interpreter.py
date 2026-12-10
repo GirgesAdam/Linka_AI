@@ -222,6 +222,12 @@ SEMANTIC PRINCIPLES
   emit that combo together with its constituent services. A combo may coexist with another independent
   requested service that it does not cover. Use candidate_mode=set even when combo resolution collapses
   the requested components to one canonical service ref. Do not decide which service is primary/main.
+  When the customer explicitly associates different devices with services in the same laser visit,
+  use entities.service_device_selections, one row with service_ref and device_ref for each explicitly
+  associated service. Omit the global entities.device for these associations. Keep one book operation
+  and the complete canonical service set. During an active booking, a correction to just one service's
+  device must identify that service/device pair, preserving the other stored pairs. Use only supplied
+  refs; do not guess missing device choices or treat a device as a new visit.
 - When the customer wants services from different operational categories arranged in one trip, one
   after another, preserve each category as a separate book operation in the customer's requested order.
   Copy the shared date and any explicit starting-time constraint to every related operation. This is one

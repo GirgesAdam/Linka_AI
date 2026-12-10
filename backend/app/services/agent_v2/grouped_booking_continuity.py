@@ -87,6 +87,8 @@ def _grouped_booking_steps(plan: TurnPlan) -> list[PlanStep] | None:
     for step in plan.steps:
         if step.operation_type not in _BOOKING_OPERATION_TYPES:
             continue
+        if step.facts.get("independent_compound_review") is True:
+            continue
         if (
             step.facts.get("compound_visit_independent_category_resources") is True
             and (
@@ -437,6 +439,11 @@ def restore_grouped_booking_understanding(
     """Restore all durable components when a continuation mentions only one of them."""
     if active_task is None:
         return turn, {}
+    if active_task.independent_service_devices or any(
+        getattr(operation.entities, "service_device_selections", []) for operation in turn.operations
+    ):
+        # Independent device state is already a canonical one-visit set.
+        return turn, {}
     if active_task.grouped is not None:
         durable_components = [
             component.model_copy(
@@ -645,6 +652,11 @@ def explicitly_narrow_grouped_booking_task(
 ) -> BookingTaskState | None:
     """Collapse a group only when structured semantics explicitly authorize narrowing."""
     if active_task is None:
+        return None
+    if active_task.independent_service_devices or any(
+        getattr(operation.entities, "service_device_selections", []) for operation in turn.operations
+    ):
+        # The explicit-pair planner owns narrowing for this state.
         return None
     has_legacy_group = active_task.grouped is not None
     has_requested_set = len(active_task.requested_service_ids) > 1

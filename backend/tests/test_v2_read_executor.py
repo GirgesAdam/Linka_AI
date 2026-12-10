@@ -939,3 +939,46 @@ def test_package_offer_read_honors_explicit_package_id(monkeypatch) -> None:
     assert bundle.verification.verified_parameters["package_offer_id"] == str(OFFER_ID)
     assert len(bundle.results[0].payload["offers"]) == 1
     assert bundle.results[0].payload["offers"][0]["id"] == str(OFFER_ID)
+
+
+def test_independent_availability_filters_doctors_by_every_requested_service() -> None:
+    adapter = FakeAdapter(availability=_availability([
+        _slot(doctor_id="doctor-primary-only", start_hour_utc=17),
+        _slot(doctor_id="doctor-both", start_hour_utc=18),
+    ]))
+    catalog = _catalog()
+    catalog["services"].append({
+        "id": "other-service", "name": "Other service", "doctor_ids": ["doctor-both"],
+    })
+    catalog["doctors"] = [
+        {
+            "id": "doctor-primary-only", "name": "Primary only",
+            "service_ids": [str(SERVICE_ID)], "branch_ids": [str(BRANCH_ID)],
+        },
+        {
+            "id": "doctor-both", "name": "Both services",
+            "service_ids": [str(SERVICE_ID), "other-service"],
+            "branch_ids": [str(BRANCH_ID)],
+        },
+    ]
+    context = ReadExecutionContext(
+        db=SimpleNamespace(), workspace=_workspace(), patient=_patient(),
+        now=NOW, catalog=catalog, adapter=adapter,
+    )
+    step = PlanStep(
+        operation_index=0,
+        operation_type="book",
+        disposition="read",
+        reads=[ReadRequest(kind="availability", parameters={
+            "service_id": str(SERVICE_ID),
+            "requested_service_ids": [str(SERVICE_ID), "other-service"],
+            "branch_id": str(BRANCH_ID),
+            "date": {"mode": "exact", "start_date": "2026-09-17", "end_date": None},
+        })],
+        response_goal="present_availability",
+    )
+
+    result = execute_step_reads(step, context).results[0]
+    assert result.ok
+    assert [slot["doctor_id"] for slot in result.payload["slots"]] == ["doctor-both"]
+    assert result.payload["matching_slot_count"] == 1
