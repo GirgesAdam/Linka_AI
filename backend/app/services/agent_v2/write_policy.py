@@ -52,9 +52,12 @@ def advance_step_with_write_policies(
 ) -> PlanStep:
     """Apply deterministic verification, then central pre-write safety policies."""
 
+    needs_verification = (
+        step.write_intent is not None or step.state_action == "start_reschedule"
+    )
     advanced = (
         advance_step_after_verification(step, reads.verification)
-        if step.write_intent is not None and step.reads
+        if needs_verification and step.reads
         else step
     )
     if advanced.disposition == "write_ready" and paid_appointment_cancellation_requires_human(
