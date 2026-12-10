@@ -32,8 +32,8 @@ from sqlalchemy.orm import Session
 from tools.agent_eval import run_batch_07 as batch7
 from tools.agent_eval.harness import assert_demo_only, jsonable
 
-TARGET_PR = 355
-TARGET_PR_HEAD_SHA = "4e41c4fae449e546f06bd33477c4264c69b7c988"
+TARGET_PR = 356
+TARGET_PR_HEAD_SHA = "eca4988977bba3ee34891f01a1b6914c9f020855"
 EXPECTED_SUPABASE_HOST = "ycuxjlkhnubztgqmhtom.supabase.co"
 EXPECTED_CLUSTER_SYSTEM_ID = "7666052913346410626"
 EXPECTED_DATABASE_OID = "5"

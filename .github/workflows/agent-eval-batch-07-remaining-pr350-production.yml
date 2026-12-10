@@ -1,4 +1,4 @@
-name: Agent Eval Batch 07 PR355 Booking Permission Production Rollback
+name: Agent Eval Batch 07 PR356 Candidate Production Rollback
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
       TIA_AGENT_EVAL_CONFIRM_DEMO: "1"
       DEMO_MODE: "true"
       DEMO_ALLOW_EXTERNAL_DISPATCH: "false"
-      TARGET_PR_HEAD_SHA: 4e41c4fae449e546f06bd33477c4264c69b7c988
+      TARGET_PR_HEAD_SHA: eca4988977bba3ee34891f01a1b6914c9f020855
       TEST_BRANCH_SHA: ${{ github.sha }}
       TIA_AGENT_EVAL_OUTPUT_DIR: backend/eval_results
       CORS_ORIGINS: ""
@@ -85,11 +85,11 @@ jobs:
         shell: bash
         run: |
           test "$(git merge-base HEAD "$TARGET_PR_HEAD_SHA")" = "$TARGET_PR_HEAD_SHA" || {
-            echo "Evaluator branch is not based on the frozen PR #355 head."
+            echo "Evaluator branch is not based on the frozen PR #356 head."
             exit 1
           }
           git diff --exit-code "$TARGET_PR_HEAD_SHA"...HEAD -- backend/app || {
-            echo "Backend runtime changed after the approved PR #355 head."
+            echo "Backend runtime changed after the approved PR #356 head."
             exit 1
           }
           test "$(git rev-parse HEAD)" = "$TEST_BRANCH_SHA" || {
@@ -106,7 +106,7 @@ jobs:
       - name: Verify OpenAI GitHub secret
         run: python -B -m tools.agent_eval.openai_auth_preflight
 
-      - name: Replay booking permission and package boundary regressions
+      - name: Replay all 15 remaining original Batch 7 scenarios
         run: |
           python -B -m tools.agent_eval.run_batch_07_remaining_pr350 \
             --workspace-slug tia \
@@ -116,11 +116,7 @@ jobs:
             --cached-input-price-per-million "0.01" \
             --output-price-per-million "0.50" \
             --cache-write-multiplier "1.25" \
-            --pricing-source "OpenAI API pricing, GPT-6 Luna Standard short-context rates, checked 2026-12-10: https://developers.openai.com/api/docs/pricing" \
-            --scenario case_02_booking_multiple_corrections \
-            --scenario case_05_standard_to_laser_requires_device \
-            --scenario case_08_package_changes_externally_before_booking \
-            --scenario case_14_abandon_old_booking_start_new
+            --pricing-source "OpenAI API pricing, GPT-6 Luna Standard short-context rates, checked 2026-12-10: https://developers.openai.com/api/docs/pricing"
 
       - name: Upload remaining Batch 7 rollback reports
         if: always()

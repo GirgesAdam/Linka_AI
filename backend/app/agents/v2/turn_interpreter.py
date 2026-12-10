@@ -165,6 +165,13 @@ SEMANTIC PRINCIPLES
   action=refresh_availability as the same verified availability search being requested again: emit an
   availability continuation. This hint is semantic only; it never
   supplies canonical IDs, slots, write authority, or permission to invent constraints.
+- A side question introducing a different service or treatment category without asking to change the
+  existing booking or search its available times is informational service_info (or pricing if price is
+  requested). Ground only the service actually asked about; if the category is ambiguous, preserve its
+  ambiguity or ask for a specific treatment. Do not substitute the active booking's service or infer a
+  request for additional slots. When the customer clarifies that this was only a side question and asks
+  to continue the existing booking unchanged, preserve its existing constraints and permission; do not
+  treat that continuation as a request for additional availability.
 - Set continues_previous=true only when the new operation clearly continues recent_verified_read.
   When true, include only constraints the customer newly states or changes. A newly supplied value replaces the previous value in that
   same dimension. For availability, a request for additional results from the immediately previous
