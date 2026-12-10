@@ -15,10 +15,12 @@ A = "synthetic-underarm"
 B = "synthetic-bikini"
 BRANCH = "synthetic-branch"
 DOCTOR = "synthetic-doctor"
+C = "synthetic-dermatology"
+DERM_DOCTOR = "synthetic-derm-doctor"
 EXPECTED = {A: "candela", B: "deka"}
 
 
-def fixture():
+def fixture(*, compound=False):
     def service(sid, name, key, label, price, minutes):
         return {
             "id": sid, "name": name, "operational_category": "laser",
@@ -51,13 +53,29 @@ def fixture():
         "doctor_name": "Dr. Test", "branch_name": "Test Branch",
         "duration_minutes": 30, "price_minor": 47000, "currency": "EGP",
     }
-    return V2FixtureEnvironment(catalog=catalog, slots=[slot])
+    slots = [slot]
+    if compound:
+        catalog["services"].append({
+            "id": C, "name": "Dermatology", "operational_category": "dermatology",
+            "requires_laser_device": False, "duration_minutes": 20,
+            "price_minor": 20000, "currency": "EGP",
+        })
+        catalog["doctors"].append({"id": DERM_DOCTOR, "name": "Dr. Skin",
+                                   "service_ids": [C], "branch_ids": [BRANCH]})
+        slots.append({
+            **slot, "service_id": C, "doctor_id": DERM_DOCTOR, "doctor_name": "Dr. Skin",
+            "device_key": None, "laser_device_key": None, "laser_device_name": None,
+            "start_at": "2026-12-11T20:30:00+02:00", "start_local": "2026-12-11T20:30:00+02:00",
+            "start_time_24h": "20:30", "end_at": "2026-12-11T20:50:00+02:00",
+            "duration_minutes": 20, "price_minor": 20000,
+        })
+    return V2FixtureEnvironment(catalog=catalog, slots=slots)
 
 
-def run(message, *, name, history=None, previous=None):
+def run(message, *, name, history=None, previous=None, compound=False):
     messages = list(history or []) + [HumanMessage(content=message)]
     result = run_v2_stateful_fixture_turn(
-        history=messages, local_now=NOW, env=fixture(),
+        history=messages, local_now=NOW, env=fixture(compound=compound),
         active_task=previous.active_task if previous else None,
         recent_read_context=previous.recent_read_context if previous else None,
         availability_reference_context=previous.availability_reference_context if previous else None,
@@ -129,6 +147,46 @@ def main():
     for label in ("Underarm", "Bikini", "Candela", "Deka"):
         assert label.casefold() in completed.reply.casefold(), completed.reply
     print("INDEPENDENT DEVICE LIVE REVIEW PASSED", flush=True)
+    compound_review()
+
+
+def compound_review():
+    first, history = run(
+        "عايزة احجز Underarm على Candela و Bikini على Deka في نفس جلسة الليزر مع Dr. Test، وبعدها كشف Dermatology مع Dr. Skin في نفس الزيارة في Test Branch",
+        name="compound-start", compound=True,
+    )
+    assert all(t.simulated_write is None for t in first.traces)
+    task = first.active_task
+    assert isinstance(task, BookingTaskState) and task.grouped is not None, task
+    assert set(task.requested_service_ids) == {A, B, C}
+    assert task.service_device_keys == EXPECTED
+    assert task.proposal is None and not task.write_authorization.authorized
+    second, history = run(
+        "يوم الجمعة 11 ديسمبر 2026 الساعة 20:00",
+        name="compound-anchor", compound=True, history=history, previous=first,
+    )
+    assert all(t.simulated_write is None for t in second.traces)
+    task = second.active_task
+    assert isinstance(task, BookingTaskState) and task.proposal is not None, task
+    assert task.status == "awaiting_confirmation"
+    proposal = task.proposal
+    assert set(proposal.service_ids) == {A, B, C}
+    assert len(proposal.visits) == 2
+    assert proposal.visits[0].main_service_id == B
+    assert proposal.visits[0].additional_service_device_keys == {A: "candela"}
+    assert proposal.visits[0].start_at.astimezone(TZ).isoformat() == "2026-12-11T20:00:00+02:00"
+    assert proposal.visits[1].main_service_id == C
+    assert proposal.visits[1].start_at.astimezone(TZ).isoformat() == "2026-12-11T20:30:00+02:00"
+    completed, _ = run(
+        "أيوه أكدي الحجز كله زي ما هو",
+        name="compound-confirm", compound=True, history=history, previous=second,
+    )
+    assert [t.simulated_write for t in completed.traces if t.simulated_write] == ["booking_proposal"]
+    assert completed.active_task is None
+    assert any(o.status == "completed" for o in completed.outcomes)
+    for label in ("Underarm", "Bikini", "Dermatology", "Candela", "Deka"):
+        assert label.casefold() in completed.reply.casefold(), completed.reply
+    print("COMPOUND DEVICE LIVE REVIEW PASSED", flush=True)
 
 
 if __name__ == "__main__":

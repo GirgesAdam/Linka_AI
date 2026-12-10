@@ -1390,3 +1390,75 @@ def test_independent_device_compound_review_from_semantic_request(case):
     assert rebuilt.requested_service_ids == task.requested_service_ids
     assert booking_proposal_is_current(rebuilt, proposal_id=rebuilt.proposal.proposal_id, now=now)
     assert not booking_proposal_is_current(rebuilt, proposal_id=task.proposal.proposal_id, now=now)
+
+
+def test_independent_compound_stateful_harness_three_turns(monkeypatch):
+    from langchain_core.messages import HumanMessage
+
+    from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
+    from app.services.agent_v2 import stateful_test_harness as harness
+    from scripts.run_independent_device_live_review import (
+        BRANCH,
+        DERM_DOCTOR,
+        DOCTOR,
+        NOW,
+        A,
+        B,
+        C,
+        fixture,
+    )
+
+    env = fixture(compound=True)
+    context = build_semantic_context(env.catalog)
+
+    def ref(kind, value):
+        return next(r for r, target in context.reference_map.items()
+                    if target.kind == kind and target.canonical_id == value)
+
+    first = TiaTurnUnderstanding(operations=[
+        TurnOperation(type="book", execution_intent="execute", entities=TurnEntities(
+            service=EntityReference(candidate_refs=[ref("service", A), ref("service", B)], candidate_mode="set"),
+            service_device_selections=[
+                ServiceDeviceSelection(service_ref=ref("service", A), device_ref=ref("device", "candela")),
+                ServiceDeviceSelection(service_ref=ref("service", B), device_ref=ref("device", "deka")),
+            ],
+            doctor=EntityReference(ref=ref("doctor", DOCTOR)),
+            branch=EntityReference(ref=ref("branch", BRANCH)),
+        )),
+        TurnOperation(type="book", execution_intent="execute", entities=TurnEntities(
+            service=EntityReference(ref=ref("service", C)),
+            doctor=EntityReference(ref=ref("doctor", DERM_DOCTOR)),
+            branch=EntityReference(ref=ref("branch", BRANCH)),
+        )),
+    ])
+    second = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="continue_active", execution_intent="execute", active_task_relationship="continue",
+        entities=TurnEntities(date=DateConstraint(mode="exact", start_date="2026-12-11"),
+                              time=TimeConstraint(mode="exact", start_time="20:00")),
+    )])
+    third = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="confirm_booking_proposal", execution_intent="execute", entities=TurnEntities(),
+    )])
+    turns = iter([first, second, third])
+    monkeypatch.setattr(harness, "interpret_customer_turn_v2", lambda **kw: next(turns))
+    monkeypatch.setattr(harness, "compose_v2_customer_reply", lambda **kw: ("Test reply", "test"))
+
+    def run(message, active=None):
+        return harness.run_v2_stateful_fixture_turn(
+            history=[HumanMessage(content=message)], local_now=NOW, env=env,
+            active_task=active, simulate_writes=True,
+        )
+
+    collecting = run("Book laser on two devices, then dermatology")
+    assert collecting.active_task.grouped is not None
+    assert collecting.active_task.requested_service_ids == [A, B, C]
+    assert all(t.simulated_write is None for t in collecting.traces)
+    review = run("December 11 at 20:00", collecting.active_task)
+    assert review.active_task.proposal is not None
+    assert len(review.active_task.proposal.visits) == 2
+    assert review.active_task.proposal.visits[0].additional_service_device_keys == {A: "candela"}
+    assert all(t.simulated_write is None for t in review.traces)
+    completed = run("Confirm the entire booking", review.active_task)
+    assert completed.active_task is None
+    assert [t.simulated_write for t in completed.traces if t.simulated_write] == ["booking_proposal"]
+    assert completed.outcomes[-1].facts["service_name"] == "Underarm (Candela) + Bikini (Deka) + Dermatology"
