@@ -1158,6 +1158,8 @@ def _doctor_conflict_turn(ref: str, name: str | None = "يوسف سمير") -> T
         operations=[
             TurnOperation(
                 type="book",
+                fresh_task=True,
+                fresh_task_explicit_fields=["doctor"] if name else [],
                 entities=TurnEntities(doctor=EntityReference(ref=ref, text=name)),
             )
         ],

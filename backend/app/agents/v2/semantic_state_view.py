@@ -318,8 +318,13 @@ def verified_action_semantic_view(
         return {}
     operation_type = action_context.get("operation_type")
     supported_operation = operation_type in {
-        "buy_pulse_pack", "buy_package", "book", "cancel_appointment"
+        "buy_pulse_pack", "buy_package", "book", "cancel_appointment", "reschedule"
     }
+    if operation_type == "reschedule" and (
+        action_context.get("status") not in {"pending", "confirmed"}
+        or action_context.get("appointment_id") in (None, "")
+    ):
+        return {}
     raw_package_actions = action_context.get("package_actions")
     if not supported_operation and not isinstance(raw_package_actions, list):
         return {}
@@ -368,7 +373,7 @@ def verified_action_semantic_view(
                 package_actions.append(item)
         if package_actions:
             safe["package_actions"] = package_actions
-    if operation_type == "book":
+    if operation_type in {"book", "reschedule"}:
         appointment_ref = _entity_ref(
             action_context.get("appointment_id"),
             kind="appointment",

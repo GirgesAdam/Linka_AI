@@ -309,3 +309,39 @@ def test_verified_booking_action_reuses_existing_appointment_ref() -> None:
         if target.kind == "appointment"
     ]
     assert len(appointment_targets) == 1
+
+
+def test_recent_reschedule_exposes_only_safe_replacement_context() -> None:
+    context = with_safe_action_context(
+        _context(),
+        action_context={
+            "operation_type": "reschedule",
+            "status": "confirmed",
+            "appointment_id": APPOINTMENT_ID,
+            "previous_appointment_id": "private-previous-appointment",
+            "service_id": SERVICE_ID,
+            "doctor_id": DOCTOR_ID,
+            "start_at": "2026-09-17T16:00:00+00:00",
+        },
+    )
+    recent = context.model_input["recent_verified_action"]
+    assert recent["operation_type"] == "reschedule"
+    assert recent["status"] == "confirmed"
+    assert recent["appointment_ref"] == "A1"
+    assert recent["service_ref"] == "S1"
+    assert recent["doctor_ref"] == "D1"
+    assert recent["start_at"] == "2026-09-17T16:00:00+00:00"
+    assert APPOINTMENT_ID not in json.dumps(recent)
+    assert "private-previous-appointment" not in json.dumps(recent)
+
+
+def test_noncompleted_reschedule_does_not_expose_completion_context() -> None:
+    context = with_safe_action_context(
+        _context(),
+        action_context={
+            "operation_type": "reschedule",
+            "status": "cancelled",
+            "appointment_id": APPOINTMENT_ID,
+        },
+    )
+    assert context.model_input["recent_verified_action"] == {}
