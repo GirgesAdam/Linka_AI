@@ -1,4 +1,4 @@
-name: Agent Eval S11 PR351 Candidate Production Rollback
+name: Agent Eval S11 PR352 Candidate Production Rollback
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agent-eval-s11-pr350-production
+  group: agent-eval-batch-07-pr350-production
   cancel-in-progress: false
 
 jobs:
@@ -45,7 +45,7 @@ jobs:
       TIA_AGENT_EVAL_CONFIRM_DEMO: "1"
       DEMO_MODE: "true"
       DEMO_ALLOW_EXTERNAL_DISPATCH: "false"
-      TARGET_PR_HEAD_SHA: 6c6c5ae395f2447507f56100fcbe9ab1284eb6b1
+      TARGET_PR_HEAD_SHA: 0a0c204890ab54644fd80168135a7c2c8ee57a1f
       TEST_BRANCH_SHA: ${{ github.sha }}
       TIA_AGENT_EVAL_OUTPUT_DIR: backend/eval_results
       CORS_ORIGINS: ""
