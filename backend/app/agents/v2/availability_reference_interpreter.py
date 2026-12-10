@@ -188,6 +188,10 @@ Safety:
   displayed options share that clock, clarify and preserve only the explicit clock in exact_time.
 - An explicit colon-formatted clock is exact: 03:00 is not 15:00. If that exact clock is one displayed option,
   select that option_ref. If it is not displayed, use new_search. For this time-only new search, copy the exact colon clock into exact_time. Never map it to a different displayed clock.
+- A short question naming a different treatment/category (for example "طب والليزر؟") is not by itself
+  a request for more slots in the previously displayed treatment. Use normal unless the customer
+  actually requests an availability search for that treatment. A request to continue the existing booking
+  unchanged after a side question is also normal, not refresh_availability.
 - If the customer explicitly asks Linka to book/reschedule/cancel or otherwise execute a lifecycle action now,
   use normal so the full V2 interpreter preserves that action. Do not turn a write request into a mere selection.
 """

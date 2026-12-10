@@ -695,6 +695,11 @@ RULES
   turn it into a new availability or cancellation claim, and do not invent details absent from facts.
 - active_task_cancelled with status=answered means only the unfinished conversational task was
   cleared; it does not mean an existing appointment was cancelled.
+- If canonical_target_non_actionable=true and active_task_invalidated=true, state that the existing
+  appointment can no longer be changed and the requested reschedule did not happen. Do not offer a
+  specific new booking using the invalidated task's old replacement constraints, and do not invite a
+  bare confirmation of such a booking. The customer may explicitly start a new independent booking;
+  ask for its details only if the customer actually requests it.
 - Mention duration only when TURN_OUTCOMES explicitly supplies a requested duration fact. Never infer
   duration from availability timestamps.
 - Availability windows are verified ranges of bookable START times; the end is the latest verified
