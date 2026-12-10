@@ -6,6 +6,7 @@ import pytest
 
 from app.agents.v2.semantic_context import build_semantic_context
 from app.agents.v2.turn_contract import (
+    AppointmentSelector,
     DateConstraint,
     EntityReference,
     Selection,
@@ -631,6 +632,105 @@ def test_cancel_appointment_requires_verified_unique_patient_appointment() -> No
         ),
     )
     assert ready.disposition == "write_ready"
+
+
+def test_cancel_appointment_uses_current_turn_date_with_partial_source_selector() -> None:
+    target_date = DateConstraint(mode="exact", start_date="2026-09-17")
+    operation = TurnOperation(
+        type="cancel_appointment",
+        entities=TurnEntities(date=target_date),
+        source_appointment=AppointmentSelector(
+            service=EntityReference(text=None, ref="S1", candidate_refs=[]),
+        ),
+    )
+
+    step = plan_turn(
+        TiaTurnUnderstanding(operations=[operation], safety_signals=[]),
+        _context(),
+    ).steps[0]
+
+    expected_parameters = {
+        "service_id": "service-underarm",
+        "date": target_date.model_dump(mode="json"),
+    }
+    assert step.disposition == "read"
+    assert step.reads == [
+        ReadRequest(kind="appointments", parameters=expected_parameters)
+    ]
+    assert step.write_intent is not None
+
+    ambiguous = advance_step_after_verification(
+        step,
+        VerificationFacts(appointment_match_count=2),
+    )
+    assert ambiguous.disposition == "clarify"
+    assert ambiguous.clarification_field == "appointment"
+
+    ready = advance_step_after_verification(
+        step,
+        VerificationFacts(
+            appointment_match_count=1,
+            verified_parameters={"appointment_id": "appointment-1"},
+        ),
+    )
+    assert ready.disposition == "write_ready"
+    assert ready.write_intent is not None
+    assert ready.write_intent.parameters["appointment_id"] == "appointment-1"
+
+
+def test_cancel_appointment_fails_closed_on_conflicting_target_selectors() -> None:
+    operation = TurnOperation(
+        type="cancel_appointment",
+        entities=TurnEntities(
+            service=EntityReference(text=None, ref="S2", candidate_refs=[]),
+            date=DateConstraint(mode="exact", start_date="2026-09-17"),
+        ),
+        source_appointment=AppointmentSelector(
+            service=EntityReference(text=None, ref="S1", candidate_refs=[]),
+        ),
+    )
+
+    step = plan_turn(
+        TiaTurnUnderstanding(operations=[operation], safety_signals=[]),
+        _context(),
+    ).steps[0]
+
+    assert step.disposition == "clarify"
+    assert step.clarification_field == "appointment"
+    assert step.write_intent is None
+
+
+def test_reschedule_keeps_replacement_date_out_of_source_selector() -> None:
+    replacement_date = DateConstraint(mode="exact", start_date="2026-09-19")
+    operation = TurnOperation(
+        type="reschedule",
+        entities=TurnEntities(
+            service=EntityReference(text=None, ref="S2", candidate_refs=[]),
+            date=replacement_date,
+        ),
+        source_appointment=AppointmentSelector(
+            service=EntityReference(text=None, ref="S1", candidate_refs=[]),
+        ),
+    )
+
+    step = plan_turn(
+        TiaTurnUnderstanding(operations=[operation], safety_signals=[]),
+        _context(),
+    ).steps[0]
+
+    assert step.disposition == "read"
+    assert step.reads[0] == ReadRequest(
+        kind="appointments",
+        parameters={"service_id": "service-underarm"},
+    )
+    assert step.reads[1] == ReadRequest(
+        kind="availability",
+        parameters={
+            "service_id": "service-bikini",
+            "date": replacement_date.model_dump(mode="json"),
+            "reschedule": True,
+        },
+    )
 
 
 def test_medical_safety_overrides_simultaneous_booking() -> None:
