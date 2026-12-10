@@ -414,23 +414,6 @@ def _source_appointment_parameters(
             selector_has_identity = True
             selector_params["time"] = selector.time.model_dump(mode="json")
 
-    # For cancellation/confirmation, entities carry additional selectors for the
-    # existing appointment (there is no replacement appointment in these actions).
-    # The interpreter can legitimately split them across entities and
-    # source_appointment; combine them without weakening the source identity.
-    if operation.type in {"cancel_appointment", "confirm_appointment"}:
-        if selector_has_unresolved_identity:
-            return None
-        for key in ("appointment_id", "service_id", "doctor_id", "device_key", "date", "time"):
-            value = fallback.get(key)
-            if value is None:
-                continue
-            existing = selector_params.get(key)
-            if existing is not None and existing != value:
-                return None
-            selector_params[key] = value
-            selector_has_identity = True
-
     pending = context.pending_choice
     pending_target_id: str | None = None
     if (
@@ -443,6 +426,25 @@ def _source_appointment_parameters(
         selected_id = pending.options[0].payload.get("appointment_id")
         if selected_id not in (None, ""):
             pending_target_id = str(selected_id)
+
+    # For cancellation/confirmation, entities can carry additional selectors for
+    # the existing appointment (there is no replacement appointment in these actions).
+    # Merge them only when a current source selector exists, or when no verified
+    # pending target must be preserved. A prior explicit appointment choice remains
+    # authoritative when the current turn supplies no new source_appointment identity.
+    if operation.type in {"cancel_appointment", "confirm_appointment"}:
+        if selector_has_unresolved_identity:
+            return None
+        if selector is not None and (selector_has_identity or pending_target_id is None):
+            for key in ("appointment_id", "service_id", "doctor_id", "device_key", "date", "time"):
+                value = fallback.get(key)
+                if value is None:
+                    continue
+                existing = selector_params.get(key)
+                if existing is not None and existing != value:
+                    return None
+                selector_params[key] = value
+                selector_has_identity = True
 
     # A source_appointment belongs to the current turn. If it identifies a different
     # lifecycle target, it must win over an older singleton selected on a previous turn.
