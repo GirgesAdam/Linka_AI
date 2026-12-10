@@ -1837,6 +1837,50 @@ def _normalize_time_semantics_v2(
     return turn.model_copy(update={"operations": operations}) if changed else turn
 
 
+def _validate_explicit_doctor_reference(
+    turn: TiaTurnUnderstanding,
+    *,
+    semantic_context: SemanticContext,
+) -> None:
+    """Reject a contradictory exact catalog identity; never repair or infer a ref."""
+
+    doctors = semantic_context.model_input.get("doctors")
+    if not isinstance(doctors, list):
+        return
+
+    for operation in turn.operations:
+        doctor = operation.entities.doctor
+        if doctor is None or not doctor.text or not doctor.ref:
+            continue
+        if doctor.candidate_mode == "set":
+            continue
+        selected_id = semantic_context.resolve(doctor.ref, expected_kind="doctor")
+        if selected_id is None:
+            continue
+        explicit_name = " ".join(doctor.text.split()).casefold()
+        matching_ids = {
+            canonical_id
+            for row in doctors
+            if isinstance(row, dict)
+            and isinstance(row.get("name"), str)
+            and " ".join(row["name"].split()).casefold() == explicit_name
+            and isinstance(row.get("ref"), str)
+            and (
+                canonical_id := semantic_context.resolve(
+                    row["ref"], expected_kind="doctor"
+                )
+            )
+            is not None
+        }
+        # Only an exact, unique catalog identity can demonstrate a contradiction.
+        # Unknown names, aliases and ambiguous names remain semantic decisions.
+        if len(matching_ids) == 1 and selected_id not in matching_ids:
+            raise StructuredOutputError(
+                "Explicit doctor identity conflicts with the selected catalog reference.",
+                validation_category="doctor_reference_conflict",
+            )
+
+
 def interpret_customer_turn_v2(
     *,
     history: list[BaseMessage],
@@ -1868,6 +1912,10 @@ def interpret_customer_turn_v2(
                     model=model,
                     schema=TiaTurnUnderstanding,
                     messages=request_messages,
+                )
+                _validate_explicit_doctor_reference(
+                    typed,
+                    semantic_context=semantic_context,
                 )
                 return _validate_spoken_clock_authority(
                     typed,
@@ -1969,6 +2017,7 @@ def interpret_customer_turn_v2(
         semantic_context,
         timezone_name=timezone_name,
     )
+    _validate_explicit_doctor_reference(continued, semantic_context=semantic_context)
     grounded = ground_turn_references(continued, semantic_context)
     grounded = merge_same_turn_pulse_device_context(grounded, semantic_context)
     normalized = normalize_semantic_invariants(grounded)
