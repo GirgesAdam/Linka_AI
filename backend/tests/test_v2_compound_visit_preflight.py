@@ -1392,7 +1392,8 @@ def test_independent_device_compound_review_from_semantic_request(case):
     assert not booking_proposal_is_current(rebuilt, proposal_id=task.proposal.proposal_id, now=now)
 
 
-def test_independent_compound_stateful_harness_three_turns(monkeypatch):
+@pytest.mark.parametrize("same_device", [False, True])
+def test_independent_compound_stateful_harness_three_turns(monkeypatch, same_device):
     from langchain_core.messages import HumanMessage
 
     from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
@@ -1408,7 +1409,7 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch):
         fixture,
     )
 
-    env = fixture(compound=True)
+    env = fixture(compound=True, same_device=same_device)
     context = build_semantic_context(env.catalog)
 
     def ref(kind, value):
@@ -1420,7 +1421,8 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch):
             service=EntityReference(candidate_refs=[ref("service", A), ref("service", B)], candidate_mode="set"),
             service_device_selections=[
                 ServiceDeviceSelection(service_ref=ref("service", A), device_ref=ref("device", "candela")),
-                ServiceDeviceSelection(service_ref=ref("service", B), device_ref=ref("device", "deka")),
+                ServiceDeviceSelection(service_ref=ref("service", B),
+                                       device_ref=ref("device", "candela" if same_device else "deka")),
             ],
             doctor=EntityReference(ref=ref("doctor", DOCTOR)),
             branch=EntityReference(ref=ref("branch", BRANCH)),
@@ -1462,7 +1464,11 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch):
     completed = run("Confirm the entire booking", review.active_task)
     assert completed.active_task is None
     assert [t.simulated_write for t in completed.traces if t.simulated_write] == ["booking_proposal"]
-    assert completed.outcomes[-1].facts["service_name"] == "Underarm (Candela) + Bikini (Deka) + Dermatology"
+    expected_bikini = "Bikini" if same_device else "Bikini (Deka)"
+    expected_underarm = "Underarm" if same_device else "Underarm (Candela)"
+    assert completed.outcomes[-1].facts["service_name"] == (
+        f"{expected_underarm} + {expected_bikini} + Dermatology"
+    )
     from app.agents.v2.terminal_composer import deterministic_terminal_fallback
     from app.services.agent_v2.response_contract import build_customer_response_contract
 
@@ -1470,6 +1476,10 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch):
     facts = {f.key: f.value for f in contract.units[0].facts}
     assert set(facts) == {"confirmed_visits"}
     assert [v["doctor_name"] for v in facts["confirmed_visits"]] == ["Dr. Test", "Dr. Skin"]
+    assert facts["confirmed_visits"][0]["service_name"] == (
+        "Underarm (Candela) + Bikini (Candela)" if same_device
+        else "Underarm (Candela) + Bikini (Deka)"
+    )
     reply = deterministic_terminal_fallback(contract, arabic=False)
     assert "8 PM, with Dr. Test" in reply
     assert "Dermatology:" in reply and "8:30 PM, with Dr. Skin" in reply

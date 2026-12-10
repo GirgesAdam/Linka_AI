@@ -1093,7 +1093,7 @@ def _confirmed_booking_proposal_facts(
     )
     if device_name and not independent:
         shaped["device_name"] = device_name
-    if independent and isinstance(visits, list) and len(visits) > 1:
+    if isinstance(visits, list) and len(visits) > 1:
         confirmed_visits = []
         for visit in visits:
             visit_names = []

@@ -1371,3 +1371,87 @@ def test_independent_device_reply_ignores_services_without_device_requirement():
     assert isinstance(updated, BookingTaskState)
     assert updated.service_device_keys == {A: DEVICE, B: "device-2"}
     assert not updated.independent_device_selection_pending
+
+
+def test_independent_booking_explicitly_clears_doctor_preference():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    catalog = _catalog(device_common=False)
+    context = build_semantic_context(catalog)
+    task = _independent_task()
+    operation = TurnOperation(
+        type="continue_active", execution_intent="execute",
+        active_task_relationship="continue",
+        cleared_active_task_fields=["doctor"],
+        entities=TurnEntities(),
+    )
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=task, now=NOW)).steps[0]
+    assert step.disposition == "state_update"
+    assert "doctor_id" in step.facts and step.facts["doctor_id"] is None
+    updated = apply_step_state(task, step=step, operation=operation, reads=None,
+        now=NOW, turn_id="clear-doctor", catalog=catalog).active_task
+    assert isinstance(updated, BookingTaskState)
+    assert updated.constraints.doctor_id is None
+    assert updated.service_device_keys == task.service_device_keys
+
+
+def test_independent_informational_booking_with_date_checks_availability():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    catalog = _catalog(device_common=False)
+    context = build_semantic_context(catalog)
+
+    def ref(kind, value):
+        return next(r for r, target in context.reference_map.items()
+                    if target.kind == kind and target.canonical_id == value)
+
+    operation = TurnOperation(
+        type="book", execution_intent="informational",
+        entities=TurnEntities(
+            service=EntityReference(candidate_refs=[ref("service", A), ref("service", B)],
+                                    candidate_mode="set"),
+            service_device_selections=[
+                ServiceDeviceSelection(service_ref=ref("service", A), device_ref=ref("device", DEVICE)),
+                ServiceDeviceSelection(service_ref=ref("service", B), device_ref=ref("device", "device-2")),
+            ],
+            doctor=EntityReference(ref=ref("doctor", DOCTOR)),
+            branch=EntityReference(ref=ref("branch", BRANCH)),
+            date=DateConstraint(mode="exact", start_date="2026-09-20"),
+            time=TimeConstraint(mode="exact", start_time="20:00", start_time_ambiguity="none"),
+        ),
+    )
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=None, now=NOW)).steps[0]
+    assert step.disposition == "read"
+    assert step.response_goal == "present_availability"
+    assert step.write_intent is None
+    assert len(step.reads) == 1 and step.reads[0].kind == "availability"
+    assert step.reads[0].parameters["service_id"] == B
+    assert step.reads[0].parameters["device_key"] == "device-2"
+    assert step.facts["service_device_keys"] == {A: DEVICE, B: "device-2"}
+
+
+@pytest.mark.parametrize("selection_pending", [False, True])
+def test_independent_active_total_refuses_incomplete_device_selection(selection_pending):
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    catalog = _catalog(device_common=False)
+    context = build_semantic_context(catalog)
+    task = _independent_task().model_copy(update={
+        "service_device_keys": {A: DEVICE},
+        "independent_device_selection_pending": selection_pending,
+    })
+    operation = TurnOperation(
+        type="pricing", execution_intent="informational", entities=TurnEntities(),
+    )
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=task, now=NOW)).steps[0]
+    assert step.disposition == "clarify"
+    assert step.clarification_field == "device"
+    assert not step.reads
+    assert step.write_intent is None

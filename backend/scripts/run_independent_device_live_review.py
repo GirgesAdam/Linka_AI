@@ -20,7 +20,7 @@ DERM_DOCTOR = "synthetic-derm-doctor"
 EXPECTED = {A: "candela", B: "deka"}
 
 
-def fixture(*, compound=False):
+def fixture(*, compound=False, same_device=False):
     def service(sid, name, key, label, price, minutes):
         return {
             "id": sid, "name": name, "operational_category": "laser",
@@ -31,10 +31,12 @@ def fixture(*, compound=False):
             }],
         }
 
+    second_device_key = "candela" if same_device else "deka"
+    second_device_name = "Candela" if same_device else "Deka"
     catalog = {
         "services": [
             service(A, "Underarm", "candela", "Candela", 30000, 15),
-            service(B, "Bikini", "deka", "Deka", 47000, 30),
+            service(B, "Bikini", second_device_key, second_device_name, 47000, 30),
         ],
         "doctors": [{"id": DOCTOR, "name": "Dr. Test", "service_ids": [A, B],
                      "branch_ids": [BRANCH]}],
@@ -47,7 +49,8 @@ def fixture(*, compound=False):
     }
     slot = {
         "service_id": B, "branch_id": BRANCH, "doctor_id": DOCTOR,
-        "device_key": "deka", "laser_device_key": "deka", "laser_device_name": "Deka",
+        "device_key": second_device_key, "laser_device_key": second_device_key,
+        "laser_device_name": second_device_name,
         "start_local": "2026-12-11T20:00:00+02:00", "start_time_24h": "20:00",
         "start_at": "2026-12-11T20:00:00+02:00", "end_at": "2026-12-11T20:30:00+02:00",
         "doctor_name": "Dr. Test", "branch_name": "Test Branch",

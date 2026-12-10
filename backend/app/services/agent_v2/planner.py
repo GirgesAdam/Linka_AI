@@ -1163,6 +1163,8 @@ def _plan_independent_booking(
         booking_proposal_required=True, multi_service_single_appointment=len(service_ids) > 1,
         independent_device_operation=True,
     )
+    if "doctor" in set(operation.cleared_active_task_fields):
+        safe_params["doctor_id"] = None
     if missing:
         return PlanStep(
             operation_index=index, operation_type=operation.type, disposition="clarify",
@@ -1172,6 +1174,24 @@ def _plan_independent_booking(
             facts={**safe_params, "independent_device_selection_pending": True,
                    "missing_device_service_ids": [sid for sid in service_ids if sid in missing]},
         )
+    if operation.execution_intent != "execute" and "date" in safe_params:
+        availability_params = {
+            key: safe_params[key]
+            for key in ("service_id", "device_key", "doctor_id", "branch_id", "date", "time")
+            if key in safe_params
+        }
+        informational = _informational_write_read(
+            index, operation, availability_params, active_task=task
+        )
+        if informational is not None:
+            return informational.model_copy(update={
+                "facts": {
+                    **informational.facts,
+                    "requested_service_ids": service_ids,
+                    "service_device_keys": selected,
+                    "independent_device_operation": True,
+                },
+            })
     if continuing:
         return PlanStep(
             operation_index=index, operation_type=operation.type, disposition="state_update",
@@ -1446,6 +1466,21 @@ def _plan_operation(
             if not active_service_ids and task.constraints.service_id is not None:
                 active_service_ids = [task.constraints.service_id]
             active_service_ids = list(dict.fromkeys(active_service_ids))
+            if task.independent_service_devices and len(active_service_ids) > 1:
+                catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+                if task.independent_device_selection_pending or not isinstance(catalog, dict):
+                    return _clarify(index=index, operation=operation, field="device")
+                try:
+                    selected_main = select_main_service_id(
+                        catalog, active_service_ids, service_device_keys=task.service_device_keys
+                    )
+                except MultiServiceBookingError:
+                    return _clarify(index=index, operation=operation, field="device")
+                if (
+                    task.constraints.service_id != selected_main
+                    or task.constraints.device_key != task.service_device_keys.get(selected_main)
+                ):
+                    return _clarify(index=index, operation=operation, field="device")
             grouped_device_keys = (
                 [component.device_key for component in task.grouped.components]
                 if task.grouped is not None
