@@ -458,6 +458,20 @@ def _source_appointment_parameters(
     if pending_target_id is not None:
         return {"appointment_id": pending_target_id}
 
+    # A continuing reschedule already has one server-verified source appointment.
+    # Reuse that canonical ID when the customer supplies replacement constraints
+    # without repeating the source selector. Never inherit it for a fresh task or
+    # when the current turn supplies any source identity of its own.
+    if (
+        operation.type == "reschedule"
+        and operation.active_task_relationship == "continue"
+        and isinstance(context.active_task, RescheduleTaskState)
+        and not selector_has_identity
+        and not selector_has_unresolved_identity
+        and fallback.get("appointment_id") in (None, "")
+    ):
+        return {"appointment_id": context.active_task.target.appointment_id}
+
     if selector is None:
         if operation.type == "reschedule":
             appointment_id = fallback.get("appointment_id")
