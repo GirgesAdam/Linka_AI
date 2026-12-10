@@ -1,4 +1,4 @@
-name: Agent Eval Batch 07 PR352 Booking Correction Production Rollback
+name: Agent Eval Batch 07 PR352 Candidate Production Rollback
 
 on:
   push:
@@ -106,21 +106,17 @@ jobs:
       - name: Verify OpenAI GitHub secret
         run: python -B -m tools.agent_eval.openai_auth_preflight
 
-      - name: Replay original B7-02 three times
+      - name: Replay all 15 remaining original Batch 7 scenarios
         run: |
-          for attempt in 1 2 3; do
-            echo "B7_02_ATTEMPT=$attempt"
-            python -B -m tools.agent_eval.run_batch_07_remaining_pr350 \
-              --workspace-slug tia \
-              --git-sha "$GITHUB_SHA" \
-              --batch7-base-sha "$TARGET_PR_HEAD_SHA" \
-              --input-price-per-million "0.10" \
-              --cached-input-price-per-million "0.01" \
-              --output-price-per-million "0.50" \
-              --cache-write-multiplier "1.25" \
-              --pricing-source "OpenAI API pricing, GPT-6 Luna Standard short-context rates, checked 2026-12-10: https://developers.openai.com/api/docs/pricing" \
-              --scenario "case_02_booking_multiple_corrections"
-          done
+          python -B -m tools.agent_eval.run_batch_07_remaining_pr350 \
+            --workspace-slug tia \
+            --git-sha "$GITHUB_SHA" \
+            --batch7-base-sha "$TARGET_PR_HEAD_SHA" \
+            --input-price-per-million "0.10" \
+            --cached-input-price-per-million "0.01" \
+            --output-price-per-million "0.50" \
+            --cache-write-multiplier "1.25" \
+            --pricing-source "OpenAI API pricing, GPT-6 Luna Standard short-context rates, checked 2026-12-10: https://developers.openai.com/api/docs/pricing"
 
       - name: Upload remaining Batch 7 rollback reports
         if: always()
