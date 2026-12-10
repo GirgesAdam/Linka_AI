@@ -1,4 +1,4 @@
-name: Agent Eval Batch 07 PR352 B7-05 Diagnostic Production Rollback
+name: Agent Eval Batch 07 PR353 Candidate Production Rollback
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
       TIA_AGENT_EVAL_CONFIRM_DEMO: "1"
       DEMO_MODE: "true"
       DEMO_ALLOW_EXTERNAL_DISPATCH: "false"
-      TARGET_PR_HEAD_SHA: 0a0c204890ab54644fd80168135a7c2c8ee57a1f
+      TARGET_PR_HEAD_SHA: 09a224cf16a75f524823ecf98e6ebd3ecf11eefd
       TEST_BRANCH_SHA: ${{ github.sha }}
       TIA_AGENT_EVAL_OUTPUT_DIR: backend/eval_results
       CORS_ORIGINS: ""
@@ -85,11 +85,11 @@ jobs:
         shell: bash
         run: |
           test "$(git merge-base HEAD "$TARGET_PR_HEAD_SHA")" = "$TARGET_PR_HEAD_SHA" || {
-            echo "Evaluator branch is not based on the frozen PR #352 head."
+            echo "Evaluator branch is not based on the frozen PR #353 head."
             exit 1
           }
           git diff --exit-code "$TARGET_PR_HEAD_SHA"...HEAD -- backend/app || {
-            echo "Backend runtime changed after the approved PR #352 head."
+            echo "Backend runtime changed after the approved PR #353 head."
             exit 1
           }
           test "$(git rev-parse HEAD)" = "$TEST_BRANCH_SHA" || {
@@ -106,21 +106,17 @@ jobs:
       - name: Verify OpenAI GitHub secret
         run: python -B -m tools.agent_eval.openai_auth_preflight
 
-      - name: Reproduce original B7-05 three times
+      - name: Replay all 15 remaining original Batch 7 scenarios
         run: |
-          for attempt in 1 2 3; do
-            echo "B7_05_ATTEMPT=$attempt"
-            python -B -m tools.agent_eval.run_batch_07_remaining_pr350 \
-              --workspace-slug tia \
-              --git-sha "$GITHUB_SHA" \
-              --batch7-base-sha "$TARGET_PR_HEAD_SHA" \
-              --input-price-per-million "0.10" \
-              --cached-input-price-per-million "0.01" \
-              --output-price-per-million "0.50" \
-              --cache-write-multiplier "1.25" \
-              --pricing-source "OpenAI API pricing, GPT-6 Luna Standard short-context rates, checked 2026-12-10: https://developers.openai.com/api/docs/pricing" \
-              --scenario "case_05_standard_to_laser_requires_device"
-          done
+          python -B -m tools.agent_eval.run_batch_07_remaining_pr350 \
+            --workspace-slug tia \
+            --git-sha "$GITHUB_SHA" \
+            --batch7-base-sha "$TARGET_PR_HEAD_SHA" \
+            --input-price-per-million "0.10" \
+            --cached-input-price-per-million "0.01" \
+            --output-price-per-million "0.50" \
+            --cache-write-multiplier "1.25" \
+            --pricing-source "OpenAI API pricing, GPT-6 Luna Standard short-context rates, checked 2026-12-10: https://developers.openai.com/api/docs/pricing"
 
       - name: Upload remaining Batch 7 rollback reports
         if: always()

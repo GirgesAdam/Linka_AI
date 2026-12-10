@@ -20,8 +20,8 @@ from sqlalchemy.orm import Session
 from tools.agent_eval import run_batch_07 as batch7
 from tools.agent_eval.harness import assert_demo_only, jsonable
 
-TARGET_PR = 352
-TARGET_PR_HEAD_SHA = "0a0c204890ab54644fd80168135a7c2c8ee57a1f"
+TARGET_PR = 353
+TARGET_PR_HEAD_SHA = "09a224cf16a75f524823ecf98e6ebd3ecf11eefd"
 EXPECTED_RAILWAY_PROJECT_ID = "f862f881-e39f-47d1-81e1-bc79caf370de"
 EXPECTED_RAILWAY_ENVIRONMENT_ID = "c11d143a-9d4b-4565-8bce-d2b27aa8e663"
 EXPECTED_RAILWAY_SERVICE_ID = "6a15007f-5730-4bf7-8ba6-0ea083919486"
