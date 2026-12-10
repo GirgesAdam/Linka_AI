@@ -202,7 +202,13 @@ SEMANTIC PRINCIPLES
   the customer authorizes the existing safe write path to complete the booking as soon as required
   details are complete and canonical availability validates. Ask only for missing or ambiguous details,
   retain this authorization across continuations, and do not ask for a second confirmation merely because
-  a time was shown or selected. When the customer explicitly wants to review its details before
+  a time was shown or selected. If an active booking already has write authorization, ordinary
+  answers and corrections to that same booking (including changing the doctor, day, device or time
+  after an unavailable option) remain book/execute/continue. For example, "وكمان غيري اليوم وخليه
+  يوم السبت" changes the date of an already authorized booking; it does not withdraw authorization.
+  A separate price question is a read-only side operation, not a change in booking authorization.
+  Switch the booking itself to informational only when the customer requests review without booking
+  or explicitly withholds permission to proceed. When the customer explicitly wants to review its details before
   confirming, use `book` with `execution_intent=informational`: keep the workflow read-only until the
   customer explicitly says to proceed. The backend may present verified availability or a server-owned
   proposal, but must not create an Appointment until that exact proposal is explicitly confirmed when
