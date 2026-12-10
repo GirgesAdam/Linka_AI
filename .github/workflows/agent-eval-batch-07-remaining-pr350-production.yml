@@ -1,0 +1,134 @@
+name: Agent Eval Batch 07 PR351 Candidate Production Rollback
+
+on:
+  push:
+    branches:
+      - test/s11-pr350-exact-date-20261210
+    paths:
+      - tools/agent_eval/run_batch_07_remaining_pr350.py
+      - .github/workflows/agent-eval-batch-07-remaining-pr350-production.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-eval-batch-07-pr350-production
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    name: Demo-only Batch 7 Production rollback evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # This Environment supplies approved GitHub secrets only; runtime/database remain Production.
+    environment: staging
+    env:
+      PYTHONPATH: backend:.
+      ENVIRONMENT: production
+      DEBUG: "false"
+      DOCS_ENABLED: "false"
+      DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL || vars.MIGRATION_DATABASE_URL }}
+      MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+      SUPABASE_URL: https://ycuxjlkhnubztgqmhtom.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_agent_eval_unused
+      SUPABASE_SECRET_KEY: sb_secret_agent_eval_unused
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY || vars.OPENAI_API_KEY }}
+      LLM_PROVIDER: openai
+      OPENAI_MODEL: gpt-6-luna
+      OPENAI_FALLBACK_MODEL: gpt-5-mini
+      OPENAI_REASONING_EFFORT: low
+      OPENAI_FALLBACK_REASONING_EFFORT: low
+      LLM_TIMEOUT_SECONDS: "60"
+      LLM_MAX_RETRIES: "1"
+      LLM_REALTIME_MAX_RETRIES: "0"
+      AGENT_V2_LIVE_ENABLED: "true"
+      AGENT_UNIFIED_TURN_INTERPRETER_ENABLED: "true"
+      TIA_AGENT_EVAL_CONFIRM_DEMO: "1"
+      DEMO_MODE: "true"
+      DEMO_ALLOW_EXTERNAL_DISPATCH: "false"
+      TARGET_PR_HEAD_SHA: 6c6c5ae395f2447507f56100fcbe9ab1284eb6b1
+      TEST_BRANCH_SHA: ${{ github.sha }}
+      TIA_AGENT_EVAL_OUTPUT_DIR: backend/eval_results
+      CORS_ORIGINS: ""
+
+    steps:
+      - name: Checkout evaluator branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt ruff
+
+      - name: Verify required GitHub secrets are available
+        shell: bash
+        run: |
+          test -n "$OPENAI_API_KEY" || {
+            echo "OPENAI_API_KEY GitHub Actions secret is missing."
+            exit 1
+          }
+          test -n "$DATABASE_URL" || {
+            echo "MIGRATION_DATABASE_URL GitHub Actions secret is missing."
+            exit 1
+          }
+
+      - name: Confirm frozen PR runtime baseline
+        shell: bash
+        run: |
+          test "$(git merge-base HEAD "$TARGET_PR_HEAD_SHA")" = "$TARGET_PR_HEAD_SHA" || {
+            echo "Evaluator branch is not based on the frozen PR #351 head."
+            exit 1
+          }
+          git diff --exit-code "$TARGET_PR_HEAD_SHA"...HEAD -- backend/app || {
+            echo "Backend runtime changed after the approved PR #351 head."
+            exit 1
+          }
+          test "$(git rev-parse HEAD)" = "$TEST_BRANCH_SHA" || {
+            echo "Evaluator commit identity mismatch."
+            exit 1
+          }
+
+      - name: Validate evaluator harness
+        run: |
+          ruff check tools/agent_eval
+          python -m compileall -q tools/agent_eval
+          pytest -q -p no:cacheprovider tools/agent_eval/tests
+
+      - name: Verify OpenAI GitHub secret
+        run: python -B -m tools.agent_eval.openai_auth_preflight
+
+      - name: Run original B7-10 twice against verified Production database
+        run: |
+          for attempt in 1 2; do
+            echo "B7_10_ORIGINAL_ATTEMPT=$attempt"
+            python -B -m tools.agent_eval.run_batch_07_remaining_pr350 \
+            --workspace-slug tia \
+            --git-sha "$GITHUB_SHA" \
+            --batch7-base-sha "$TARGET_PR_HEAD_SHA" \
+            --input-price-per-million "0.10" \
+            --cached-input-price-per-million "0.01" \
+            --output-price-per-million "0.50" \
+            --cache-write-multiplier "1.25" \
+            --pricing-source "OpenAI API pricing, GPT-6 Luna Standard short-context rates, checked 2026-12-10: https://developers.openai.com/api/docs/pricing" \
+            --scenario "case_10_two_appointments_persisted_reschedule_target"
+          done
+
+      - name: Upload remaining Batch 7 rollback reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: batch-07-remaining-pr350-production-rollback-${{ github.sha }}
+          path: |
+            backend/eval_results/batch_07_remaining_pr350_raw_*.json
+            backend/eval_results/batch_07_remaining_pr350_raw_*.md
+          if-no-files-found: warn
+          retention-days: 21
