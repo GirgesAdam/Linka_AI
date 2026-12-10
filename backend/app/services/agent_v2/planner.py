@@ -414,6 +414,23 @@ def _source_appointment_parameters(
             selector_has_identity = True
             selector_params["time"] = selector.time.model_dump(mode="json")
 
+    # For cancellation/confirmation, entities carry additional selectors for the
+    # existing appointment (there is no replacement appointment in these actions).
+    # The interpreter can legitimately split them across entities and
+    # source_appointment; combine them without weakening the source identity.
+    if operation.type in {"cancel_appointment", "confirm_appointment"}:
+        if selector_has_unresolved_identity:
+            return None
+        for key in ("appointment_id", "service_id", "doctor_id", "device_key", "date", "time"):
+            value = fallback.get(key)
+            if value is None:
+                continue
+            existing = selector_params.get(key)
+            if existing is not None and existing != value:
+                return None
+            selector_params[key] = value
+            selector_has_identity = True
+
     pending = context.pending_choice
     pending_target_id: str | None = None
     if (
