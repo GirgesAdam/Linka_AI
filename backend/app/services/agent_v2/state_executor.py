@@ -339,10 +339,13 @@ def _apply_booking_updates(
                 time=next_time,
                 clock_source=next_clock_source,
             )
-    if operation.package_usage != "unspecified":
+    package_usage = operation.package_usage
+    if package_usage == "unspecified" and facts.get("package_id") not in (None, ""):
+        package_usage = "use_existing"
+    if package_usage != "unspecified":
         updated = apply_booking_package_usage_change(
             updated,
-            package_usage=operation.package_usage,
+            package_usage=package_usage,
         )
     requested = facts.get("requested_service_ids")
     if isinstance(requested, list):

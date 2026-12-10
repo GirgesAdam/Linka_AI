@@ -1618,3 +1618,100 @@ def test_independent_compound_scoped_branch_change_preserves_other_visit():
     assert secondary["branch_id"] == new_branch
     assert secondary.get("doctor_id") is None
     assert all(step.write_intent is None for step in plan.steps)
+
+
+def test_independent_compound_stale_catalog_clears_only_on_booking_continuation():
+    from app.services.agent_v2.state_executor import apply_step_state
+
+    catalog = _mixed_category_catalog()
+    task = BookingTaskState(
+        constraints=CustomerConstraints(
+            service_id=SERVICE_A, device_key="candela", branch_id=BRANCH,
+        ),
+        requested_service_ids=[SERVICE_A, SERVICE_B],
+        service_device_keys={SERVICE_A: "candela"},
+        independent_service_devices=True,
+        write_authorization=WriteAuthorization(operation="booking", authorized=False),
+    )
+    stale_catalog = {
+        **catalog,
+        "services": [row for row in catalog["services"] if row["id"] != SERVICE_B],
+    }
+    context = build_semantic_context(stale_catalog)
+
+    unrelated = TurnOperation(
+        type="appointment_list", execution_intent="informational", entities=TurnEntities(),
+    )
+    unrelated_plan = plan_turn(TiaTurnUnderstanding(operations=[unrelated]),
+        PlannerContext(semantic_context=context, active_task=task,
+                       now=datetime(2026, 9, 12, 12, tzinfo=UTC)))
+    assert unrelated_plan.steps[0].state_action != "cancel_active"
+
+    continuation = TurnOperation(
+        type="continue_active", execution_intent="execute",
+        active_task_relationship="continue", entities=TurnEntities(),
+    )
+    stale_plan = plan_turn(TiaTurnUnderstanding(operations=[continuation]),
+        PlannerContext(semantic_context=context, active_task=task,
+                       now=datetime(2026, 9, 12, 12, tzinfo=UTC)))
+    assert len(stale_plan.steps) == 1
+    assert stale_plan.steps[0].disposition == "clarify"
+    assert stale_plan.steps[0].state_action == "cancel_active"
+    assert stale_plan.steps[0].facts["independent_booking_catalog_stale"] is True
+    transition = apply_step_state(
+        task, step=stale_plan.steps[0], operation=continuation, reads=None,
+        now=datetime(2026, 9, 12, 12, tzinfo=UTC), turn_id="stale-catalog",
+        catalog=stale_catalog,
+    )
+    assert transition.active_task is None
+
+
+def test_independent_compound_explicit_fresh_booking_replaces_existing_group():
+    from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
+
+    catalog = _mixed_category_catalog()
+    catalog["services"].append({
+        "id": SERVICE_C, "name": "Laser C", "duration_minutes": 45,
+        "operational_category": "laser", "requires_laser_device": True,
+        "laser_devices": [{
+            "device_key": "deka", "device_name": "Deka", "configured": True,
+            "duration_minutes": 45, "price_minor": 20000, "currency": "EGP",
+        }],
+    })
+    context = build_semantic_context(catalog)
+
+    def ref(kind, value):
+        return next(r for r, target in context.reference_map.items()
+                    if target.kind == kind and target.canonical_id == value)
+
+    active = BookingTaskState(
+        constraints=CustomerConstraints(service_id=SERVICE_A, device_key="candela"),
+        requested_service_ids=[SERVICE_A, SERVICE_B],
+        service_device_keys={SERVICE_A: "candela"},
+        independent_service_devices=True,
+        write_authorization=WriteAuthorization(operation="booking", authorized=False),
+    )
+    operation = TurnOperation(
+        type="book", execution_intent="execute", fresh_task=True,
+        active_task_relationship="replace",
+        entities=TurnEntities(
+            service=EntityReference(
+                candidate_refs=[ref("service", SERVICE_A), ref("service", SERVICE_C)],
+                candidate_mode="set",
+            ),
+            service_device_selections=[
+                ServiceDeviceSelection(service_ref=ref("service", SERVICE_A),
+                                       device_ref=ref("device", "candela")),
+                ServiceDeviceSelection(service_ref=ref("service", SERVICE_C),
+                                       device_ref=ref("device", "deka")),
+            ],
+        ),
+    )
+    plan = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=active,
+                       now=datetime(2026, 9, 12, 12, tzinfo=UTC)))
+    assert len(plan.steps) == 1
+    assert plan.steps[0].disposition == "read"
+    assert plan.steps[0].state_action == "replace_active"
+    assert plan.steps[0].facts["requested_service_ids"] == [SERVICE_A, SERVICE_C]
+    assert plan.steps[0].write_intent is None

@@ -25,6 +25,7 @@ from app.services.agent_v2.multi_service_booking import (
     laser_service_ids,
     select_main_service_id,
     service_operational_category,
+    validate_service_device_keys,
 )
 from app.services.agent_v2.outcome import ResponseGoal
 from app.services.agent_v2.reference_resolution import (
@@ -1165,6 +1166,8 @@ def _plan_independent_booking(
     )
     if "doctor" in set(operation.cleared_active_task_fields):
         safe_params["doctor_id"] = None
+    if safe_params.get("package_id") is not None:
+        safe_params["package_usage"] = "use_existing"
     if missing:
         return PlanStep(
             operation_index=index, operation_type=operation.type, disposition="clarify",
@@ -1192,7 +1195,28 @@ def _plan_independent_booking(
                     "independent_device_operation": True,
                 },
             })
+    commercial_path = "package" if safe_params.get("package_usage") == "use_existing" else "standalone"
+    commercial_key = f"{main}|{selected[main]}|{commercial_path}|" + json.dumps(
+        selected, sort_keys=True, separators=(",", ":")
+    )
     if continuing:
+        if safe_params.get("package_usage") == "use_existing":
+            package_parameters: dict[str, object] = {
+                "service_id": main, "device_key": selected[main], "usable_only": True,
+            }
+            if safe_params.get("package_id") is not None:
+                package_parameters["package_id"] = safe_params["package_id"]
+            return PlanStep(
+                operation_index=index, operation_type=operation.type, disposition="read",
+                reads=[ReadRequest(kind="customer_packages", parameters=package_parameters)],
+                state_action="update_active", response_goal="package_information",
+                facts={
+                    **safe_params, "service_requires_laser_device": True,
+                    "booking_commercial_basis_step": True, "booking_device_price_step": True,
+                    "commercial_basis_key": commercial_key,
+                    "booking_next_field": "booking" if operation.entities.date is not None else "date",
+                },
+            )
         return PlanStep(
             operation_index=index, operation_type=operation.type, disposition="state_update",
             state_action="update_active", response_goal="clarification", facts=safe_params,
@@ -1200,10 +1224,6 @@ def _plan_independent_booking(
     if operation.type != "book":
         return reject("intent")
     # Price/package and availability verification are owned by ordinary task progression.
-    commercial_path = "package" if operation.package_usage == "use_existing" else "standalone"
-    commercial_key = f"{main}|{selected[main]}|{commercial_path}|" + json.dumps(
-        selected, sort_keys=True, separators=(",", ":")
-    )
     if operation.package_usage == "use_existing":
         package_parameters: dict[str, object] = {
             "service_id": main, "device_key": selected[main], "usable_only": True,
@@ -1474,14 +1494,16 @@ def _plan_operation(
                 if task.independent_device_selection_pending or not isinstance(catalog, dict):
                     return _clarify(index=index, operation=operation, field="device")
                 try:
-                    selected_main = select_main_service_id(
-                        catalog, active_service_ids, service_device_keys=task.service_device_keys
-                    )
+                    validate_service_device_keys(catalog, active_service_ids, task.service_device_keys)
                 except MultiServiceBookingError:
                     return _clarify(index=index, operation=operation, field="device")
+                # Cross-category compounds have one representative per visit. The
+                # global longest service may belong to a later visit; validate the
+                # durable representative only against its own stored device pair.
+                representative = task.constraints.service_id
                 if (
-                    task.constraints.service_id != selected_main
-                    or task.constraints.device_key != task.service_device_keys.get(selected_main)
+                    representative not in active_service_ids
+                    or task.constraints.device_key != task.service_device_keys.get(representative)
                 ):
                     return _clarify(index=index, operation=operation, field="device")
             grouped_device_keys = (
@@ -2485,6 +2507,37 @@ def plan_turn(turn: TiaTurnUnderstanding, context: PlannerContext) -> TurnPlan:
         return safety
 
     steps: list[PlanStep] = []
+    task = context.active_task
+    booking_ops = [
+        op for op in turn.operations
+        if op.type in {"book", "reschedule", "continue_active", "select_active", "confirm_booking_proposal"}
+    ]
+    stale_service_ids: list[str] = []
+    if isinstance(task, BookingTaskState) and task.independent_service_devices:
+        catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+        if isinstance(catalog, dict):
+            for service_id in task.requested_service_ids:
+                try:
+                    service_operational_category(catalog, service_id)
+                except MultiServiceBookingError:
+                    stale_service_ids.append(service_id)
+    explicit_replacement = any(
+        op.type in {"book", "reschedule"}
+        and (op.fresh_task or op.active_task_relationship == "replace")
+        for op in booking_ops
+    )
+    if stale_service_ids and booking_ops and not explicit_replacement:
+        first = next(i for i, op in enumerate(turn.operations) if op in booking_ops)
+        return TurnPlan(steps=[PlanStep(
+            operation_index=first, operation_type=turn.operations[first].type,
+            disposition="clarify", state_action="cancel_active",
+            response_goal="clarification", clarification_field="service",
+            facts={
+                "independent_device_operation": True,
+                "independent_booking_catalog_stale": True,
+                "stale_service_ids": stale_service_ids,
+            },
+        )])
     # A fully specified new cross-category request can use the existing read-only
     # compound preflight and one atomic confirmation. No component write is emitted.
     independent_compound = _plan_independent_compound_review(turn, context)
@@ -2496,23 +2549,33 @@ def plan_turn(turn: TiaTurnUnderstanding, context: PlannerContext) -> TurnPlan:
     # Other explicit-pair compound shapes must not execute a subset.
     # Until the explicit-pair path is wired to compound preflight, never execute
     # just one component of a compound request or confirm a pre-correction proposal.
-    booking_ops = [op for op in turn.operations
-                   if op.type in {"book", "continue_active", "select_active", "confirm_booking_proposal"}]
-    task = context.active_task
     catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
-    compound_active = (
+    compound_active = False
+    if (
         isinstance(task, BookingTaskState)
         and task.independent_service_devices
         and isinstance(catalog, dict)
-        and len({service_operational_category(catalog, sid) for sid in task.requested_service_ids}) > 1
-    )
+        and not stale_service_ids
+    ):
+        try:
+            compound_active = len({
+                service_operational_category(catalog, sid) for sid in task.requested_service_ids
+            }) > 1
+        except MultiServiceBookingError:
+            compound_active = False
     # Incomplete modifications cannot degrade a compound request into one visit.
     # A plain confirmation of a current proposal is the only write path here.
     compound_correction = compound_active and any(
-        op.type != "confirm_booking_proposal"
-        or op.entities != type(op.entities)()
-        or op.selection is not None
-        or op.execution_intent != "execute"
+        not (
+            op.type in {"book", "reschedule"}
+            and (op.fresh_task or op.active_task_relationship == "replace")
+        )
+        and (
+            op.type != "confirm_booking_proposal"
+            or op.entities != type(op.entities)()
+            or op.selection is not None
+            or op.execution_intent != "execute"
+        )
         for op in booking_ops
     )
     if compound_correction or (len(booking_ops) > 1 and (

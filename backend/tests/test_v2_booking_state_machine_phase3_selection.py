@@ -1496,3 +1496,84 @@ def test_independent_booking_preserves_explicit_owned_package_reference():
     assert step.reads[0].parameters["service_id"] == B
     assert step.reads[0].parameters["device_key"] == "device-2"
     assert step.facts["package_id"] == package_id
+
+
+def test_independent_active_booking_verifies_the_exact_named_package_before_binding():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.agents.v2.turn_contract import EntityReference
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+    from app.services.agent_v2.read_executor import ReadExecutionBundle, ReadResult
+
+    package_id = "customer-owned-device-2-package"
+    catalog = _catalog(device_common=False)
+    catalog["packages"] = [{
+        "id": package_id, "name": "Bikini Deka Package", "service_id": B,
+        "laser_device_key": "device-2", "remaining_sessions": 2,
+        "total_sessions": 3, "status": "active",
+    }]
+    context = build_semantic_context(catalog)
+    package_ref = next(
+        ref for ref, target in context.reference_map.items()
+        if target.kind == "package" and target.canonical_id == package_id
+    )
+    task = _independent_task()
+    operation = TurnOperation(
+        type="continue_active", execution_intent="execute",
+        active_task_relationship="continue", package_usage="use_existing",
+        entities=TurnEntities(package=EntityReference(ref=package_ref)),
+    )
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=task, now=NOW)).steps[0]
+    assert step.disposition == "read"
+    assert step.state_action == "update_active"
+    assert step.reads[0].kind == "customer_packages"
+    assert step.reads[0].parameters == {
+        "service_id": B, "device_key": "device-2", "usable_only": True,
+        "package_id": package_id,
+    }
+    result = ReadResult(kind="customer_packages", ok=True, payload={"packages": [{
+        "id": package_id, "service_id": B, "laser_device_key": "device-2",
+        "effective_status": "active", "sessions_remaining": 2,
+    }]})
+    transition = apply_step_state(
+        task, step=step, operation=operation, reads=ReadExecutionBundle(results=[result]),
+        now=NOW, turn_id="exact-owned-package", catalog=catalog,
+    )
+    updated = transition.active_task
+    assert isinstance(updated, BookingTaskState)
+    assert updated.constraints.package_usage == "use_existing"
+    assert updated.derived.selected_package_id == package_id
+    assert updated.derived.package_validated
+
+
+def test_independent_active_compound_total_prices_each_visit_mapping_without_global_main():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    catalog = _catalog(device_common=False)
+    catalog["services"].append({
+        "id": "dermatology-later-visit", "name": "Dermatology",
+        "operational_category": "dermatology", "requires_laser_device": False,
+        "duration_minutes": 60, "price_minor": 90000, "currency": "EGP",
+    })
+    context = build_semantic_context(catalog)
+    base = _independent_task()
+    task = base.model_copy(update={
+        "requested_service_ids": [A, B, "dermatology-later-visit"],
+        "constraints": base.constraints.model_copy(update={
+            "service_id": B, "device_key": "device-2",
+        }),
+    })
+    operation = TurnOperation(
+        type="pricing", execution_intent="informational", entities=TurnEntities(),
+    )
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=task, now=NOW)).steps[0]
+    assert step.disposition == "read"
+    assert step.response_goal == "answer_price"
+    assert step.reads[0].kind == "service_catalog_set"
+    assert step.reads[0].parameters == {
+        "service_ids": [A, B, "dermatology-later-visit"],
+        "service_device_keys": {A: DEVICE, B: "device-2"},
+    }
+    assert step.write_intent is None
