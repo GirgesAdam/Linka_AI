@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -2062,10 +2062,17 @@ def _safe_read_companion(step: PlanStep) -> bool:
 def _plan_independent_compound_review(
     turn: TiaTurnUnderstanding, context: PlannerContext
 ) -> TurnPlan | None:
-    # Limit this entry point to fresh, fully specified same-anchor requests. The
-    # legacy grouped continuation cannot reconstruct independent device pairs.
-    if context.active_task is not None or len(turn.operations) < 2:
+    # Rebuild a complete explicit restatement from scratch; never reuse a
+    # component's previous time, price or device as implicit write authority.
+    existing = context.active_task
+    if len(turn.operations) < 2:
         return None
+    if existing is not None and (
+        not isinstance(existing, BookingTaskState) or not existing.independent_service_devices
+    ):
+        return None
+    if existing is not None:
+        context = replace(context, active_task=None)
     if not any(op.entities.service_device_selections for op in turn.operations):
         return None
     if not all(
@@ -2135,6 +2142,9 @@ def _plan_independent_compound_review(
                       "compound_visit_group": "independent-compound-review",
                       "compound_visit_grouped": True},
         }))
+    if existing is not None and all_ids != set(existing.requested_service_ids):
+        # Narrowing/replacement is a different customer action, not a restatement.
+        return None
     return TurnPlan(steps=steps)
 
 
@@ -2154,11 +2164,27 @@ def plan_turn(turn: TiaTurnUnderstanding, context: PlannerContext) -> TurnPlan:
     # just one component of a compound request or confirm a pre-correction proposal.
     booking_ops = [op for op in turn.operations
                    if op.type in {"book", "continue_active", "select_active", "confirm_booking_proposal"}]
-    if len(booking_ops) > 1 and (
+    task = context.active_task
+    catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+    compound_active = (
+        isinstance(task, BookingTaskState)
+        and task.independent_service_devices
+        and isinstance(catalog, dict)
+        and len({service_operational_category(catalog, sid) for sid in task.requested_service_ids}) > 1
+    )
+    # Incomplete modifications cannot degrade a compound request into one visit.
+    # A plain confirmation of a current proposal is the only write path here.
+    compound_correction = compound_active and any(
+        op.type != "confirm_booking_proposal"
+        or op.entities != type(op.entities)()
+        or op.selection is not None
+        or op.execution_intent != "execute"
+        for op in booking_ops
+    )
+    if compound_correction or (len(booking_ops) > 1 and (
         any(op.entities.service_device_selections for op in booking_ops)
-        or (isinstance(context.active_task, BookingTaskState)
-            and context.active_task.independent_service_devices)
-    ):
+        or (isinstance(task, BookingTaskState) and task.independent_service_devices)
+    )):
         first = next(i for i, op in enumerate(turn.operations) if op in booking_ops)
         return TurnPlan(steps=[PlanStep(
             operation_index=first, operation_type=turn.operations[first].type,

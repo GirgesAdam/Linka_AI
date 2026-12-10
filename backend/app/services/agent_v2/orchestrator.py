@@ -108,6 +108,7 @@ from app.services.agent_v2.state import (
     BookingProposalVisit,
     BookingTaskState,
     CustomerConstraints,
+    DerivedBookingState,
     OptionChoice,
     OptionSnapshot,
     RescheduleTaskState,
@@ -681,7 +682,8 @@ def _prepare_cross_category_compound_proposal(
             "disposition": "clarify", "reads": [], "write_intent": None,
             "state_action": "none", "response_goal": "clarification",
             "clarification_field": "selection",
-            "facts": {**first.facts, "independent_compound_unresolved": True},
+            "facts": {**first.facts, "independent_compound_unresolved": True,
+                      "independent_device_selection_rejected": True},
         })]}), None
 
     def _verified_review_candidate(step: PlanStep) -> bool:
@@ -894,6 +896,12 @@ def _prepare_cross_category_compound_proposal(
                 "grouped": None,
                 "proposal": None,
                 "option_snapshot": None,
+                **({
+                    "independent_service_devices": True,
+                    "independent_device_selection_pending": False,
+                    "write_authorization": WriteAuthorization(operation="booking", authorized=False),
+                    "derived": DerivedBookingState(),
+                } if independent_review else {}),
             }
         )
     proposal_task = attach_booking_proposal(base_task, proposal=proposal)

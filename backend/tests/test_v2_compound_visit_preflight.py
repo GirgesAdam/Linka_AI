@@ -1249,3 +1249,48 @@ def test_independent_device_compound_review_from_semantic_request(case):
     assert len(confirmed.steps) == 1
     assert confirmed.steps[0].write_intent.kind == "booking_proposal"
     assert confirmed.steps[0].write_intent.parameters["proposal"]["visits"][0]["additional_service_device_keys"] == {SERVICE_C: "deka"}
+
+    from app.services.agent_v2.state_executor import apply_step_state
+
+    correction = TurnOperation(
+        type="continue_active", execution_intent="execute", active_task_relationship="continue",
+        entities=TurnEntities(time=TimeConstraint(mode="exact", start_time="13:00")),
+    )
+    blocked = plan_turn(TiaTurnUnderstanding(operations=[correction]),
+                        PlannerContext(semantic_context=context, active_task=task, now=now))
+    assert blocked.steps[0].write_intent is None
+    assert blocked.steps[0].facts["independent_device_selection_rejected"]
+    pending = apply_step_state(task, step=blocked.steps[0], operation=correction,
+        reads=None, now=now, turn_id="correction", catalog=catalog).active_task
+    assert pending.proposal is None and pending.independent_device_selection_pending
+    assert pending.requested_service_ids == task.requested_service_ids
+    assert pending.service_device_keys == task.service_device_keys
+    old_confirm = plan_turn(TiaTurnUnderstanding(operations=[TurnOperation(
+        type="confirm_booking_proposal", execution_intent="execute", entities=TurnEntities(),
+    )]), PlannerContext(semantic_context=context, active_task=pending, now=now))
+    assert old_confirm.steps[0].write_intent is None
+
+    # A full restatement rebuilds the whole group, not one component.
+    restated = plan_turn(turn, PlannerContext(semantic_context=context, active_task=pending, now=now))
+    assert len(restated.steps) == 2
+    assert all(step.write_intent is None for step in restated.steps)
+    restated = tag_booking_service_sets(restated, service_sets=sets, catalog=catalog)
+    restated = guard_multiple_booking_writes(normalize_compound_turn_plan(
+        restated, catalog=catalog, operation_visit_groups=groups,
+    ))
+    verified = preflight_compound_visit_plan(
+        restated, context=_context(adapter, catalog=catalog), timezone_name="Africa/Cairo",
+        visit_group_id="independent-rebuilt",
+    )
+    _, rebuilt = _prepare_cross_category_compound_proposal(
+        verified, current_task=pending, workspace=SimpleNamespace(id=WORKSPACE),
+        patient=SimpleNamespace(id=PATIENT), catalog=catalog, now=now, turn_id="rebuilt",
+    )
+    assert rebuilt is not None and rebuilt.proposal is not None
+    assert not rebuilt.independent_device_selection_pending
+    assert not rebuilt.write_authorization.authorized
+    assert rebuilt.proposal.proposal_id != task.proposal.proposal_id
+    assert rebuilt.service_device_keys == task.service_device_keys
+    assert rebuilt.requested_service_ids == task.requested_service_ids
+    assert booking_proposal_is_current(rebuilt, proposal_id=rebuilt.proposal.proposal_id, now=now)
+    assert not booking_proposal_is_current(rebuilt, proposal_id=task.proposal.proposal_id, now=now)
