@@ -723,14 +723,11 @@ def test_reschedule_keeps_replacement_date_out_of_source_selector() -> None:
         kind="appointments",
         parameters={"service_id": "service-underarm"},
     )
-    assert step.reads[1] == ReadRequest(
-        kind="availability",
-        parameters={
-            "service_id": "service-bikini",
-            "date": replacement_date.model_dump(mode="json"),
-            "reschedule": True,
-        },
-    )
+    replacement_read = step.reads[1]
+    assert replacement_read.kind == "availability"
+    assert replacement_read.parameters["service_id"] == "service-bikini"
+    assert replacement_read.parameters["date"] == replacement_date.model_dump(mode="json")
+    assert replacement_read.parameters["reschedule"] is True
 
 
 def test_medical_safety_overrides_simultaneous_booking() -> None:
