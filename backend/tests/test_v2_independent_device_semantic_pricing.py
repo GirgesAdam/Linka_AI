@@ -303,3 +303,92 @@ def test_compound_request_with_explicit_pairs_does_not_book_a_subset():
     assert plan.steps[0].disposition == "clarify"
     assert plan.steps[0].write_intent is None
     assert plan.steps[0].state_action == "none"
+
+
+def test_partial_device_pair_for_second_service_is_retained_and_completed():
+    from app.services.agent_v2.state_executor import apply_step_state
+
+    data = catalog()
+    context = build_semantic_context(data)
+    second_only = turn(context, kind="book", pairs=[selections(context)[1]])
+    step = plan_turn(second_only, PlannerContext(
+        semantic_context=context, active_task=None, now=NOW,
+    )).steps[0]
+    assert step.disposition == "clarify"
+    assert step.clarification_field == "device"
+    assert step.facts["service_id"] == B
+    assert step.facts["device_key"] == "prime_lase"
+    assert step.facts["service_device_keys"] == {B: "prime_lase"}
+    pending = apply_step_state(
+        None, step=step, operation=second_only.operations[0], reads=None,
+        now=NOW, turn_id="second-service-first", catalog=data,
+    ).active_task
+    assert isinstance(pending, BookingTaskState)
+    assert pending.service_device_keys == {B: "prime_lase"}
+    assert pending.constraints.service_id == B
+    assert pending.independent_device_selection_pending
+
+    followup = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="continue_active", active_task_relationship="continue",
+        entities=TurnEntities(service_device_selections=[selections(context)[0]]),
+    )])
+    completed_step = plan_turn(followup, PlannerContext(
+        semantic_context=context, active_task=pending, now=NOW,
+    )).steps[0]
+    assert completed_step.disposition == "state_update"
+    assert completed_step.facts["service_device_keys"] == {
+        A: "candela", B: "prime_lase",
+    }
+    completed = apply_step_state(
+        pending, step=completed_step, operation=followup.operations[0], reads=None,
+        now=NOW, turn_id="second-service-first-completed", catalog=data,
+    ).active_task
+    assert isinstance(completed, BookingTaskState)
+    assert completed.service_device_keys == {A: "candela", B: "prime_lase"}
+    assert not completed.independent_device_selection_pending
+
+
+def test_informational_partial_device_selection_never_changes_booking_state():
+    from app.services.agent_v2.state_executor import apply_step_state
+
+    data = catalog()
+    context = build_semantic_context(data)
+    information = turn(context, kind="book", pairs=[selections(context)[0]])
+    operation = information.operations[0].model_copy(update={"execution_intent": "informational"})
+    information = TiaTurnUnderstanding(operations=[operation])
+    step = plan_turn(information, PlannerContext(
+        semantic_context=context, active_task=None, now=NOW,
+    )).steps[0]
+    assert step.disposition == "clarify"
+    assert step.clarification_field == "device"
+    assert step.state_action == "none"
+    assert step.write_intent is None
+    transition = apply_step_state(
+        None, step=step, operation=operation, reads=None,
+        now=NOW, turn_id="informational-partial", catalog=data,
+    )
+    assert transition.active_task is None
+
+    active = BookingTaskState(
+        constraints=CustomerConstraints(service_id=A, device_key="candela"),
+        requested_service_ids=[A, B],
+        service_device_keys={A: "candela"},
+        independent_service_devices=True,
+        independent_device_selection_pending=True,
+        write_authorization=WriteAuthorization(operation="booking", authorized=False),
+    )
+    continuing = operation.model_copy(update={
+        "type": "continue_active",
+        "active_task_relationship": "continue",
+    })
+    continuation = TiaTurnUnderstanding(operations=[continuing])
+    active_step = plan_turn(continuation, PlannerContext(
+        semantic_context=context, active_task=active, now=NOW,
+    )).steps[0]
+    assert active_step.disposition == "clarify"
+    assert active_step.state_action == "none"
+    unchanged = apply_step_state(
+        active, step=active_step, operation=continuing, reads=None,
+        now=NOW, turn_id="informational-active-partial", catalog=data,
+    )
+    assert unchanged.active_task == active

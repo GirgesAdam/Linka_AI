@@ -22,6 +22,7 @@ from app.integrations.clinic.registry import get_clinic_adapter
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.services.agent_v2.branch_resolution import resolve_single_location_branch_id
+from app.services.agent_v2.multi_service_booking import common_doctor_ids
 from app.services.agent_v2.planner import PlanStep, ReadKind, ReadRequest, VerificationFacts
 from app.services.booking import BookingCompatibilityError, BookingRuleError
 from app.services.clinic_knowledge_base import relevant_knowledge_context
@@ -920,6 +921,15 @@ def _read_availability(
         return ReadResult(kind=request.kind, ok=False, error_code="missing_date"), VerificationFacts()
 
     branch_id = str(params.get("branch_id") or _single_location_branch_id(context))
+    raw_service_ids = params.get("requested_service_ids")
+    compatible_doctor_ids: set[str] | None = None
+    if isinstance(raw_service_ids, list) and raw_service_ids:
+        requested_service_ids = list(dict.fromkeys(
+            str(item) for item in raw_service_ids if item not in (None, "")
+        ))
+        compatible_doctor_ids = set(common_doctor_ids(
+            _catalog(context), requested_service_ids, branch_id=branch_id,
+        ))
     doctor_id = str(params["doctor_id"]) if params.get("doctor_id") else None
     raw_doctor_ids = params.get("doctor_ids")
     requested_doctors = (
@@ -1003,12 +1013,20 @@ def _read_availability(
                         device_key is None
                         or str(slot.laser_device_key or "") == device_key
                     )
+                    and (
+                        compatible_doctor_ids is None
+                        or str(slot.doctor_id) in compatible_doctor_ids
+                    )
                     and slot.start_at.astimezone(availability_tz).date() == booking_date
                 )
             matches = [
                 slot
                 for slot in availability.slots
-                if _slot_matches_time(
+                if (
+                    compatible_doctor_ids is None
+                    or str(slot.doctor_id) in compatible_doctor_ids
+                )
+                and _slot_matches_time(
                     slot,
                     timezone_name=availability.timezone,
                     constraint=params.get("time"),

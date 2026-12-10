@@ -1171,15 +1171,20 @@ def _plan_independent_booking(
             return reject()
         missing = required - set(selected)
         main = (
-            (task.constraints.service_id if continuing and task.constraints.service_id in service_ids
-             else service_ids[0])
+            (
+                task.constraints.service_id
+                if continuing
+                and task.constraints.service_id in service_ids
+                and selected.get(task.constraints.service_id)
+                else next((sid for sid in service_ids if selected.get(sid)), service_ids[0])
+            )
             if missing else select_main_service_id(catalog, service_ids, service_device_keys=selected)
         )
     except MultiServiceBookingError:
         return reject()
     main_requires_device = main in required
     main_device_key = selected.get(main)
-    if main_requires_device and not main_device_key:
+    if not missing and main_requires_device and not main_device_key:
         return reject()
     if len(service_ids) == 1 and not continuing:
         # Preserve the existing single-service contract for fresh requests.
@@ -1207,8 +1212,12 @@ def _plan_independent_booking(
     if missing:
         return PlanStep(
             operation_index=index, operation_type=operation.type, disposition="clarify",
-            state_action="update_active" if continuing else
-                "replace_active" if task is not None else "start_booking",
+            state_action=(
+                "none" if operation.execution_intent != "execute"
+                else "update_active" if continuing
+                else "replace_active" if task is not None
+                else "start_booking"
+            ),
             response_goal="clarification", clarification_field="device",
             facts={**safe_params, "independent_device_selection_pending": True,
                    "missing_device_service_ids": [sid for sid in service_ids if sid in missing]},
@@ -1257,7 +1266,8 @@ def _plan_independent_booking(
             branch_value = task.constraints.branch_id
         time_value = safe_params.get("time") or inherited_time
         availability_params = {
-            "service_id": main, "date": date_value,
+            "service_id": main, "requested_service_ids": service_ids,
+            "date": date_value,
             **({"device_key": main_device_key} if main_device_key is not None else {}),
             **({"doctor_id": doctor_value} if doctor_value is not None else {}),
             **({"branch_id": branch_value} if branch_value is not None else {}),
