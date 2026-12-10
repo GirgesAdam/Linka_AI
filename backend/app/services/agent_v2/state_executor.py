@@ -84,8 +84,9 @@ def _state_time_constraint(
     value: object,
     *,
     semantic: TimeConstraint | None,
+    preserve_explicit_period: bool = False,
 ) -> TimeConstraint | None:
-    """Carry only unresolved 10/11 tie-break semantics into durable task state."""
+    """Preserve unresolved period authority for independent-device bookings."""
     constraint = _time_constraint(value if value is not None else semantic)
     if constraint is None or semantic is None:
         return constraint
@@ -100,7 +101,7 @@ def _state_time_constraint(
         hour = int(str(constraint.start_time).split(":", 1)[0])
     except (TypeError, ValueError):
         return constraint
-    if hour not in {10, 11}:
+    if hour not in {10, 11} and not (preserve_explicit_period and 1 <= hour <= 9):
         return constraint
     return constraint.model_copy(
         update={"spoken_period_hint": semantic.spoken_period_hint}
@@ -141,6 +142,7 @@ def _authoritative_time_update(
     existing_clock_source: ClockSource,
     facts: dict[str, Any],
     operation: TurnOperation,
+    preserve_explicit_period: bool = False,
 ) -> tuple[bool, TimeConstraint | None, ClockSource]:
     """Classify time mutation authority instead of trusting fact presence.
 
@@ -155,6 +157,7 @@ def _authoritative_time_update(
     incoming = _state_time_constraint(
         facts.get("time") if "time" in facts else operation.entities.time,
         semantic=operation.entities.time,
+        preserve_explicit_period=preserve_explicit_period,
     )
     incoming_source = _clock_source(
         facts.get("time_clock_source"),
@@ -229,7 +232,10 @@ def _booking_constraints(step: PlanStep, operation: TurnOperation) -> CustomerCo
         branch_id=str(facts["branch_id"]) if facts.get("branch_id") else None,
         device_key=str(facts["device_key"]) if facts.get("device_key") else None,
         date=_date_constraint(facts.get("date") or operation.entities.date),
-        time=_state_time_constraint(facts.get("time"), semantic=operation.entities.time),
+        time=_state_time_constraint(
+            facts.get("time"), semantic=operation.entities.time,
+            preserve_explicit_period=facts.get("independent_device_operation") is True,
+        ),
         time_clock_source=_clock_source(
             facts.get("time_clock_source"),
             fallback=operation.clock_source,
@@ -322,6 +328,9 @@ def _apply_booking_updates(
             existing_clock_source=updated.constraints.time_clock_source,
             facts=facts,
             operation=operation,
+            preserve_explicit_period=(
+                updated.independent_service_devices or facts.get("independent_device_operation") is True
+            ),
         )
         if apply_time:
             updated = apply_booking_time_change(

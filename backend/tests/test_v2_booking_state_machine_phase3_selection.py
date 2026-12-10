@@ -1285,3 +1285,43 @@ def test_independent_devices_stateful_conversation_prices_then_books(monkeypatch
     assert booked.traces[-1].simulated_write == "booking_proposal"
     assert booked.active_task is None
     assert booked.outcomes[-1].response_goal == "booking_completed"
+
+
+@pytest.mark.parametrize("hint,expected", [("am", "08:00"), ("pm", "20:00")])
+def test_independent_spoken_period_survives_missing_date_and_persistence(hint, expected):
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.services.agent_v2.active_task_progress import prepare_active_task_clock_progress
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    catalog = _catalog(device_common=False)
+    catalog["branches"][0]["working_hours"] = [
+        {"weekday": day, "start": "07:00", "end": "22:00"} for day in range(7)
+    ]
+    context = build_semantic_context(catalog)
+    task = _independent_task()
+    task = task.model_copy(update={"constraints": task.constraints.model_copy(
+        update={"date": None, "time": None}
+    )})
+    first = TiaTurnUnderstanding(operations=[TurnOperation(
+        type="continue_active", active_task_relationship="continue",
+        entities=TurnEntities(time=TimeConstraint(
+            mode="exact", start_time="08:00", start_time_ambiguity="twelve_hour",
+            spoken_period_hint=hint,
+        )),
+    )])
+    step = plan_turn(first, PlannerContext(semantic_context=context, active_task=task, now=NOW)).steps[0]
+    pending = apply_step_state(task, step=step, operation=first.operations[0],
+        reads=None, now=NOW, turn_id="period", catalog=catalog).active_task
+    assert pending.constraints.time.spoken_period_hint == hint
+    namespace = _task_namespace(pending)
+    assert namespace["active_task"]["constraints"]["time"]["spoken_period_hint"] == hint
+    pending = pending.model_copy(update={"constraints": pending.constraints.model_copy(
+        update={"date": DateConstraint(mode="exact", start_date="2026-09-12")}
+    )})
+    ready, gate = prepare_active_task_clock_progress(
+        pending, operation_index=0, context=context,
+    )
+    assert gate is None
+    assert ready.constraints.time.start_time == expected
+    assert ready.constraints.time.start_time_ambiguity == "none"
+    assert ready.service_device_keys == task.service_device_keys

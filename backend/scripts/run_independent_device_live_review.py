@@ -36,7 +36,11 @@ def fixture():
         ],
         "doctors": [{"id": DOCTOR, "name": "Dr. Test", "service_ids": [A, B],
                      "branch_ids": [BRANCH]}],
-        "branches": [{"id": BRANCH, "name": "Test Branch"}],
+        "branches": [{
+            "id": BRANCH, "name": "Test Branch",
+            "working_hours": [{"weekday": day, "start": "08:00", "end": "22:00"}
+                              for day in range(7)],
+        }],
         "appointments": [],
     }
     slot = {
@@ -60,6 +64,10 @@ def run(message, *, name, history=None, previous=None):
         simulate_writes=True, turn_id=name,
     )
     print(name, result.understanding.model_dump_json(), flush=True)
+    print("clock period hints:", [
+        op.entities.time.spoken_period_hint for op in result.understanding.operations
+        if op.entities.time is not None
+    ], flush=True)
     print("reply:", result.reply, flush=True)
     print("traces:", [(t.operation_type, t.read_kinds, t.simulated_write, t.outcome.status)
                       for t in result.traces], flush=True)
