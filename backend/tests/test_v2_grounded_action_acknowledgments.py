@@ -865,7 +865,7 @@ def _bare_reschedule_ack_operation(**updates) -> TurnOperation:
         type="reschedule",
         execution_intent="informational",
         continues_previous=True,
-        **updates,
+        **{"entities": TurnEntities(), **updates},
     )
 
 
@@ -901,7 +901,11 @@ def test_bare_completed_reschedule_ack_requires_canonical_replacement_read() -> 
         {"entities": TurnEntities(date=DateConstraint(mode="exact", start_date="2026-09-30"))},
         {"entities": TurnEntities(doctor=EntityReference(ref="D2"))},
         {"source_appointment": AppointmentSelector(appointment=EntityReference(ref="A2"))},
-        {"active_task_explicit_fields": ["time"]},
+        {
+            "active_task_relationship": "continue",
+            "active_task_explicit_fields": ["time"],
+            "entities": TurnEntities(time=TimeConstraint(mode="exact", start_time="12:00")),
+        },
     ],
 )
 def test_bare_ack_does_not_suppress_new_reschedule_requirements(updates) -> None:

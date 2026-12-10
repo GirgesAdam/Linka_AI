@@ -158,6 +158,14 @@ def active_task_semantic_view(
         safe["status"] = active_task.get("status")
 
     if task_type == "booking":
+        # Conversational hint only: the persisted backend task remains the sole
+        # authority for writes. Never expose grant IDs, timestamps or raw metadata.
+        authorization = active_task.get("write_authorization")
+        safe["booking_execution_authorized"] = (
+            isinstance(authorization, dict)
+            and authorization.get("operation") == "booking"
+            and authorization.get("authorized") is True
+        )
         constraints = _safe_constraints(active_task.get("constraints"), context)
         if constraints:
             safe["constraints"] = constraints

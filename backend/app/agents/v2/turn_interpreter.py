@@ -206,7 +206,15 @@ SEMANTIC PRINCIPLES
   answers and corrections to that same booking (including changing the doctor, day, device or time
   after an unavailable option) remain book/execute/continue. For example, "وكمان غيري اليوم وخليه
   يوم السبت" changes the date of an already authorized booking; it does not withdraw authorization.
-  A separate price question is a read-only side operation, not a change in booking authorization.
+  active_task.booking_execution_authorized is a server-supplied boolean describing the existing
+  booking permission, not permission to bypass verification. When it is true, choosing a requested
+  laser device (for example "اختاري Prime Lase") or supplying a missing booking detail is a normal
+  book/execute/continue answer, including after the customer has switched from a non-laser service
+  to a laser service. Do not classify the answer as informational merely because more details are
+  still needed or the prior assistant reply was about pricing. When it is false or absent, a
+  constraint-only answer must not grant new permission: honor the existing read-only/proposal flow
+  until the customer explicitly authorizes execution. A separate price question is a read-only
+  side operation, not a change in booking authorization.
   Switch the booking itself to informational only when the customer requests review without booking
   or explicitly withholds permission to proceed. When the customer explicitly wants to review its details before
   confirming, use `book` with `execution_intent=informational`: keep the workflow read-only until the
