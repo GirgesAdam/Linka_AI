@@ -106,11 +106,9 @@ jobs:
       - name: Verify OpenAI GitHub secret
         run: python -B -m tools.agent_eval.openai_auth_preflight
 
-      - name: Run original B7-10 twice against verified Production database
+      - name: Replay all 15 remaining original Batch 7 scenarios
         run: |
-          for attempt in 1 2; do
-            echo "B7_10_ORIGINAL_ATTEMPT=$attempt"
-            python -B -m tools.agent_eval.run_batch_07_remaining_pr350 \
+          python -B -m tools.agent_eval.run_batch_07_remaining_pr350 \
             --workspace-slug tia \
             --git-sha "$GITHUB_SHA" \
             --batch7-base-sha "$TARGET_PR_HEAD_SHA" \
@@ -118,9 +116,7 @@ jobs:
             --cached-input-price-per-million "0.01" \
             --output-price-per-million "0.50" \
             --cache-write-multiplier "1.25" \
-            --pricing-source "OpenAI API pricing, GPT-6 Luna Standard short-context rates, checked 2026-12-10: https://developers.openai.com/api/docs/pricing" \
-            --scenario "case_10_two_appointments_persisted_reschedule_target"
-          done
+            --pricing-source "OpenAI API pricing, GPT-6 Luna Standard short-context rates, checked 2026-12-10: https://developers.openai.com/api/docs/pricing"
 
       - name: Upload remaining Batch 7 rollback reports
         if: always()
