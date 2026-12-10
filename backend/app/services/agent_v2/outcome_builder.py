@@ -1093,6 +1093,35 @@ def _confirmed_booking_proposal_facts(
     )
     if device_name and not independent:
         shaped["device_name"] = device_name
+    if independent and isinstance(visits, list) and len(visits) > 1:
+        confirmed_visits = []
+        for visit in visits:
+            visit_names = []
+            for sid in visit.get("service_ids", []):
+                service_name = _canonical_entity_name(
+                    semantic_context, collection="services", canonical_id=sid, expected_kind="service",
+                )
+                device_label = _canonical_entity_name(
+                    semantic_context, collection="devices", canonical_id=device_map.get(sid),
+                    expected_kind="device",
+                )
+                if service_name:
+                    visit_names.append(f"{service_name} ({device_label})" if device_label else service_name)
+            local_start = datetime.fromisoformat(visit["start_at"])
+            if timezone_name and local_start.tzinfo is not None:
+                local_start = local_start.astimezone(ZoneInfo(timezone_name))
+            confirmed_visits.append({
+                "service_name": " + ".join(visit_names),
+                "start_local": local_start.isoformat(),
+                "doctor_name": _canonical_entity_name(
+                    semantic_context, collection="doctors", canonical_id=visit.get("doctor_id"),
+                    expected_kind="doctor",
+                ),
+            })
+        shaped["confirmed_visits"] = confirmed_visits
+        # The first visit's doctor and clock must not describe the entire group.
+        shaped.pop("doctor_name", None)
+        shaped.pop("start_local", None)
     return shaped
 
 

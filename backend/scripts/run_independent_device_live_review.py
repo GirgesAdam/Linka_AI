@@ -184,8 +184,13 @@ def compound_review():
     assert [t.simulated_write for t in completed.traces if t.simulated_write] == ["booking_proposal"]
     assert completed.active_task is None
     assert any(o.status == "completed" for o in completed.outcomes)
-    for label in ("Underarm", "Bikini", "Dermatology", "Candela", "Deka"):
+    for label in ("Underarm", "Bikini", "Dermatology", "Candela", "Deka", "Dr. Test", "Dr. Skin", "8:30"):
         assert label.casefold() in completed.reply.casefold(), completed.reply
+    confirmed = completed.outcomes[-1].facts["confirmed_visits"]
+    assert [v["doctor_name"] for v in confirmed] == ["Dr. Test", "Dr. Skin"]
+    assert [v["start_local"] for v in confirmed] == [
+        "2026-12-11T20:00:00+02:00", "2026-12-11T20:30:00+02:00",
+    ]
     print("COMPOUND DEVICE LIVE REVIEW PASSED", flush=True)
 
 

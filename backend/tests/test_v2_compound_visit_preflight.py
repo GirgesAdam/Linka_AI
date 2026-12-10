@@ -1463,3 +1463,13 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch):
     assert completed.active_task is None
     assert [t.simulated_write for t in completed.traces if t.simulated_write] == ["booking_proposal"]
     assert completed.outcomes[-1].facts["service_name"] == "Underarm (Candela) + Bikini (Deka) + Dermatology"
+    from app.agents.v2.terminal_composer import deterministic_terminal_fallback
+    from app.services.agent_v2.response_contract import build_customer_response_contract
+
+    contract = build_customer_response_contract(list(completed.outcomes))
+    facts = {f.key: f.value for f in contract.units[0].facts}
+    assert set(facts) == {"confirmed_visits"}
+    assert [v["doctor_name"] for v in facts["confirmed_visits"]] == ["Dr. Test", "Dr. Skin"]
+    reply = deterministic_terminal_fallback(contract, arabic=False)
+    assert "8 PM, with Dr. Test" in reply
+    assert "Dermatology:" in reply and "8:30 PM, with Dr. Skin" in reply

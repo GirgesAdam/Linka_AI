@@ -3566,6 +3566,45 @@ def _configure_other_device_price(ctx, db):
     db.flush()
 
 
+def test_pg17_independent_device_new_package_isolated(ctx):
+    with ctx["sessions"]() as db:
+        _configure_other_device_price(ctx, db)
+        offer = ServicePackageOffer(
+            workspace_id=ctx["workspace"].id, service_id=ctx["face"].id,
+            device_key="other", device_name="Other", sessions_count=3,
+            price_minor=72000, currency="EGP", is_active=True,
+        )
+        db.add(offer)
+        db.flush()
+        offer_id = offer.id
+        db.commit()
+    before = _financial_snapshot(ctx)
+    wrong = post(ctx, key="wrong-new-device-package", device="other",
+        patient_package_id=None, package_offer_id=str(ctx["face_offer"].id))
+    assert wrong.status_code == 409, wrong.text
+    assert _financial_snapshot(ctx) == before
+
+    params = dict(key="other-new-package", device="other", patient_package_id=None,
+                  package_offer_id=str(offer_id))
+    result = post(ctx, **params)
+    assert result.status_code == 201, result.text
+    line = result.json()
+    assert line["laser_device_key"] == "other" and line["billing_context"] == "package_prepaid"
+    with ctx["sessions"]() as db:
+        package = db.get(PatientPackage, UUID(line["patient_package_id"]))
+        assert package.laser_device_key == "other"
+        assert package.package_offer_id == offer_id and package.sale_price_minor == 72000
+        assert package_read(db, package).sessions_remaining == 2
+    assert summary(ctx)["package_sales_total_minor"] == 72000
+    assert summary(ctx)["additional_services_total_minor"] == 0
+    assert summary(ctx)["balance_minor"] == 72000
+    assert state(ctx)["face_remaining"] == 2 and state(ctx)["main_remaining"] == 1
+    after = _financial_snapshot(ctx)
+    replay = post(ctx, **params)
+    assert replay.status_code == 201 and replay.json()["id"] == line["id"]
+    assert _financial_snapshot(ctx) == after
+
+
 def test_pg17_independent_device_existing_package_isolated(ctx):
     with ctx["sessions"]() as db:
         _configure_other_device_price(ctx, db)

@@ -1698,6 +1698,10 @@ def _availability_facts(goal: ResponseGoal, facts: dict[str, object]) -> list[Re
 
 
 def _terminal_facts(goal: ResponseGoal, outcome: TurnOutcome) -> list[ResponseFact]:
+    confirmed_visits = outcome.facts.get("confirmed_visits")
+    if goal == "booking_completed" and isinstance(confirmed_visits, list) and len(confirmed_visits) > 1:
+        return [_make_fact(goal=goal, key="confirmed_visits", value=confirmed_visits,
+                           required=True, complete_set=True)]
     result: list[ResponseFact] = []
     seen: set[str] = set()
     for target_key, source_keys in _TERMINAL_FACT_SOURCES:
