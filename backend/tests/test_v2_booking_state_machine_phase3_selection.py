@@ -1670,3 +1670,180 @@ def test_independent_booking_time_correction_conflict_clears_previous_slot():
     assert updated.option_snapshot is None
     assert updated.service_device_keys == {A: DEVICE, B: "device-2"}
     assert not booking_proposal_is_current(updated, proposal_id="old-time", now=NOW)
+
+
+def test_independent_am_pm_only_correction_updates_spoken_period():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    base = _independent_task()
+    task = base.model_copy(update={
+        "constraints": base.constraints.model_copy(update={
+            "time": TimeConstraint(
+                mode="exact", start_time="08:00",
+                start_time_ambiguity="twelve_hour", spoken_period_hint="am",
+            ),
+        }),
+    })
+    operation = TurnOperation(
+        type="book", execution_intent="execute", active_task_relationship="continue",
+        active_task_explicit_fields=["time"], active_task_corrected_fields=["time"],
+        entities=TurnEntities(time=TimeConstraint(
+            mode="exact", start_time="08:00",
+            start_time_ambiguity="twelve_hour", spoken_period_hint="pm",
+        )),
+    )
+    catalog = _catalog(device_common=False)
+    context = build_semantic_context(catalog)
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=task, now=NOW)).steps[0]
+    assert step.disposition == "state_update"
+    assert step.clarification_field is None
+    assert "_time_correction_authority" not in step.facts
+    updated = apply_step_state(
+        task, step=step, operation=operation, reads=None, now=NOW,
+        turn_id="am-pm-only-correction", catalog=catalog,
+    ).active_task
+    assert isinstance(updated, BookingTaskState)
+    assert updated.constraints.time.start_time == "08:00"
+    assert updated.constraints.time.spoken_period_hint == "pm"
+
+
+def test_independent_informational_continue_is_read_only_even_with_prior_write_authority(monkeypatch):
+    from langchain_core.messages import HumanMessage
+
+    from app.services.agent_v2.state import WriteAuthorization
+    from app.services.agent_v2.test_harness import V2FixtureEnvironment
+
+    catalog = _catalog(device_common=False)
+    base = _independent_task()
+    task = base.model_copy(update={
+        "write_authorization": WriteAuthorization(
+            operation="booking", authorized=True, source_turn_id="previous-booking-turn",
+            granted_at=NOW,
+        ),
+        "constraints": base.constraints.model_copy(update={
+            "date": DateConstraint(mode="exact", start_date=NOW.date().isoformat()),
+            "time": TimeConstraint(mode="exact", start_time="20:00"),
+            "branch_id": BRANCH, "doctor_id": DOCTOR,
+        }),
+    })
+    operation = TurnOperation(
+        type="continue_active", execution_intent="informational",
+        active_task_relationship="continue", entities=TurnEntities(),
+    )
+    monkeypatch.setattr(
+        stateful_harness, "interpret_customer_turn_v2",
+        lambda **kw: TiaTurnUnderstanding(operations=[operation]),
+    )
+    monkeypatch.setattr(
+        stateful_harness, "compose_v2_customer_reply",
+        lambda **kw: ("Read-only availability", "test"),
+    )
+    slot = _slot(service_id=B)
+    slot.update(device_key="device-2", laser_device_key="device-2", laser_device_name="Device 2")
+    result = stateful_harness.run_v2_stateful_fixture_turn(
+        history=[HumanMessage(content="Do you have availability at 8 PM?")],
+        local_now=NOW, env=V2FixtureEnvironment(catalog=catalog, slots=[slot]),
+        active_task=task, simulate_writes=True, turn_id="informational-independent",
+    )
+    assert result.plan.steps[0].disposition == "read"
+    assert result.plan.steps[0].state_action == "none"
+    assert result.traces[-1].read_kinds == ("availability",)
+    assert result.traces[-1].simulated_write is None
+    assert isinstance(result.active_task, BookingTaskState)
+    assert result.active_task.write_authorization.authorized
+    assert result.active_task.constraints.time == task.constraints.time
+
+
+def test_independent_booking_allows_longest_service_without_a_device_to_be_main():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    catalog = _catalog(device_common=False)
+    catalog["services"].append({
+        "id": "service-c-no-device-main", "name": "Long Laser Consultation",
+        "operational_category": "laser", "requires_laser_device": False,
+        "duration_minutes": 60, "price_minor": 10000, "currency": "EGP",
+    })
+    context = build_semantic_context(catalog)
+
+    def ref(kind, value):
+        return next(r for r, target in context.reference_map.items()
+                    if target.kind == kind and target.canonical_id == value)
+
+    operation = TurnOperation(
+        type="book", execution_intent="execute",
+        entities=TurnEntities(
+            service=EntityReference(
+                candidate_refs=[ref("service", A), ref("service", B),
+                                ref("service", "service-c-no-device-main")],
+                candidate_mode="set",
+            ),
+            service_device_selections=[
+                ServiceDeviceSelection(service_ref=ref("service", A), device_ref=ref("device", DEVICE)),
+                ServiceDeviceSelection(service_ref=ref("service", B), device_ref=ref("device", "device-2")),
+            ],
+        ),
+    )
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=None, now=NOW)).steps[0]
+    assert step.disposition == "read"
+    assert step.state_action == "start_booking"
+    assert step.facts["service_id"] == "service-c-no-device-main"
+    assert step.facts["device_key"] is None
+    assert step.facts["service_requires_laser_device"] is False
+    assert step.reads[0].kind == "service_catalog_set"
+    assert step.reads[0].parameters["service_device_keys"] == {A: DEVICE, B: "device-2"}
+
+
+def test_independent_named_package_read_is_not_replaced_by_generic_progression(monkeypatch):
+    from langchain_core.messages import HumanMessage
+
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.agents.v2.turn_contract import EntityReference
+    from app.services.agent_v2.test_harness import V2FixtureEnvironment
+
+    catalog = _catalog(device_common=False)
+    catalog["packages"] = [
+        {"id": "named-wrong-device", "name": "Named package", "service_id": B,
+         "laser_device_key": DEVICE, "remaining_sessions": 2, "status": "active"},
+        {"id": "other-compatible", "name": "Other package", "service_id": B,
+         "laser_device_key": "device-2", "remaining_sessions": 3, "status": "active"},
+    ]
+    context = build_semantic_context(catalog)
+    package_ref = next(
+        ref for ref, target in context.reference_map.items()
+        if target.kind == "package" and target.canonical_id == "named-wrong-device"
+    )
+    base = _independent_task()
+    task = base.model_copy(update={
+        "constraints": base.constraints.model_copy(update={"package_usage": "use_existing"}),
+        "derived": base.derived.model_copy(update={
+            "selected_package_id": "other-compatible", "package_validated": True,
+        }),
+    })
+    operation = TurnOperation(
+        type="continue_active", execution_intent="execute",
+        active_task_relationship="continue", package_usage="use_existing",
+        entities=TurnEntities(package=EntityReference(ref=package_ref)),
+    )
+    monkeypatch.setattr(
+        stateful_harness, "interpret_customer_turn_v2",
+        lambda **kw: TiaTurnUnderstanding(operations=[operation]),
+    )
+    monkeypatch.setattr(
+        stateful_harness, "compose_v2_customer_reply",
+        lambda **kw: ("Package needs confirmation", "test"),
+    )
+    result = stateful_harness.run_v2_stateful_fixture_turn(
+        history=[HumanMessage(content="Use the named package")],
+        local_now=NOW, env=V2FixtureEnvironment(catalog=catalog, slots=[]),
+        active_task=task, simulate_writes=True, turn_id="named-package-exact-read",
+    )
+    assert result.traces[-1].read_kinds == ("customer_packages",)
+    assert result.traces[-1].simulated_write is None
+    assert isinstance(result.active_task, BookingTaskState)
+    assert result.active_task.derived.selected_package_id is None
+    assert not result.active_task.derived.package_validated

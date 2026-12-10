@@ -697,7 +697,15 @@ def run_v2_stateful_fixture_turn(
                 catalog=fixture.catalog,
             )
             current_task = initial_transition.active_task
-            if current_task is None:
+            explicit_package_verification = (
+                effective_step.facts.get("package_id") not in (None, "")
+                and any(
+                    read.kind == "customer_packages"
+                    and read.parameters.get("package_id") == effective_step.facts.get("package_id")
+                    for read in effective_step.reads
+                )
+            )
+            if current_task is None or explicit_package_verification:
                 trace, outcome, current_task = _execute_step(
                     step=effective_step,
                     operation=operation,

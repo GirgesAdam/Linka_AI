@@ -1012,3 +1012,46 @@ def test_additional_service_device_bound_idempotency(
     else:
         with pytest.raises(commerce.AppointmentCommerceError, match="Idempotency key"):
             commerce.add_additional_service(ReplayDb(), **kwargs)
+
+
+def test_omitted_device_idempotent_retry_survives_primary_device_edit(monkeypatch) -> None:
+    appointment = _editable_appointment_for_service_edit()
+    appointment.laser_device_key = "prime_lase"
+    service_id, line_id = uuid4(), uuid4()
+    line = SimpleNamespace(id=line_id, service_id=service_id, laser_device_key="candela_gentle")
+    # A legacy receipt recorded the inherited primary device as though it had been explicit.
+    previous = SimpleNamespace(metadata_json={
+        "service_id": str(service_id),
+        "patient_package_id": None,
+        "package_offer_id": None,
+        "laser_device_key": "candela_gentle",
+        "billing_intent": "standard",
+        "pulse_mode": "none",
+        "pulses_used": None,
+        "pulse_pack_offer_id": None,
+        "line_id": str(line_id),
+        "device_key": "candela_gentle",
+    })
+
+    class ReplayDb:
+        def __init__(self):
+            self.values = iter([previous, line])
+
+        def scalar(self, _stmt):
+            return next(self.values)
+
+    monkeypatch.setattr(commerce, "_locked_appointment", lambda *a, **kw: appointment)
+    monkeypatch.setattr(
+        commerce, "_active_service",
+        lambda *a, **kw: pytest.fail("An idempotent replay must not reprice."),
+    )
+    result = commerce.add_additional_service(
+        ReplayDb(),
+        workspace_id=appointment.workspace_id,
+        appointment_id=appointment.id,
+        service_id=service_id,
+        created_by_user_id=None,
+        laser_device_key=None,
+        idempotency_key="omitted-device-after-primary-edit",
+    )
+    assert result is line

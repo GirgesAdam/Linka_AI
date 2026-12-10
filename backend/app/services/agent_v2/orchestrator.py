@@ -3996,7 +3996,19 @@ def orchestrate_v2_turn(
                 catalog=canonical_catalog,
             )
             current_task = initial_transition.active_task
-            if current_task is not None and effective_step.disposition != "clarify":
+            explicit_package_verification = (
+                effective_step.facts.get("package_id") not in (None, "")
+                and any(
+                    read.kind == "customer_packages"
+                    and read.parameters.get("package_id") == effective_step.facts.get("package_id")
+                    for read in effective_step.reads
+                )
+            )
+            if (
+                current_task is not None
+                and effective_step.disposition != "clarify"
+                and not explicit_package_verification
+            ):
                 current_task, clock_gate = prepare_active_task_clock_progress(
                     current_task,
                     operation_index=effective_step.operation_index,

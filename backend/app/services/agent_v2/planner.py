@@ -1047,6 +1047,7 @@ def _plan_independent_booking(
     )
     if (
         continuing
+        and operation.execution_intent == "execute"
         and operation.type in {"book", "continue_active"}
         and "time" in set(operation.active_task_corrected_fields)
         and operation.entities.time is not None
@@ -1057,12 +1058,14 @@ def _plan_independent_booking(
             operation.entities.time.end_time,
             operation.entities.time.start_time_ambiguity,
             operation.entities.time.end_time_ambiguity,
+            operation.entities.time.spoken_period_hint,
         ) == (
             task.constraints.time.mode,
             task.constraints.time.start_time,
             task.constraints.time.end_time,
             task.constraints.time.start_time_ambiguity,
             task.constraints.time.end_time_ambiguity,
+            task.constraints.time.spoken_period_hint,
         )
     ):
         return PlanStep(
@@ -1174,7 +1177,9 @@ def _plan_independent_booking(
         )
     except MultiServiceBookingError:
         return reject()
-    if not missing and not selected.get(main):
+    main_requires_device = main in required
+    main_device_key = selected.get(main)
+    if main_requires_device and not main_device_key:
         return reject()
     if len(service_ids) == 1 and not continuing:
         # Preserve the existing single-service contract for fresh requests.
@@ -1208,33 +1213,78 @@ def _plan_independent_booking(
             facts={**safe_params, "independent_device_selection_pending": True,
                    "missing_device_service_ids": [sid for sid in service_ids if sid in missing]},
         )
-    if operation.execution_intent != "execute" and "date" in safe_params:
-        availability_params = {
-            key: safe_params[key]
-            for key in ("service_id", "device_key", "doctor_id", "branch_id", "date", "time")
-            if key in safe_params
-        }
-        informational = _informational_write_read(
-            index, operation, availability_params, active_task=task
+    if operation.execution_intent != "execute":
+        inherited_date = (
+            task.constraints.date.model_dump(mode="json")
+            if continuing and task.constraints.date is not None else None
         )
-        if informational is not None:
-            return informational.model_copy(update={
-                "facts": {
-                    **informational.facts,
-                    "requested_service_ids": service_ids,
-                    "service_device_keys": selected,
+        inherited_time = (
+            task.constraints.time.model_dump(mode="json")
+            if continuing and task.constraints.time is not None else None
+        )
+        if safe_params.get("package_usage") == "use_existing":
+            package_parameters: dict[str, object] = {
+                "service_id": main, "usable_only": True,
+            }
+            if main_device_key is not None:
+                package_parameters["device_key"] = main_device_key
+            if safe_params.get("package_id") is not None:
+                package_parameters["package_id"] = safe_params["package_id"]
+            return PlanStep(
+                operation_index=index, operation_type=operation.type, disposition="read",
+                reads=[ReadRequest(kind="customer_packages", parameters=package_parameters)],
+                state_action="none", response_goal="package_information",
+                facts={
+                    **safe_params, "requested_service_ids": service_ids,
+                    "service_device_keys": selected, "independent_device_operation": True,
+                },
+            )
+        date_value = safe_params.get("date") or inherited_date
+        if date_value is None:
+            return PlanStep(
+                operation_index=index, operation_type=operation.type, disposition="clarify",
+                state_action="none", response_goal="clarification", clarification_field="date",
+                facts={
+                    "requested_service_ids": service_ids, "service_device_keys": selected,
                     "independent_device_operation": True,
                 },
-            })
+            )
+        doctor_value = safe_params.get("doctor_id")
+        if doctor_value is None and continuing and "doctor" not in set(operation.cleared_active_task_fields):
+            doctor_value = task.constraints.doctor_id
+        branch_value = safe_params.get("branch_id")
+        if branch_value is None and continuing:
+            branch_value = task.constraints.branch_id
+        time_value = safe_params.get("time") or inherited_time
+        availability_params = {
+            "service_id": main, "date": date_value,
+            **({"device_key": main_device_key} if main_device_key is not None else {}),
+            **({"doctor_id": doctor_value} if doctor_value is not None else {}),
+            **({"branch_id": branch_value} if branch_value is not None else {}),
+            **({"time": time_value} if time_value is not None else {}),
+        }
+        return PlanStep(
+            operation_index=index, operation_type=operation.type, disposition="read",
+            reads=[ReadRequest(kind="availability", parameters=availability_params)],
+            state_action="none", response_goal="present_availability",
+            facts={
+                "requested_service_ids": service_ids, "service_device_keys": selected,
+                "independent_device_operation": True,
+                "service_requires_laser_device": main_requires_device,
+                "exact_time_requested": bool(time_value and time_value.get("mode") == "exact"),
+            },
+        )
     commercial_path = "package" if safe_params.get("package_usage") == "use_existing" else "standalone"
-    commercial_key = f"{main}|{selected[main]}|{commercial_path}|" + json.dumps(
+    commercial_key = f"{main}|{main_device_key or 'none'}|{commercial_path}|" + json.dumps(
         selected, sort_keys=True, separators=(",", ":")
     )
     if continuing:
         if safe_params.get("package_usage") == "use_existing":
             package_parameters: dict[str, object] = {
-                "service_id": main, "device_key": selected[main], "usable_only": True,
+                "service_id": main, "usable_only": True,
             }
+            if main_device_key is not None:
+                package_parameters["device_key"] = main_device_key
             if safe_params.get("package_id") is not None:
                 package_parameters["package_id"] = safe_params["package_id"]
             return PlanStep(
@@ -1242,7 +1292,7 @@ def _plan_independent_booking(
                 reads=[ReadRequest(kind="customer_packages", parameters=package_parameters)],
                 state_action="update_active", response_goal="package_information",
                 facts={
-                    **safe_params, "service_requires_laser_device": True,
+                    **safe_params, "service_requires_laser_device": main_requires_device,
                     "booking_commercial_basis_step": True, "booking_device_price_step": True,
                     "commercial_basis_key": commercial_key,
                     "booking_next_field": "booking" if operation.entities.date is not None else "date",
@@ -1257,8 +1307,10 @@ def _plan_independent_booking(
     # Price/package and availability verification are owned by ordinary task progression.
     if safe_params.get("package_usage") == "use_existing":
         package_parameters: dict[str, object] = {
-            "service_id": main, "device_key": selected[main], "usable_only": True,
+            "service_id": main, "usable_only": True,
         }
+        if main_device_key is not None:
+            package_parameters["device_key"] = main_device_key
         if safe_params.get("package_id") is not None:
             package_parameters["package_id"] = safe_params["package_id"]
         read = ReadRequest(kind="customer_packages", parameters=package_parameters)
@@ -1272,7 +1324,7 @@ def _plan_independent_booking(
         reads=[read],
         response_goal="package_information" if safe_params.get("package_usage") == "use_existing" else "answer_price",
         facts={
-            **safe_params, "service_requires_laser_device": True,
+            **safe_params, "service_requires_laser_device": main_requires_device,
             "booking_commercial_basis_step": True, "booking_device_price_step": True,
             "commercial_basis_key": commercial_key,
             "booking_next_field": "booking" if operation.entities.date is not None else "date",

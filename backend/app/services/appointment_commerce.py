@@ -380,7 +380,8 @@ def add_additional_service(
         "service_id": str(service_id),
         "patient_package_id": str(patient_package_id) if patient_package_id else None,
         "package_offer_id": str(package_offer_id) if package_offer_id else None,
-        "laser_device_key": requested_device,
+        "laser_device_key": explicit_device,
+        "laser_device_selection_explicit": explicit_device is not None,
         "billing_intent": billing_intent,
         "pulse_mode": pulse_mode,
         "pulses_used": pulses_used,
@@ -398,7 +399,15 @@ def add_additional_service(
         )
         if previous is not None:
             info = previous.metadata_json or {}
-            if any(info.get(key) != value for key, value in request_identity.items()):
+            legacy_device_identity = "laser_device_selection_explicit" not in info
+            if any(
+                info.get(key) != value
+                for key, value in request_identity.items()
+                if not (
+                    legacy_device_identity
+                    and key in {"laser_device_key", "laser_device_selection_explicit"}
+                )
+            ):
                 raise AppointmentCommerceError(
                     "Idempotency key was already used for a different additional service."
                 )
