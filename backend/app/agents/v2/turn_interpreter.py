@@ -356,7 +356,13 @@ SEMANTIC PRINCIPLES
   active_task is empty and a book/reschedule is not explicitly continuing supplied verified context,
   treat it as a fresh task even if older dialogue sounds like an unfinished booking. For fresh_task=true, fresh_task_explicit_fields must contain only
   dimensions actually stated in the latest customer message itself
-  (service/doctor/device/appointment/package/date/time/package_usage). Never list a field merely because
+  (service/doctor/device/appointment/package/date/time/package_usage). For a fresh reschedule,
+  explicitly named existing-appointment selectors use source_appointment/source_service/source_doctor/
+  source_device/source_date/source_time, separately from replacement fields in entities.
+  Example: "عايزة أغير ميعاد حجز هيدرافيشل اللي يوم 2026-12-11" has source_service and source_date,
+  source_appointment.service/date populated, and no replacement service or date. "انقلي ميعاد يوم 11 ليوم 15"
+  has source_date for day 11 and date for day 15. Never mark an older source selector as explicit
+  merely because the replacement dimension is explicit. Never list a field merely because
   recent_verified_action, active_task, assistant prose, or older history contains it. If the customer
   says only that they want a booking, the explicit-field list is empty even if older dialogue had a
   service/date/time/device/doctor. If they explicitly restate Under Arm, list service but do not list
@@ -1373,7 +1379,21 @@ def isolate_fresh_task_context(
             "continues_previous": False,
             "selection": None,
         }
-        if "appointment" not in explicit:
+        if operation.type == "reschedule" and operation.source_appointment is not None:
+            selector = operation.source_appointment
+            source_fields = {}
+            for field in ("appointment", "service", "doctor", "device", "date", "time"):
+                value = getattr(selector, field)
+                # Older semantic outputs may use an unprefixed dimension when
+                # only the source contains it. Never borrow that provenance from
+                # an explicitly populated replacement field.
+                source_only = field in explicit and getattr(operation.entities, field) is None
+                if value is not None and (f"source_{field}" in explicit or source_only):
+                    source_fields[field] = value
+            updates["source_appointment"] = (
+                AppointmentSelector(**source_fields) if source_fields else None
+            )
+        elif "appointment" not in explicit:
             updates["source_appointment"] = None
         if "package_usage" not in explicit:
             updates["package_usage"] = "unspecified"

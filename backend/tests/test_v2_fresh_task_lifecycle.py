@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from app.agents.v2.semantic_context import SemanticContext, build_semantic_context
 from app.agents.v2.turn_contract import (
+    AppointmentSelector,
     DateConstraint,
     EntityReference,
     TiaTurnUnderstanding,
@@ -219,6 +220,67 @@ def test_fresh_task_context_preserves_only_current_message_explicit_fields() -> 
     assert operation.entities.device is None
     assert operation.entities.date is None
     assert operation.entities.time is None
+
+
+def test_fresh_reschedule_preserves_explicit_source_without_replacement_constraints() -> None:
+    source_date = DateConstraint(mode="exact", start_date="2026-12-11")
+    source_service = EntityReference(ref="S1", text="Hydrafacial")
+    operation = TurnOperation(
+        type="reschedule",
+        entities=TurnEntities(),
+        source_appointment=AppointmentSelector(
+            service=source_service,
+            date=source_date,
+            doctor=EntityReference(ref="D1"),
+        ),
+        execution_intent="execute",
+        fresh_task=True,
+        fresh_task_explicit_fields=["source_service", "source_date"],
+    )
+
+    isolated = isolate_fresh_task_context(TiaTurnUnderstanding(operations=[operation])).operations[0]
+
+    assert isolated.source_appointment == AppointmentSelector(
+        service=source_service, date=source_date
+    )
+    assert isolated.entities == TurnEntities()
+
+
+def test_fresh_reschedule_keeps_source_and_replacement_dates_separate() -> None:
+    source_date = DateConstraint(mode="exact", start_date="2026-12-11")
+    replacement_date = DateConstraint(mode="exact", start_date="2026-12-15")
+    operation = TurnOperation(
+        type="reschedule",
+        entities=TurnEntities(date=replacement_date),
+        source_appointment=AppointmentSelector(date=source_date),
+        execution_intent="execute",
+        fresh_task=True,
+        fresh_task_explicit_fields=["source_date", "date"],
+    )
+    isolated = isolate_fresh_task_context(TiaTurnUnderstanding(operations=[operation])).operations[0]
+    assert isolated.source_appointment == AppointmentSelector(date=source_date)
+    assert isolated.entities.date == replacement_date
+
+    # A replacement date alone cannot authorize an old source date.
+    operation = operation.model_copy(update={"fresh_task_explicit_fields": ["date"]})
+    isolated = isolate_fresh_task_context(TiaTurnUnderstanding(operations=[operation])).operations[0]
+    assert isolated.source_appointment is None
+    assert isolated.entities.date == replacement_date
+
+
+def test_fresh_reschedule_legacy_source_only_fields_are_not_discarded() -> None:
+    source_date = DateConstraint(mode="exact", start_date="2026-12-11")
+    operation = TurnOperation(
+        type="reschedule",
+        entities=TurnEntities(),
+        source_appointment=AppointmentSelector(date=source_date),
+        execution_intent="execute",
+        fresh_task=True,
+        fresh_task_explicit_fields=["date"],
+    )
+    isolated = isolate_fresh_task_context(TiaTurnUnderstanding(operations=[operation])).operations[0]
+    assert isolated.source_appointment == AppointmentSelector(date=source_date)
+    assert isolated.entities.date is None
 
 
 def test_fresh_task_stays_clean_after_verified_context_merge() -> None:

@@ -85,7 +85,10 @@ AppointmentActionExplicitField = Literal["date", "time"]
 ActiveTaskExplicitField = Literal["date", "time"]
 ActiveTaskClearField = Literal["doctor"]
 ResponseDisposition = Literal["reply", "no_reply"]
-FreshTaskField = Literal["service", "doctor", "device", "appointment", "package", "date", "time", "package_usage"]
+FreshTaskField = Literal[
+    "service", "doctor", "device", "appointment", "package", "date", "time", "package_usage",
+    "source_appointment", "source_service", "source_doctor", "source_device", "source_date", "source_time",
+]
 
 
 def _require_all_schema_fields(schema: dict) -> None:
@@ -545,8 +548,9 @@ class TurnOperation(StrictContractModel):
         description=(
             "For fresh_task=true, list only task fields explicitly supplied in the latest customer "
             "message itself. Never include values recovered only from active_task, recent_verified_action, "
-            "assistant prose, or older dialogue."
-            ""
+            "assistant prose, or older dialogue. For a fresh reschedule, use source_appointment, "
+            "source_service, source_doctor, source_device, source_date or source_time for explicit "
+            "existing-appointment selectors; unprefixed fields describe replacement entities only."
         ),
     )
     grouped_booking_action: GroupedBookingAction = Field(

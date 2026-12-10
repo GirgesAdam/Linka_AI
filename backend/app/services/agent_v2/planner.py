@@ -465,6 +465,7 @@ def _source_appointment_parameters(
     if (
         operation.type == "reschedule"
         and operation.active_task_relationship == "continue"
+        and not operation.fresh_task
         and isinstance(context.active_task, RescheduleTaskState)
         and not selector_has_identity
         and not selector_has_unresolved_identity
