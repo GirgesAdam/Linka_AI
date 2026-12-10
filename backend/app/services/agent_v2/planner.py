@@ -1045,6 +1045,35 @@ def _plan_independent_booking(
         and not operation.fresh_task
         and operation.active_task_relationship != "replace"
     )
+    if (
+        continuing
+        and operation.type in {"book", "continue_active"}
+        and "time" in set(operation.active_task_corrected_fields)
+        and operation.entities.time is not None
+        and task.constraints.time is not None
+        and (
+            operation.entities.time.mode,
+            operation.entities.time.start_time,
+            operation.entities.time.end_time,
+            operation.entities.time.start_time_ambiguity,
+            operation.entities.time.end_time_ambiguity,
+        ) == (
+            task.constraints.time.mode,
+            task.constraints.time.start_time,
+            task.constraints.time.end_time,
+            task.constraints.time.start_time_ambiguity,
+            task.constraints.time.end_time_ambiguity,
+        )
+    ):
+        return PlanStep(
+            operation_index=index, operation_type=operation.type,
+            disposition="clarify", state_action="update_active",
+            response_goal="clarification", clarification_field="time",
+            facts={
+                "independent_device_operation": True,
+                TIME_CORRECTION_AUTHORITY_FACT: "conflict",
+            },
+        )
     def reject(field="device"):
         return PlanStep(
             operation_index=index, operation_type=operation.type, disposition="clarify",
@@ -1167,6 +1196,8 @@ def _plan_independent_booking(
     if "doctor" in set(operation.cleared_active_task_fields):
         safe_params["doctor_id"] = None
     if safe_params.get("package_id") is not None:
+        if safe_params.get("package_usage") == "avoid_existing":
+            return _clarify(index=index, operation=operation, field="package", goal="ask_package_choice")
         safe_params["package_usage"] = "use_existing"
     if missing:
         return PlanStep(
@@ -1224,7 +1255,7 @@ def _plan_independent_booking(
     if operation.type != "book":
         return reject("intent")
     # Price/package and availability verification are owned by ordinary task progression.
-    if operation.package_usage == "use_existing":
+    if safe_params.get("package_usage") == "use_existing":
         package_parameters: dict[str, object] = {
             "service_id": main, "device_key": selected[main], "usable_only": True,
         }
@@ -1239,7 +1270,7 @@ def _plan_independent_booking(
         operation_index=index, operation_type=operation.type, disposition="read",
         state_action="replace_active" if task is not None else "start_booking",
         reads=[read],
-        response_goal="package_information" if operation.package_usage == "use_existing" else "answer_price",
+        response_goal="package_information" if safe_params.get("package_usage") == "use_existing" else "answer_price",
         facts={
             **safe_params, "service_requires_laser_device": True,
             "booking_commercial_basis_step": True, "booking_device_price_step": True,
@@ -1259,7 +1290,7 @@ def _plan_operation(
 ) -> PlanStep:
     params, ambiguous = _base_parameters(operation, context)
 
-    if (
+    independent_booking_path = (
         operation.type in {"book", "continue_active"}
         and (
             operation.entities.service_device_selections
@@ -1268,7 +1299,10 @@ def _plan_operation(
                 and not operation.fresh_task
                 and operation.active_task_relationship != "replace")
         )
-    ):
+    )
+    if independent_booking_path and ambiguous.get("package"):
+        return _clarify(index=index, operation=operation, field="package", goal="ask_package_choice")
+    if independent_booking_path:
         return _plan_independent_booking(
             index, operation, context, params, compound_book=compound_book
         )

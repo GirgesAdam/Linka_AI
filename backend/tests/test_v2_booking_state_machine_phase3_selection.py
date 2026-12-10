@@ -1476,7 +1476,7 @@ def test_independent_booking_preserves_explicit_owned_package_reference():
                     if target.kind == kind and target.canonical_id == value)
 
     operation = TurnOperation(
-        type="book", execution_intent="execute", package_usage="use_existing",
+        type="book", execution_intent="execute",
         entities=TurnEntities(
             service=EntityReference(candidate_refs=[ref("service", A), ref("service", B)],
                                     candidate_mode="set"),
@@ -1496,6 +1496,21 @@ def test_independent_booking_preserves_explicit_owned_package_reference():
     assert step.reads[0].parameters["service_id"] == B
     assert step.reads[0].parameters["device_key"] == "device-2"
     assert step.facts["package_id"] == package_id
+    assert step.facts["package_usage"] == "use_existing"
+    result = ReadResult(kind="customer_packages", ok=True, payload={"packages": [{
+        "id": package_id, "service_id": B, "laser_device_key": "device-2",
+        "effective_status": "active", "sessions_remaining": 2,
+    }]})
+    transition = apply_step_state(
+        None, step=step, operation=operation, reads=ReadExecutionBundle(results=[result]),
+        now=NOW, turn_id="fresh-explicit-package", catalog=catalog,
+    )
+    created = transition.active_task
+    assert isinstance(created, BookingTaskState)
+    assert created.constraints.package_usage == "use_existing"
+    assert created.derived.selected_package_id == package_id
+    assert created.derived.package_validated
+    assert created.service_device_keys == {A: DEVICE, B: "device-2"}
 
 
 def test_independent_active_booking_verifies_the_exact_named_package_before_binding():
@@ -1577,3 +1592,81 @@ def test_independent_active_compound_total_prices_each_visit_mapping_without_glo
         "service_device_keys": {A: DEVICE, B: "device-2"},
     }
     assert step.write_intent is None
+
+
+def test_independent_booking_asks_before_resolving_ambiguous_owned_package():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.agents.v2.turn_contract import EntityReference
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    catalog = _catalog(device_common=False)
+    catalog["packages"] = [
+        {"id": "package-one", "name": "Package One", "service_id": B,
+         "laser_device_key": "device-2", "remaining_sessions": 2, "status": "active"},
+        {"id": "package-two", "name": "Package Two", "service_id": B,
+         "laser_device_key": "device-2", "remaining_sessions": 3, "status": "active"},
+    ]
+    context = build_semantic_context(catalog)
+    refs = [
+        ref for ref, target in context.reference_map.items()
+        if target.kind == "package" and target.canonical_id in {"package-one", "package-two"}
+    ]
+    assert len(refs) == 2
+    operation = TurnOperation(
+        type="continue_active", execution_intent="execute",
+        active_task_relationship="continue", package_usage="use_existing",
+        entities=TurnEntities(package=EntityReference(
+            candidate_refs=refs, candidate_mode="ambiguous",
+        )),
+    )
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=_independent_task(), now=NOW)).steps[0]
+    assert step.disposition == "clarify"
+    assert step.clarification_field == "package"
+    assert step.response_goal == "ask_package_choice"
+    assert not step.reads
+    assert step.write_intent is None
+
+
+def test_independent_booking_time_correction_conflict_clears_previous_slot():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+    from app.services.agent_v2.state import BookingProposal
+    from app.services.agent_v2.state_rules import booking_proposal_is_current
+
+    task = _independent_task()
+    proposal = BookingProposal(
+        proposal_id="old-time", patient_id="patient", service_ids=[A, B],
+        main_service_id=B, additional_service_ids=[A], branch_id=BRANCH,
+        doctor_id=DOCTOR, device_key="device-2",
+        additional_service_device_keys={A: DEVICE},
+        start_at=NOW + timedelta(hours=5), end_at=NOW + timedelta(hours=5, minutes=20),
+        task_version=task.version, proposal_version=1, created_at=NOW,
+        expires_at=NOW + timedelta(minutes=15),
+    )
+    task = task.model_copy(update={"status": "awaiting_confirmation", "proposal": proposal})
+    assert booking_proposal_is_current(task, proposal_id="old-time", now=NOW)
+    operation = TurnOperation(
+        type="book", execution_intent="execute",
+        active_task_relationship="continue",
+        active_task_explicit_fields=["time"], active_task_corrected_fields=["time"],
+        entities=TurnEntities(time=TimeConstraint(mode="exact", start_time="20:00")),
+    )
+    catalog = _catalog(device_common=False)
+    context = build_semantic_context(catalog)
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=task, now=NOW)).steps[0]
+    assert step.disposition == "clarify"
+    assert step.state_action == "update_active"
+    assert step.clarification_field == "time"
+    assert step.facts["_time_correction_authority"] == "conflict"
+    updated = apply_step_state(
+        task, step=step, operation=operation, reads=None, now=NOW,
+        turn_id="corrected-time-conflict", catalog=catalog,
+    ).active_task
+    assert isinstance(updated, BookingTaskState)
+    assert updated.constraints.time is None
+    assert updated.proposal is None
+    assert updated.option_snapshot is None
+    assert updated.service_device_keys == {A: DEVICE, B: "device-2"}
+    assert not booking_proposal_is_current(updated, proposal_id="old-time", now=NOW)

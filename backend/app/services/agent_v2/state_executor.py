@@ -241,7 +241,11 @@ def _booking_constraints(step: PlanStep, operation: TurnOperation) -> CustomerCo
             facts.get("time_clock_source"),
             fallback=operation.clock_source,
         ),
-        package_usage=operation.package_usage,
+        package_usage=(
+            facts.get("package_usage")
+            if facts.get("package_usage") in {"unspecified", "use_existing", "avoid_existing"}
+            else operation.package_usage
+        ),
         pulse_usage="unspecified",
     )
 
