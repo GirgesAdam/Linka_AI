@@ -1393,7 +1393,10 @@ def test_independent_device_compound_review_from_semantic_request(case):
 
 
 @pytest.mark.parametrize("same_device", [False, True])
-def test_independent_compound_stateful_harness_three_turns(monkeypatch, same_device):
+@pytest.mark.parametrize("doctor_filter", [False, True])
+def test_independent_compound_stateful_harness_three_turns(monkeypatch, same_device, doctor_filter):
+    from dataclasses import replace
+
     from langchain_core.messages import HumanMessage
 
     from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
@@ -1410,6 +1413,24 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch, same_dev
     )
 
     env = fixture(compound=True, same_device=same_device)
+    laser_doctor_id = DOCTOR
+    laser_doctor_name = "Dr. Test"
+    if doctor_filter:
+        laser_doctor_id = "zzz-multi-service"
+        laser_doctor_name = "Dr. Multi"
+        bad_doctor_id = "aaa-bikini-only"
+        env.catalog["doctors"] = [
+            {"id": bad_doctor_id, "name": "Dr. Bikini Only", "service_ids": [B],
+             "branch_ids": [BRANCH]},
+            {"id": laser_doctor_id, "name": laser_doctor_name, "service_ids": [A, B],
+             "branch_ids": [BRANCH]},
+            {"id": DERM_DOCTOR, "name": "Dr. Skin", "service_ids": [C],
+             "branch_ids": [BRANCH]},
+        ]
+        base_slot = dict(env.slots[0])
+        good_slot = {**base_slot, "doctor_id": laser_doctor_id, "doctor_name": laser_doctor_name}
+        bad_slot = {**base_slot, "doctor_id": bad_doctor_id, "doctor_name": "Dr. Bikini Only"}
+        env = replace(env, slots=[bad_slot, good_slot, env.slots[-1]])
     context = build_semantic_context(env.catalog)
 
     def ref(kind, value):
@@ -1424,7 +1445,7 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch, same_dev
                 ServiceDeviceSelection(service_ref=ref("service", B),
                                        device_ref=ref("device", "candela" if same_device else "deka")),
             ],
-            doctor=EntityReference(ref=ref("doctor", DOCTOR)),
+            doctor=(EntityReference(ref=ref("doctor", DOCTOR)) if not doctor_filter else None),
             branch=EntityReference(ref=ref("branch", BRANCH)),
         )),
         TurnOperation(type="book", execution_intent="execute", entities=TurnEntities(
@@ -1460,6 +1481,7 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch, same_dev
     assert review.active_task.proposal is not None
     assert len(review.active_task.proposal.visits) == 2
     assert review.active_task.proposal.visits[0].additional_service_device_keys == {A: "candela"}
+    assert review.active_task.proposal.visits[0].doctor_id == laser_doctor_id
     assert all(t.simulated_write is None for t in review.traces)
     completed = run("Confirm the entire booking", review.active_task)
     assert completed.active_task is None
@@ -1475,13 +1497,13 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch, same_dev
     contract = build_customer_response_contract(list(completed.outcomes))
     facts = {f.key: f.value for f in contract.units[0].facts}
     assert set(facts) == {"confirmed_visits"}
-    assert [v["doctor_name"] for v in facts["confirmed_visits"]] == ["Dr. Test", "Dr. Skin"]
+    assert [v["doctor_name"] for v in facts["confirmed_visits"]] == [laser_doctor_name, "Dr. Skin"]
     assert facts["confirmed_visits"][0]["service_name"] == (
         "Underarm (Candela) + Bikini (Candela)" if same_device
         else "Underarm (Candela) + Bikini (Deka)"
     )
     reply = deterministic_terminal_fallback(contract, arabic=False)
-    assert "8 PM, with Dr. Test" in reply
+    assert f"8 PM, with {laser_doctor_name}" in reply
     assert "Dermatology:" in reply and "8:30 PM, with Dr. Skin" in reply
 
 
@@ -1546,3 +1568,53 @@ def test_independent_compound_scoped_time_change_requires_scope_clarification():
     assert updated.proposal is None
     assert updated.status == "collecting"
     assert not updated.write_authorization.authorized
+
+
+def test_independent_compound_scoped_branch_change_preserves_other_visit():
+    from app.agents.v2.turn_contract import EntityReference
+    from app.services.agent_v2.state import GroupedBookingState
+
+    catalog = _mixed_category_catalog()
+    new_branch = "branch-secondary"
+    catalog["branches"].append({"id": new_branch, "name": "Secondary Branch"})
+    context = build_semantic_context(catalog)
+
+    def ref(kind, value):
+        return next(r for r, target in context.reference_map.items()
+                    if target.kind == kind and target.canonical_id == value)
+
+    now = datetime(2026, 9, 12, 12, tzinfo=UTC)
+    day = DateConstraint(mode="exact", start_date=DAY.isoformat())
+    clock = TimeConstraint(mode="exact", start_time="12:00", start_time_ambiguity="none")
+    components = [
+        CustomerConstraints(service_id=SERVICE_A, doctor_id=DOCTOR_A, branch_id=BRANCH,
+                            device_key="candela", date=day, time=clock),
+        CustomerConstraints(service_id=SERVICE_B, doctor_id=DOCTOR_B, branch_id=BRANCH,
+                            date=day, time=clock),
+    ]
+    task = BookingTaskState(
+        status="collecting",
+        write_authorization=WriteAuthorization(operation="booking", authorized=False),
+        constraints=components[0], requested_service_ids=[SERVICE_A, SERVICE_B],
+        service_device_keys={SERVICE_A: "candela"}, independent_service_devices=True,
+        grouped=GroupedBookingState(components=components),
+    )
+    operation = TurnOperation(
+        type="continue_active", execution_intent="execute",
+        active_task_relationship="continue", grouped_booking_action="preserve_group",
+        entities=TurnEntities(
+            service=EntityReference(ref=ref("service", SERVICE_B)),
+            branch=EntityReference(ref=ref("branch", new_branch)),
+        ),
+    )
+    plan = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=task, now=now))
+    assert len(plan.steps) == 2
+    by_service = {step.facts["service_id"]: step for step in plan.steps}
+    laser = by_service[SERVICE_A].reads[0].parameters
+    secondary = by_service[SERVICE_B].reads[0].parameters
+    assert laser["branch_id"] == BRANCH
+    assert laser["doctor_id"] == DOCTOR_A
+    assert secondary["branch_id"] == new_branch
+    assert secondary.get("doctor_id") is None
+    assert all(step.write_intent is None for step in plan.steps)

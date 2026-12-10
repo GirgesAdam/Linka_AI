@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -14,7 +15,10 @@ from app.services.agent_v2.compound_turn_policy import (
     compound_sequence_index,
     compound_visit_group,
 )
-from app.services.agent_v2.multi_service_booking import service_operational_category
+from app.services.agent_v2.multi_service_booking import (
+    common_doctor_ids,
+    service_operational_category,
+)
 from app.services.agent_v2.planner import PlanStep, TurnPlan
 from app.services.agent_v2.read_executor import ReadExecutionContext
 from app.services.booking import BookingCompatibilityError
@@ -252,6 +256,20 @@ def _availability_for_day(
             )
         except BookingCompatibilityError:
             return None
+        requested_services = _step_service_ids(step)
+        if len(requested_services) > 1:
+            catalog = (
+                context.catalog
+                if isinstance(context.catalog, dict)
+                else build_clinic_catalog(context.db, context.workspace)
+            )
+            compatible_doctors = set(common_doctor_ids(
+                catalog, requested_services, branch_id=str(branch_id)
+            ))
+            result = replace(
+                result,
+                slots=tuple(slot for slot in result.slots if slot.doctor_id in compatible_doctors),
+            )
         results.append(result)
     return results
 

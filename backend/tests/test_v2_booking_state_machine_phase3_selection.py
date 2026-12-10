@@ -1455,3 +1455,44 @@ def test_independent_active_total_refuses_incomplete_device_selection(selection_
     assert step.clarification_field == "device"
     assert not step.reads
     assert step.write_intent is None
+
+
+def test_independent_booking_preserves_explicit_owned_package_reference():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.agents.v2.turn_contract import EntityReference, ServiceDeviceSelection
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    package_id = "owned-package-device-2"
+    catalog = _catalog(device_common=False)
+    catalog["packages"] = [{
+        "id": package_id, "name": "Bikini Deka Package", "service_id": B,
+        "laser_device_key": "device-2", "remaining_sessions": 2,
+        "total_sessions": 3, "status": "active",
+    }]
+    context = build_semantic_context(catalog)
+
+    def ref(kind, value):
+        return next(r for r, target in context.reference_map.items()
+                    if target.kind == kind and target.canonical_id == value)
+
+    operation = TurnOperation(
+        type="book", execution_intent="execute", package_usage="use_existing",
+        entities=TurnEntities(
+            service=EntityReference(candidate_refs=[ref("service", A), ref("service", B)],
+                                    candidate_mode="set"),
+            service_device_selections=[
+                ServiceDeviceSelection(service_ref=ref("service", A), device_ref=ref("device", DEVICE)),
+                ServiceDeviceSelection(service_ref=ref("service", B), device_ref=ref("device", "device-2")),
+            ],
+            package=EntityReference(ref=ref("package", package_id)),
+        ),
+    )
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=None, now=NOW)).steps[0]
+    assert step.disposition == "read"
+    assert step.write_intent is None
+    assert len(step.reads) == 1 and step.reads[0].kind == "customer_packages"
+    assert step.reads[0].parameters["package_id"] == package_id
+    assert step.reads[0].parameters["service_id"] == B
+    assert step.reads[0].parameters["device_key"] == "device-2"
+    assert step.facts["package_id"] == package_id

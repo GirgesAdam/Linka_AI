@@ -1155,7 +1155,7 @@ def _plan_independent_booking(
         return reject("branch")
     safe_params = {
         key: value for key, value in params.items()
-        if key in {"doctor_id", "branch_id", "date", "time", "package_usage"}
+        if key in {"doctor_id", "branch_id", "date", "time", "package_usage", "package_id"}
     }
     safe_params.update(
         service_id=main, device_key=selected.get(main),
@@ -1205,9 +1205,12 @@ def _plan_independent_booking(
         selected, sort_keys=True, separators=(",", ":")
     )
     if operation.package_usage == "use_existing":
-        read = ReadRequest(kind="customer_packages", parameters={
+        package_parameters: dict[str, object] = {
             "service_id": main, "device_key": selected[main], "usable_only": True,
-        })
+        }
+        if safe_params.get("package_id") is not None:
+            package_parameters["package_id"] = safe_params["package_id"]
+        read = ReadRequest(kind="customer_packages", parameters=package_parameters)
     else:
         read = ReadRequest(kind="service_catalog_set", parameters={
             "service_ids": service_ids, "service_device_keys": selected,
@@ -2324,9 +2327,11 @@ def _plan_independent_compound_draft(
                 if op.entities.doctor is not None:
                     changes["doctor_id"] = params["doctor_id"]
             if op.entities.branch is not None:
-                changes["branch_id"] = params["branch_id"]
-                changes["doctor_id"] = (params.get("doctor_id")
-                    if service_operational_category(catalog, c.service_id) in scoped_categories else None)
+                category = service_operational_category(catalog, c.service_id)
+                branch_scope = scoped_categories or all_categories
+                if category in branch_scope:
+                    changes["branch_id"] = params["branch_id"]
+                    changes["doctor_id"] = params.get("doctor_id") if scoped_categories else None
             updated.append(c.model_copy(update=changes))
         components = updated
     else:
