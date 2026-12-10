@@ -403,6 +403,16 @@ SEMANTIC PRINCIPLES
   session-package consumption unless the customer separately and explicitly refers to a session
   package. Do not inherit the Pulse purchase when the customer starts an unrelated request or names
   a different device.
+- If recent_verified_action is a completed reschedule with status pending or confirmed, and
+  active_task is empty, distinguish an acknowledgment or repeated request to finish that same
+  already-completed change from a genuinely new request to move an appointment. For the former,
+  when the latest customer turn contains no new appointment selector or replacement constraint,
+  emit reschedule with execution_intent=informational, continues_previous=true, fresh_task=false,
+  empty entities and no source_appointment or selection. The backend will revalidate the exact
+  replacement appointment before acknowledging completion. Never copy old date/time or appointment
+  refs into this bare acknowledgment. An explicit new appointment target, date/time, doctor,
+  device, service or other change is not a bare acknowledgment; interpret it normally. A separate
+  request to start another reschedule must not be suppressed as an acknowledgment.
 - If recent_verified_action is a completed book and the customer clearly revokes or undoes that
   just-completed booking, emit cancel_appointment with execution_intent=execute and
   continues_previous=true. Target that exact recent booking through its verified appointment_ref;

@@ -858,3 +858,66 @@ def test_explicit_existing_appointment_confirmation_is_not_collapsed_to_booking_
         )
         is None
     ), reason
+
+
+def _bare_reschedule_ack_operation(**updates) -> TurnOperation:
+    return TurnOperation(
+        type="reschedule",
+        execution_intent="informational",
+        continues_previous=True,
+        **updates,
+    )
+
+
+def _bare_reschedule_ack_step() -> PlanStep:
+    return PlanStep(
+        operation_index=0,
+        operation_type="reschedule",
+        disposition="read",
+        reads=[ReadRequest(kind="appointments")],
+        response_goal="answer_customer_history",
+        facts={"package_usage": "unspecified"},
+    )
+
+
+def test_bare_completed_reschedule_ack_requires_canonical_replacement_read() -> None:
+    request = _recent_reschedule_validation_request(
+        _bare_reschedule_ack_step(),
+        _bare_reschedule_ack_operation(),
+        _recent_reschedule(),
+        timezone_name="Africa/Cairo",
+        allow_bare_acknowledgment=True,
+    )
+    assert request == ReadRequest(
+        kind="appointments", parameters={"appointment_id": "replacement-1"}
+    )
+
+
+@pytest.mark.parametrize(
+    "updates",
+    [
+        {"fresh_task": True},
+        {"active_task_relationship": "replace"},
+        {"entities": TurnEntities(date=DateConstraint(mode="exact", start_date="2026-09-30"))},
+        {"entities": TurnEntities(doctor=EntityReference(ref="D2"))},
+        {"source_appointment": AppointmentSelector(appointment=EntityReference(ref="A2"))},
+        {"active_task_explicit_fields": ["time"]},
+    ],
+)
+def test_bare_ack_does_not_suppress_new_reschedule_requirements(updates) -> None:
+    assert _recent_reschedule_validation_request(
+        _bare_reschedule_ack_step(),
+        _bare_reschedule_ack_operation(**updates),
+        _recent_reschedule(),
+        timezone_name="Africa/Cairo",
+        allow_bare_acknowledgment=True,
+    ) is None
+
+
+def test_bare_ack_is_not_enabled_during_an_unfinished_task() -> None:
+    assert _recent_reschedule_validation_request(
+        _bare_reschedule_ack_step(),
+        _bare_reschedule_ack_operation(),
+        _recent_reschedule(),
+        timezone_name="Africa/Cairo",
+    ) is None
