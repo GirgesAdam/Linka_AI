@@ -1473,3 +1473,66 @@ def test_independent_compound_stateful_harness_three_turns(monkeypatch):
     reply = deterministic_terminal_fallback(contract, arabic=False)
     assert "8 PM, with Dr. Test" in reply
     assert "Dermatology:" in reply and "8:30 PM, with Dr. Skin" in reply
+
+
+def test_independent_compound_scoped_time_change_requires_scope_clarification():
+    from datetime import timedelta
+
+    from app.agents.v2.turn_contract import EntityReference
+    from app.services.agent_v2.state import GroupedBookingState
+    from app.services.agent_v2.state_executor import apply_step_state
+
+    catalog = _mixed_category_catalog()
+    context = build_semantic_context(catalog)
+    service_ref = next(
+        ref for ref, target in context.reference_map.items()
+        if target.kind == "service" and target.canonical_id == SERVICE_B
+    )
+    now = datetime(2026, 9, 12, 12, tzinfo=UTC)
+    day = DateConstraint(mode="exact", start_date=DAY.isoformat())
+    clock = TimeConstraint(mode="exact", start_time="12:00", start_time_ambiguity="none")
+    components = [
+        CustomerConstraints(service_id=SERVICE_A, doctor_id=DOCTOR_A, branch_id=BRANCH,
+                            device_key="candela", date=day, time=clock),
+        CustomerConstraints(service_id=SERVICE_B, doctor_id=DOCTOR_B, branch_id=BRANCH,
+                            date=day, time=clock),
+    ]
+    proposal = BookingProposal(
+        proposal_id="old-compound-quote", patient_id=str(PATIENT),
+        service_ids=[SERVICE_A, SERVICE_B], main_service_id=SERVICE_A,
+        additional_service_ids=[SERVICE_B], branch_id=BRANCH, doctor_id=DOCTOR_A,
+        start_at=datetime(2026, 9, 20, 9, tzinfo=UTC),
+        end_at=datetime(2026, 9, 20, 9, 30, tzinfo=UTC), device_key="candela",
+        created_at=now, expires_at=now + timedelta(minutes=15),
+    )
+    task = BookingTaskState(
+        status="awaiting_confirmation",
+        write_authorization=WriteAuthorization(operation="booking", authorized=False),
+        constraints=components[0], requested_service_ids=[SERVICE_A, SERVICE_B],
+        service_device_keys={SERVICE_A: "candela"}, independent_service_devices=True,
+        proposal=proposal, grouped=GroupedBookingState(components=components),
+    )
+    operation = TurnOperation(
+        type="continue_active", execution_intent="execute",
+        active_task_relationship="continue", grouped_booking_action="preserve_group",
+        entities=TurnEntities(
+            service=EntityReference(ref=service_ref),
+            time=TimeConstraint(mode="exact", start_time="14:00", start_time_ambiguity="none"),
+        ),
+    )
+    plan = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=task, now=now))
+    step = plan.steps[0]
+    assert step.disposition == "clarify"
+    assert step.write_intent is None
+    assert step.facts.get("independent_compound_scope_ambiguous") is True
+
+    transition = apply_step_state(task, step=step, operation=operation, reads=None,
+        now=now, turn_id="scoped-time-correction", catalog=catalog)
+    updated = transition.active_task
+    assert isinstance(updated, BookingTaskState)
+    assert updated.grouped == task.grouped
+    assert updated.service_device_keys == task.service_device_keys
+    assert updated.proposal is None
+    assert updated.status == "collecting"
+    assert not updated.write_authorization.authorized

@@ -849,6 +849,19 @@ def apply_step_state(
         return StateTransition(active_task=None, changed=before is not None, reason="cancel_active")
 
     current = active_task
+    if (
+        isinstance(current, BookingTaskState)
+        and step.facts.get("independent_compound_scope_ambiguous") is True
+    ):
+        updated = invalidate_booking_slot_selection(current)
+        if updated.write_authorization.authorized:
+            updated = updated.model_copy(update={
+                "write_authorization": WriteAuthorization(operation="booking", authorized=False),
+            })
+        return StateTransition(
+            active_task=updated, changed=updated != before,
+            reason="independent_compound_scope_clarification",
+        )
     draft = step.facts.get("_independent_compound_draft")
     if isinstance(draft, dict) and step.disposition == "clarify" and step.write_intent is None:
         grouped = GroupedBookingState.model_validate(draft)

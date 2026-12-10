@@ -1082,7 +1082,17 @@ def _plan_independent_booking(
         # A single outstanding service can use the familiar device-choice reply.
         if not continuing or pairs or not isinstance(task, BookingTaskState):
             return reject()
-        missing = [sid for sid in task.requested_service_ids if sid not in task.service_device_keys]
+        catalog = context.semantic_context.server_metadata.get("booking_service_catalog")
+        if not isinstance(catalog, dict):
+            return reject()
+        required = set(laser_service_ids(catalog, task.requested_service_ids))
+        selected_ids = set(task.service_device_keys)
+        if task.constraints.service_id and task.constraints.device_key:
+            selected_ids.add(task.constraints.service_id)
+        missing = [
+            sid for sid in task.requested_service_ids
+            if sid in required and sid not in selected_ids
+        ]
         target = explicit_ids[0] if len(explicit_ids) == 1 else missing[0] if len(missing) == 1 else None
         if target is None or not params.get("device_key"):
             return reject()
@@ -2221,8 +2231,31 @@ def _plan_independent_compound_draft(
         if op.entities.branch is not None and not params.get("branch_id"):
             return None
         scoped_categories = {service_operational_category(catalog, sid) for sid in scoped}
+        all_categories = {
+            service_operational_category(catalog, component.service_id)
+            for component in components
+        }
         if len(scoped_categories) > 1 and op.entities.doctor is not None:
             return None
+        if (
+            (op.entities.date is not None or op.entities.time is not None)
+            and scoped_categories
+            and scoped_categories != all_categories
+        ):
+            # Compound preflight has one shared start anchor for the sequential visit.
+            # A correction scoped to only one category must not silently move the others.
+            return TurnPlan(steps=[PlanStep(
+                operation_index=0,
+                operation_type=op.type,
+                disposition="clarify",
+                state_action="update_active",
+                response_goal="clarification",
+                clarification_field="selection",
+                facts={
+                    "independent_device_operation": True,
+                    "independent_compound_scope_ambiguous": True,
+                },
+            )])
         if not (pairs or op.entities.date is not None or op.entities.time is not None
                 or op.entities.doctor is not None or op.entities.branch is not None):
             return None

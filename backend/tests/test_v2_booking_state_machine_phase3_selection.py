@@ -1326,3 +1326,48 @@ def test_independent_spoken_period_survives_missing_date_and_persistence(hint, e
     assert ready.constraints.time.start_time == expected
     assert ready.constraints.time.start_time_ambiguity == "none"
     assert ready.service_device_keys == task.service_device_keys
+
+
+def test_independent_device_reply_ignores_services_without_device_requirement():
+    from app.agents.v2.semantic_context import build_semantic_context
+    from app.agents.v2.turn_contract import EntityReference
+    from app.services.agent_v2.planner import PlannerContext, plan_turn
+
+    catalog = _catalog(device_common=False)
+    catalog["services"].append({
+        "id": "service-c-no-device", "name": "Laser Consultation",
+        "operational_category": "laser", "requires_laser_device": False,
+        "duration_minutes": 10, "price_minor": 10000, "currency": "EGP",
+    })
+    context = build_semantic_context(catalog)
+    device_ref = next(
+        ref for ref, target in context.reference_map.items()
+        if target.kind == "device" and target.canonical_id == "device-2"
+    )
+    base = _independent_task()
+    task = base.model_copy(update={
+        "status": "collecting",
+        "requested_service_ids": [A, B, "service-c-no-device"],
+        "service_device_keys": {A: DEVICE},
+        "independent_device_selection_pending": True,
+        "proposal": None,
+        "option_snapshot": None,
+        "constraints": base.constraints.model_copy(update={"service_id": B, "device_key": None}),
+    })
+    operation = TurnOperation(
+        type="continue_active", execution_intent="execute",
+        active_task_relationship="continue",
+        entities=TurnEntities(device=EntityReference(ref=device_ref)),
+    )
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]),
+        PlannerContext(semantic_context=context, active_task=task, now=NOW)).steps[0]
+    assert step.disposition == "state_update"
+    assert step.write_intent is None
+    assert step.facts["service_device_keys"] == {A: DEVICE, B: "device-2"}
+
+    transition = apply_step_state(task, step=step, operation=operation, reads=None,
+        now=NOW, turn_id="one-device-choice", catalog=catalog)
+    updated = transition.active_task
+    assert isinstance(updated, BookingTaskState)
+    assert updated.service_device_keys == {A: DEVICE, B: "device-2"}
+    assert not updated.independent_device_selection_pending
