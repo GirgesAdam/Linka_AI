@@ -39,6 +39,7 @@ def test_openai_only_settings_use_luna_with_gpt5_mini_fallback() -> None:
 
 
 def test_openai_provider_builds_responses_api_primary_and_fallback(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "llm_provider", "openai")
     monkeypatch.setattr(settings, "openai_api_key", "sk-test-not-a-real-key")
     monkeypatch.setattr(settings, "openai_model", "gpt-6-luna")
     monkeypatch.setattr(settings, "openai_fallback_model", "gpt-5-mini")
