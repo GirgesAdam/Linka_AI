@@ -40,6 +40,9 @@ def test_explicit_prompt_cache_support_is_model_family_scoped() -> None:
 
 def test_interpreter_primary_and_fallback_cache_configs_are_independent(monkeypatch) -> None:
     _cached_openai_model.cache_clear()
+    # This test verifies GPT-family prompt-cache behavior, so select OpenAI
+    # explicitly instead of inheriting the project-wide Muse default.
+    monkeypatch.setattr(settings, "llm_provider", "openai")
     monkeypatch.setattr(settings, "openai_api_key", "sk-test-not-a-real-key")
     monkeypatch.setattr(settings, "openai_model", "gpt-6-luna")
     monkeypatch.setattr(settings, "openai_fallback_model", "gpt-5-mini")
