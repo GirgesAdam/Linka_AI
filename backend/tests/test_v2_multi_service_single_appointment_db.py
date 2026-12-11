@@ -19,6 +19,7 @@ from app.models.doctor import Doctor
 from app.models.doctor_branch import DoctorBranch
 from app.models.doctor_service import DoctorService
 from app.models.patient import Patient
+from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.service import Service
 from app.models.staff import Staff
 from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
@@ -290,6 +291,79 @@ def test_multi_service_proposal_writes_one_appointment_and_one_additional() -> N
         assert line.service_name == additional.name
         assert line.unit_price_minor == 125_000
         assert line.billing_context == "standard"
+
+
+def test_multi_service_proposal_uses_matching_packages_for_additional_service() -> None:
+    with _db_session() as db:
+        workspace, patient, branch, doctor, main, additional, _, _, start_local = _fixture(db)
+        purchased_at = datetime.now(UTC)
+        main_package = PatientPackage(
+            workspace_id=workspace.id,
+            patient_id=patient.id,
+            branch_id=branch.id,
+            service_id=main.id,
+            name="Main package",
+            sessions_purchased=6,
+            opening_sessions_remaining=6,
+            sessions_total_known=True,
+            sale_price_minor=250_000,
+            currency="EGP",
+            purchased_at=purchased_at,
+            status="active",
+            source="staff",
+        )
+        additional_package = PatientPackage(
+            workspace_id=workspace.id,
+            patient_id=patient.id,
+            branch_id=branch.id,
+            service_id=additional.id,
+            name="Additional package",
+            sessions_purchased=6,
+            opening_sessions_remaining=6,
+            sessions_total_known=True,
+            sale_price_minor=280_000,
+            currency="EGP",
+            purchased_at=purchased_at,
+            status="active",
+            source="staff",
+        )
+        db.add_all([main_package, additional_package])
+        db.flush()
+        proposal = _proposal(patient, branch, doctor, main, additional, start_local).model_copy(
+            update={
+                "package_usage": "use_existing",
+                "package_id": str(main_package.id),
+                "additional_service_package_ids": {
+                    str(additional.id): str(additional_package.id)
+                },
+            }
+        )
+
+        result = execute_write_ready_step(
+            db,
+            workspace=workspace,
+            patient=patient,
+            step=_step(proposal),
+            idempotency_key=f"proposal:{proposal.proposal_id}",
+            commit=False,
+        )
+
+        assert result["ok"] is True
+        assert result["package_used"] is True
+        appointment = db.scalar(
+            select(Appointment).where(Appointment.workspace_id == workspace.id)
+        )
+        assert appointment is not None
+        usages = db.scalars(
+            select(PackageUsage).where(PackageUsage.workspace_id == workspace.id)
+        ).all()
+        assert len(usages) == 2
+        primary_usage = next(item for item in usages if item.appointment_additional_service_id is None)
+        additional_usage = next(item for item in usages if item.appointment_additional_service_id is not None)
+        assert primary_usage.appointment_id == appointment.id
+        assert primary_usage.patient_package_id == main_package.id
+        assert additional_usage.appointment_id == appointment.id
+        assert additional_usage.patient_package_id == additional_package.id
 
 
 def test_incompatible_additional_doctor_fails_before_any_write() -> None:
