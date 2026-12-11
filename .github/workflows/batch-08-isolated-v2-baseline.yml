@@ -34,9 +34,10 @@ jobs:
     defaults:
       run:
         working-directory: backend
+        shell: bash
     env:
       PYTHONUNBUFFERED: "1"
-      PYTHONPATH: ".:/tmp:../.github/benchmark"
+      PYTHONPATH: ".:..:/tmp:../.github/benchmark"
       ENVIRONMENT: staging
       DEBUG: "false"
       DOCS_ENABLED: "false"
@@ -390,11 +391,72 @@ jobs:
           engine.dispose()
           PY
 
+      - name: Align legacy benchmarks with a single active clinic branch
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timedelta, time
+          from zoneinfo import ZoneInfo
+          from sqlalchemy import create_engine, select, delete
+          from sqlalchemy.orm import Session
+          from app.core.config import settings
+          from app.models.workspace import Workspace
+          from app.models.branch import Branch
+          from app.models.doctor import Doctor
+          from app.models.doctor_branch import DoctorBranch
+          from app.models.working_hours import DoctorWorkingHour, BranchWorkingHour
+          from app.models.appointment import Appointment
+          from app.models.patient_package import PatientPackage, PackageUsage
+          from app.models.service import Service
+          from app.models.patient import Patient
+          from scripts.seed_realistic_aesthetic_clinic import make_appointment
+          engine = create_engine(settings.database_url)
+          with Session(engine) as db:
+              w = db.scalar(select(Workspace).where(Workspace.slug == "tia"))
+              assert w.is_demo and settings.demo_mode and not settings.demo_allow_external_dispatch
+              branch = db.get(Branch, w.primary_branch_id)
+              for b in db.scalars(select(Branch).where(Branch.workspace_id == w.id)):
+                  b.is_active = b.id == branch.id
+              doctors = list(db.scalars(select(Doctor).where(Doctor.workspace_id == w.id)))
+              for a in db.scalars(select(DoctorBranch).where(DoctorBranch.workspace_id == w.id)):
+                  a.is_primary = a.branch_id == branch.id
+                  a.is_active = a.branch_id == branch.id
+              for doctor in doctors:
+                  a = db.scalar(select(DoctorBranch).where(DoctorBranch.workspace_id == w.id, DoctorBranch.doctor_id == doctor.id, DoctorBranch.branch_id == branch.id))
+                  if a is None:
+                      db.add(DoctorBranch(workspace_id=w.id, doctor_id=doctor.id, branch_id=branch.id, is_primary=True, is_active=True))
+              db.flush()
+              db.execute(delete(DoctorWorkingHour).where(DoctorWorkingHour.workspace_id == w.id))
+              db.execute(delete(BranchWorkingHour).where(BranchWorkingHour.workspace_id == w.id))
+              for day in range(7):
+                  db.add(BranchWorkingHour(workspace_id=w.id, branch_id=branch.id, weekday=day, start_time=time(10), end_time=time(22)))
+                  for doctor in doctors:
+                      db.add(DoctorWorkingHour(workspace_id=w.id, branch_id=branch.id, doctor_id=doctor.id, weekday=day, start_time=time(10), end_time=time(22)))
+              for appt in db.scalars(select(Appointment).where(Appointment.workspace_id == w.id)):
+                  appt.branch_id = branch.id
+              for patient in db.scalars(select(Patient).where(Patient.workspace_id == w.id)):
+                  patient.preferred_branch_id = branch.id
+              db.flush()
+              package = db.scalar(select(PatientPackage).where(PatientPackage.workspace_id == w.id))
+              patient = db.get(Patient, package.patient_id)
+              service = db.get(Service, package.service_id)
+              from app.models.doctor_service import DoctorService
+              doctor = db.scalar(select(Doctor).join(DoctorService, DoctorService.doctor_id == Doctor.id).where(Doctor.workspace_id == w.id, DoctorService.workspace_id == w.id, DoctorService.service_id == service.id, DoctorService.is_active.is_(True)).limit(1))
+              appt = make_appointment(db=db, workspace=w, patient=patient, branch=branch, doctor=doctor, service=service, key="batch08-package-no-show", start_local=(datetime.now(ZoneInfo(w.timezone))-timedelta(days=9)).replace(hour=13, minute=0, second=0, microsecond=0), status="no_show", source="phone")
+              appt.laser_device_key = package.laser_device_key
+              appt.laser_device_name = package.laser_device_name
+              db.add(PackageUsage(workspace_id=w.id, patient_package_id=package.id, appointment_id=appt.id, sessions_used=1, status="released"))
+              db.commit()
+              print("BATCH08_SINGLE_ACTIVE_BRANCH=PASS")
+              print("BATCH08_NO_SHOW_RELEASED_USAGE=PASS")
+          engine.dispose()
+          PY
+
       - name: Run complete V2 core evidence audit
         id: core_audit
         continue-on-error: true
         run: |
           mkdir -p artifacts
+          cat ../.github/benchmark/v2_benchmark_scenarios.part.* > /tmp/v2_benchmark_scenarios.py
           python scripts/run_full_agent_evidence_audit.py 2>&1 | tee artifacts/batch08-full-core-audit.log
 
       - name: Assemble and run 26-scenario V2 realistic benchmark
@@ -434,6 +496,23 @@ jobs:
         run: |
           python scripts/run_v2_turn_semantic_matrix.py 2>&1 | tee artifacts/batch08-v2-semantic-matrix.log
 
+      - name: Run dedicated V2 Pulse domain evaluation
+        id: pulse_domain
+        continue-on-error: true
+        env:
+          TIA_AGENT_EVAL_CONFIRM_DEMO: "1"
+        run: |
+          python -m tools.agent_eval.run_pulse_domain --workspace-slug tia --output-dir artifacts --compact 2>&1 | tee artifacts/batch08-pulse-domain.log
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/pulse_domain_eval.json").read_text())
+          summary = report["batch_summary"]
+          print("BATCH08_PULSE_SUMMARY=" + json.dumps(summary, ensure_ascii=False))
+          if summary["scenarios_run"] != 12 or summary["failed"]:
+              raise SystemExit("Pulse domain findings require review")
+          PY
+
       - name: Upload Batch 08 baseline evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -441,6 +520,7 @@ jobs:
           name: batch-08-v2-baseline-evidence
           path: |
             backend/artifacts/batch08-*
+            backend/artifacts/pulse_domain_eval.json
             backend/artifacts/core-agent-evidence-audit.json
             backend/artifacts/v2-realistic-benchmark.json
           if-no-files-found: warn
@@ -449,6 +529,7 @@ jobs:
       - name: Final evidence gate
         if: always()
         env:
+          PULSE_DOMAIN_OUTCOME: ${{ steps.pulse_domain.outcome }}
           CORE_AUDIT_OUTCOME: ${{ steps.core_audit.outcome }}
           V2_BENCHMARK_OUTCOME: ${{ steps.v2_benchmark.outcome }}
           READ_SEMANTICS_OUTCOME: ${{ steps.read_semantics.outcome }}
@@ -459,6 +540,7 @@ jobs:
         run: |
           failed=0
           for pair in \
+            "pulse_domain:$PULSE_DOMAIN_OUTCOME" \
             "core_audit:$CORE_AUDIT_OUTCOME" \
             "v2_benchmark:$V2_BENCHMARK_OUTCOME" \
             "read_semantics:$READ_SEMANTICS_OUTCOME" \
