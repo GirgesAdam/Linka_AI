@@ -146,6 +146,8 @@ def _minimal_semantic_turn() -> TiaTurnUnderstanding:
 
 
 def _patch_interpreter_runtime(monkeypatch: pytest.MonkeyPatch, *, primary: object, fallback: object) -> None:
+    # This diagnostic test deliberately exercises the explicit OpenAI model chain.
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "fallback-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)

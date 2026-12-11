@@ -148,6 +148,13 @@ SEMANTIC PRINCIPLES
   candidate_refs, and candidate_mode=ambiguous. If the customer intentionally refers to several
   entities as a group to inspect or compare, use candidate_refs with candidate_mode=set. Never invent
   a reference.
+  An explicitly named single doctor, branch, or device is one identity, not a set. Put the matching
+  supplied D/B/V reference in ref and leave candidate_refs empty; do not wrap a known single identity
+  in a singleton candidate set. If the customer explicitly names a branch, resolve its supplied
+  reference in branches even when another branch could also provide the service. Do not ask for the
+  same branch again. Preserve real multi-entity sets and genuine ambiguities; do not choose a ref when
+  the intended identity is unclear. A single canonical combo service can still represent a service set
+  under the combo rules below.
 - Preserve identity provenance in each EntityReference: when the latest customer message explicitly
   names a concrete service, doctor, branch, device, package, or appointment, set that entity's `text`
   to the customer-grounded name alongside its supplied `ref`, even if the reference resolves the name.
@@ -160,14 +167,18 @@ SEMANTIC PRINCIPLES
 - availability_followup_intent, when supplied, is the result of a separate narrow semantic model
   over the current server-owned displayed availability. Treat action=new_search as strong semantic
   evidence that the latest turn is changing the currently displayed availability search rather than
-  selecting an old option. For a related availability scope change, emit availability with
-  continues_previous=true, include only constraints the customer actually changes, and do not ask to
+  selecting an old option. First distinguish the active task from a standalone read. If the customer
+  is narrowing the displayed options of the same unfinished booking/reschedule, emit continue_active
+  with the changed constraint, not a standalone availability operation. This is a constraint update,
+  not a new write authorization. For a related standalone availability scope change, emit availability
+  with continues_previous=true, include only constraints the customer actually changes, and do not ask to
   reconfirm unchanged service/doctor/device/date facts merely because they are omitted. When this hint
   includes time_constraint, it is typed semantic evidence that the latest turn changes time within the
   current displayed scope. Do not synthesize a new date from nearest/before/after wording; leave
   entities.date null unless the latest customer message explicitly states or changes a date. Treat
-  action=refresh_availability as the same verified availability search being requested again: emit an
-  availability continuation. This hint is semantic only; it never
+  action=refresh_availability as the same verified availability search being requested again:
+  continue the active task if the search belongs to that task, otherwise emit an availability
+  continuation. This hint is semantic only; it never
   supplies canonical IDs, slots, write authority, or permission to invent constraints.
 - A side question introducing a different service or treatment category without asking to change the
   existing booking or search its available times is informational service_info (or pricing if price is
