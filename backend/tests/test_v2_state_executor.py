@@ -291,6 +291,47 @@ def test_start_booking_preserves_unresolved_10_11_hint_after_planner_serializati
     assert state.constraints.time.spoken_period_hint == "pm"
 
 
+def test_start_booking_preserves_explicit_pm_hint_for_unresolved_eight_clock() -> None:
+    semantic_time = TimeConstraint(
+        mode="exact",
+        start_time="08:30",
+        start_time_ambiguity="twelve_hour",
+        spoken_period_hint="pm",
+    )
+    operation = _operation(time=semantic_time)
+    serialized_time = semantic_time.model_dump(mode="json")
+    assert "spoken_period_hint" not in serialized_time
+    step = PlanStep(
+        operation_index=0,
+        operation_type="book",
+        disposition="clarify",
+        state_action="start_booking",
+        response_goal="clarification",
+        clarification_field="date",
+        facts={
+            "service_id": "svc-underarm",
+            "time": serialized_time,
+            "time_clock_source": "bare_spoken_12h",
+        },
+    )
+
+    transition = apply_step_state(
+        None,
+        step=step,
+        operation=operation,
+        reads=None,
+        now=NOW,
+        turn_id="turn-unresolved-eight-period",
+    )
+
+    state = transition.active_task
+    assert isinstance(state, BookingTaskState)
+    assert state.constraints.time is not None
+    assert state.constraints.time.start_time == "08:30"
+    assert state.constraints.time.start_time_ambiguity == "twelve_hour"
+    assert state.constraints.time.spoken_period_hint == "pm"
+
+
 def test_resolved_planner_time_does_not_retain_semantic_period_hint() -> None:
     semantic_time = TimeConstraint(
         mode="exact",
