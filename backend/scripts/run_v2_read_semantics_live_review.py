@@ -352,7 +352,20 @@ def _execute(engine, slug: str, name: str) -> ReviewResult:
         }:
             result.db_checks.append("expected_write_delta=0")
         if name in {"book_from_window", "read_then_explicit_book_new", "read_then_explicit_book_with_branch_new"}:
-            result.db_checks.append("expected_write_delta=1")
+            expected_delta = 0 if name == "read_then_explicit_book_new" else 1
+            actual_delta = after - before
+            result.db_checks.append(f"expected_write_delta={expected_delta}")
+            if actual_delta != expected_delta:
+                raise AssertionError(
+                    f"{name} expected appointment delta {expected_delta}, got {actual_delta}"
+                )
+        if name == "read_then_explicit_book_new":
+            follow_up = result.turns[-1].assistant or ""
+            if "فرع" not in follow_up:
+                raise AssertionError(
+                    "branch clarification lost the original service/date/doctor; "
+                    "the follow-up must ask only for the unresolved branch"
+                )
     except Exception as exc:  # noqa: BLE001
         result.error = f"{type(exc).__name__}: {exc}"
     finally:
