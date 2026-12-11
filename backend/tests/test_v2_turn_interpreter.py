@@ -1008,15 +1008,15 @@ def _run_clock_interpreter(
     return result, calls
 
 
-def test_explicit_ten_pm_clock_is_canonicalized_without_model_retry(
+def test_incomplete_nonliteral_2200_is_retried_before_acceptance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     result, calls = _run_clock_interpreter(
         monkeypatch,
         customer_text="احجز لي بكرة الساعة 10 بالليل",
-        semantic_results=[_clock_semantic_turn("22:00")],
+        semantic_results=[_clock_semantic_turn("22:00"), _clock_semantic_turn("22:00", hint="pm")],
     )
-    assert calls == ["primary"]
+    assert calls == ["primary", "primary"]
     constraint = result.operations[0].entities.time
     assert constraint is not None
     assert constraint.start_time == "22:00"
@@ -1064,13 +1064,11 @@ def test_literal_2200_without_period_hint_remains_valid(monkeypatch: pytest.Monk
     assert constraint.spoken_period_hint == "none"
 
 
-def test_explicit_ten_pm_clock_overrides_model_period_metadata(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_nonliteral_2200_with_pm_authority_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
     result, calls = _run_clock_interpreter(
         monkeypatch,
         customer_text="احجز لي بكرة الساعة 10 بالليل",
-        semantic_results=[_clock_semantic_turn("10:00", hint="am")],
+        semantic_results=[_clock_semantic_turn("22:00", hint="pm")],
     )
     assert calls == ["primary"]
     constraint = result.operations[0].entities.time
