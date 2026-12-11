@@ -929,6 +929,7 @@ def _availability_reference_context_from_turn(
                 "requested_service_ids",
                 "doctor_id",
                 "doctor_ids",
+                "branch_id",
                 "device_key",
                 "date",
                 "time",
