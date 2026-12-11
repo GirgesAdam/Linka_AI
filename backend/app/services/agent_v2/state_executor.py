@@ -1005,10 +1005,23 @@ def apply_step_state(
                 f"{current.constraints.service_id}|"
                 f"{current.constraints.device_key or 'none'}|standalone"
             )
+            booking_slot_snapshot = (
+                current.option_snapshot
+                if current.option_snapshot is not None
+                and current.option_snapshot.purpose == "booking_slot"
+                else None
+            )
             current = record_booking_commercial_basis_presented(
                 current,
                 commercial_key=commercial_key,
             )
+            if booking_slot_snapshot is not None:
+                current = restore_booking_slot_snapshot(
+                    current,
+                    snapshot=booking_slot_snapshot.model_copy(
+                        update={"task_version": current.version}
+                    ),
+                )
         return StateTransition(
             active_task=current,
             changed=current != before,
