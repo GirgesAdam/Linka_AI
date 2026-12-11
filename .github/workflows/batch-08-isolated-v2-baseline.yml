@@ -49,9 +49,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
-    defaults:
-      run:
-        working-directory: backend
     env:
       PYTHONUNBUFFERED: "1"
       PYTHONPATH: ".:/tmp:../.github/benchmark"
@@ -96,11 +93,13 @@ jobs:
           cache-dependency-path: backend/requirements.txt
 
       - name: Install dependencies
+        working-directory: backend
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: Verify isolated database and model credentials
+        working-directory: backend
         run: |
           test -n "$META_MODEL_API_KEY"
           python - <<'PY'
@@ -140,6 +139,7 @@ jobs:
           PY
 
       - name: Smoke-test Meta Muse Ember 1.1 Responses API
+        working-directory: backend
         id: meta_model_smoke
         run: |
           python - <<'PY'
@@ -169,6 +169,7 @@ jobs:
           PY
 
       - name: Verify isolated package-service PostgreSQL 17.6
+        working-directory: backend
         env:
           PGPASSWORD: ci_package_disposable_password
         run: |
@@ -197,6 +198,7 @@ jobs:
           PY
 
       - name: Bootstrap Supabase compatibility roles
+        working-directory: backend
         env:
           PGPASSWORD: batch08_disposable_password
         run: |
@@ -214,9 +216,11 @@ jobs:
           SQL
 
       - name: Apply all migrations to clean PostgreSQL 17.6
+        working-directory: backend
         run: python -m alembic upgrade head
 
       - name: Run focused V2 unit tests
+        working-directory: backend
         id: focused_v2_tests
         run: |
           pytest -q \
@@ -235,6 +239,7 @@ jobs:
             tests/test_v2_multi_service_single_appointment_db.py
 
       - name: Create isolated demo workspace
+        working-directory: backend
         run: |
           python - <<'PY'
           from sqlalchemy import create_engine, select
@@ -258,9 +263,11 @@ jobs:
           PY
 
       - name: Seed synthetic clinic catalog and schedule
+        working-directory: backend
         run: python -m scripts.seed_realistic_aesthetic_clinic --workspace-slug tia
 
       - name: Seed laser, package, and Pulse evaluation fixtures
+        working-directory: backend
         run: |
           python - <<'PY'
           from datetime import UTC, datetime, timedelta
@@ -521,6 +528,7 @@ jobs:
           PY
 
       - name: Seed a valid released package usage for no-show semantics
+        working-directory: backend
         if: github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211' || github.ref_name == 'eval/batch-08-v2-baseline-20261211'
         run: |
           python - <<'PY'
@@ -564,6 +572,7 @@ jobs:
           PY
 
       - name: Run V2 Pulse and package financial-boundary review
+        working-directory: backend
         id: pulse_review
         if: github.ref_name == 'eval/batch-08-pulse-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211'
         continue-on-error: true
@@ -587,6 +596,7 @@ jobs:
             2>&1 | tee artifacts/batch08-v2-package-booking-review.log
 
       - name: Prepare V2 benchmark modules
+        working-directory: backend
         if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         run: |
           cat ../.github/benchmark/v2_benchmark_scenarios.part.* > /tmp/v2_benchmark_scenarios.py
@@ -596,6 +606,7 @@ jobs:
           PY
 
       - name: Run complete V2 core evidence audit
+        working-directory: backend
         if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         id: core_audit
         continue-on-error: true
@@ -605,6 +616,7 @@ jobs:
           python scripts/run_full_agent_evidence_audit.py 2>&1 | tee artifacts/batch08-full-core-audit.log
 
       - name: Assemble and run 26-scenario V2 realistic benchmark
+        working-directory: backend
         if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211'
         id: v2_benchmark
         continue-on-error: true
@@ -613,6 +625,7 @@ jobs:
           python -m v2_benchmark_core 2>&1 | tee artifacts/batch08-v2-realistic-benchmark.log
 
       - name: Run V2 read-semantics and side-question review
+        working-directory: backend
         if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211'
         id: read_semantics
         continue-on-error: true
@@ -621,6 +634,7 @@ jobs:
           python scripts/run_v2_read_semantics_live_review.py             --workspace-slug tia             --report artifacts/batch08-v2-read-semantics.json             2>&1 | tee artifacts/batch08-v2-read-semantics.log
 
       - name: Run V2 realistic round 2
+        working-directory: backend
         if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211'
         id: round2
         continue-on-error: true
@@ -629,6 +643,7 @@ jobs:
           python scripts/run_v2_realistic_round2.py             --workspace-slug tia             --group all             --report artifacts/batch08-v2-realistic-round2.json             2>&1 | tee artifacts/batch08-v2-realistic-round2.log
 
       - name: Run deterministic V2 multi-turn conversation suite
+        working-directory: backend
         if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         id: simulated_suite
         continue-on-error: true
@@ -637,6 +652,7 @@ jobs:
           python scripts/run_v2_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-conversation-suite.log
 
       - name: Run V2 stateful continuity suite
+        working-directory: backend
         if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         id: stateful_suite
         continue-on-error: true
@@ -645,6 +661,7 @@ jobs:
           python scripts/run_v2_stateful_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-stateful-suite.log
 
       - name: Run V2 semantic matrix
+        working-directory: backend
         if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211'
         id: semantic_matrix
         continue-on-error: true
@@ -653,6 +670,7 @@ jobs:
           python scripts/run_v2_turn_semantic_matrix.py 2>&1 | tee artifacts/batch08-v2-semantic-matrix.log
 
       - name: Run targeted unresolved-branch and verified-read continuity review
+        working-directory: backend
         id: targeted_read
         if: github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211'
         continue-on-error: true
@@ -680,6 +698,7 @@ jobs:
           retention-days: 14
 
       - name: Final evidence gate
+        working-directory: backend
         if: always()
         env:
           PULSE_REVIEW_OUTCOME: ${{ steps.pulse_review.outcome }}
