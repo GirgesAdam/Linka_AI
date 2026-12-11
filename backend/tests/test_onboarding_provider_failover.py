@@ -127,13 +127,17 @@ def test_no_configured_fallback_surfaces_primary_503(monkeypatch) -> None:
 def test_default_onboarding_model_uses_muse_without_openai_fallback() -> None:
     from app.core.config import Settings
 
+    configured = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://user:pass@localhost/db",
+        migration_database_url="postgresql+psycopg://user:pass@localhost/db",
+        supabase_url="https://example.supabase.co",
+        supabase_publishable_key="sb_publishable_test",
+        supabase_secret_key="sb_secret_test",
+    )
+
     assert Settings.model_fields["llm_provider"].default == "meta"
     assert Settings.model_fields["meta_model"].default == "muse-ember-1.1"
     assert Settings.model_fields["meta_model_base_url"].default == "https://api.meta.ai/v1"
-    assert Settings.model_fields["active_llm_fallback_model"].fget(
-        Settings(_env_file=None, database_url="postgresql+psycopg://user:pass@localhost/db",
-                 migration_database_url="postgresql+psycopg://user:pass@localhost/db",
-                 supabase_url="https://example.supabase.co",
-                 supabase_publishable_key="sb_publishable_test",
-                 supabase_secret_key="sb_secret_test")
-    ) is None
+    assert configured.active_llm_model == "muse-ember-1.1"
+    assert configured.active_llm_fallback_model is None
