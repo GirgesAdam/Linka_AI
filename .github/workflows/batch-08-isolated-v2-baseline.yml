@@ -66,12 +66,12 @@ jobs:
       SUPABASE_URL: https://example.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_batch08_unused
       SUPABASE_SECRET_KEY: sb_secret_batch08_unused
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      LLM_PROVIDER: openai
-      OPENAI_MODEL: gpt-6-luna
-      OPENAI_FALLBACK_MODEL: gpt-5-mini
-      OPENAI_REASONING_EFFORT: low
-      OPENAI_FALLBACK_REASONING_EFFORT: low
+      META_MODEL_API_KEY: ${{ secrets.META_MODEL_API_KEY }}
+      LLM_PROVIDER: meta
+      META_MODEL: muse-ember-1.1
+      META_MODEL_BASE_URL: https://api.meta.ai/v1
+      META_REASONING_EFFORT: low
+      OPENAI_FALLBACK_MODEL: ""
       LLM_TIMEOUT_SECONDS: "60"
       LLM_MAX_RETRIES: "1"
       LLM_REALTIME_MAX_RETRIES: "0"
@@ -99,10 +99,28 @@ jobs:
 
       - name: Verify isolated database and model credentials
         run: |
-          test -n "$OPENAI_API_KEY"
+          test -n "$META_MODEL_API_KEY"
           python - <<'PY'
           import os
+          from app.agents.model_provider import active_model_label, build_chat_fallback_model, build_chat_model
+          from app.core.config import settings
           from sqlalchemy.engine import make_url
+
+          if settings.llm_provider != "meta":
+              raise SystemExit(f"Expected Meta provider, got {settings.llm_provider}")
+          if settings.meta_model != "muse-ember-1.1":
+              raise SystemExit(f"Expected Muse Ember 1.1, got {settings.meta_model}")
+          if settings.meta_model_base_url.rstrip("/") != "https://api.meta.ai/v1":
+              raise SystemExit("Unexpected Meta Model API base URL")
+          model = build_chat_model()
+          if model.model_name != "muse-ember-1.1":
+              raise SystemExit(f"Unexpected LangChain model: {model.model_name}")
+          if model.openai_api_base.rstrip("/") != settings.meta_model_base_url.rstrip("/"):
+              raise SystemExit("LangChain model is not routed to Meta Model API")
+          if build_chat_fallback_model() is not None:
+              raise SystemExit("Cross-provider fallback must be disabled for Meta evaluations")
+          print(f"BATCH08_MODEL_PROVIDER=PASS {active_model_label()}")
+          print("BATCH08_MODEL_FALLBACK=DISABLED")
           expected = ("127.0.0.1", 5432, "batch08_v2", "batch08_user")
           for name in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "FULL_AUDIT_LIVE_DATABASE_URL"):
               url = make_url(os.environ[name])
@@ -116,6 +134,35 @@ jobs:
           print("BATCH08_DB_ISOLATION=PASS")
           print("BATCH08_EXTERNAL_DISPATCH=DISABLED")
           print("BATCH08_RUNTIME=V2")
+          PY
+
+      - name: Smoke-test Meta Muse Ember 1.1 Responses API
+        id: meta_model_smoke
+        run: |
+          python - <<'PY'
+          import os
+          from openai import OpenAI
+
+          model_name = os.environ["META_MODEL"]
+          client = OpenAI(
+              api_key=os.environ["META_MODEL_API_KEY"],
+              base_url=os.environ["META_MODEL_BASE_URL"],
+              timeout=60,
+              max_retries=0,
+          )
+          response = client.responses.create(
+              model=model_name,
+              input="Reply with the exact token MUSE_EMBER_1_1_READY.",
+              reasoning={"effort": os.environ["META_REASONING_EFFORT"]},
+              store=False,
+          )
+          if response.model != model_name:
+              raise SystemExit(
+                  f"Meta API returned unexpected model ID: {response.model!r}"
+              )
+          if not response.output_text.strip():
+              raise SystemExit("Meta Muse Ember returned an empty response")
+          print(f"BATCH08_META_MODEL_API=PASS model={response.model}")
           PY
 
       - name: Verify isolated package-service PostgreSQL 17.6
