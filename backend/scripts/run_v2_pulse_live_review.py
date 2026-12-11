@@ -248,7 +248,7 @@ def main() -> int:
         _execute_case(
             engine, args.workspace_slug, "pulse_financial_ledger",
             ["هل باكيدج النبضات اللي عندي مدفوعة بالكامل؟"],
-            expected_operation="pulse_info", expected_handoff=True,
+            expected_operation="human_support", expected_handoff=True,
         ),
         _execute_case(
             engine, args.workspace_slug, "package_refund_quote",
