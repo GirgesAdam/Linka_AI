@@ -28,6 +28,7 @@ from app.services.agent_v2.active_task_progress import (
     adapt_matching_active_task_step,
     persist_initial_task_intent,
     plan_active_task_progress,
+    prepare_active_task_clock_progress,
     resolve_pending_bare_clock_period,
 )
 from app.services.agent_v2.compound_turn_policy import normalize_compound_turn_plan
@@ -36,7 +37,10 @@ from app.services.agent_v2.grouped_booking_continuity import (
     restore_grouped_booking_understanding,
 )
 from app.services.agent_v2.orchestrator import (
+    _advance_after_reads,
     _attach_verified_booking_proposal_to_task,
+    _auto_resolve_single_booking_device,
+    _compatibility_failure_step,
     _current_review_proposal_reference_plan,
     _grouped_visit_reference_understanding,
     _prepare_booking_proposal,
@@ -48,7 +52,6 @@ from app.services.agent_v2.planner import (
     PlannerContext,
     PlanStep,
     TurnPlan,
-    advance_step_after_verification,
     plan_turn,
 )
 from app.services.agent_v2.read_executor import ReadExecutionBundle
@@ -342,9 +345,7 @@ def _task_dict(active_task: ActiveTaskState | None) -> dict[str, Any] | None:
 
 
 def _advance(step: PlanStep, bundle: ReadExecutionBundle) -> PlanStep:
-    if step.write_intent is None or not step.reads:
-        return step
-    return advance_step_after_verification(step, bundle.verification)
+    return _advance_after_reads(step, bundle)
 
 
 def _simulated_action(step: PlanStep, *, simulate_writes: bool) -> tuple[str | None, dict[str, object] | None]:
@@ -402,11 +403,15 @@ def _execute_step(
     turn_id: str,
     simulate_writes: bool,
     read_bundle_transform: Callable[[ReadExecutionBundle, str], ReadExecutionBundle] | None = None,
-) -> tuple[V2HarnessStepTrace, TurnOutcome, ActiveTaskState | None]:
+) -> tuple[V2HarnessStepTrace, TurnOutcome, ActiveTaskState | None, tuple[PlanStep, ...]]:
+    executed_steps: list[PlanStep] = [step]
     bundle = execute_fixture_reads(step, fixture) if step.reads else ReadExecutionBundle()
     if read_bundle_transform is not None and bundle.results:
         bundle = read_bundle_transform(bundle, step.operation_type)
-    advanced = _advance(step, bundle)
+
+    compatibility_step = _compatibility_failure_step(step, bundle)
+    advanced = compatibility_step or _advance(step, bundle)
+    advanced = _auto_resolve_single_booking_device(advanced, bundle)
     advanced, pending_proposal = _prepare_booking_proposal(
         advanced,
         operation=operation,
@@ -446,6 +451,100 @@ def _execute_step(
             catalog=fixture.catalog,
             timezone_name=timezone_name,
         )
+
+    continue_same_turn_booking = (
+        advanced.facts.get("device_auto_resolved") is True
+        or (
+            advanced.facts.get("booking_commercial_basis_step") is True
+            and advanced.facts.get("booking_next_field") == "booking"
+            and advanced.facts.get("exact_time_requested") is True
+        )
+    )
+    if (
+        continue_same_turn_booking
+        and isinstance(task_after_transition, BookingTaskState)
+        and step.facts.get("multi_service_single_appointment") is not True
+    ):
+        task_after_transition, clock_gate = prepare_active_task_clock_progress(
+            task_after_transition,
+            operation_index=advanced.operation_index,
+            context=semantic_context,
+        )
+        continuation_step = clock_gate or plan_active_task_progress(
+            task_after_transition,
+            operation_index=advanced.operation_index,
+            context=semantic_context,
+        )
+        continuation_bundle = (
+            execute_fixture_reads(continuation_step, fixture)
+            if continuation_step.reads
+            else ReadExecutionBundle()
+        )
+        if read_bundle_transform is not None and continuation_bundle.results:
+            continuation_bundle = read_bundle_transform(
+                continuation_bundle,
+                continuation_step.operation_type,
+            )
+        continuation_compatibility = _compatibility_failure_step(
+            continuation_step,
+            continuation_bundle,
+        )
+        continuation_advanced = continuation_compatibility or _advance(
+            continuation_step,
+            continuation_bundle,
+        )
+        combined_bundle = ReadExecutionBundle(
+            results=[*bundle.results, *continuation_bundle.results],
+            verification=continuation_bundle.verification,
+        )
+        continuation_advanced, continuation_proposal = _prepare_booking_proposal(
+            continuation_advanced,
+            operation=operation,
+            reads=combined_bundle,
+            current_task=task_after_transition,
+            db=object(),
+            workspace=SimpleNamespace(id="fixture-workspace", timezone=timezone_name),
+            patient=SimpleNamespace(id="fixture-patient"),
+            catalog=fixture.catalog,
+            now=local_now,
+            turn_id=turn_id,
+            additional_service_resolver=lambda proposal: _fixture_additional_service_resolver(
+                proposal,
+                catalog=fixture.catalog,
+            ),
+        )
+        continuation_transition = apply_step_state(
+            task_after_transition,
+            step=continuation_advanced,
+            operation=operation,
+            reads=combined_bundle if combined_bundle.results else None,
+            now=local_now,
+            turn_id=turn_id,
+            catalog=fixture.catalog,
+        )
+        continuation_advanced = finalize_step_after_state_transition(
+            continuation_advanced,
+            continuation_transition,
+        )
+        task_after_transition = continuation_transition.active_task
+        if continuation_proposal is not None and isinstance(
+            task_after_transition, BookingTaskState
+        ):
+            task_after_transition = _attach_verified_booking_proposal_to_task(
+                task_after_transition,
+                proposal=continuation_proposal,
+                selected_option_ref=(
+                    str(continuation_advanced.facts.get("selected_option_ref") or "")
+                    if continuation_advanced.facts.get("verified_booking_slot_selection") is True
+                    else None
+                ),
+                catalog=fixture.catalog,
+                timezone_name=timezone_name,
+            )
+        advanced = continuation_advanced
+        bundle = combined_bundle
+        executed_steps.append(continuation_step)
+
     simulated_write, action_result = _simulated_action(
         advanced,
         simulate_writes=simulate_writes,
@@ -483,8 +582,7 @@ def _execute_step(
             if isinstance(slot, dict)
         ),
     )
-    return trace, outcome, task_after_transition
-
+    return trace, outcome, task_after_transition, tuple(executed_steps)
 
 def run_v2_stateful_fixture_turn(
     *,
