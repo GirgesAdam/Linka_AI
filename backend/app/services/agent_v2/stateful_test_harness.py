@@ -411,8 +411,9 @@ def _execute_step(
     turn_id: str,
     simulate_writes: bool,
     step_group_key: str | None = None,
+    executed_step_collector: list[PlanStep] | None = None,
     read_bundle_transform: Callable[[ReadExecutionBundle, str], ReadExecutionBundle] | None = None,
-) -> tuple[V2HarnessStepTrace, TurnOutcome, ActiveTaskState | None, tuple[PlanStep, ...]]:
+) -> tuple[V2HarnessStepTrace, TurnOutcome, ActiveTaskState | None]:
     executed_steps: list[PlanStep] = [step]
     bundle = execute_fixture_reads(step, fixture) if step.reads else ReadExecutionBundle()
     if read_bundle_transform is not None and bundle.results:
@@ -591,7 +592,9 @@ def _execute_step(
             if isinstance(slot, dict)
         ),
     )
-    return trace, outcome, task_after_transition, tuple(executed_steps)
+    if executed_step_collector is not None:
+        executed_step_collector.extend(executed_steps)
+    return trace, outcome, task_after_transition
 
 def run_v2_stateful_fixture_turn(
     *,
@@ -914,7 +917,7 @@ def run_v2_stateful_fixture_turn(
             )
             current_task = initial_transition.active_task
             if current_task is None:
-                trace, outcome, current_task, step_history = _execute_step(
+                trace, outcome, current_task = _execute_step(
                     step=effective_step,
                     operation=operation,
                     understanding=understanding,
@@ -929,6 +932,7 @@ def run_v2_stateful_fixture_turn(
                         compound_write_group(effective_step)
                         or compound_write_group(planned_step)
                     ),
+                    executed_step_collector=executed_steps,
                     read_bundle_transform=read_bundle_transform,
                 )
             else:
@@ -943,7 +947,7 @@ def run_v2_stateful_fixture_turn(
                     operation_index=effective_step.operation_index,
                     context=semantic_context,
                 )
-                trace, outcome, current_task, step_history = _execute_step(
+                trace, outcome, current_task = _execute_step(
                     step=progress,
                     operation=operation,
                     understanding=understanding,
@@ -958,10 +962,11 @@ def run_v2_stateful_fixture_turn(
                         compound_write_group(effective_step)
                         or compound_write_group(planned_step)
                     ),
+                    executed_step_collector=executed_steps,
                     read_bundle_transform=read_bundle_transform,
                 )
         else:
-            trace, outcome, current_task, step_history = _execute_step(
+            trace, outcome, current_task = _execute_step(
                 step=effective_step,
                 operation=operation,
                 understanding=understanding,
@@ -976,10 +981,10 @@ def run_v2_stateful_fixture_turn(
                     compound_write_group(effective_step)
                     or compound_write_group(planned_step)
                 ),
+                executed_step_collector=executed_steps,
                 read_bundle_transform=read_bundle_transform,
             )
 
-        executed_steps.extend(step_history)
         traces.append(trace)
         outcomes.append(outcome)
 
