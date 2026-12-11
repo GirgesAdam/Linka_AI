@@ -127,7 +127,7 @@ jobs:
       - name: Run focused V2 unit tests
         id: focused_v2_tests
         run: |
-          pytest -q tests/test_v2_planner.py tests/test_agent_v2_live_read_context.py tests/test_v2_multi_service_single_appointment_db.py
+          pytest -q             tests/test_agent_v2_orchestrator.py             tests/test_v2_planner.py             tests/test_v2_turn_interpreter.py             tests/test_v2_turn_normalization.py             tests/test_v2_active_task_progress.py             tests/test_v2_verified_read_result_context.py             tests/test_agent_availability_reference_interpreter.py             tests/test_v2_state_executor.py             tests/test_v2_state_persistence.py             tests/test_v2_multi_service_single_appointment_db.py
 
       - name: Create isolated demo workspace
         run: |
