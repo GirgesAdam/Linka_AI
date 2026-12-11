@@ -1,8 +1,14 @@
 from pathlib import Path
 
+import pytest
 from langchain_openai import ChatOpenAI
 
-from app.agents.model_provider import build_chat_fallback_model, build_chat_model
+from app.agents.model_provider import (
+    LLMConfigurationError,
+    active_model_label,
+    build_chat_fallback_model,
+    build_chat_model,
+)
 from app.core.config import Settings, settings
 
 
@@ -53,6 +59,38 @@ def test_openai_provider_builds_responses_api_primary_and_fallback(monkeypatch) 
     assert fallback.use_responses_api is True
     assert fallback.store is False
     assert fallback.reasoning == {"effort": "low"}
+
+
+def test_meta_provider_uses_responses_api_and_never_falls_back_to_openai(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "llm_provider", "meta")
+    monkeypatch.setattr(settings, "meta_model_api_key", "meta-test-not-a-real-key")
+    monkeypatch.setattr(settings, "meta_model", "muse-ember-1.1")
+    monkeypatch.setattr(settings, "meta_model_base_url", "https://api.meta.ai/v1")
+    monkeypatch.setattr(settings, "meta_reasoning_effort", "low")
+    # An OpenAI key and fallback may still exist in the environment, but Meta
+    # evaluation must not use either when its own key or endpoint fails.
+    monkeypatch.setattr(settings, "openai_api_key", "sk-test-not-a-real-key")
+    monkeypatch.setattr(settings, "openai_fallback_model", "gpt-5-mini")
+
+    primary = build_chat_model()
+
+    assert isinstance(primary, ChatOpenAI)
+    assert primary.model_name == "muse-ember-1.1"
+    assert primary.openai_api_base.rstrip("/") == "https://api.meta.ai/v1"
+    assert primary.use_responses_api is True
+    assert primary.store is False
+    assert primary.reasoning == {"effort": "low"}
+    assert build_chat_fallback_model() is None
+    assert active_model_label() == "meta:muse-ember-1.1"
+
+
+def test_meta_provider_does_not_use_openai_key_when_meta_secret_is_missing(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "llm_provider", "meta")
+    monkeypatch.setattr(settings, "meta_model_api_key", None)
+    monkeypatch.setattr(settings, "openai_api_key", "sk-test-not-a-real-key")
+
+    with pytest.raises(LLMConfigurationError, match="META_MODEL_API_KEY"):
+        build_chat_model()
 
 
 def test_openai_base_models_are_process_cached() -> None:
