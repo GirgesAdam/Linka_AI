@@ -11,7 +11,9 @@ import app.agents.turn_interpreter as turn_interpreter
 import app.services.agent_chat as agent_chat
 from app.agents.capability_policy import resolve_capability_policy
 from app.agents.explicit_time import (
+    extract_explicit_clock_hhmm,
     extract_explicit_hhmm_values,
+    extract_explicit_period_hhmm,
     extract_explicit_relative_time_constraint,
     extract_single_explicit_hhmm,
 )
@@ -510,3 +512,63 @@ def test_explicit_relative_time_does_not_route_or_mutate_an_informational_operat
     )
     assert normalized.operations[0].type == "pricing"
     assert normalized.operations[0].entities.time is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("احجزي الساعة 8 مساءً", "20:00"),
+        ("احجز 8 بالليل", "20:00"),
+        ("book at 8 pm", "20:00"),
+        ("book at 8:30 p.m.", "20:30"),
+        ("احجز الساعة 12 صباحًا", "00:00"),
+        ("احجز الساعة 12 الظهر", "12:00"),
+        ("احجز الساعة 3 العصر", "15:00"),
+        ("احجز الساعة 7:15 مساءً", "19:15"),
+    ],
+)
+def test_explicit_period_clock_extraction_is_canonical(text: str, expected: str) -> None:
+    assert extract_explicit_period_hhmm(text) == expected
+    assert extract_explicit_clock_hhmm(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "وريني المواعيد بعد الساعة 7 بالليل",
+        "وريني المواعيد قبل الساعة 4 العصر",
+        "show availability after 7 pm",
+        "show availability before 4 pm",
+        "show availability from 6 to 8 pm",
+        "وريني المواعيد من 6 لـ8 مساءً",
+    ],
+)
+def test_explicit_period_clock_extraction_does_not_collapse_relative_or_range_time(
+    text: str,
+) -> None:
+    assert extract_explicit_period_hhmm(text) is None
+    assert extract_explicit_clock_hhmm(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("احجزي الساعة 8 مساءً", "20:00"),
+        ("احجزي الساعة 8 بالليل", "20:00"),
+        ("book at 8 pm", "20:00"),
+        ("احجز الساعة 12 صباحًا", "00:00"),
+    ],
+)
+def test_v2_exact_explicit_period_clock_is_not_left_ambiguous(
+    text: str,
+    expected: str,
+) -> None:
+    corrected = _normalize_time_semantics_v2(
+        _v2_turn(value="08:00", ambiguity="twelve_hour"),
+        latest_customer_text=text,
+    )
+    constraint = corrected.operations[0].entities.time
+    assert constraint is not None
+    assert constraint.mode == "exact"
+    assert constraint.start_time == expected
+    assert constraint.start_time_ambiguity == "none"
