@@ -6,6 +6,7 @@ on:
       - eval/batch-08-v2-baseline-20261211
       - eval/batch-08-pulse-review-20261211
       - eval/batch-08-harness-review-20261211
+      - fix/batch-08-agent-v2-minimal-20261211
 
 permissions:
   contents: read
