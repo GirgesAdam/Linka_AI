@@ -6,7 +6,10 @@ from app.agents.v2.turn_contract import (
     TurnEntities,
     TurnOperation,
 )
-from app.agents.v2.turn_normalization import dedupe_exact_operations
+from app.agents.v2.turn_normalization import (
+    dedupe_exact_operations,
+    normalize_semantic_invariants,
+)
 
 
 def _book_operation(*, start_time: str = "20:00", doctor_ref: str = "D1") -> TurnOperation:
@@ -83,3 +86,36 @@ def test_compound_turn_preserves_reads_and_one_identical_write() -> None:
         "availability",
         "book",
     ]
+
+def test_hypothetical_package_refund_quote_remains_agent_owned_read() -> None:
+    operation = TurnOperation(
+        type="refund_quote",
+        entities=TurnEntities(),
+        financial_ownership="reception",
+        execution_intent="execute",
+    )
+    turn = TiaTurnUnderstanding(operations=[operation], safety_signals=[])
+
+    normalized = normalize_semantic_invariants(turn)
+
+    assert len(normalized.operations) == 1
+    quote = normalized.operations[0]
+    assert quote.type == "refund_quote"
+    assert quote.financial_ownership == "none"
+    assert quote.execution_intent == "informational"
+    assert not any(item.type == "human_support" for item in normalized.operations)
+
+
+def test_non_quote_reception_owned_financial_operation_still_hands_off() -> None:
+    operation = TurnOperation(
+        type="customer_history",
+        entities=TurnEntities(),
+        financial_ownership="reception",
+        execution_intent="informational",
+    )
+    normalized = normalize_semantic_invariants(
+        TiaTurnUnderstanding(operations=[operation], safety_signals=[])
+    )
+
+    assert [item.type for item in normalized.operations] == ["human_support"]
+    assert normalized.operations[0].financial_ownership == "reception"

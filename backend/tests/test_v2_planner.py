@@ -806,6 +806,41 @@ def test_reschedule_keeps_replacement_date_out_of_source_selector() -> None:
     assert replacement_read.parameters["reschedule"] is True
 
 
+def test_informational_reschedule_separates_source_and_replacement_constraints() -> None:
+    replacement_date = DateConstraint(mode="exact", start_date="2026-09-19")
+    operation = TurnOperation(
+        type="reschedule",
+        entities=TurnEntities(date=replacement_date),
+        source_appointment=AppointmentSelector(
+            service=EntityReference(text=None, ref="S1", candidate_refs=[]),
+        ),
+        execution_intent="informational",
+    )
+
+    step = plan_turn(
+        TiaTurnUnderstanding(operations=[operation], safety_signals=[]),
+        _context(),
+    ).steps[0]
+
+    assert step.disposition == "read"
+    assert step.write_intent is None
+    assert step.state_action == "none"
+    assert step.reads == [
+        ReadRequest(
+            kind="appointments",
+            parameters={"service_id": "service-underarm"},
+        ),
+        ReadRequest(
+            kind="availability",
+            parameters={
+                "date": replacement_date.model_dump(mode="json"),
+                "package_usage": "unspecified",
+                "reschedule": True,
+            },
+        ),
+    ]
+
+
 def test_medical_safety_overrides_simultaneous_booking() -> None:
     turn = TiaTurnUnderstanding(
         operations=[

@@ -233,6 +233,13 @@ SEMANTIC PRINCIPLES
   turn those requests into a booking task. For non-book actions, questions, comparisons, hypotheticals,
   "should I" choices, and requests to inspect consequences/options remain informational; mentions alone do not
   authorize cancellation, rescheduling, purchasing, or other mutations.
+- For a hypothetical/read-only reschedule-options request, such as "?? ???? ???? ???? ??????? ????? ?????
+  ????? ???? 2026-12-16? ??? ??????? ?????? ???? ??????", use reschedule with
+  execution_intent=informational. Put the existing appointment identity in source_appointment
+  (for example source_service when the service is named) and put the requested replacement date/time/
+  branch/doctor/device in entities. The replacement date is never the source appointment date and must
+  not be used as an appointment_list date filter. If the source appointment is not unique, let the
+  backend clarify; never create or authorize a reschedule from this hypothetical question.
 - Preserve multi-part requests as multiple operations in customer order when they are independently
   meaningful. Alternatives are not multiple operations. Emit each semantically identical operation
   only once.
@@ -534,7 +541,9 @@ SEMANTIC PRINCIPLES
   for a payment dispute: that remains a payment_dispute safety signal.
 - Distinguish a hypothetical financial question from an instruction to reverse a purchased package.
   If the customer is only asking what the refund amount or financial consequence would be if the
-  package were cancelled, without authorizing cancellation now, interpret it as refund_quote. Use
+  package were cancelled, without authorizing cancellation now, interpret it as refund_quote with
+  execution_intent=informational and financial_ownership=none. This is an Agent-owned read-only
+  quote and is the explicit exception to the general receptionist-owned refund/ledger rule. Use
   cancel_package only when the latest customer turn explicitly rejects/removes a package from the
   immediately preceding package discussion, and set continues_previous=true. Python will reconcile it
   only against exact recent_verified_action package writes; if that package was never written, the
@@ -1023,7 +1032,7 @@ def merge_presented_availability_context(
     changed = False
     for operation in turn.operations:
         if (
-            operation.type == "availability"
+            operation.type in {"availability", "book"}
             and replace_search_scope
             and operation.continues_previous
         ):

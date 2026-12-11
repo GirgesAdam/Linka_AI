@@ -848,9 +848,10 @@ def _informational_write_read(
     operation: TurnOperation,
     params: dict[str, object],
     *,
-    active_task: object | None = None,
+    context: PlannerContext,
 ) -> PlanStep | None:
     """Keep informational lifecycle requests read-only and preserve review-first booking tasks."""
+    active_task = context.active_task
     if operation.execution_intent == "execute":
         return None
     if operation.type == "book":
@@ -915,16 +916,33 @@ def _informational_write_read(
             facts=params,
         )
     if operation.type == "reschedule":
-        reads = [ReadRequest(kind="appointments", parameters=params)]
-        if "date" in params and "service_id" in params:
-            reads.append(ReadRequest(kind="availability", parameters={**params, "reschedule": True}))
+        source_params = _source_appointment_parameters(
+            operation,
+            context,
+            fallback={},
+        )
+        if source_params is None:
+            return _clarify(index=index, operation=operation, field="appointment")
+        replacement_params = {
+            key: value
+            for key, value in params.items()
+            if key not in {"appointment_id", "appointment_ids"}
+        }
+        reads = [ReadRequest(kind="appointments", parameters=source_params)]
+        if "date" in replacement_params:
+            reads.append(
+                ReadRequest(
+                    kind="availability",
+                    parameters={**replacement_params, "reschedule": True},
+                )
+            )
         return PlanStep(
             operation_index=index,
             operation_type=operation.type,
             disposition="read",
             reads=reads,
             response_goal="present_availability" if len(reads) > 1 else "answer_customer_history",
-            facts=params,
+            facts={**replacement_params, "source_appointment": source_params},
         )
     if operation.type == "buy_package":
         return PlanStep(
@@ -1120,7 +1138,7 @@ def _plan_operation(
         index,
         operation,
         params,
-        active_task=context.active_task,
+        context=context,
     )
     if informational is not None:
         return informational

@@ -4406,7 +4406,30 @@ def orchestrate_v2_turn(
         )
 
     if not outcomes:
-        raise RuntimeError("V2 runtime produced neither a customer outcome nor a pending write.")
+        # Structured interpretation can occasionally be empty, or every conditional
+        # step can be safely skipped. Never turn that into a runtime 500 or infer a write.
+        fallback_outcome = TurnOutcome(
+            status="needs_input",
+            response_goal="clarification",
+            facts={"reason": "no_customer_outcome", "write_executed": False},
+        )
+        outcomes.append(fallback_outcome)
+        traces.append(
+            V2RuntimeStepTrace(
+                operation_index=-1,
+                operation_type="unresolved_turn",
+                disposition_before="none",
+                disposition_after="clarify",
+                read_kinds=(),
+                outcome=fallback_outcome,
+                skipped=True,
+                skip_reason=(
+                    "empty_interpretation"
+                    if not understanding.operations
+                    else "no_customer_outcome"
+                ),
+            )
+        )
 
     availability_continuation = _availability_presentation_continuation(
         understanding, plan, recent_read_context

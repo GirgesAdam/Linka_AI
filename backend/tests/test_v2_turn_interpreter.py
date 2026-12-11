@@ -103,6 +103,54 @@ def _next_available_turn(*, condition: str) -> TiaTurnUnderstanding:
     )
 
 
+def test_new_search_time_filter_merges_into_continuing_book_operation() -> None:
+    context = build_semantic_context(_catalog())
+    displayed_date = {
+        "mode": "exact",
+        "start_date": "2026-09-12",
+    }
+    context = SemanticContext(
+        model_input={
+            **context.model_input,
+            "presented_availability": {
+                "service_ref": "S1",
+                "date": displayed_date,
+                "doctor_ref": "D1",
+                "availability_reference_options": [{"option_ref": "slot-1"}],
+            },
+            "availability_followup_intent": {
+                "action": "new_search",
+                "time_constraint": {
+                    "mode": "after",
+                    "start_time": "18:00",
+                },
+            },
+        },
+        reference_map=context.reference_map,
+    )
+    turn = TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="book",
+                entities=TurnEntities(),
+                continues_previous=True,
+                active_task_relationship="continue",
+            )
+        ],
+        safety_signals=[],
+    )
+
+    merged = interpreter.merge_presented_availability_context(turn, context)
+
+    operation = merged.operations[0]
+    assert operation.type == "book"
+    assert operation.continues_previous is True
+    assert operation.entities.service is not None
+    assert operation.entities.service.ref == "S1"
+    assert operation.entities.date == DateConstraint.model_validate(displayed_date)
+    assert operation.entities.time == TimeConstraint(mode="after", start_time="18:00")
+
+
 def test_semantic_context_hides_canonical_ids_and_keeps_ephemeral_refs() -> None:
     context = build_semantic_context(_catalog())
     serialized = json.dumps(context.model_input, ensure_ascii=False)
@@ -157,6 +205,9 @@ def test_interpreter_messages_preserve_native_conversation_roles() -> None:
     assert "one trip, one" in system_prompt
     assert "a short reply selecting a time" in system_prompt
     assert "Preserve identity provenance in each EntityReference" in system_prompt
+    assert "hypothetical/read-only reschedule-options request" in system_prompt
+    assert "replacement date is never the source appointment date" in system_prompt
+    assert "financial_ownership=none" in system_prompt
     assert "Leave `text` null when the entity is present only as inherited/contextual information" in system_prompt
     assert isinstance(messages[1], SystemMessage)
     assert isinstance(messages[2], HumanMessage)

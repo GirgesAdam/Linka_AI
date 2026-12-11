@@ -196,6 +196,42 @@ def test_write_ready_persists_once_and_never_renders_success(
     assert result.traces[0].pending_write is True
 
 
+def test_empty_plan_returns_safe_clarification_without_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    understanding = TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="availability",
+                entities=TurnEntities(),
+                execution_intent="informational",
+            )
+        ],
+        safety_signals=[],
+    )
+    _patch_semantic_pipeline(
+        monkeypatch,
+        persisted=None,
+        understanding=understanding,
+        plan=TurnPlan(steps=[]),
+    )
+    monkeypatch.setattr(
+        runtime,
+        "compose_v2_customer_reply",
+        lambda **kwargs: ("????? ?????? ?????? ???? ????.", "deterministic:clarification"),
+    )
+
+    result = runtime.orchestrate_v2_turn(**_runtime_args())
+
+    assert result.pending_write is None
+    assert result.reply == "????? ?????? ?????? ???? ????."
+    assert len(result.outcomes) == 1
+    assert result.outcomes[0].status == "needs_input"
+    assert result.outcomes[0].response_goal == "clarification"
+    assert result.traces[-1].skip_reason == "no_customer_outcome"
+    assert result.traces[-1].skipped is True
+
+
 def test_unchanged_side_read_does_not_persist_task_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
