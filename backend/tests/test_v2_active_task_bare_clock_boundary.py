@@ -279,6 +279,17 @@ def test_ap6_persisted_bare_three_resolves_to_15_without_clarification() -> None
     assert _prepared_ambiguity(prepared) == "none"
 
 
+def test_explicit_pm_hint_resolves_eight_even_when_both_periods_are_open() -> None:
+    prepared, gate = prepare_active_task_clock_progress(
+        _booking("08:30", hint="pm"),
+        operation_index=0,
+        context=_context(start="08:00", end="22:00"),
+    )
+    assert gate is None
+    assert _prepared_clock(prepared) == "20:30"
+    assert _prepared_ambiguity(prepared) == "none"
+
+
 def test_ap7_persisted_bare_twelve_is_noon_never_midnight() -> None:
     prepared, gate = prepare_active_task_clock_progress(
         _booking("12:00"),
