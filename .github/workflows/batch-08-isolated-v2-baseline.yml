@@ -271,33 +271,49 @@ jobs:
                   offers[(service.id, key)] = offer
               db.flush()
 
-              pulse_settings = db.scalar(select(PulseBillingSettings).where(
-                  PulseBillingSettings.workspace_id == workspace.id,
-                  PulseBillingSettings.device_key == "prime_lase",
-              ))
-              if pulse_settings is None:
-                  db.add(PulseBillingSettings(
-                      workspace_id=workspace.id,
-                      device_key="prime_lase",
-                      overage_price_minor=25,
-                      currency="EGP",
+              pulse_offers = {}
+              for key, device_name, pack_price, overage_price in (
+                  ("prime_lase", "Prime Lase", 250000, 25),
+                  ("candela_gentle", "Candela Gentle", 280000, 30),
+              ):
+                  pulse_settings = db.scalar(select(PulseBillingSettings).where(
+                      PulseBillingSettings.workspace_id == workspace.id,
+                      PulseBillingSettings.device_key == key,
                   ))
-              pulse_offer = db.scalar(select(PulsePackOffer).where(
-                  PulsePackOffer.workspace_id == workspace.id,
-                  PulsePackOffer.device_key == "prime_lase",
-                  PulsePackOffer.pulses_count == 10000,
-              ))
-              if pulse_offer is None:
-                  pulse_offer = PulsePackOffer(
-                      workspace_id=workspace.id,
-                      device_key="prime_lase",
-                      device_name="Prime Lase",
-                      pulses_count=10000,
-                      price_minor=250000,
-                      currency="EGP",
-                      is_active=True,
-                  )
-                  db.add(pulse_offer)
+                  if pulse_settings is None:
+                      pulse_settings = PulseBillingSettings(
+                          workspace_id=workspace.id,
+                          device_key=key,
+                          overage_price_minor=overage_price,
+                          currency="EGP",
+                      )
+                      db.add(pulse_settings)
+                  else:
+                      pulse_settings.overage_price_minor = overage_price
+                      pulse_settings.currency = "EGP"
+                  pulse_offer = db.scalar(select(PulsePackOffer).where(
+                      PulsePackOffer.workspace_id == workspace.id,
+                      PulsePackOffer.device_key == key,
+                      PulsePackOffer.pulses_count == 10000,
+                  ))
+                  if pulse_offer is None:
+                      pulse_offer = PulsePackOffer(
+                          workspace_id=workspace.id,
+                          device_key=key,
+                          device_name=device_name,
+                          pulses_count=10000,
+                          price_minor=pack_price,
+                          currency="EGP",
+                          is_active=True,
+                      )
+                      db.add(pulse_offer)
+                  else:
+                      pulse_offer.device_name = device_name
+                      pulse_offer.price_minor = pack_price
+                      pulse_offer.currency = "EGP"
+                      pulse_offer.is_active = True
+                  pulse_offers[key] = pulse_offer
+              pulse_offer = pulse_offers["prime_lase"]
               db.flush()
 
               patient = db.scalar(select(Patient).where(
@@ -388,13 +404,13 @@ jobs:
               print(f"BATCH08_LASER_SERVICES={len(laser_services)}")
               print("BATCH08_PACKAGE_OFFERS=4")
               print("BATCH08_PATIENT_PACKAGE=1")
-              print("BATCH08_PULSE_OFFERS=1")
+              print("BATCH08_PULSE_OFFERS=2")
               print("BATCH08_PATIENT_PULSE_PACK=1")
           engine.dispose()
           PY
 
       - name: Seed a valid released package usage for no-show semantics
-        if: github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'eval/batch-08-v2-baseline-20261211'
+        if: github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         run: |
           python - <<'PY'
           from datetime import UTC, datetime, timedelta
@@ -433,7 +449,7 @@ jobs:
 
       - name: Run V2 Pulse and package financial-boundary review
         id: pulse_review
-        if: github.ref_name == 'eval/batch-08-pulse-review-20261211'
+        if: github.ref_name == 'eval/batch-08-pulse-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         continue-on-error: true
         run: |
           set -o pipefail
@@ -443,7 +459,7 @@ jobs:
             2>&1 | tee artifacts/batch08-v2-pulse-review.log
 
       - name: Prepare V2 benchmark modules
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         run: |
           cat ../.github/benchmark/v2_benchmark_scenarios.part.* > /tmp/v2_benchmark_scenarios.py
           python - <<'PY'
@@ -452,7 +468,7 @@ jobs:
           PY
 
       - name: Run complete V2 core evidence audit
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         id: core_audit
         continue-on-error: true
         run: |
@@ -461,7 +477,7 @@ jobs:
           python scripts/run_full_agent_evidence_audit.py 2>&1 | tee artifacts/batch08-full-core-audit.log
 
       - name: Assemble and run 26-scenario V2 realistic benchmark
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         id: v2_benchmark
         continue-on-error: true
         run: |
@@ -469,7 +485,7 @@ jobs:
           python -m v2_benchmark_core 2>&1 | tee artifacts/batch08-v2-realistic-benchmark.log
 
       - name: Run V2 read-semantics and side-question review
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         id: read_semantics
         continue-on-error: true
         run: |
@@ -477,7 +493,7 @@ jobs:
           python scripts/run_v2_read_semantics_live_review.py             --workspace-slug tia             --report artifacts/batch08-v2-read-semantics.json             2>&1 | tee artifacts/batch08-v2-read-semantics.log
 
       - name: Run V2 realistic round 2
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         id: round2
         continue-on-error: true
         run: |
@@ -485,7 +501,7 @@ jobs:
           python scripts/run_v2_realistic_round2.py             --workspace-slug tia             --group all             --report artifacts/batch08-v2-realistic-round2.json             2>&1 | tee artifacts/batch08-v2-realistic-round2.log
 
       - name: Run deterministic V2 multi-turn conversation suite
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         id: simulated_suite
         continue-on-error: true
         run: |
@@ -493,7 +509,7 @@ jobs:
           python scripts/run_v2_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-conversation-suite.log
 
       - name: Run V2 stateful continuity suite
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         id: stateful_suite
         continue-on-error: true
         run: |
@@ -501,7 +517,7 @@ jobs:
           python scripts/run_v2_stateful_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-stateful-suite.log
 
       - name: Run V2 semantic matrix
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         id: semantic_matrix
         continue-on-error: true
         run: |
@@ -510,7 +526,7 @@ jobs:
 
       - name: Run targeted unresolved-branch and verified-read continuity review
         id: targeted_read
-        if: github.ref_name == 'eval/batch-08-harness-review-20261211'
+        if: github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
         continue-on-error: true
         run: |
           set -o pipefail
@@ -558,6 +574,21 @@ jobs:
           if [ "$GITHUB_REF_NAME" = "eval/batch-08-pulse-review-20261211" ]; then
             check pulse_review "$PULSE_REVIEW_OUTCOME" || exit 1
             echo "BATCH08_PULSE_REVIEW_EXECUTION=PASS"
+            exit 0
+          fi
+          if [ "$GITHUB_REF_NAME" = "fix/batch-08-agent-v2-minimal-20261211" ]; then
+            failed=0
+            check pulse_review "$PULSE_REVIEW_OUTCOME" || failed=1
+            check core_audit "$CORE_AUDIT_OUTCOME" || failed=1
+            check v2_benchmark "$V2_BENCHMARK_OUTCOME" || failed=1
+            check read_semantics "$READ_SEMANTICS_OUTCOME" || failed=1
+            check round2 "$ROUND2_OUTCOME" || failed=1
+            check simulated_suite "$SIMULATED_SUITE_OUTCOME" || failed=1
+            check stateful_suite "$STATEFUL_SUITE_OUTCOME" || failed=1
+            check semantic_matrix "$SEMANTIC_MATRIX_OUTCOME" || failed=1
+            check targeted_read "$TARGETED_READ_OUTCOME" || failed=1
+            [ "$failed" -eq 0 ] || exit 1
+            echo "BATCH08_FIX_VALIDATION=PASS"
             exit 0
           fi
           if [ "$GITHUB_REF_NAME" = "eval/batch-08-harness-review-20261211" ]; then
