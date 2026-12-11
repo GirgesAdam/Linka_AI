@@ -126,7 +126,21 @@ def _split_generic_financial_ownership(
     operation: TurnOperation | None,
 ) -> tuple[TurnOperation | None, bool]:
     """Convert the model's typed receptionist-owned financial marker into a safe handoff."""
-    if operation is None or operation.financial_ownership != "reception":
+    if operation is None:
+        return None, False
+    if operation.type == "refund_quote":
+        # A hypothetical package refund quote is an Agent-owned read. It must never
+        # inherit the generic receptionist-owned refund/ledger marker or write intent.
+        return (
+            operation.model_copy(
+                update={
+                    "financial_ownership": "none",
+                    "execution_intent": "informational",
+                }
+            ),
+            False,
+        )
+    if operation.financial_ownership != "reception":
         return operation, False
     if operation.type == "human_support":
         return operation, True

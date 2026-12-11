@@ -447,7 +447,9 @@ class TurnOperation(StrictContractModel):
         description=(
             "Set reception when this operation asks about money already paid, balance still due, "
             "payment/transaction status, checkout, settlement, or a financial-record mutation for the "
-            "customer's own account or appointment. General payment-method/timing/policy questions use "
+            "customer's own account or appointment. A hypothetical package refund amount is the "
+            "read-only refund_quote operation and must use financial_ownership=none with "
+            "execution_intent=informational. General payment-method/timing/policy questions use "
             "payment_info with financial_ownership=none. This is a semantic ownership marker only and "
             "never authorizes a financial read or write. Service/package offer prices remain none."
         ),

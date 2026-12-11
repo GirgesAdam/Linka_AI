@@ -10,6 +10,8 @@ from typing import TypeVar
 
 import openai
 
+from app.core.config import settings
+
 T = TypeVar("T")
 
 logger = logging.getLogger(__name__)
@@ -27,7 +29,7 @@ _circuit_lock = Lock()
 
 
 def _provider_name() -> str:
-    return "OpenAI"
+    return "Meta Model API" if settings.llm_provider == "meta" else "OpenAI"
 
 
 def _should_bypass_model(model_name: str, *, cooldown_seconds: int) -> bool:

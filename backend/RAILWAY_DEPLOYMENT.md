@@ -118,7 +118,11 @@ Configure the backend with the production/staging values documented in the repos
 - `SUPABASE_URL`
 - `SUPABASE_PUBLISHABLE_KEY`
 - `SUPABASE_SECRET_KEY`
-- `OPENAI_API_KEY`
+- `LLM_PROVIDER=meta`
+- `META_MODEL_API_KEY`
+- `META_MODEL=muse-ember-1.1`
+- `META_MODEL_BASE_URL=https://api.meta.ai/v1`
+- `OPENAI_API_KEY` only for explicit OpenAI selection or separate OpenAI integrations
 - `CORS_ORIGINS`
 
 Do not commit secret values.

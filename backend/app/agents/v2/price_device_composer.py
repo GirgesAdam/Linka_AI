@@ -536,8 +536,8 @@ def compose_price_device_contract_reply(
             history=history,
             contract=contract,
         )
-        primary_name = settings.openai_model
-        fallback_name = settings.openai_fallback_model
+        primary_name = settings.active_llm_model
+        fallback_name = settings.active_llm_fallback_model
         primary = build_realtime_composer_model()
         fallback_model = None
 

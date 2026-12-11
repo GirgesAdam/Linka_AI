@@ -471,11 +471,34 @@ def _run_internal_v2() -> int:
             if isinstance(row, dict)
             and row.get("id")
             and str(service.id) in {str(value) for value in (row.get("service_ids") or [])}
+            and str(workspace.primary_branch_id)
+            in {str(value) for value in (row.get("branch_ids") or [])}
+            and str(workspace.primary_branch_id)
+            in {
+                str(value)
+                for value in (
+                    row.get("scheduled_branch_ids") or row.get("branch_ids") or []
+                )
+            }
         ]
         if not doctors:
             raise RuntimeError("Core nearest-availability fixture has no canonical service doctors.")
         adapter = core.get_clinic_adapter(db=db, workspace=workspace)
         branch_id = str(workspace.primary_branch_id)
+        branch_name = next(
+            (
+                str(row.get("name") or branch_id)
+                for row in catalog.get("branches", [])
+                if isinstance(row, dict) and str(row.get("id")) == branch_id
+            ),
+            branch_id,
+        )
+        prepared.messages[0] = (
+            f"{prepared.messages[0]} \u0641\u064a \u0641\u0631\u0639 {branch_name}"
+        )
+        prepared.messages[1] = (
+            f"{prepared.messages[1]} \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639"
+        )
         today = core.datetime.now(core.UTC).date()
         available_days: list[tuple[object, list[dict[str, object]]]] = []
         for offset in range(15):

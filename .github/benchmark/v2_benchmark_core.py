@@ -9,6 +9,10 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from langchain_openai import ChatOpenAI
+from sqlalchemy import create_engine, exists, func, select, text
+from sqlalchemy.orm import Session
+
 import app.services.agent_v2.live_chat as live_chat
 import scripts.run_live_agent_ux_review as base
 from app.agents.clinic_grounding import build_clinic_catalog
@@ -23,9 +27,6 @@ from app.models.pulse_billing import AppointmentPulseSettlement
 from app.models.service import Service
 from app.models.workspace import Workspace
 from app.services.patient_packages import list_patient_packages
-from langchain_openai import ChatOpenAI
-from sqlalchemy import create_engine, exists, func, select, text
-from sqlalchemy.orm import Session
 
 WORKSPACE_SLUG = "tia"
 REPORT = Path("artifacts/v2-realistic-benchmark.json")
@@ -431,6 +432,14 @@ def two_doctors_same_day(db: Session, workspace: Workspace):
             if isinstance(row, dict)
             and row.get("id")
             and service_id in {str(value) for value in (row.get("service_ids") or [])}
+            and branch_id in {str(value) for value in (row.get("branch_ids") or [])}
+            and branch_id
+            in {
+                str(value)
+                for value in (
+                    row.get("scheduled_branch_ids") or row.get("branch_ids") or []
+                )
+            }
         ]
         if len(doctors) < 2:
             continue

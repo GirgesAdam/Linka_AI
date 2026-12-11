@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
@@ -27,15 +28,22 @@ from app.services.agent_v2.active_task_progress import (
     adapt_matching_active_task_step,
     persist_initial_task_intent,
     plan_active_task_progress,
+    prepare_active_task_clock_progress,
     resolve_pending_bare_clock_period,
 )
-from app.services.agent_v2.compound_turn_policy import normalize_compound_turn_plan
+from app.services.agent_v2.compound_turn_policy import (
+    compound_write_group,
+    normalize_compound_turn_plan,
+)
 from app.services.agent_v2.grouped_booking_continuity import (
     explicitly_narrow_grouped_booking_task,
     restore_grouped_booking_understanding,
 )
 from app.services.agent_v2.orchestrator import (
+    _advance_after_reads,
     _attach_verified_booking_proposal_to_task,
+    _auto_resolve_single_booking_device,
+    _compatibility_failure_step,
     _current_review_proposal_reference_plan,
     _grouped_visit_reference_understanding,
     _prepare_booking_proposal,
@@ -47,7 +55,6 @@ from app.services.agent_v2.planner import (
     PlannerContext,
     PlanStep,
     TurnPlan,
-    advance_step_after_verification,
     plan_turn,
 )
 from app.services.agent_v2.read_executor import ReadExecutionBundle
@@ -110,10 +117,13 @@ def _fixture_availability_context(
     canonical_grouped_requested: list[str] = []
     components: list[tuple[str, dict[str, object], list[dict[str, object]], list[str]]] = []
     for trace in traces:
-        if trace.outcome.response_goal != "present_availability":
-            continue
         step = next(
-            (item for item in plan.steps if item.operation_index == trace.operation_index),
+            (
+                item
+                for item in reversed(plan.steps)
+                if item.operation_index == trace.operation_index
+                and any(request.kind == "availability" for request in item.reads)
+            ),
             None,
         )
         if step is None:
@@ -180,7 +190,16 @@ def _fixture_availability_context(
         keys.update(selected_keys)
         scope = {
             key: value
-            for key in ("branch_id", "date", "package_usage")
+            for key in (
+                "service_id",
+                "branch_id",
+                "doctor_id",
+                "doctor_ids",
+                "device_key",
+                "date",
+                "time",
+                "package_usage",
+            )
             if (value := params.get(key)) not in (None, "", [], {})
         }
         common_scope = scope if common_scope is None else {
@@ -203,9 +222,130 @@ def _fixture_availability_context(
     if requested:
         context["requested_service_ids"] = requested
         context["multi_service_single_appointment"] = True
+    else:
+        requested_from_steps = [
+            str(item)
+            for trace in traces
+            for step in plan.steps
+            if step.operation_index == trace.operation_index
+            for item in (
+                step.facts.get("requested_service_ids")
+                if isinstance(step.facts.get("requested_service_ids"), list)
+                else []
+            )
+            if item not in (None, "")
+        ]
+        if requested_from_steps:
+            context["requested_service_ids"] = list(dict.fromkeys(requested_from_steps))
     if keys:
         context["availability_presented_window_keys"] = sorted(keys)
     return context
+
+
+def _fixture_recent_read_context(
+    *,
+    plan: TurnPlan,
+    traces: list[V2HarnessStepTrace],
+    fixture: V2FixtureEnvironment,
+    active_task: ActiveTaskState | None,
+    previous_read_context: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Mirror live_chat's last-verified-read scope independently of availability refs."""
+    for step in reversed(plan.steps):
+        if step.facts.get("verified_availability_reference") is True and isinstance(
+            previous_read_context, dict
+        ):
+            context = dict(previous_read_context)
+            selected_index = step.facts.get("availability_reference_index")
+            if isinstance(selected_index, int) and not isinstance(selected_index, bool):
+                context["availability_reference_anchor_index"] = selected_index
+            return context
+
+    for step in reversed(plan.steps):
+        if step.disposition != "read" or step.write_intent is not None or not step.reads:
+            continue
+        context: dict[str, Any] = {"operation_type": step.operation_type}
+        scope_source = step.facts
+        if step.operation_type == "appointment_list":
+            appointment_read = next(
+                (request for request in step.reads if request.kind == "appointments"),
+                None,
+            )
+            if appointment_read is not None:
+                scope_source = appointment_read.parameters
+
+        for key in (
+            "service_id",
+            "branch_id",
+            "requested_service_ids",
+            "doctor_id",
+            "doctor_ids",
+            "device_key",
+            "date",
+            "time",
+            "package_usage",
+        ):
+            value = scope_source.get(key)
+            if value not in (None, "", [], {}):
+                context[key] = value
+
+        trace = next(
+            (
+                item for item in reversed(traces)
+                if item.operation_index == step.operation_index
+            ),
+            None,
+        )
+        if trace is not None:
+            verified = getattr(trace, "verified_parameters", {})
+            if isinstance(verified, dict):
+                if step.operation_type == "appointment_list":
+                    appointment_id = verified.get("appointment_id")
+                    if appointment_id not in (None, ""):
+                        context["appointment_id"] = str(appointment_id)
+                if any(request.kind == "package_offers" for request in step.reads):
+                    package_offer_id = verified.get("package_offer_id")
+                    package_sessions = verified.get("package_sessions")
+                    service_id = verified.get("service_id")
+                    if (
+                        package_offer_id not in (None, "")
+                        and isinstance(package_sessions, int)
+                        and not isinstance(package_sessions, bool)
+                        and package_sessions > 0
+                        and service_id not in (None, "")
+                    ):
+                        context["package_offer_id"] = str(package_offer_id)
+                        context["package_sessions"] = package_sessions
+                        context["service_id"] = str(service_id)
+                        if verified.get("device_key") not in (None, ""):
+                            context["device_key"] = str(verified["device_key"])
+
+            if step.operation_type in {"availability", "book", "reschedule"}:
+                availability_context = _fixture_availability_context(
+                    plan=plan,
+                    traces=traces,
+                    fixture=fixture,
+                    active_task=active_task,
+                )
+                if availability_context is not None:
+                    context.update(availability_context)
+
+        if step.operation_type == "doctor_info" and context.get("service_id") and not (
+            context.get("doctor_id") or context.get("doctor_ids")
+        ):
+            service_id = str(context["service_id"])
+            doctor_ids = [
+                str(row["id"])
+                for row in (fixture.catalog.get("doctors") or [])
+                if isinstance(row, dict)
+                and row.get("id")
+                and isinstance(row.get("service_ids"), list)
+                and service_id in {str(item) for item in row["service_ids"]}
+            ]
+            if doctor_ids:
+                context["doctor_ids"] = doctor_ids
+        return context
+    return None
 
 
 def _task_dict(active_task: ActiveTaskState | None) -> dict[str, Any] | None:
@@ -213,9 +353,7 @@ def _task_dict(active_task: ActiveTaskState | None) -> dict[str, Any] | None:
 
 
 def _advance(step: PlanStep, bundle: ReadExecutionBundle) -> PlanStep:
-    if step.write_intent is None or not step.reads:
-        return step
-    return advance_step_after_verification(step, bundle.verification)
+    return _advance_after_reads(step, bundle)
 
 
 def _simulated_action(step: PlanStep, *, simulate_writes: bool) -> tuple[str | None, dict[str, object] | None]:
@@ -272,9 +410,18 @@ def _execute_step(
     timezone_name: str,
     turn_id: str,
     simulate_writes: bool,
+    step_group_key: str | None = None,
+    executed_step_collector: list[PlanStep] | None = None,
+    read_bundle_transform: Callable[[ReadExecutionBundle, str], ReadExecutionBundle] | None = None,
 ) -> tuple[V2HarnessStepTrace, TurnOutcome, ActiveTaskState | None]:
+    executed_steps: list[PlanStep] = [step]
     bundle = execute_fixture_reads(step, fixture) if step.reads else ReadExecutionBundle()
-    advanced = _advance(step, bundle)
+    if read_bundle_transform is not None and bundle.results:
+        bundle = read_bundle_transform(bundle, step.operation_type)
+
+    compatibility_step = _compatibility_failure_step(step, bundle)
+    advanced = compatibility_step or _advance(step, bundle)
+    advanced = _auto_resolve_single_booking_device(advanced, bundle)
     advanced, pending_proposal = _prepare_booking_proposal(
         advanced,
         operation=operation,
@@ -314,6 +461,100 @@ def _execute_step(
             catalog=fixture.catalog,
             timezone_name=timezone_name,
         )
+
+    continue_same_turn_booking = (
+        advanced.facts.get("device_auto_resolved") is True
+        or (
+            advanced.facts.get("booking_commercial_basis_step") is True
+            and advanced.facts.get("booking_next_field") == "booking"
+            and advanced.facts.get("exact_time_requested") is True
+        )
+    )
+    if (
+        continue_same_turn_booking
+        and isinstance(task_after_transition, BookingTaskState)
+        and step_group_key is None
+    ):
+        task_after_transition, clock_gate = prepare_active_task_clock_progress(
+            task_after_transition,
+            operation_index=advanced.operation_index,
+            context=semantic_context,
+        )
+        continuation_step = clock_gate or plan_active_task_progress(
+            task_after_transition,
+            operation_index=advanced.operation_index,
+            context=semantic_context,
+        )
+        continuation_bundle = (
+            execute_fixture_reads(continuation_step, fixture)
+            if continuation_step.reads
+            else ReadExecutionBundle()
+        )
+        if read_bundle_transform is not None and continuation_bundle.results:
+            continuation_bundle = read_bundle_transform(
+                continuation_bundle,
+                continuation_step.operation_type,
+            )
+        continuation_compatibility = _compatibility_failure_step(
+            continuation_step,
+            continuation_bundle,
+        )
+        continuation_advanced = continuation_compatibility or _advance(
+            continuation_step,
+            continuation_bundle,
+        )
+        combined_bundle = ReadExecutionBundle(
+            results=[*bundle.results, *continuation_bundle.results],
+            verification=continuation_bundle.verification,
+        )
+        continuation_advanced, continuation_proposal = _prepare_booking_proposal(
+            continuation_advanced,
+            operation=operation,
+            reads=combined_bundle,
+            current_task=task_after_transition,
+            db=object(),
+            workspace=SimpleNamespace(id="fixture-workspace", timezone=timezone_name),
+            patient=SimpleNamespace(id="fixture-patient"),
+            catalog=fixture.catalog,
+            now=local_now,
+            turn_id=turn_id,
+            additional_service_resolver=lambda proposal: _fixture_additional_service_resolver(
+                proposal,
+                catalog=fixture.catalog,
+            ),
+        )
+        continuation_transition = apply_step_state(
+            task_after_transition,
+            step=continuation_advanced,
+            operation=operation,
+            reads=combined_bundle if combined_bundle.results else None,
+            now=local_now,
+            turn_id=turn_id,
+            catalog=fixture.catalog,
+        )
+        continuation_advanced = finalize_step_after_state_transition(
+            continuation_advanced,
+            continuation_transition,
+        )
+        task_after_transition = continuation_transition.active_task
+        if continuation_proposal is not None and isinstance(
+            task_after_transition, BookingTaskState
+        ):
+            task_after_transition = _attach_verified_booking_proposal_to_task(
+                task_after_transition,
+                proposal=continuation_proposal,
+                selected_option_ref=(
+                    str(continuation_advanced.facts.get("selected_option_ref") or "")
+                    if continuation_advanced.facts.get("verified_booking_slot_selection") is True
+                    else None
+                ),
+                catalog=fixture.catalog,
+                timezone_name=timezone_name,
+            )
+        advanced = continuation_advanced
+        bundle = combined_bundle
+        executed_steps.append(continuation_step)
+
     simulated_write, action_result = _simulated_action(
         advanced,
         simulate_writes=simulate_writes,
@@ -341,9 +582,19 @@ def _execute_step(
         read_kinds=tuple(result.kind for result in bundle.results),
         simulated_write=simulated_write,
         outcome=outcome,
+        verified_parameters=dict(bundle.verification.verified_parameters),
+        availability_slots=tuple(
+            dict(slot)
+            for result in bundle.results
+            if result.kind == "availability"
+            and isinstance(result.payload.get("slots"), list)
+            for slot in result.payload["slots"]
+            if isinstance(slot, dict)
+        ),
     )
+    if executed_step_collector is not None:
+        executed_step_collector.extend(executed_steps)
     return trace, outcome, task_after_transition
-
 
 def run_v2_stateful_fixture_turn(
     *,
@@ -357,6 +608,7 @@ def run_v2_stateful_fixture_turn(
     availability_reference_context: dict[str, Any] | None = None,
     simulate_writes: bool = True,
     turn_id: str | None = None,
+    read_bundle_transform: Callable[[ReadExecutionBundle, str], ReadExecutionBundle] | None = None,
 ) -> V2StatefulHarnessResult:
     """Run one real V2 semantic turn while persisting workflow state in memory only.
 
@@ -436,29 +688,24 @@ def run_v2_stateful_fixture_turn(
         if grouped_reference is not None:
             grouped_reference_understanding, grouped_reference_task = grouped_reference
 
-    contextual_period_resolution = resolve_pending_bare_clock_period(
-        active_task,
-        latest_customer_text,
-        context=semantic_context,
-    )
-    if contextual_period_resolution is not None:
-        active_task, _resolved_period = contextual_period_resolution
-        semantic_context = with_safe_task_context(
-            semantic_context,
-            active_task=_task_dict(active_task),
+    decision = reference_interpretation.decision if reference_interpretation is not None else None
+    if decision is not None and decision.action in {"new_search", "refresh_availability"}:
+        model_input = dict(semantic_context.model_input)
+        model_input["availability_followup_intent"] = {
+            "action": decision.action,
+            "time_constraint": (
+                decision.time_constraint.model_dump(mode="json")
+                if decision.time_constraint is not None
+                else None
+            ),
+        }
+        semantic_context = SemanticContext(
+            model_input=model_input,
+            reference_map=semantic_context.reference_map,
+            server_metadata=semantic_context.server_metadata,
         )
-        understanding = TiaTurnUnderstanding(
-            operations=[
-                TurnOperation(
-                    type="continue_active",
-                    entities=TurnEntities(),
-                    execution_intent="execute",
-                    active_task_relationship="continue",
-                    continues_previous=True,
-                )
-            ]
-        )
-    elif reference_plan_override is not None:
+
+    if reference_plan_override is not None:
         understanding = TiaTurnUnderstanding(
             operations=[
                 TurnOperation(
@@ -485,6 +732,41 @@ def run_v2_stateful_fixture_turn(
             timezone_name=timezone_name,
             local_now=local_now,
         )
+
+    typed_period_hints = {
+        hint
+        for operation in understanding.operations
+        for hint in (
+            getattr(operation.entities.time, "spoken_period_hint", "none"),
+            getattr(operation.selection, "spoken_period_hint", "none")
+            if operation.selection is not None
+            else "none",
+        )
+        if hint in {"am", "pm"}
+    }
+    if len(typed_period_hints) == 1:
+        typed_period_resolution = resolve_pending_bare_clock_period(
+            active_task,
+            next(iter(typed_period_hints)),
+            context=semantic_context,
+        )
+        if typed_period_resolution is not None:
+            active_task, _resolved_period = typed_period_resolution
+            semantic_context = with_safe_task_context(
+                semantic_context,
+                active_task=_task_dict(active_task),
+            )
+            understanding = TiaTurnUnderstanding(
+                operations=[
+                    TurnOperation(
+                        type="continue_active",
+                        entities=TurnEntities(),
+                        execution_intent="execute",
+                        active_task_relationship="continue",
+                        continues_previous=True,
+                    )
+                ]
+            )
     reference_semantic_path_used = reference_interpretation is not None
     reference_action = (
         reference_interpretation.decision.action
@@ -607,6 +889,7 @@ def run_v2_stateful_fixture_turn(
     current_task: ActiveTaskState | None = narrowed_booking_task or active_task
     traces: list[V2HarnessStepTrace] = []
     outcomes: list[TurnOutcome] = []
+    executed_steps: list[PlanStep] = []
 
     for planned_step in plan.steps:
         operation = _operation_for_step(understanding, planned_step)
@@ -645,9 +928,21 @@ def run_v2_stateful_fixture_turn(
                     timezone_name=timezone_name,
                     turn_id=resolved_turn_id,
                     simulate_writes=simulate_writes,
+                    step_group_key=(
+                        compound_write_group(effective_step)
+                        or compound_write_group(planned_step)
+                    ),
+                    executed_step_collector=executed_steps,
+                    read_bundle_transform=read_bundle_transform,
                 )
             else:
-                progress = plan_active_task_progress(
+                executed_steps.append(effective_step)
+                current_task, clock_gate = prepare_active_task_clock_progress(
+                    current_task,
+                    operation_index=effective_step.operation_index,
+                    context=semantic_context,
+                )
+                progress = clock_gate or plan_active_task_progress(
                     current_task,
                     operation_index=effective_step.operation_index,
                     context=semantic_context,
@@ -663,6 +958,12 @@ def run_v2_stateful_fixture_turn(
                     timezone_name=timezone_name,
                     turn_id=resolved_turn_id,
                     simulate_writes=simulate_writes,
+                    step_group_key=(
+                        compound_write_group(effective_step)
+                        or compound_write_group(planned_step)
+                    ),
+                    executed_step_collector=executed_steps,
+                    read_bundle_transform=read_bundle_transform,
                 )
         else:
             trace, outcome, current_task = _execute_step(
@@ -676,6 +977,12 @@ def run_v2_stateful_fixture_turn(
                 timezone_name=timezone_name,
                 turn_id=resolved_turn_id,
                 simulate_writes=simulate_writes,
+                step_group_key=(
+                    compound_write_group(effective_step)
+                    or compound_write_group(planned_step)
+                ),
+                executed_step_collector=executed_steps,
+                read_bundle_transform=read_bundle_transform,
             )
 
         traces.append(trace)
@@ -688,18 +995,32 @@ def run_v2_stateful_fixture_turn(
         history=history,
         outcomes=outcomes,
     )
+    effective_plan = plan.model_copy(update={"steps": executed_steps})
+    next_read_context = _fixture_recent_read_context(
+        plan=effective_plan,
+        traces=traces,
+        fixture=fixture,
+        active_task=current_task,
+        previous_read_context=recent_read_context,
+    )
     next_availability_context = _fixture_availability_context(
-        plan=plan,
+        plan=effective_plan,
         traces=traces,
         fixture=fixture,
         active_task=current_task,
     )
-    if next_availability_context is None:
+    completed_booking_or_reschedule = any(
+        outcome.status == "completed"
+        and outcome.response_goal in {"booking_completed", "reschedule_completed"}
+        for outcome in outcomes
+    )
+    if completed_booking_or_reschedule:
+        next_availability_context = None
+    elif next_availability_context is None:
         next_availability_context = availability_reference_context
-    next_read_context = next_availability_context or recent_read_context
     return V2StatefulHarnessResult(
         understanding=understanding,
-        plan=plan,
+        plan=effective_plan,
         traces=tuple(traces),
         outcomes=tuple(outcomes),
         reply=reply,

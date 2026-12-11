@@ -9,7 +9,11 @@ from zoneinfo import ZoneInfo
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from app.agents.explicit_time import extract_single_explicit_hhmm
+from app.agents.explicit_time import (
+    extract_explicit_period_hhmm,
+    extract_explicit_relative_time_constraint,
+    extract_single_explicit_hhmm,
+)
 from app.agents.llm_runtime import LLMInvocationResult, invoke_with_model_chain
 from app.agents.model_provider import (
     build_realtime_interpreter_fallback_model,
@@ -144,6 +148,13 @@ SEMANTIC PRINCIPLES
   candidate_refs, and candidate_mode=ambiguous. If the customer intentionally refers to several
   entities as a group to inspect or compare, use candidate_refs with candidate_mode=set. Never invent
   a reference.
+  An explicitly named single doctor, branch, or device is one identity, not a set. Put the matching
+  supplied D/B/V reference in ref and leave candidate_refs empty; do not wrap a known single identity
+  in a singleton candidate set. If the customer explicitly names a branch, resolve its supplied
+  reference in branches even when another branch could also provide the service. Do not ask for the
+  same branch again. Preserve real multi-entity sets and genuine ambiguities; do not choose a ref when
+  the intended identity is unclear. A single canonical combo service can still represent a service set
+  under the combo rules below.
 - Preserve identity provenance in each EntityReference: when the latest customer message explicitly
   names a concrete service, doctor, branch, device, package, or appointment, set that entity's `text`
   to the customer-grounded name alongside its supplied `ref`, even if the reference resolves the name.
@@ -156,14 +167,18 @@ SEMANTIC PRINCIPLES
 - availability_followup_intent, when supplied, is the result of a separate narrow semantic model
   over the current server-owned displayed availability. Treat action=new_search as strong semantic
   evidence that the latest turn is changing the currently displayed availability search rather than
-  selecting an old option. For a related availability scope change, emit availability with
-  continues_previous=true, include only constraints the customer actually changes, and do not ask to
+  selecting an old option. First distinguish the active task from a standalone read. If the customer
+  is narrowing the displayed options of the same unfinished booking/reschedule, emit continue_active
+  with the changed constraint, not a standalone availability operation. This is a constraint update,
+  not a new write authorization. For a related standalone availability scope change, emit availability
+  with continues_previous=true, include only constraints the customer actually changes, and do not ask to
   reconfirm unchanged service/doctor/device/date facts merely because they are omitted. When this hint
   includes time_constraint, it is typed semantic evidence that the latest turn changes time within the
   current displayed scope. Do not synthesize a new date from nearest/before/after wording; leave
   entities.date null unless the latest customer message explicitly states or changes a date. Treat
-  action=refresh_availability as the same verified availability search being requested again: emit an
-  availability continuation. This hint is semantic only; it never
+  action=refresh_availability as the same verified availability search being requested again:
+  continue the active task if the search belongs to that task, otherwise emit an availability
+  continuation. This hint is semantic only; it never
   supplies canonical IDs, slots, write authority, or permission to invent constraints.
 - A side question introducing a different service or treatment category without asking to change the
   existing booking or search its available times is informational service_info (or pricing if price is
@@ -233,6 +248,12 @@ SEMANTIC PRINCIPLES
   turn those requests into a booking task. For non-book actions, questions, comparisons, hypotheticals,
   "should I" choices, and requests to inspect consequences/options remain informational; mentions alone do not
   authorize cancellation, rescheduling, purchasing, or other mutations.
+- For a hypothetical/read-only reschedule-options request, such as "\u0644\u0648 \u063a\u064a\u0631\u062a \u0645\u064a\u0639\u0627\u062f \u062e\u062f\u0645\u062a\u064a \u0627\u0644\u062d\u0627\u0644\u064a\u0629 \u0644\u064a\u0648\u0645 2026-12-16\u060c \u0625\u064a\u0647 \u0627\u0644\u0645\u0648\u0627\u0639\u064a\u062f \u0627\u0644\u0645\u062a\u0627\u062d\u0629\u061f \u0645\u062a\u063a\u064a\u0631\u0634 \u062d\u0627\u062c\u0629 \u062f\u0644\u0648\u0642\u062a\u064a", use reschedule with
+  execution_intent=informational. Put the existing appointment identity in source_appointment
+  (for example source_service when the service is named) and put the requested replacement date/time/
+  branch/doctor/device in entities. The replacement date is never the source appointment date and must
+  not be used as an appointment_list date filter. If the source appointment is not unique, let the
+  backend clarify; never create or authorize a reschedule from this hypothetical question.
 - Preserve multi-part requests as multiple operations in customer order when they are independently
   meaningful. Alternatives are not multiple operations. Emit each semantically identical operation
   only once.
@@ -534,7 +555,9 @@ SEMANTIC PRINCIPLES
   for a payment dispute: that remains a payment_dispute safety signal.
 - Distinguish a hypothetical financial question from an instruction to reverse a purchased package.
   If the customer is only asking what the refund amount or financial consequence would be if the
-  package were cancelled, without authorizing cancellation now, interpret it as refund_quote. Use
+  package were cancelled, without authorizing cancellation now, interpret it as refund_quote with
+  execution_intent=informational and financial_ownership=none. This is an Agent-owned read-only
+  quote and is the explicit exception to the general receptionist-owned refund/ledger rule. Use
   cancel_package only when the latest customer turn explicitly rejects/removes a package from the
   immediately preceding package discussion, and set continues_previous=true. Python will reconcile it
   only against exact recent_verified_action package writes; if that package was never written, the
@@ -1019,13 +1042,28 @@ def merge_presented_availability_context(
                 followup_time = TimeConstraint.model_validate(raw_followup_time)
             except ValueError:
                 followup_time = None
+    active_task = semantic_context.model_input.get("active_task")
+    active_booking = (
+        isinstance(active_task, dict)
+        and active_task.get("task_type") == "booking"
+    )
     operations: list = []
     changed = False
     for operation in turn.operations:
+        active_booking_scope_continuation = (
+            operation.type == "book"
+            and active_booking
+            and operation.execution_intent == "execute"
+            and not operation.fresh_task
+            and operation.active_task_relationship != "replace"
+        )
         if (
-            operation.type == "availability"
+            operation.type in {"availability", "book"}
             and replace_search_scope
-            and operation.continues_previous
+            and (
+                operation.continues_previous
+                or active_booking_scope_continuation
+            )
         ):
             updates: dict[str, object] = {}
             current_service = operation.entities.service
@@ -1067,7 +1105,11 @@ def merge_presented_availability_context(
 
             recent_verified = semantic_context.model_input.get("recent_verified_read")
             recent_verified = recent_verified if isinstance(recent_verified, dict) else {}
-            for field, key in (("doctor", "doctor_ref"), ("device", "device_ref")):
+            for field, key in (
+                ("doctor", "doctor_ref"),
+                ("branch", "branch_ref"),
+                ("device", "device_ref"),
+            ):
                 current = getattr(operation.entities, field)
                 prior_ref = raw.get(key)
                 if not isinstance(prior_ref, str) or not prior_ref:
@@ -1133,6 +1175,7 @@ def merge_presented_availability_context(
             refresh_updates: dict[str, object] = {}
             inherited = (
                 ("service", _reference_from_verified(raw, single_key="service_ref")),
+                ("branch", _reference_from_verified(raw, single_key="branch_ref")),
                 (
                     "doctor",
                     _reference_from_verified(
@@ -1191,7 +1234,7 @@ def merge_presented_availability_context(
         selection = operation.selection
         new_constraints_present = any(
             getattr(operation.entities, field) is not None
-            for field in ("service", "doctor", "device", "date", "time")
+            for field in ("service", "branch", "doctor", "device", "date", "time")
         )
         if (
             selection is None
@@ -1218,6 +1261,7 @@ def merge_presented_availability_context(
         updates: dict[str, object] = {}
         inherited = (
             ("service", _reference_from_verified(raw, single_key="service_ref")),
+            ("branch", _reference_from_verified(raw, single_key="branch_ref")),
             ("doctor", _reference_from_verified(raw, single_key="doctor_ref")),
             ("device", _reference_from_verified(raw, single_key="device_ref")),
         )
@@ -1737,6 +1781,27 @@ def _normalize_spoken_period_hint(
         return "midnight" if hint == "midnight" else "none"
     return "none"
 
+def _explicit_spoken_period_hint(
+    value: str | None,
+    *,
+    explicit_period_clock: str | None,
+) -> str | None:
+    """Recover an explicit spoken AM/PM hint only when the model clock matches it."""
+    if explicit_period_clock is None:
+        return None
+    neutral_value = _normalize_spoken_clock_base(value)
+    neutral_explicit = _normalize_spoken_clock_base(explicit_period_clock)
+    if neutral_value is None or neutral_value != neutral_explicit:
+        return None
+    try:
+        parsed = time.fromisoformat(explicit_period_clock)
+    except ValueError:
+        return None
+    if parsed.hour == 0:
+        return "midnight"
+    return "am" if parsed.hour < 12 else "pm"
+
+
 def _validate_spoken_clock_authority(
     turn: TiaTurnUnderstanding,
     *,
@@ -1744,6 +1809,22 @@ def _validate_spoken_clock_authority(
 ) -> TiaTurnUnderstanding:
     """Reject incomplete non-literal 10/11 PM semantics before they gain state authority."""
     structural_literal = extract_single_explicit_hhmm(latest_customer_text)
+    explicit_period_clock = extract_explicit_period_hhmm(latest_customer_text)
+    explicit_period_applies = (
+        explicit_period_clock is not None
+        and _count_time_targets(turn) == 1
+        and any(
+            operation.type in {"book", "reschedule", "availability"}
+            and (
+                operation.entities.time is not None
+                or (
+                    operation.selection is not None
+                    and operation.selection.kind == "time"
+                )
+            )
+            for operation in turn.operations
+        )
+    )
     literal_clock = structural_literal if _count_time_targets(turn) == 1 else None
     if literal_clock is not None:
         return turn
@@ -1756,6 +1837,11 @@ def _validate_spoken_clock_authority(
         except ValueError:
             return
         if parsed.hour not in {22, 23}:
+            return
+        if explicit_period_applies and _explicit_spoken_period_hint(
+            value,
+            explicit_period_clock=explicit_period_clock,
+        ) is not None:
             return
         neutral = _normalize_spoken_clock_base(value)
         if neutral is None or _derive_spoken_clock_ambiguity(neutral, literal_clock=None) != "twelve_hour":
@@ -1780,8 +1866,43 @@ def _normalize_time_semantics_v2(
     latest_customer_text: str,
 ) -> TiaTurnUnderstanding:
     """Keep language meaning in the LLM while Python owns clock authority."""
-    structural_literal = extract_single_explicit_hhmm(latest_customer_text)
+    relative_time = extract_explicit_relative_time_constraint(latest_customer_text)
+    relative_time_applies = (
+        relative_time is not None
+        and len(turn.operations) == 1
+        and turn.operations[0].type in {"book", "reschedule", "availability"}
+    )
+    explicit_period_clock = extract_explicit_period_hhmm(latest_customer_text)
     time_target_count = _count_time_targets(turn)
+    explicit_period_applies = (
+        explicit_period_clock is not None
+        and (
+            (
+                time_target_count == 1
+                and any(
+                    operation.type in {"book", "reschedule", "availability"}
+                    and (
+                        operation.entities.time is not None
+                        or (
+                            operation.selection is not None
+                            and operation.selection.kind == "time"
+                        )
+                    )
+                    for operation in turn.operations
+                )
+            )
+            or (
+                time_target_count == 0
+                and len(turn.operations) == 1
+                and turn.operations[0].type in {"book", "reschedule", "availability"}
+            )
+        )
+    )
+    structural_literal = (
+        None
+        if relative_time_applies or explicit_period_applies
+        else extract_single_explicit_hhmm(latest_customer_text)
+    )
     literal_clock = (
         structural_literal
         if time_target_count == 1
@@ -1801,7 +1922,16 @@ def _normalize_time_semantics_v2(
         constraint = entities.time
         selection = operation.selection
 
-        if constraint is not None and constraint.start_time is not None:
+        if relative_time_applies and relative_time is not None:
+            relative_mode, relative_clock = relative_time
+            constraint = TimeConstraint(mode=relative_mode, start_time=relative_clock)
+            entities = entities.model_copy(update={"time": constraint})
+
+        if (
+            constraint is not None
+            and constraint.start_time is not None
+            and not relative_time_applies
+        ):
             value, ambiguity = _normalize_one_spoken_clock(
                 constraint.start_time,
                 literal_clock=literal_clock,
@@ -1810,7 +1940,16 @@ def _normalize_time_semantics_v2(
                 update={
                     "start_time": value,
                     "start_time_ambiguity": ambiguity,
-                    "spoken_period_hint": _normalize_spoken_period_hint(
+                    "spoken_period_hint": (
+                        _explicit_spoken_period_hint(
+                            value,
+                            explicit_period_clock=explicit_period_clock,
+                        )
+                        if explicit_period_applies
+                        and operation.type in {"book", "reschedule", "availability"}
+                        else None
+                    )
+                    or _normalize_spoken_period_hint(
                         value,
                         ambiguity=ambiguity,
                         hint=constraint.spoken_period_hint,
@@ -1819,6 +1958,36 @@ def _normalize_time_semantics_v2(
                 }
             )
             entities = entities.model_copy(update={"time": constraint})
+        elif (
+            constraint is None
+            and explicit_period_applies
+            and explicit_period_clock is not None
+            and time_target_count == 0
+            and len(turn.operations) == 1
+            and operation.type in {"book", "reschedule", "availability"}
+        ):
+            period_base = _normalize_spoken_clock_base(explicit_period_clock)
+            if period_base is not None:
+                period_ambiguity = _derive_spoken_clock_ambiguity(
+                    period_base,
+                    literal_clock=None,
+                )
+                entities = entities.model_copy(
+                    update={
+                        "time": TimeConstraint(
+                            mode="exact",
+                            start_time=period_base,
+                            start_time_ambiguity=period_ambiguity,
+                            spoken_period_hint=(
+                                _explicit_spoken_period_hint(
+                                    period_base,
+                                    explicit_period_clock=explicit_period_clock,
+                                )
+                                or "none"
+                            ),
+                        )
+                    }
+                )
         elif (
             constraint is None
             and literal_clock is not None
@@ -1845,7 +2014,16 @@ def _normalize_time_semantics_v2(
                 update={
                     "time": value,
                     "time_ambiguity": ambiguity,
-                    "spoken_period_hint": _normalize_spoken_period_hint(
+                    "spoken_period_hint": (
+                        _explicit_spoken_period_hint(
+                            value,
+                            explicit_period_clock=explicit_period_clock,
+                        )
+                        if explicit_period_applies
+                        and operation.type in {"book", "reschedule", "availability"}
+                        else None
+                    )
+                    or _normalize_spoken_period_hint(
                         value,
                         ambiguity=ambiguity,
                         hint=selection.spoken_period_hint,
@@ -1923,8 +2101,8 @@ def interpret_customer_turn_v2(
         timezone_name=timezone_name,
         local_now=local_now,
     )
-    primary_name = settings.openai_model
-    fallback_name = settings.openai_fallback_model
+    primary_name = settings.active_llm_model
+    fallback_name = settings.active_llm_fallback_model
     primary_model = build_realtime_interpreter_model()
 
     def invoke_structured(

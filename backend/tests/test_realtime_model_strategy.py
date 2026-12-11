@@ -3,11 +3,12 @@ from pathlib import Path
 from app.core.config import Settings
 
 
-def test_realtime_defaults_use_luna_then_gpt5_mini() -> None:
-    assert Settings.model_fields["openai_model"].default == "gpt-6-luna"
+def test_realtime_defaults_use_muse_without_cross_provider_fallback() -> None:
+    assert Settings.model_fields["llm_provider"].default == "meta"
+    assert Settings.model_fields["meta_model"].default == "muse-ember-1.1"
+    assert Settings.model_fields["meta_model_base_url"].default == "https://api.meta.ai/v1"
+    assert Settings.model_fields["meta_reasoning_effort"].default == "low"
     assert Settings.model_fields["openai_fallback_model"].default == "gpt-5-mini"
-    assert Settings.model_fields["openai_reasoning_effort"].default == "low"
-    assert Settings.model_fields["openai_fallback_reasoning_effort"].default == "low"
     assert Settings.model_fields["llm_realtime_max_retries"].default == 0
 
 

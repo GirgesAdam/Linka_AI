@@ -291,6 +291,47 @@ def test_start_booking_preserves_unresolved_10_11_hint_after_planner_serializati
     assert state.constraints.time.spoken_period_hint == "pm"
 
 
+def test_start_booking_preserves_explicit_pm_hint_for_unresolved_eight_clock() -> None:
+    semantic_time = TimeConstraint(
+        mode="exact",
+        start_time="08:30",
+        start_time_ambiguity="twelve_hour",
+        spoken_period_hint="pm",
+    )
+    operation = _operation(time=semantic_time)
+    serialized_time = semantic_time.model_dump(mode="json")
+    assert "spoken_period_hint" not in serialized_time
+    step = PlanStep(
+        operation_index=0,
+        operation_type="book",
+        disposition="clarify",
+        state_action="start_booking",
+        response_goal="clarification",
+        clarification_field="date",
+        facts={
+            "service_id": "svc-underarm",
+            "time": serialized_time,
+            "time_clock_source": "bare_spoken_12h",
+        },
+    )
+
+    transition = apply_step_state(
+        None,
+        step=step,
+        operation=operation,
+        reads=None,
+        now=NOW,
+        turn_id="turn-unresolved-eight-period",
+    )
+
+    state = transition.active_task
+    assert isinstance(state, BookingTaskState)
+    assert state.constraints.time is not None
+    assert state.constraints.time.start_time == "08:30"
+    assert state.constraints.time.start_time_ambiguity == "twelve_hour"
+    assert state.constraints.time.spoken_period_hint == "pm"
+
+
 def test_resolved_planner_time_does_not_retain_semantic_period_hint() -> None:
     semantic_time = TimeConstraint(
         mode="exact",
@@ -494,6 +535,159 @@ def test_informational_side_read_preserves_active_task_exactly() -> None:
     assert transition.active_task == state
     assert transition.changed is False
     assert transition.reason == "side_read_preserved"
+
+
+def test_verified_matching_price_side_read_updates_active_booking_commercial_basis() -> None:
+    state = _booking_state(with_snapshot=True).model_copy(
+        update={
+            "constraints": _booking_state(with_snapshot=True).constraints.model_copy(
+                update={"device_key": "candela_gentle", "package_usage": "unspecified"}
+            )
+        }
+    )
+    step = PlanStep(
+        operation_index=0,
+        operation_type="pricing",
+        disposition="read",
+        state_action="none",
+        reads=[ReadRequest(kind="service_catalog", parameters={"service_id": "svc-underarm"})],
+        response_goal="answer_price",
+        facts={"service_id": "svc-underarm", "device_key": "candela_gentle"},
+    )
+    reads = ReadExecutionBundle(
+        results=[
+            ReadResult(
+                kind="service_catalog",
+                ok=True,
+                payload={
+                    "service": {
+                        "id": "svc-underarm",
+                        "requires_laser_device": True,
+                        "laser_devices": [
+                            {"device_key": "candela_gentle", "price_minor": 50000},
+                            {"device_key": "prime_lase", "price_minor": 60000},
+                        ],
+                    }
+                },
+            )
+        ]
+    )
+
+    transition = apply_step_state(
+        state,
+        step=step,
+        operation=_operation(operation_type="pricing"),
+        reads=reads,
+        now=NOW,
+        turn_id="turn-side-price",
+    )
+
+    assert transition.changed is True
+    assert isinstance(transition.active_task, BookingTaskState)
+    assert (
+        transition.active_task.derived.commercial_basis_presented_key
+        == "svc-underarm|candela_gentle|standalone"
+    )
+    assert transition.active_task.option_snapshot is not None
+    assert transition.active_task.option_snapshot.snapshot_id == state.option_snapshot.snapshot_id
+    assert transition.active_task.option_snapshot.task_version == transition.active_task.version
+    assert transition.active_task.write_authorization == state.write_authorization
+
+
+def test_unrelated_or_wrong_device_price_side_read_does_not_update_active_booking_basis() -> None:
+    state = _booking_state(with_snapshot=True).model_copy(
+        update={
+            "constraints": _booking_state(with_snapshot=True).constraints.model_copy(
+                update={"device_key": "candela_gentle", "package_usage": "unspecified"}
+            )
+        }
+    )
+    step = PlanStep(
+        operation_index=0,
+        operation_type="pricing",
+        disposition="read",
+        state_action="none",
+        reads=[ReadRequest(kind="service_catalog", parameters={"service_id": "svc-other"})],
+        response_goal="answer_price",
+        facts={"service_id": "svc-other", "device_key": "candela_gentle"},
+    )
+    reads = ReadExecutionBundle(
+        results=[
+            ReadResult(
+                kind="service_catalog",
+                ok=True,
+                payload={
+                    "service": {
+                        "id": "svc-other",
+                        "requires_laser_device": True,
+                        "laser_devices": [
+                            {"device_key": "candela_gentle", "price_minor": 50000}
+                        ],
+                    }
+                },
+            )
+        ]
+    )
+
+    transition = apply_step_state(
+        state,
+        step=step,
+        operation=_operation(operation_type="pricing"),
+        reads=reads,
+        now=NOW,
+        turn_id="turn-side-price-other-service",
+    )
+
+    assert transition.active_task == state
+    assert transition.changed is False
+
+
+def test_package_price_side_read_does_not_mark_standalone_basis_for_existing_package_task() -> None:
+    state = _booking_state(with_snapshot=True).model_copy(
+        update={
+            "constraints": _booking_state(with_snapshot=True).constraints.model_copy(
+                update={"device_key": "candela_gentle", "package_usage": "use_existing"}
+            )
+        }
+    )
+    step = PlanStep(
+        operation_index=0,
+        operation_type="pricing",
+        disposition="read",
+        state_action="none",
+        reads=[ReadRequest(kind="service_catalog", parameters={"service_id": "svc-underarm"})],
+        response_goal="answer_price",
+        facts={"service_id": "svc-underarm", "device_key": "candela_gentle"},
+    )
+    reads = ReadExecutionBundle(
+        results=[
+            ReadResult(
+                kind="service_catalog",
+                ok=True,
+                payload={
+                    "service": {
+                        "id": "svc-underarm",
+                        "requires_laser_device": True,
+                        "laser_devices": [
+                            {"device_key": "candela_gentle", "price_minor": 50000}
+                        ],
+                    }
+                },
+            )
+        ]
+    )
+
+    transition = apply_step_state(
+        state,
+        step=step,
+        operation=_operation(operation_type="pricing"),
+        reads=reads,
+        now=NOW,
+        turn_id="turn-side-price-package",
+    )
+
+    assert transition.active_task == state
+    assert transition.changed is False
 
 
 def test_cancel_active_clears_conversation_task_without_appointment_write() -> None:

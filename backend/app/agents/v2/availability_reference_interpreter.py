@@ -150,7 +150,12 @@ Actions:
   the authoritative exact start_time for earlier/later. If the new search changes a different dimension and does
   not change time, use time_constraint=null. An explicit
   clock time that does not match any displayed option is a time change/new search, not an ambiguous
-  displayed-option reference.
+  displayed-option reference. Explicit before/after time filters always mean new_search, even when a displayed
+  compressed window happens to fall on the requested side of that clock. For example, with displayed windows
+  10:00-16:00 and 17:00-22:00, asking for availability before 16:00 means new_search with mode=before and
+  start_time=16:00; asking for availability after 19:00 means new_search with mode=after and start_time=19:00.
+  Arabic equivalents such as "\u0642\u0628\u0644 \u0627\u0644\u0633\u0627\u0639\u0629 4 \u0627\u0644\u0639\u0635\u0631" and "\u0628\u0639\u062f \u0627\u0644\u0633\u0627\u0639\u0629 7 \u0645\u0633\u0627\u0621\u064b" follow the same rule. Never select
+  a displayed window merely because its start or end happens to satisfy the requested direction.
 - clarify: the customer is referring to one of the displayed options but the intended option cannot be determined
   safely, including a relative option-selection request with no usable selected-option anchor. Do not use clarify
   merely because a request for additional availability has no selected anchor; that meaning is refresh_availability.
@@ -280,11 +285,11 @@ def interpret_availability_reference_turn(
         availability_context=availability_context,
     )
     attempts: list[tuple[str, object]] = [
-        (settings.openai_model, build_realtime_interpreter_model()),
+        (settings.active_llm_model, build_realtime_interpreter_model()),
     ]
-    fallback_name = settings.openai_fallback_model
+    fallback_name = settings.active_llm_fallback_model
     fallback_model = build_realtime_interpreter_fallback_model()
-    if fallback_name and fallback_model is not None and fallback_name != settings.openai_model:
+    if fallback_name and fallback_model is not None and fallback_name != settings.active_llm_model:
         attempts.append((fallback_name, fallback_model))
 
     saw_structured_error = False

@@ -11,7 +11,10 @@ import app.agents.turn_interpreter as turn_interpreter
 import app.services.agent_chat as agent_chat
 from app.agents.capability_policy import resolve_capability_policy
 from app.agents.explicit_time import (
+    extract_explicit_clock_hhmm,
     extract_explicit_hhmm_values,
+    extract_explicit_period_hhmm,
+    extract_explicit_relative_time_constraint,
     extract_single_explicit_hhmm,
 )
 from app.agents.turn_interpreter import UnifiedTurnDecision
@@ -22,7 +25,10 @@ from app.agents.v2.turn_contract import (
     TurnEntities,
     TurnOperation,
 )
-from app.agents.v2.turn_interpreter import _normalize_time_semantics_v2
+from app.agents.v2.turn_interpreter import (
+    _normalize_time_semantics_v2,
+    _validate_spoken_clock_authority,
+)
 from app.services.agent_v2.planner import (
     _EXPLICIT_TIME_AUTHORITY_PARAM,
     PlannerContext,
@@ -289,7 +295,13 @@ def test_positional_alternative_selection_is_not_blocked_after_unavailable_exact
     )
 
 
-def _v2_turn(*, value: str, ambiguity: str = "twelve_hour", operation_type: str = "book") -> TiaTurnUnderstanding:
+def _v2_turn(
+    *,
+    value: str,
+    ambiguity: str = "twelve_hour",
+    hint: str = "none",
+    operation_type: str = "book",
+) -> TiaTurnUnderstanding:
     return TiaTurnUnderstanding(
         operations=[
             TurnOperation(
@@ -299,6 +311,7 @@ def _v2_turn(*, value: str, ambiguity: str = "twelve_hour", operation_type: str 
                         mode="exact",
                         start_time=value,
                         start_time_ambiguity=ambiguity,
+                        spoken_period_hint=hint,
                     )
                 ),
             )
@@ -437,3 +450,181 @@ def test_v2_explicit_03_is_preserved_for_read_and_reschedule_semantics(operation
     assert constraint is not None
     assert constraint.start_time == "03:00"
     assert constraint.start_time_ambiguity == "none"
+
+
+@pytest.mark.parametrize(
+    ("text", "mode", "clock"),
+    [
+        ("وريني مواعيد الخدمة بعد الساعة 7 بالليل", "after", "19:00"),
+        ("وريني المواعيد قبل الساعة 4 العصر", "before", "16:00"),
+        ("عايز وقت بعد ٦ مساءً", "after", "18:00"),
+        ("show availability after 7 pm", "after", "19:00"),
+        ("show availability before 4 in the afternoon", "before", "16:00"),
+    ],
+)
+def test_explicit_period_relative_time_becomes_typed_v2_constraint(
+    text: str,
+    mode: str,
+    clock: str,
+) -> None:
+    extracted = extract_explicit_relative_time_constraint(text)
+    assert extracted == (mode, clock)
+
+    turn = TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="book",
+                entities=TurnEntities(),
+            )
+        ],
+        safety_signals=[],
+    )
+    normalized = _normalize_time_semantics_v2(
+        turn,
+        latest_customer_text=text,
+    )
+    assert normalized.operations[0].entities.time == TimeConstraint(
+        mode=mode,
+        start_time=clock,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "model_value", "expected_base", "expected_hint"),
+    [
+        ("احجزي الساعة 8 مساءً", "08:00", "08:00", "pm"),
+        ("احجز 8 بالليل", "20:00", "08:00", "pm"),
+        ("book at 8 pm", "08:00", "08:00", "pm"),
+        ("احجز الساعة 3 الصبح", "15:00", "03:00", "am"),
+        ("احجز الساعة 12 صباحًا", "00:00", "12:00", "midnight"),
+    ],
+)
+def test_v2_explicit_period_recovers_missing_or_drifted_model_hint(
+    text: str,
+    model_value: str,
+    expected_base: str,
+    expected_hint: str,
+) -> None:
+    corrected = _normalize_time_semantics_v2(
+        _v2_turn(value=model_value, ambiguity="twelve_hour", hint="none"),
+        latest_customer_text=text,
+    )
+    constraint = corrected.operations[0].entities.time
+    assert constraint is not None
+    assert constraint.start_time == expected_base
+    assert constraint.start_time_ambiguity == "twelve_hour"
+    assert constraint.spoken_period_hint == expected_hint
+
+
+def test_v2_explicit_period_does_not_override_a_different_model_clock() -> None:
+    corrected = _normalize_time_semantics_v2(
+        _v2_turn(value="07:00", ambiguity="twelve_hour", hint="none"),
+        latest_customer_text="احجزي الساعة 8 مساءً",
+    )
+    constraint = corrected.operations[0].entities.time
+    assert constraint is not None
+    assert constraint.start_time == "07:00"
+    assert constraint.spoken_period_hint == "none"
+
+
+def test_v2_explicit_10pm_authority_survives_pre_normalization_validation() -> None:
+    turn = _v2_turn(value="22:00", ambiguity="twelve_hour", hint="none")
+    assert _validate_spoken_clock_authority(
+        turn,
+        latest_customer_text="احجز الساعة 10 بالليل",
+    ) == turn
+
+
+def test_bare_relative_clock_without_explicit_period_remains_unresolved() -> None:
+    turn = TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="book",
+                entities=TurnEntities(),
+            )
+        ],
+        safety_signals=[],
+    )
+    normalized = _normalize_time_semantics_v2(
+        turn,
+        latest_customer_text="وريني المواعيد بعد الساعة 7",
+    )
+    assert normalized.operations[0].entities.time is None
+
+
+def test_explicit_relative_time_does_not_route_or_mutate_an_informational_operation() -> None:
+    turn = TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="pricing",
+                entities=TurnEntities(),
+            )
+        ],
+        safety_signals=[],
+    )
+    normalized = _normalize_time_semantics_v2(
+        turn,
+        latest_customer_text="قبل الساعة 4 العصر",
+    )
+    assert normalized.operations[0].type == "pricing"
+    assert normalized.operations[0].entities.time is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("احجزي الساعة 8 مساءً", "20:00"),
+        ("احجز 8 بالليل", "20:00"),
+        ("book at 8 pm", "20:00"),
+        ("book at 8:30 p.m.", "20:30"),
+        ("احجز الساعة 12 صباحًا", "00:00"),
+        ("احجز الساعة 12 الظهر", "12:00"),
+        ("احجز الساعة 3 العصر", "15:00"),
+        ("احجز الساعة 7:15 مساءً", "19:15"),
+    ],
+)
+def test_explicit_period_clock_extraction_is_canonical(text: str, expected: str) -> None:
+    assert extract_explicit_period_hhmm(text) == expected
+    assert extract_explicit_clock_hhmm(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "وريني المواعيد بعد الساعة 7 بالليل",
+        "وريني المواعيد قبل الساعة 4 العصر",
+        "show availability after 7 pm",
+        "show availability before 4 pm",
+        "show availability from 6 to 8 pm",
+        "وريني المواعيد من 6 لـ8 مساءً",
+    ],
+)
+def test_explicit_period_clock_extraction_does_not_collapse_relative_or_range_time(
+    text: str,
+) -> None:
+    assert extract_explicit_period_hhmm(text) is None
+    assert extract_explicit_clock_hhmm(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "hint"),
+    [
+        ("احجزي الساعة 8 مساءً", "pm"),
+        ("احجزي الساعة 8 بالليل", "pm"),
+        ("book at 8 pm", "pm"),
+    ],
+)
+def test_v2_explicit_period_clock_preserves_hint_for_clinic_hours_resolution(
+    text: str,
+    hint: str,
+) -> None:
+    corrected = _normalize_time_semantics_v2(
+        _v2_turn(value="08:00", ambiguity="twelve_hour", hint=hint),
+        latest_customer_text=text,
+    )
+    constraint = corrected.operations[0].entities.time
+    assert constraint is not None
+    assert constraint.mode == "exact"
+    assert constraint.start_time == "08:00"
+    assert constraint.start_time_ambiguity == "twelve_hour"
+    assert constraint.spoken_period_hint == hint

@@ -82,7 +82,7 @@ def _state_time_constraint(
     *,
     semantic: TimeConstraint | None,
 ) -> TimeConstraint | None:
-    """Carry only unresolved 10/11 tie-break semantics into durable task state."""
+    """Carry explicit AM/PM provenance when an ambiguous clock remains unresolved."""
     constraint = _time_constraint(value if value is not None else semantic)
     if constraint is None or semantic is None:
         return constraint
@@ -92,12 +92,6 @@ def _state_time_constraint(
         or constraint.start_time != semantic.start_time
         or semantic.spoken_period_hint not in {"am", "pm"}
     ):
-        return constraint
-    try:
-        hour = int(str(constraint.start_time).split(":", 1)[0])
-    except (TypeError, ValueError):
-        return constraint
-    if hour not in {10, 11}:
         return constraint
     return constraint.model_copy(
         update={"spoken_period_hint": semantic.spoken_period_hint}
@@ -130,6 +124,77 @@ def _time_fact_has_backend_authority(facts: dict[str, Any]) -> bool:
         or facts.get("bare_clock_resolution_status") == "resolved"
         or facts.get("_backend_time_state_action") == "clear_past"
     )
+
+
+def _side_read_matches_booking_commercial_basis(
+    active_task: BookingTaskState,
+    step: PlanStep,
+    reads: ReadExecutionBundle | None,
+) -> bool:
+    if step.operation_type not in {"pricing", "service_info"} or step.response_goal != "answer_price":
+        return False
+    if active_task.constraints.package_usage == "use_existing":
+        return False
+    if active_task.requested_service_ids and len(active_task.requested_service_ids) > 1:
+        return False
+
+    task_service_id = active_task.constraints.service_id
+    task_device_key = active_task.constraints.device_key
+    if not task_service_id:
+        return False
+
+    request_service_ids = {
+        str(request.parameters.get("service_id"))
+        for request in step.reads
+        if request.kind == "service_catalog" and request.parameters.get("service_id")
+    }
+    step_service_id = step.facts.get("service_id")
+    if step_service_id in (None, "") and len(request_service_ids) == 1:
+        step_service_id = next(iter(request_service_ids))
+    if str(step_service_id or "") != str(task_service_id):
+        return False
+
+    step_device_key = step.facts.get("device_key")
+    if (
+        task_device_key not in (None, "")
+        and step_device_key not in (None, "")
+        and str(step_device_key) != str(task_device_key)
+    ):
+        return False
+
+    if reads is None:
+        return False
+    service_result = next(
+        (
+            result for result in reads.results
+            if result.kind == "service_catalog" and result.ok
+        ),
+        None,
+    )
+    if service_result is None:
+        return False
+
+    service = service_result.payload.get("service")
+    if not isinstance(service, dict):
+        return False
+    returned_service_id = service.get("id")
+    if returned_service_id not in (None, "") and str(returned_service_id) != str(task_service_id):
+        return False
+
+    if task_device_key not in (None, ""):
+        devices = service.get("laser_devices")
+        if not isinstance(devices, list):
+            return False
+        return any(
+            isinstance(device, dict)
+            and str(device.get("device_key") or device.get("key") or "") == str(task_device_key)
+            and device.get("price_minor") is not None
+            for device in devices
+        )
+
+    if service.get("requires_laser_device") is True:
+        return False
+    return service.get("price_minor") is not None
 
 
 def _authoritative_time_update(
@@ -806,6 +871,7 @@ def apply_step_state(
         return StateTransition(active_task=None, changed=before is not None, reason="cancel_active")
 
     current = active_task
+    side_read_only = False
     if step.state_action == "replace_active":
         if operation.type == "book":
             current = _new_booking_state(
@@ -884,11 +950,8 @@ def apply_step_state(
     elif step.state_action == "none":
         if current is None:
             return StateTransition(active_task=None, changed=False, reason="no_state_action")
-        return StateTransition(
-            active_task=preserve_task_for_side_read(current),
-            changed=False,
-            reason="side_read_preserved",
-        )
+        current = preserve_task_for_side_read(current)
+        side_read_only = True
 
     if current is None:
         return StateTransition(active_task=None, changed=before is not None, reason="state_cleared")
@@ -928,6 +991,42 @@ def apply_step_state(
                 and row["sessions_remaining"] > 0
                 for row in rows
             )
+
+    if side_read_only and isinstance(current, BookingTaskState):
+        commercial_read_verified = _side_read_matches_booking_commercial_basis(
+            current,
+            step,
+            reads,
+        )
+
+    if side_read_only:
+        if commercial_read_verified and isinstance(current, BookingTaskState):
+            commercial_key = (
+                f"{current.constraints.service_id}|"
+                f"{current.constraints.device_key or 'none'}|standalone"
+            )
+            booking_slot_snapshot = (
+                current.option_snapshot
+                if current.option_snapshot is not None
+                and current.option_snapshot.purpose == "booking_slot"
+                else None
+            )
+            current = record_booking_commercial_basis_presented(
+                current,
+                commercial_key=commercial_key,
+            )
+            if booking_slot_snapshot is not None:
+                current = restore_booking_slot_snapshot(
+                    current,
+                    snapshot=booking_slot_snapshot.model_copy(
+                        update={"task_version": current.version}
+                    ),
+                )
+        return StateTransition(
+            active_task=current,
+            changed=current != before,
+            reason="side_read_preserved",
+        )
 
     if (
         isinstance(current, BookingTaskState)

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -1721,3 +1721,110 @@ def test_h3_r3_pricing_side_question_does_not_stale_grouped_selection_context() 
     )
 
     assert after == before
+
+
+def test_availability_reference_context_preserves_verified_branch_scope() -> None:
+    turn = SimpleNamespace(
+        plan=TurnPlan(steps=[]),
+        outcomes=(TurnOutcome(status="answered", response_goal="present_availability"),),
+    )
+    updated = _availability_reference_context_from_turn(
+        turn,
+        previous_context=None,
+        verified_read_context={
+            "availability_reference_options": [{"option_ref": "opt_1"}],
+            "branch_id": "branch-nasr-city",
+        },
+    )
+    assert updated is not None
+    assert updated["branch_id"] == "branch-nasr-city"
+
+
+def test_new_search_merges_typed_time_and_branch_into_active_booking() -> None:
+    context = build_semantic_context(
+        {
+            "services": [{"id": SERVICE_ID, "name": "HydraFacial"}],
+            "branches": [{"id": "branch-nasr-city", "name": "Nasr City"}],
+        }
+    )
+    context = with_safe_availability_reference_context(
+        context,
+        availability_context={
+            "availability_reference_options": [
+                {
+                    "option_ref": "opt_1",
+                    "start_local": "2026-10-10 18:00",
+                    "end_local": "2026-10-10 18:30",
+                }
+            ],
+            "service_id": SERVICE_ID,
+            "branch_id": "branch-nasr-city",
+        },
+    )
+    model_input = {
+        **context.model_input,
+        "active_task": {"task_type": "booking", "status": "collecting"},
+        "availability_followup_intent": {
+            "action": "new_search",
+            "time_constraint": {
+                "mode": "after",
+                "start_time": "18:00",
+                "end_time": None,
+            },
+        },
+    }
+    context = replace(context, model_input=model_input)
+    operation = TurnOperation(
+        type="book",
+        entities=TurnEntities(),
+        execution_intent="execute",
+        continues_previous=False,
+        active_task_relationship="unspecified",
+    )
+    merged = merge_presented_availability_context(
+        TiaTurnUnderstanding(operations=[operation]),
+        context,
+    )
+    result = merged.operations[0]
+    assert result.continues_previous is True
+    assert result.entities.branch is not None
+    assert result.entities.branch.ref == context.model_input["presented_availability"]["branch_ref"]
+    assert result.entities.time is not None
+    assert result.entities.time.mode == "after"
+    assert result.entities.time.start_time == "18:00"
+
+
+def test_selected_displayed_availability_inherits_verified_branch_for_booking() -> None:
+    context = build_semantic_context(
+        {
+            "services": [{"id": SERVICE_ID, "name": "HydraFacial"}],
+            "branches": [{"id": "branch-nasr-city", "name": "Nasr City"}],
+        }
+    )
+    context = with_safe_availability_reference_context(
+        context,
+        availability_context={
+            "availability_reference_options": [
+                {
+                    "option_ref": "opt_1",
+                    "start_local": "2026-10-10 18:00",
+                    "end_local": "2026-10-10 18:30",
+                }
+            ],
+            "service_id": SERVICE_ID,
+            "branch_id": "branch-nasr-city",
+        },
+    )
+    operation = TurnOperation(
+        type="book",
+        entities=TurnEntities(),
+        selection=Selection(kind="ref", ref="opt_1"),
+        execution_intent="execute",
+    )
+    merged = merge_presented_availability_context(
+        TiaTurnUnderstanding(operations=[operation]),
+        context,
+    )
+    result = merged.operations[0]
+    assert result.entities.branch is not None
+    assert result.entities.branch.ref == context.model_input["presented_availability"]["branch_ref"]

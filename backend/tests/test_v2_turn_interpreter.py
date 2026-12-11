@@ -103,6 +103,54 @@ def _next_available_turn(*, condition: str) -> TiaTurnUnderstanding:
     )
 
 
+def test_new_search_time_filter_merges_into_continuing_book_operation() -> None:
+    context = build_semantic_context(_catalog())
+    displayed_date = {
+        "mode": "exact",
+        "start_date": "2026-09-12",
+    }
+    context = SemanticContext(
+        model_input={
+            **context.model_input,
+            "presented_availability": {
+                "service_ref": "S1",
+                "date": displayed_date,
+                "doctor_ref": "D1",
+                "availability_reference_options": [{"option_ref": "slot-1"}],
+            },
+            "availability_followup_intent": {
+                "action": "new_search",
+                "time_constraint": {
+                    "mode": "after",
+                    "start_time": "18:00",
+                },
+            },
+        },
+        reference_map=context.reference_map,
+    )
+    turn = TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="book",
+                entities=TurnEntities(),
+                continues_previous=True,
+                active_task_relationship="continue",
+            )
+        ],
+        safety_signals=[],
+    )
+
+    merged = interpreter.merge_presented_availability_context(turn, context)
+
+    operation = merged.operations[0]
+    assert operation.type == "book"
+    assert operation.continues_previous is True
+    assert operation.entities.service is not None
+    assert operation.entities.service.ref == "S1"
+    assert operation.entities.date == DateConstraint.model_validate(displayed_date)
+    assert operation.entities.time == TimeConstraint(mode="after", start_time="18:00")
+
+
 def test_semantic_context_hides_canonical_ids_and_keeps_ephemeral_refs() -> None:
     context = build_semantic_context(_catalog())
     serialized = json.dumps(context.model_input, ensure_ascii=False)
@@ -157,6 +205,9 @@ def test_interpreter_messages_preserve_native_conversation_roles() -> None:
     assert "one trip, one" in system_prompt
     assert "a short reply selecting a time" in system_prompt
     assert "Preserve identity provenance in each EntityReference" in system_prompt
+    assert "hypothetical/read-only reschedule-options request" in system_prompt
+    assert "replacement date is never the source appointment date" in system_prompt
+    assert "financial_ownership=none" in system_prompt
     assert "Leave `text` null when the entity is present only as inherited/contextual information" in system_prompt
     assert isinstance(messages[1], SystemMessage)
     assert isinstance(messages[2], HumanMessage)
@@ -922,6 +973,7 @@ def _run_clock_interpreter(
     model = object()
     calls: list[str] = []
     queue = list(semantic_results)
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "primary-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: model)
@@ -957,15 +1009,19 @@ def _run_clock_interpreter(
     return result, calls
 
 
-def test_incomplete_nonliteral_2200_is_retried_before_acceptance(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_explicit_nonliteral_2200_period_is_recovered_without_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     result, calls = _run_clock_interpreter(
         monkeypatch,
         customer_text="احجز لي بكرة الساعة 10 بالليل",
-        semantic_results=[_clock_semantic_turn("22:00"), _clock_semantic_turn("22:00", hint="pm")],
+        semantic_results=[_clock_semantic_turn("22:00")],
     )
-    assert calls == ["primary", "primary"]
+    assert calls == ["primary"]
     constraint = result.operations[0].entities.time
     assert constraint is not None
+    assert constraint.start_time == "10:00"
+    assert constraint.start_time_ambiguity == "twelve_hour"
     assert constraint.spoken_period_hint == "pm"
 
 
@@ -995,7 +1051,7 @@ def test_bare_ten_cannot_promote_incomplete_2200_to_pm(monkeypatch: pytest.Monke
     assert constraint.spoken_period_hint == "none"
 
 
-def test_literal_2200_without_period_hint_remains_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_literal_2200_without_period_hint_remains_exact_24_hour_time(monkeypatch: pytest.MonkeyPatch) -> None:
     result, calls = _run_clock_interpreter(
         monkeypatch,
         customer_text="احجز لي بكرة 22:00",
@@ -1009,7 +1065,7 @@ def test_literal_2200_without_period_hint_remains_valid(monkeypatch: pytest.Monk
     assert constraint.spoken_period_hint == "none"
 
 
-def test_nonliteral_2200_with_pm_authority_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nonliteral_2200_with_pm_authority_preserves_period_until_clinic_hours_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     result, calls = _run_clock_interpreter(
         monkeypatch,
         customer_text="احجز لي بكرة الساعة 10 بالليل",
@@ -1018,6 +1074,8 @@ def test_nonliteral_2200_with_pm_authority_is_accepted(monkeypatch: pytest.Monke
     assert calls == ["primary"]
     constraint = result.operations[0].entities.time
     assert constraint is not None
+    assert constraint.start_time == "10:00"
+    assert constraint.start_time_ambiguity == "twelve_hour"
     assert constraint.spoken_period_hint == "pm"
 
 
@@ -1042,6 +1100,7 @@ def test_interpreter_structured_primary_exhaustion_uses_configured_fallback(
     fallback = object()
     calls: list[str] = []
     semantic_result = _minimal_semantic_turn()
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "fallback-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1078,6 +1137,7 @@ def test_interpreter_all_bounded_structured_attempts_still_raise(
     primary = object()
     fallback = object()
     calls: list[str] = []
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "fallback-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1112,6 +1172,7 @@ def test_interpreter_output_parser_failure_uses_same_bounded_fallback(
     fallback = object()
     calls: list[str] = []
     semantic_result = _minimal_semantic_turn()
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "fallback-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1193,6 +1254,7 @@ def test_conflicting_doctor_reference_retries_existing_structured_path(
     primary = object()
     replies = iter([_doctor_conflict_turn("D1"), _doctor_conflict_turn("D2")])
     calls = []
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "primary-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1220,6 +1282,7 @@ def test_conflicting_doctor_reference_exhaustion_fails_closed(
 ) -> None:
     primary = object()
     calls = []
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "primary-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1241,3 +1304,44 @@ def test_conflicting_doctor_reference_exhaustion_fails_closed(
         )
     assert calls == [True, True]
     assert exc.value.validation_category == "doctor_reference_conflict"
+
+
+@pytest.mark.parametrize("failure_kind", ["schema", "provider"])
+def test_muse_interpreter_never_builds_openai_fallback(monkeypatch, failure_kind) -> None:
+    from app.agents.llm_runtime import LLMProviderError
+
+    primary = object()
+    calls = []
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "meta")
+    monkeypatch.setattr(interpreter.settings, "meta_model", "muse-ember-1.1")
+    monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "gpt-5-mini")
+    monkeypatch.setattr(interpreter.settings, "llm_realtime_circuit_breaker_cooldown_seconds", 0)
+    monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
+    monkeypatch.setattr(
+        interpreter, "build_realtime_interpreter_fallback_model",
+        lambda: pytest.fail("Muse must not build an OpenAI fallback"),
+    )
+    monkeypatch.setattr(
+        interpreter, "_messages_for_prompt_cache",
+        lambda _model, messages, **_kwargs: messages,
+    )
+
+    def invoke(*, model, **_kwargs):
+        assert model is primary
+        calls.append(model)
+        if failure_kind == "schema":
+            raise StructuredOutputError("invalid")
+        raise LLMProviderError("unavailable", status_code=503, retryable=True)
+
+    monkeypatch.setattr(interpreter, "invoke_typed_structured_output", invoke)
+    expected_error = StructuredOutputError if failure_kind == "schema" else LLMProviderError
+    with pytest.raises(expected_error):
+        interpret_customer_turn_v2(
+            history=[HumanMessage(content="ممكن توضحي؟")],
+            semantic_context=build_semantic_context(
+                {"services": [], "doctors": [], "appointments": []}
+            ),
+            timezone_name="Africa/Cairo",
+            local_now=datetime(2026, 10, 10, 12, 0, tzinfo=UTC),
+        )
+    assert len(calls) == (2 if failure_kind == "schema" else 1)

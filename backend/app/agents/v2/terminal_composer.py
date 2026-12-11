@@ -112,6 +112,7 @@ _DETERMINISTIC_SINGLE_UNIT_FAST_PATH_GOALS = frozenset(
     {
         "booking_completed",
         "reschedule_completed",
+        "pulse_pack_purchased",
     }
 )
 
@@ -915,8 +916,8 @@ def compose_terminal_contract_reply(
             history=history,
             contract=contract,
         )
-        primary_name = settings.openai_model
-        fallback_name = settings.openai_fallback_model
+        primary_name = settings.active_llm_model
+        fallback_name = settings.active_llm_fallback_model
         primary = build_realtime_composer_model()
         fallback_model = None
 

@@ -1520,8 +1520,8 @@ def compose_v2_customer_reply(
         outcomes=outcomes,
     )
 
-    primary_name = settings.openai_model
-    fallback_name = settings.openai_fallback_model
+    primary_name = settings.active_llm_model
+    fallback_name = settings.active_llm_fallback_model
     primary = build_realtime_composer_model()
     fallback_model = None
 

@@ -8,20 +8,12 @@ from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
-from app.agents.v2.responder import compose_v2_customer_reply
-from app.agents.v2.semantic_context import SemanticContext, build_semantic_context
-from app.agents.v2.turn_interpreter import interpret_customer_turn_v2
-from app.services.agent_v2.outcome_builder import build_handoff_outcome, build_step_outcome
-from app.services.agent_v2.planner import PlannerContext, plan_turn
 from app.services.agent_v2.read_executor import ReadExecutionBundle, ReadResult
-from app.services.agent_v2.test_harness import (
-    DEFAULT_CATALOG,
-    V2FixtureEnvironment,
-    V2HarnessResult,
-    V2HarnessStepTrace,
-    execute_fixture_reads,
+from app.services.agent_v2.stateful_test_harness import (
+    V2StatefulHarnessResult,
+    run_v2_stateful_fixture_turn,
 )
-from app.services.agent_v2.write_policy import advance_step_with_write_policies
+from app.services.agent_v2.test_harness import DEFAULT_CATALOG, V2FixtureEnvironment
 
 TZ = "Africa/Cairo"
 NOW = datetime(2026, 9, 11, 21, 30, tzinfo=ZoneInfo(TZ))
@@ -69,14 +61,14 @@ CONVERSATIONS = (
     ConversationCase(
         "عرض المواعيد ثم الحجز من السياق",
         (
-            "إيه المتاح بكرة لليزر إبط مع د مريم بعد 6؟",
-            "احجزلي الساعة 8 مع د مريم",
+            "عايز أحجز ليزر إبط بكرة مع د مريم بعد 6 على Candela Gentle في فرع Linka Test Clinic، وعايز أعرف السعر والمواعيد.",
+            "احجزلي الساعة 8 مساءً مع د مريم في نفس الفرع",
         ),
     ),
     ConversationCase(
         "حجز الساعة 7 يحتاج اختيار دكتور",
         (
-            "احجزلي ليزر إبط بكرة الساعة 7",
+            "احجزلي ليزر إبط بكرة الساعة 7 على جهاز Candela Gentle",
             "خليه مع د مريم",
         ),
     ),
@@ -188,6 +180,10 @@ def _test_environment() -> V2FixtureEnvironment:
             appointment["amount_paid_minor"] = 120_000
             appointment["payment_method"] = "card"
             appointment["billing_context"] = "standard"
+    for doctor in catalog.get("doctors", []):
+        if isinstance(doctor, dict):
+            doctor["branch_ids"] = ["single-location"]
+            doctor["scheduled_branch_ids"] = ["single-location"]
     catalog["branches"] = [
         {
             "id": "single-location",
@@ -241,87 +237,34 @@ def _ground_explanatory_reads(
     return ReadExecutionBundle(results=results, verification=bundle.verification)
 
 
-def _run_turn(*, history: list[BaseMessage], env: V2FixtureEnvironment) -> V2HarnessResult:
-    semantic_context: SemanticContext = build_semantic_context(env.catalog)
-    understanding = interpret_customer_turn_v2(
+def _run_turn(
+    *,
+    history: list[BaseMessage],
+    env: V2FixtureEnvironment,
+    active_task,
+    recent_read_context: dict[str, object] | None,
+    availability_reference_context: dict[str, object] | None,
+    turn_id: str,
+) -> V2StatefulHarnessResult:
+    return run_v2_stateful_fixture_turn(
         history=history,
-        semantic_context=semantic_context,
-        timezone_name=TZ,
         local_now=NOW,
-    )
-    plan = plan_turn(
-        understanding,
-        PlannerContext(semantic_context=semantic_context, active_task=None, now=NOW),
-    )
-
-    if plan.handoff_category is not None:
-        outcome = build_handoff_outcome(plan)
-        reply, model = compose_v2_customer_reply(
-            clinic_name="Linka Test Clinic",
-            timezone_name=TZ,
-            local_now=NOW,
-            history=history,
-            outcomes=[outcome],
-        )
-        return V2HarnessResult(
-            understanding=understanding,
-            plan=plan,
-            traces=(),
-            outcomes=(outcome,),
-            reply=reply,
-            responder_model=model,
-        )
-
-    traces: list[V2HarnessStepTrace] = []
-    outcomes = []
-    for step in plan.steps:
-        raw_bundle = execute_fixture_reads(step, env) if step.reads else ReadExecutionBundle()
-        bundle = _ground_explanatory_reads(raw_bundle, operation_type=step.operation_type)
-        advanced = advance_step_with_write_policies(step, bundle)
-        simulated_write = None
-        action_result = None
-        if advanced.disposition == "write_ready":
-            simulated_write = advanced.write_intent.kind if advanced.write_intent is not None else None
-            action_result = {"ok": True}
-
-        outcome = build_step_outcome(
-            advanced,
-            turn=understanding,
-            semantic_context=semantic_context,
-            reads=bundle if bundle.results else None,
-            action_result=action_result,
-        )
-        traces.append(
-            V2HarnessStepTrace(
-                operation_index=advanced.operation_index,
-                operation_type=advanced.operation_type,
-                disposition_before=step.disposition,
-                disposition_after=advanced.disposition,
-                read_kinds=tuple(str(result.kind) for result in bundle.results),
-                simulated_write=simulated_write,
-                outcome=outcome,
-            )
-        )
-        outcomes.append(outcome)
-
-    reply, model = compose_v2_customer_reply(
+        timezone_name=TZ,
         clinic_name="Linka Test Clinic",
-        timezone_name=TZ,
-        local_now=NOW,
-        history=history,
-        outcomes=outcomes,
-    )
-    return V2HarnessResult(
-        understanding=understanding,
-        plan=plan,
-        traces=tuple(traces),
-        outcomes=tuple(outcomes),
-        reply=reply,
-        responder_model=model,
+        env=env,
+        active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
+        simulate_writes=True,
+        turn_id=turn_id,
+        read_bundle_transform=lambda bundle, operation_type: _ground_explanatory_reads(
+            bundle,
+            operation_type=operation_type,
+        ),
     )
 
 
-def _compact_result(result: V2HarnessResult) -> dict[str, object]:
+def _compact_result(result: V2StatefulHarnessResult) -> dict[str, object]:
     return {
         "operations": [operation.type for operation in result.understanding.operations],
         "plan": [
@@ -352,7 +295,7 @@ def _assert_expected_turn(
     *,
     conversation_index: int,
     turn_index: int,
-    result: V2HarnessResult,
+    result: V2StatefulHarnessResult,
 ) -> None:
     expected = EXPECTED_TURNS.get((conversation_index, turn_index))
     if expected is None:
@@ -363,6 +306,18 @@ def _assert_expected_turn(
     simulated_writes = tuple(
         trace.simulated_write for trace in result.traces if trace.simulated_write is not None
     )
+    trace_summary = [
+        {
+            "operation": trace.operation_type,
+            "reads": trace.read_kinds,
+            "status": trace.outcome.status,
+            "facts": trace.outcome.facts,
+        }
+        for trace in result.traces
+    ]
+    active_task_summary = (
+        result.active_task.model_dump(mode="json") if result.active_task else None
+    )
 
     assert operations == expected.operations, (
         f"conversation {conversation_index} turn {turn_index}: "
@@ -370,7 +325,12 @@ def _assert_expected_turn(
     )
     assert statuses == expected.statuses, (
         f"conversation {conversation_index} turn {turn_index}: "
-        f"statuses {statuses!r} != {expected.statuses!r}"
+        f"statuses {statuses!r} != {expected.statuses!r}; "
+        f"understanding={result.understanding.model_dump(mode='json')!r}; "
+        f"plan={result.plan.model_dump(mode='json')!r}; "
+        f"traces={trace_summary!r}; "
+        f"active_task={active_task_summary!r}; "
+        f"availability_reference_context={result.availability_reference_context!r}"
     )
     assert simulated_writes == expected.simulated_writes, (
         f"conversation {conversation_index} turn {turn_index}: "
@@ -394,11 +354,42 @@ def main() -> None:
         print(f"CONVERSATION {index:02d}: {case.title}")
         print("#" * 100)
         env = _test_environment()
+        if index == 4:
+            # Isolate the missing-doctor decision: both doctors have the same
+            # requested device and exact time, so device selection is not also missing.
+            env.slots.append(
+                {
+                    "branch_id": "single-location",
+                    "service_id": "svc-underarm",
+                    "doctor_id": "doc-sarah",
+                    "doctor_name": "د. سارة",
+                    "laser_device_key": "candela_gentle",
+                    "laser_device_name": "Candela Gentle",
+                    "start_local": "2026-09-12T19:00:00+03:00",
+                    "end_local": "2026-09-12T19:30:00+03:00",
+                    "start_at": "2026-09-12T19:00:00+03:00",
+                    "price_minor": 50_000,
+                    "currency": "EGP",
+                }
+            )
         history: list[BaseMessage] = []
+        active_task = None
+        recent_read_context: dict[str, object] | None = None
+        availability_reference_context: dict[str, object] | None = None
 
         for turn_index, customer_text in enumerate(case.turns, start=1):
             turn_history = [*history, HumanMessage(content=customer_text)]
-            result = _run_turn(history=turn_history, env=env)
+            result = _run_turn(
+                history=turn_history,
+                env=env,
+                active_task=active_task,
+                recent_read_context=recent_read_context,
+                availability_reference_context=availability_reference_context,
+                turn_id=f"conversation-suite-{index}-turn-{turn_index}",
+            )
+            active_task = result.active_task
+            recent_read_context = result.recent_read_context
+            availability_reference_context = result.availability_reference_context
             _assert_expected_turn(
                 conversation_index=index,
                 turn_index=turn_index,
