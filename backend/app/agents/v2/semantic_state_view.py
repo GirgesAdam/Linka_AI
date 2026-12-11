@@ -55,6 +55,13 @@ def _safe_constraints(value: object, context: SemanticContext) -> dict[str, obje
         ref = _entity_ref(value.get(input_key), kind=kind, context=context)
         if ref is not None:
             safe[output_key] = ref
+    service_refs = _entity_refs(
+        value.get("service_ids") or value.get("requested_service_ids"),
+        kind="service",
+        context=context,
+    )
+    if service_refs:
+        safe["service_refs"] = service_refs
     doctor_refs = _entity_refs(value.get("doctor_ids"), kind="doctor", context=context)
     if doctor_refs:
         safe["doctor_refs"] = doctor_refs
