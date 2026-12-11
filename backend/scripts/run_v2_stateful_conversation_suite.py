@@ -165,6 +165,18 @@ def _progressive_booking_with_side_read() -> None:
     assert (
         active_task.option_snapshot.snapshot_id == snapshot_before_side_read
     ), "side read replaced the verified choice snapshot"
+    assert (
+        active_task.derived.commercial_basis_presented_key
+        == "svc-underarm|candela_gentle|standalone"
+    ), "verified matching price side-read was not recorded on the active booking"
+    assert isinstance(recent_read_context, dict), "recent verified price read was not preserved"
+    assert recent_read_context.get("operation_type") == "pricing", (
+        "recent verified read was not separated from the displayed availability reference"
+    )
+    assert isinstance(availability_reference_context, dict)
+    assert availability_reference_context.get("availability_reference_options"), (
+        "side price read cleared the previously displayed availability options"
+    )
 
     filtered = _turn(
         history=history,
