@@ -410,7 +410,7 @@ jobs:
           PY
 
       - name: Seed a valid released package usage for no-show semantics
-        if: github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
+        if: github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-v2-baseline-20261211'
         run: |
           python - <<'PY'
           from datetime import UTC, datetime, timedelta
@@ -459,7 +459,7 @@ jobs:
             2>&1 | tee artifacts/batch08-v2-pulse-review.log
 
       - name: Prepare V2 benchmark modules
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         run: |
           cat ../.github/benchmark/v2_benchmark_scenarios.part.* > /tmp/v2_benchmark_scenarios.py
           python - <<'PY'
@@ -468,7 +468,7 @@ jobs:
           PY
 
       - name: Run complete V2 core evidence audit
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         id: core_audit
         continue-on-error: true
         run: |
@@ -501,7 +501,7 @@ jobs:
           python scripts/run_v2_realistic_round2.py             --workspace-slug tia             --group all             --report artifacts/batch08-v2-realistic-round2.json             2>&1 | tee artifacts/batch08-v2-realistic-round2.log
 
       - name: Run deterministic V2 multi-turn conversation suite
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         id: simulated_suite
         continue-on-error: true
         run: |
@@ -509,7 +509,7 @@ jobs:
           python scripts/run_v2_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-conversation-suite.log
 
       - name: Run V2 stateful continuity suite
-        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         id: stateful_suite
         continue-on-error: true
         run: |
