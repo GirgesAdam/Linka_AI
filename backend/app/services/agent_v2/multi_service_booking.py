@@ -538,7 +538,26 @@ def _execute_booking_proposal_visit(
         raise
 
     lines = []
+    additional_package_used = False
     for index, item in enumerate(additionals):
+        requested_additional_package_id = visit.additional_service_package_ids.get(
+            str(item.service_id)
+        )
+        additional_package_resolution = None
+        if requested_additional_package_id:
+            additional_package_resolution = resolve_booking_package(
+                db,
+                workspace=workspace,
+                patient=patient,
+                service_id=item.service_id,
+                start_at=visit.start_at,
+                device_key=item.device_key,
+                package_usage=visit.package_usage,
+                requested_package_id=UUID(requested_additional_package_id),
+            )
+            additional_package_used = (
+                additional_package_used or additional_package_resolution.package_used
+            )
         line = add_additional_service(
             db,
             workspace_id=workspace.id,
@@ -546,6 +565,11 @@ def _execute_booking_proposal_visit(
             service_id=item.service_id,
             laser_device_key=item.device_key,
             created_by_user_id=None,
+            patient_package_id=(
+                additional_package_resolution.package_id
+                if additional_package_resolution is not None
+                else None
+            ),
             actor_type="ai",
             idempotency_key=(
                 f"{idempotency_key}:additional:{index}" if idempotency_key else None
@@ -560,7 +584,7 @@ def _execute_booking_proposal_visit(
         "additional_service_ids": [str(line.service_id) for line in lines],
         "additional_service_row_ids": [str(line.id) for line in lines],
         "reserved_duration_minutes": int(appointment.duration_minutes),
-        "package_used": bool(package_resolution.package_used),
+        "package_used": bool(package_resolution.package_used or additional_package_used),
     }
 
 
