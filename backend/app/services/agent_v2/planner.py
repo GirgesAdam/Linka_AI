@@ -1342,6 +1342,9 @@ def _plan_operation(
         )
         if reference_step is not None:
             return reference_step
+        service_ids = params.get("service_ids")
+        if "service_id" not in params and isinstance(service_ids, list) and service_ids:
+            params["service_id"] = str(service_ids[0])
         if "service_id" not in params:
             return _clarify(index=index, operation=operation, field="service")
         params, branch_refs, branch_reason = resolve_scheduling_branch_parameters(
@@ -1380,6 +1383,9 @@ def _plan_operation(
         # Single-service bookings keep the existing explicit doctor-choice behavior.
         if "doctor_ids" in params and not compound_book:
             return _clarify(index=index, operation=operation, field="doctor", goal="ask_doctor_choice")
+        service_ids = params.get("service_ids")
+        if "service_id" not in params and isinstance(service_ids, list) and service_ids:
+            params["service_id"] = str(service_ids[0])
         if "service_id" not in params:
             return _clarify(index=index, operation=operation, field="service")
         requires_device = _service_requires_laser_device(operation, context)
