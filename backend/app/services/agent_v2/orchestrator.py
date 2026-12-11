@@ -3837,14 +3837,37 @@ def orchestrate_v2_turn(
                 context=semantic_context,
             )
         if isinstance(planned_step.facts.get("requested_service_ids"), list):
+            requested_service_ids = list(
+                dict.fromkeys(
+                    str(value)
+                    for value in planned_step.facts["requested_service_ids"]
+                    if value not in (None, "")
+                )
+            )
+            grouped_reads = []
+            for read in effective_step.reads:
+                if read.kind == "availability":
+                    grouped_reads.append(
+                        read.model_copy(
+                            update={
+                                "parameters": {
+                                    **read.parameters,
+                                    "service_ids": requested_service_ids,
+                                }
+                            }
+                        )
+                    )
+                else:
+                    grouped_reads.append(read)
             effective_step = effective_step.model_copy(
                 update={
                     "facts": {
                         **effective_step.facts,
-                        "requested_service_ids": list(planned_step.facts["requested_service_ids"]),
+                        "requested_service_ids": requested_service_ids,
                         "multi_service_single_appointment": True,
                         "booking_proposal_required": True,
-                    }
+                    },
+                    "reads": grouped_reads,
                 }
             )
         step_group_key = compound_write_group(effective_step) or compound_write_group(planned_step)
