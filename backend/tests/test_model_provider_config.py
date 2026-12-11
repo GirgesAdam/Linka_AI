@@ -11,6 +11,7 @@ BASE = {
 
 def _set_base(monkeypatch) -> None:
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("OPENAI_FALLBACK_MODEL", raising=False)
     for key, value in BASE.items():
         monkeypatch.setenv(key, value)
 
