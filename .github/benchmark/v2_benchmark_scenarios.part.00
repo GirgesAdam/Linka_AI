@@ -30,6 +30,13 @@ from v2_benchmark_core import (
     two_doctors_same_day,
 )
 
+
+def primary_branch_name(db: Session, workspace: Workspace) -> str:
+    branch = db.get(Branch, workspace.primary_branch_id) if workspace.primary_branch_id else None
+    if branch is None or not branch.name:
+        raise RuntimeError("Primary branch name is required for this scenario")
+    return str(branch.name)
+
 TOPICS = {
     "single_session_booking": "حجز Session عادية من الصفر",
     "package_purchase": "شراء Package من الصفر",
@@ -143,8 +150,3 @@ def _existing_package_other_service(db: Session, workspace: Workspace) -> Prepar
     return PreparedScenario(
         
 
-def primary_branch_name(db: Session, workspace: Workspace) -> str:
-    branch = db.get(Branch, workspace.primary_branch_id) if workspace.primary_branch_id else None
-    if branch is None or not branch.name:
-        raise RuntimeError("Primary branch name is required for this scenario")
-    return str(branch.name)
