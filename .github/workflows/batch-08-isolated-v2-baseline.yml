@@ -17,7 +17,6 @@ jobs:
     name: V2 live baseline on disposable PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    environment: staging
     services:
       postgres:
         image: postgres:17.6
