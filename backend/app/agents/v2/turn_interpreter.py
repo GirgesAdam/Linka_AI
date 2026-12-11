@@ -9,7 +9,10 @@ from zoneinfo import ZoneInfo
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from app.agents.explicit_time import extract_single_explicit_hhmm
+from app.agents.explicit_time import (
+    extract_explicit_relative_time_constraint,
+    extract_single_explicit_hhmm,
+)
 from app.agents.llm_runtime import LLMInvocationResult, invoke_with_model_chain
 from app.agents.model_provider import (
     build_realtime_interpreter_fallback_model,
@@ -1809,7 +1812,15 @@ def _normalize_time_semantics_v2(
     latest_customer_text: str,
 ) -> TiaTurnUnderstanding:
     """Keep language meaning in the LLM while Python owns clock authority."""
-    structural_literal = extract_single_explicit_hhmm(latest_customer_text)
+    relative_time = extract_explicit_relative_time_constraint(latest_customer_text)
+    relative_time_applies = (
+        relative_time is not None
+        and len(turn.operations) == 1
+        and turn.operations[0].type in {"book", "reschedule", "availability"}
+    )
+    structural_literal = (
+        None if relative_time_applies else extract_single_explicit_hhmm(latest_customer_text)
+    )
     time_target_count = _count_time_targets(turn)
     literal_clock = (
         structural_literal
@@ -1829,6 +1840,11 @@ def _normalize_time_semantics_v2(
         entities = operation.entities
         constraint = entities.time
         selection = operation.selection
+
+        if relative_time_applies:
+            relative_mode, relative_clock = relative_time
+            constraint = TimeConstraint(mode=relative_mode, start_time=relative_clock)
+            entities = entities.model_copy(update={"time": constraint})
 
         if constraint is not None and constraint.start_time is not None:
             value, ambiguity = _normalize_one_spoken_clock(
