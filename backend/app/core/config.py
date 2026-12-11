@@ -27,9 +27,8 @@ class Settings(BaseSettings):
     supabase_publishable_key: str
     supabase_secret_key: str
 
-    # OpenAI remains the production default. Meta Model API is an opt-in,
-    # OpenAI-compatible Responses API provider used by isolated model evaluations.
-    # Muse Ember is the current project-wide primary; OpenAI remains opt-in.
+    # Muse Ember is the current project-wide primary via Meta's OpenAI-compatible
+    # Responses API. OpenAI remains available only when explicitly selected.
     llm_provider: Literal["openai", "meta"] = "meta"
     openai_api_key: str | None = None
     openai_model: str = "gpt-6-luna"
