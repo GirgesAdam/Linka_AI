@@ -693,29 +693,7 @@ def run_v2_stateful_fixture_turn(
             server_metadata=semantic_context.server_metadata,
         )
 
-    contextual_period_resolution = resolve_pending_bare_clock_period(
-        active_task,
-        latest_customer_text,
-        context=semantic_context,
-    )
-    if contextual_period_resolution is not None:
-        active_task, _resolved_period = contextual_period_resolution
-        semantic_context = with_safe_task_context(
-            semantic_context,
-            active_task=_task_dict(active_task),
-        )
-        understanding = TiaTurnUnderstanding(
-            operations=[
-                TurnOperation(
-                    type="continue_active",
-                    entities=TurnEntities(),
-                    execution_intent="execute",
-                    active_task_relationship="continue",
-                    continues_previous=True,
-                )
-            ]
-        )
-    elif reference_plan_override is not None:
+    if reference_plan_override is not None:
         understanding = TiaTurnUnderstanding(
             operations=[
                 TurnOperation(
@@ -742,6 +720,41 @@ def run_v2_stateful_fixture_turn(
             timezone_name=timezone_name,
             local_now=local_now,
         )
+
+    typed_period_hints = {
+        hint
+        for operation in understanding.operations
+        for hint in (
+            getattr(operation.entities.time, "spoken_period_hint", "none"),
+            getattr(operation.selection, "spoken_period_hint", "none")
+            if operation.selection is not None
+            else "none",
+        )
+        if hint in {"am", "pm"}
+    }
+    if len(typed_period_hints) == 1:
+        typed_period_resolution = resolve_pending_bare_clock_period(
+            active_task,
+            next(iter(typed_period_hints)),
+            context=semantic_context,
+        )
+        if typed_period_resolution is not None:
+            active_task, _resolved_period = typed_period_resolution
+            semantic_context = with_safe_task_context(
+                semantic_context,
+                active_task=_task_dict(active_task),
+            )
+            understanding = TiaTurnUnderstanding(
+                operations=[
+                    TurnOperation(
+                        type="continue_active",
+                        entities=TurnEntities(),
+                        execution_intent="execute",
+                        active_task_relationship="continue",
+                        continues_previous=True,
+                    )
+                ]
+            )
     reference_semantic_path_used = reference_interpretation is not None
     reference_action = (
         reference_interpretation.decision.action
@@ -864,6 +877,7 @@ def run_v2_stateful_fixture_turn(
     current_task: ActiveTaskState | None = narrowed_booking_task or active_task
     traces: list[V2HarnessStepTrace] = []
     outcomes: list[TurnOutcome] = []
+    executed_steps: list[PlanStep] = []
 
     for planned_step in plan.steps:
         operation = _operation_for_step(understanding, planned_step)
@@ -890,8 +904,9 @@ def run_v2_stateful_fixture_turn(
                 catalog=fixture.catalog,
             )
             current_task = initial_transition.active_task
+            executed_steps.append(effective_step)
             if current_task is None:
-                trace, outcome, current_task = _execute_step(
+                trace, outcome, current_task, step_history = _execute_step(
                     step=effective_step,
                     operation=operation,
                     understanding=understanding,
@@ -905,12 +920,17 @@ def run_v2_stateful_fixture_turn(
                     read_bundle_transform=read_bundle_transform,
                 )
             else:
-                progress = plan_active_task_progress(
+                current_task, clock_gate = prepare_active_task_clock_progress(
                     current_task,
                     operation_index=effective_step.operation_index,
                     context=semantic_context,
                 )
-                trace, outcome, current_task = _execute_step(
+                progress = clock_gate or plan_active_task_progress(
+                    current_task,
+                    operation_index=effective_step.operation_index,
+                    context=semantic_context,
+                )
+                trace, outcome, current_task, step_history = _execute_step(
                     step=progress,
                     operation=operation,
                     understanding=understanding,
@@ -924,7 +944,7 @@ def run_v2_stateful_fixture_turn(
                     read_bundle_transform=read_bundle_transform,
                 )
         else:
-            trace, outcome, current_task = _execute_step(
+            trace, outcome, current_task, step_history = _execute_step(
                 step=effective_step,
                 operation=operation,
                 understanding=understanding,
@@ -938,6 +958,7 @@ def run_v2_stateful_fixture_turn(
                 read_bundle_transform=read_bundle_transform,
             )
 
+        executed_steps.extend(step_history)
         traces.append(trace)
         outcomes.append(outcome)
 
@@ -948,15 +969,16 @@ def run_v2_stateful_fixture_turn(
         history=history,
         outcomes=outcomes,
     )
+    effective_plan = plan.model_copy(update={"steps": executed_steps})
     next_read_context = _fixture_recent_read_context(
-        plan=plan,
+        plan=effective_plan,
         traces=traces,
         fixture=fixture,
         active_task=current_task,
         previous_read_context=recent_read_context,
     )
     next_availability_context = _fixture_availability_context(
-        plan=plan,
+        plan=effective_plan,
         traces=traces,
         fixture=fixture,
         active_task=current_task,
@@ -972,7 +994,7 @@ def run_v2_stateful_fixture_turn(
         next_availability_context = availability_reference_context
     return V2StatefulHarnessResult(
         understanding=understanding,
-        plan=plan,
+        plan=effective_plan,
         traces=tuple(traces),
         outcomes=tuple(outcomes),
         reply=reply,
