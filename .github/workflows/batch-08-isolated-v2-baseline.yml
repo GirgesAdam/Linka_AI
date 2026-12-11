@@ -1,4 +1,4 @@
-name: Batch 08 Isolated V2 Baseline
+﻿name: Batch 08 Isolated V2 Baseline
 
 on:
   push:
@@ -236,11 +236,11 @@ jobs:
 
               underarm = db.scalar(select(Service).where(
                   Service.workspace_id == workspace.id,
-                  Service.slug == "laser-hair-underarm",
+                  Service.slug == "laser-hair-removal-underarm",
               ))
               bikini = db.scalar(select(Service).where(
                   Service.workspace_id == workspace.id,
-                  Service.slug == "laser-hair-bikini",
+                  Service.slug == "laser-hair-removal-bikini",
               ))
               if underarm is None or bikini is None:
                   raise SystemExit("Required synthetic underarm/bikini services are missing by stable slug")
@@ -324,7 +324,7 @@ jobs:
 
               patient = db.scalar(select(Patient).where(
                   Patient.workspace_id == workspace.id,
-                  Patient.first_name == "┘å┘ê╪▒┘ç╪º┘å",
+                  Patient.first_name == "â”˜Ã¥â”˜Ãªâ•ªâ–’â”˜Ã§â•ªÂºâ”˜Ã¥",
                   Patient.status == "active",
               ))
               if patient is None:
@@ -355,7 +355,7 @@ jobs:
                   service_id=underarm.id,
                   purchase_transaction_id=package_payment.id,
                   package_offer_id=offers[(underarm.id, "prime_lase")].id,
-                  name="╪¿╪º┘â╪»╪¼ ┘ä┘è╪▓╪▒ ╪Ñ╪¿╪╖ 6 ╪¼┘ä╪│╪º╪¬",
+                  name="â•ªÂ¿â•ªÂºâ”˜Ã¢â•ªÂ»â•ªÂ¼ â”˜Ã¤â”˜Ã¨â•ªâ–“â•ªâ–’ â•ªÃ‘â•ªÂ¿â•ªâ•– 6 â•ªÂ¼â”˜Ã¤â•ªâ”‚â•ªÂºâ•ªÂ¬",
                   sessions_purchased=6,
                   opening_sessions_remaining=6,
                   sessions_total_known=True,
@@ -623,3 +623,4 @@ jobs:
           check semantic_matrix "$SEMANTIC_MATRIX_OUTCOME" || failed=1
           [ "$failed" -eq 0 ] || exit 1
           echo "BATCH08_BASELINE_EXECUTION=PASS"
+
