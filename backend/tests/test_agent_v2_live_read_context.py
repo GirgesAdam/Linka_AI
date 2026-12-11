@@ -36,7 +36,7 @@ def test_branch_clarification_persists_pending_availability_scope() -> None:
         },
     )
 
-    context = _verified_read_context_from_turn(None, None, _turn(steps=[step]))
+    context = _verified_read_context_from_turn(None, workspace=None, turn=_turn(steps=[step]))
 
     assert context is not None
     assert context["operation_type"] == "availability"
@@ -65,7 +65,7 @@ def test_successful_availability_read_preserves_branch_id() -> None:
         },
     )
 
-    context = _verified_read_context_from_turn(None, None, _turn(steps=[step]))
+    context = _verified_read_context_from_turn(None, workspace=None, turn=_turn(steps=[step]))
 
     assert context is not None
     assert context["branch_id"] == "branch-nasr-city"
@@ -75,7 +75,7 @@ def test_successful_availability_read_preserves_branch_id() -> None:
 def test_availability_reference_context_preserves_branch_id() -> None:
     turn = _turn(
         steps=[],
-        outcomes=[SimpleNamespace(response_goal="present_availability", facts={})],
+        outcomes=[SimpleNamespace(status="answered", response_goal="present_availability", facts={})],
     )
     verified_read_context = {
         "operation_type": "availability",
@@ -91,6 +91,7 @@ def test_availability_reference_context_preserves_branch_id() -> None:
 
     context = _availability_reference_context_from_turn(
         turn,
+        previous_context=None,
         verified_read_context=verified_read_context,
     )
 
