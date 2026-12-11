@@ -68,7 +68,7 @@ CONVERSATIONS = (
     ConversationCase(
         "حجز الساعة 7 يحتاج اختيار دكتور",
         (
-            "احجزلي ليزر إبط بكرة الساعة 7",
+            "احجزلي ليزر إبط بكرة الساعة 7 على جهاز Candela Gentle",
             "خليه مع د مريم",
         ),
     ),
@@ -354,6 +354,24 @@ def main() -> None:
         print(f"CONVERSATION {index:02d}: {case.title}")
         print("#" * 100)
         env = _test_environment()
+        if index == 4:
+            # Isolate the missing-doctor decision: both doctors have the same
+            # requested device and exact time, so device selection is not also missing.
+            env.slots.append(
+                {
+                    "branch_id": "single-location",
+                    "service_id": "svc-underarm",
+                    "doctor_id": "doc-sarah",
+                    "doctor_name": "د. سارة",
+                    "laser_device_key": "candela_gentle",
+                    "laser_device_name": "Candela Gentle",
+                    "start_local": "2026-09-12T19:00:00+03:00",
+                    "end_local": "2026-09-12T19:30:00+03:00",
+                    "start_at": "2026-09-12T19:00:00+03:00",
+                    "price_minor": 50_000,
+                    "currency": "EGP",
+                }
+            )
         history: list[BaseMessage] = []
         active_task = None
         recent_read_context: dict[str, object] | None = None
