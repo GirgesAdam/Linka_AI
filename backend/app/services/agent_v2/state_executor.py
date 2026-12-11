@@ -1008,7 +1008,6 @@ def apply_step_state(
             current = record_booking_commercial_basis_presented(
                 current,
                 commercial_key=commercial_key,
-                device_key=current.constraints.device_key,
             )
         return StateTransition(
             active_task=current,
