@@ -94,7 +94,7 @@ def _progressive_booking_with_side_read() -> None:
     device_selected = _turn(history=history, active_task=active_task, message="Prime Lase", turn_number=3)
     active_task = device_selected.active_task
     assert isinstance(active_task, BookingTaskState), "booking state disappeared after device selection"
-    assert active_task.service_device_keys.get("svc-underarm") == "prime_lase", "device choice was not applied"
+    assert active_task.constraints.device_key == "prime_lase", "device choice was not applied"
     assert active_task.option_snapshot is not None, "verified availability options were not persisted after required inputs were supplied"
     snapshot_before_side_read = active_task.option_snapshot.snapshot_id
     version_before_side_read = active_task.version
