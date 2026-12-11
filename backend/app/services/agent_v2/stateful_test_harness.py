@@ -473,6 +473,15 @@ def _execute_step(
         read_kinds=tuple(result.kind for result in bundle.results),
         simulated_write=simulated_write,
         outcome=outcome,
+        verified_parameters=dict(bundle.verification.verified_parameters),
+        availability_slots=tuple(
+            dict(slot)
+            for result in bundle.results
+            if result.kind == "availability"
+            and isinstance(result.payload.get("slots"), list)
+            for slot in result.payload["slots"]
+            if isinstance(slot, dict)
+        ),
     )
     return trace, outcome, task_after_transition
 
