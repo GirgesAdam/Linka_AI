@@ -69,10 +69,13 @@ class ReferenceDecision(BaseModel):
     time_constraint: TimeConstraint | None = Field(
         default=None,
         description=(
-            "For action=new_search only, carry the existing typed time constraint when the latest customer "
-            "meaning changes availability by time: nearest, before, or after. For before/after, copy the "
-            "authoritative exact start_time supplied in current_time_constraint or by the selected concrete "
-            "anchor; never invent an anchor. Use null for other actions or non-time search changes."
+            "For action=new_search only, carry a typed time constraint when the latest customer "
+            "meaning changes availability by time: nearest, before, or after. For before/after, if the latest "
+            "message explicitly names a clock time (including natural forms such as 'before 4 pm' or "
+            "'after 7 مساءً'), parse that stated clock into HH:MM and use it as start_time. Use "
+            "current_time_constraint or a selected concrete anchor only for relative words such as "
+            "earlier/later when the latest message gives no clock. Never invent a clock the customer did "
+            "not state. Use null for other actions or non-time search changes."
         ),
     )
     selection_scope: ReferenceSelectionScope = Field(
@@ -143,21 +146,21 @@ Actions:
   for additional/next availability results beyond the items already displayed. A request for more availability does
   not require last_selected_option_ref; it continues the verified search scope. This is different from selecting the next displayed option relative to a chosen anchor.
 - new_search: the customer changes or starts an availability search scope such as doctor/service/date/time.
-  This includes asking for the nearest available appointment/time and asking for availability earlier or later
-  than an authoritative exact time. These are availability-timeline searches, not previous/next displayed-option
+  This includes asking for the nearest available appointment/time and asking for availability before or after
+  an explicitly stated clock. These are availability-timeline searches, not previous/next displayed-option
   navigation, even when a currently displayed option happens to satisfy the requested direction. Carry the same
   meaning in time_constraint using the existing typed modes: nearest for nearest-time search, before/after with
-  the authoritative exact start_time for earlier/later. If the new search changes a different dimension and does
-  not change time, use time_constraint=null. An explicit
-  clock time that does not match any displayed option is a time change/new search, not an ambiguous
-  displayed-option reference.
+  the clock explicitly stated in the latest message. Use current_time_constraint or a selected concrete anchor
+  only for relative earlier/later wording without a clock. If the new search changes a different dimension and
+  does not change time, use time_constraint=null. An explicit clock time that does not match any displayed
+  option is a time change/new search, not an ambiguous displayed-option reference.
 - clarify: the customer is referring to one of the displayed options but the intended option cannot be determined
   safely, including a relative option-selection request with no usable selected-option anchor. Do not use clarify
   merely because a request for additional availability has no selected anchor; that meaning is refresh_availability.
   Also clarify an
-  earlier/later availability-timeline request when there is no authoritative exact clock anchor. A range/window
-  in current_time_constraint is not an exact anchor and must not be converted into one of its boundaries or a
-  displayed option. If the customer explicitly expressed a clock and
+  earlier/later availability-timeline request only when the latest message gives no explicit clock and there is
+  no authoritative exact clock anchor. A range/window in current_time_constraint is not an exact anchor and
+  must not be converted into one of its boundaries or a displayed option. If the customer explicitly expressed a clock and
   multiple displayed options share that same clock, preserve that semantically understood 24-hour clock in
   exact_time while leaving option_ref null. Do not preserve a clock the customer did not express.
 - normal: the latest message is not merely resolving the displayed availability (for example a side question,
@@ -168,7 +171,7 @@ Safety:
 - A displayed compressed window with concrete=false is not a canonical single slot. If the customer selects
   that window by doctor/device only, return its option_ref with exact_time=null without inventing a slot. If the customer also supplies a clock, return that option_ref and
   the semantically understood exact_time.
-- For availability-timeline earlier/later meaning, current_time_constraint may be used only when its mode is
+- For availability-timeline earlier/later meaning, an explicit clock in the latest customer message is sufficient. Without an explicit clock, current_time_constraint may be used only when its mode is
   exact and it carries start_time. A concrete last_selected_option_ref can also identify the exact displayed
   time the customer is referring to. If neither gives an exact anchor, clarify rather than guessing one. When
   action=clarify, time_constraint must be null.
