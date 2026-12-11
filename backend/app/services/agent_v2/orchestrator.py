@@ -477,9 +477,13 @@ def _prepare_booking_proposal(
         },
         package_usage=str(params.get("package_usage") or "unspecified"),
         package_id=(
-            str(params["package_id"])
-            if params.get("package_id")
-            else _completed_package_ids_by_service(completed_action_context).get(main_service_id)
+            (
+                str(params["package_id"])
+                if params.get("package_id")
+                else _completed_package_ids_by_service(completed_action_context).get(main_service_id)
+            )
+            if str(params.get("package_usage") or "unspecified") == "use_existing"
+            else None
         ),
         additional_service_package_ids=(
             {
