@@ -1035,11 +1035,6 @@ def merge_presented_availability_context(
     operations: list = []
     changed = False
     for operation in turn.operations:
-        availability_scope_continuation = (
-            operation.type == "availability"
-            and not operation.fresh_task
-            and operation.active_task_relationship != "replace"
-        )
         active_booking_scope_continuation = (
             operation.type == "book"
             and active_booking
@@ -1052,7 +1047,6 @@ def merge_presented_availability_context(
             and replace_search_scope
             and (
                 operation.continues_previous
-                or availability_scope_continuation
                 or active_booking_scope_continuation
             )
         ):
