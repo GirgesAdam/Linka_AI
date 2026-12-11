@@ -10,6 +10,7 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.agents.explicit_time import (
+    extract_explicit_period_hhmm,
     extract_explicit_relative_time_constraint,
     extract_single_explicit_hhmm,
 )
@@ -1769,6 +1770,27 @@ def _normalize_spoken_period_hint(
         return "midnight" if hint == "midnight" else "none"
     return "none"
 
+def _explicit_spoken_period_hint(
+    value: str | None,
+    *,
+    explicit_period_clock: str | None,
+) -> str | None:
+    """Recover an explicit spoken AM/PM hint only when the model clock matches it."""
+    if explicit_period_clock is None:
+        return None
+    neutral_value = _normalize_spoken_clock_base(value)
+    neutral_explicit = _normalize_spoken_clock_base(explicit_period_clock)
+    if neutral_value is None or neutral_value != neutral_explicit:
+        return None
+    try:
+        parsed = time.fromisoformat(explicit_period_clock)
+    except ValueError:
+        return None
+    if parsed.hour == 0:
+        return "midnight"
+    return "am" if parsed.hour < 12 else "pm"
+
+
 def _validate_spoken_clock_authority(
     turn: TiaTurnUnderstanding,
     *,
@@ -1776,6 +1798,22 @@ def _validate_spoken_clock_authority(
 ) -> TiaTurnUnderstanding:
     """Reject incomplete non-literal 10/11 PM semantics before they gain state authority."""
     structural_literal = extract_single_explicit_hhmm(latest_customer_text)
+    explicit_period_clock = extract_explicit_period_hhmm(latest_customer_text)
+    explicit_period_applies = (
+        explicit_period_clock is not None
+        and _count_time_targets(turn) == 1
+        and any(
+            operation.type in {"book", "reschedule", "availability"}
+            and (
+                operation.entities.time is not None
+                or (
+                    operation.selection is not None
+                    and operation.selection.kind == "time"
+                )
+            )
+            for operation in turn.operations
+        )
+    )
     literal_clock = structural_literal if _count_time_targets(turn) == 1 else None
     if literal_clock is not None:
         return turn
@@ -1788,6 +1826,11 @@ def _validate_spoken_clock_authority(
         except ValueError:
             return
         if parsed.hour not in {22, 23}:
+            return
+        if explicit_period_applies and _explicit_spoken_period_hint(
+            value,
+            explicit_period_clock=explicit_period_clock,
+        ) is not None:
             return
         neutral = _normalize_spoken_clock_base(value)
         if neutral is None or _derive_spoken_clock_ambiguity(neutral, literal_clock=None) != "twelve_hour":
@@ -1818,10 +1861,37 @@ def _normalize_time_semantics_v2(
         and len(turn.operations) == 1
         and turn.operations[0].type in {"book", "reschedule", "availability"}
     )
-    structural_literal = (
-        None if relative_time_applies else extract_single_explicit_hhmm(latest_customer_text)
-    )
+    explicit_period_clock = extract_explicit_period_hhmm(latest_customer_text)
     time_target_count = _count_time_targets(turn)
+    explicit_period_applies = (
+        explicit_period_clock is not None
+        and (
+            (
+                time_target_count == 1
+                and any(
+                    operation.type in {"book", "reschedule", "availability"}
+                    and (
+                        operation.entities.time is not None
+                        or (
+                            operation.selection is not None
+                            and operation.selection.kind == "time"
+                        )
+                    )
+                    for operation in turn.operations
+                )
+            )
+            or (
+                time_target_count == 0
+                and len(turn.operations) == 1
+                and turn.operations[0].type in {"book", "reschedule", "availability"}
+            )
+        )
+    )
+    structural_literal = (
+        None
+        if relative_time_applies or explicit_period_applies
+        else extract_single_explicit_hhmm(latest_customer_text)
+    )
     literal_clock = (
         structural_literal
         if time_target_count == 1
@@ -1859,7 +1929,16 @@ def _normalize_time_semantics_v2(
                 update={
                     "start_time": value,
                     "start_time_ambiguity": ambiguity,
-                    "spoken_period_hint": _normalize_spoken_period_hint(
+                    "spoken_period_hint": (
+                        _explicit_spoken_period_hint(
+                            value,
+                            explicit_period_clock=explicit_period_clock,
+                        )
+                        if explicit_period_applies
+                        and operation.type in {"book", "reschedule", "availability"}
+                        else None
+                    )
+                    or _normalize_spoken_period_hint(
                         value,
                         ambiguity=ambiguity,
                         hint=constraint.spoken_period_hint,
@@ -1868,6 +1947,36 @@ def _normalize_time_semantics_v2(
                 }
             )
             entities = entities.model_copy(update={"time": constraint})
+        elif (
+            constraint is None
+            and explicit_period_applies
+            and explicit_period_clock is not None
+            and time_target_count == 0
+            and len(turn.operations) == 1
+            and operation.type in {"book", "reschedule", "availability"}
+        ):
+            period_base = _normalize_spoken_clock_base(explicit_period_clock)
+            if period_base is not None:
+                period_ambiguity = _derive_spoken_clock_ambiguity(
+                    period_base,
+                    literal_clock=None,
+                )
+                entities = entities.model_copy(
+                    update={
+                        "time": TimeConstraint(
+                            mode="exact",
+                            start_time=period_base,
+                            start_time_ambiguity=period_ambiguity,
+                            spoken_period_hint=(
+                                _explicit_spoken_period_hint(
+                                    period_base,
+                                    explicit_period_clock=explicit_period_clock,
+                                )
+                                or "none"
+                            ),
+                        )
+                    }
+                )
         elif (
             constraint is None
             and literal_clock is not None
@@ -1894,7 +2003,16 @@ def _normalize_time_semantics_v2(
                 update={
                     "time": value,
                     "time_ambiguity": ambiguity,
-                    "spoken_period_hint": _normalize_spoken_period_hint(
+                    "spoken_period_hint": (
+                        _explicit_spoken_period_hint(
+                            value,
+                            explicit_period_clock=explicit_period_clock,
+                        )
+                        if explicit_period_applies
+                        and operation.type in {"book", "reschedule", "availability"}
+                        else None
+                    )
+                    or _normalize_spoken_period_hint(
                         value,
                         ambiguity=ambiguity,
                         hint=selection.spoken_period_hint,
