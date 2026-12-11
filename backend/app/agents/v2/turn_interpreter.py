@@ -233,8 +233,7 @@ SEMANTIC PRINCIPLES
   turn those requests into a booking task. For non-book actions, questions, comparisons, hypotheticals,
   "should I" choices, and requests to inspect consequences/options remain informational; mentions alone do not
   authorize cancellation, rescheduling, purchasing, or other mutations.
-- For a hypothetical/read-only reschedule-options request, such as "?? ???? ???? ???? ??????? ????? ?????
-  ????? ???? 2026-12-16? ??? ??????? ?????? ???? ??????", use reschedule with
+- For a hypothetical/read-only reschedule-options request, such as "\u0644\u0648 \u063a\u064a\u0631\u062a \u0645\u064a\u0639\u0627\u062f \u062e\u062f\u0645\u062a\u064a \u0627\u0644\u062d\u0627\u0644\u064a\u0629 \u0644\u064a\u0648\u0645 2026-12-16\u060c \u0625\u064a\u0647 \u0627\u0644\u0645\u0648\u0627\u0639\u064a\u062f \u0627\u0644\u0645\u062a\u0627\u062d\u0629\u061f \u0645\u062a\u063a\u064a\u0631\u0634 \u062d\u0627\u062c\u0629 \u062f\u0644\u0648\u0642\u062a\u064a", use reschedule with
   execution_intent=informational. Put the existing appointment identity in source_appointment
   (for example source_service when the service is named) and put the requested replacement date/time/
   branch/doctor/device in entities. The replacement date is never the source appointment date and must
@@ -1028,13 +1027,34 @@ def merge_presented_availability_context(
                 followup_time = TimeConstraint.model_validate(raw_followup_time)
             except ValueError:
                 followup_time = None
+    active_task = semantic_context.model_input.get("active_task")
+    active_booking = (
+        isinstance(active_task, dict)
+        and active_task.get("task_type") == "booking"
+    )
     operations: list = []
     changed = False
     for operation in turn.operations:
+        availability_scope_continuation = (
+            operation.type == "availability"
+            and not operation.fresh_task
+            and operation.active_task_relationship != "replace"
+        )
+        active_booking_scope_continuation = (
+            operation.type == "book"
+            and active_booking
+            and operation.execution_intent == "execute"
+            and not operation.fresh_task
+            and operation.active_task_relationship != "replace"
+        )
         if (
             operation.type in {"availability", "book"}
             and replace_search_scope
-            and operation.continues_previous
+            and (
+                operation.continues_previous
+                or availability_scope_continuation
+                or active_booking_scope_continuation
+            )
         ):
             updates: dict[str, object] = {}
             current_service = operation.entities.service
@@ -1076,7 +1096,11 @@ def merge_presented_availability_context(
 
             recent_verified = semantic_context.model_input.get("recent_verified_read")
             recent_verified = recent_verified if isinstance(recent_verified, dict) else {}
-            for field, key in (("doctor", "doctor_ref"), ("device", "device_ref")):
+            for field, key in (
+                ("doctor", "doctor_ref"),
+                ("branch", "branch_ref"),
+                ("device", "device_ref"),
+            ):
                 current = getattr(operation.entities, field)
                 prior_ref = raw.get(key)
                 if not isinstance(prior_ref, str) or not prior_ref:
@@ -1142,6 +1166,7 @@ def merge_presented_availability_context(
             refresh_updates: dict[str, object] = {}
             inherited = (
                 ("service", _reference_from_verified(raw, single_key="service_ref")),
+                ("branch", _reference_from_verified(raw, single_key="branch_ref")),
                 (
                     "doctor",
                     _reference_from_verified(
@@ -1200,7 +1225,7 @@ def merge_presented_availability_context(
         selection = operation.selection
         new_constraints_present = any(
             getattr(operation.entities, field) is not None
-            for field in ("service", "doctor", "device", "date", "time")
+            for field in ("service", "branch", "doctor", "device", "date", "time")
         )
         if (
             selection is None
@@ -1227,6 +1252,7 @@ def merge_presented_availability_context(
         updates: dict[str, object] = {}
         inherited = (
             ("service", _reference_from_verified(raw, single_key="service_ref")),
+            ("branch", _reference_from_verified(raw, single_key="branch_ref")),
             ("doctor", _reference_from_verified(raw, single_key="doctor_ref")),
             ("device", _reference_from_verified(raw, single_key="device_ref")),
         )

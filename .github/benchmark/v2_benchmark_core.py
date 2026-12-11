@@ -433,7 +433,13 @@ def two_doctors_same_day(db: Session, workspace: Workspace):
             and row.get("id")
             and service_id in {str(value) for value in (row.get("service_ids") or [])}
             and branch_id in {str(value) for value in (row.get("branch_ids") or [])}
-            and branch_id in {str(value) for value in (row.get("scheduled_branch_ids") or [])}
+            and branch_id
+            in {
+                str(value)
+                for value in (
+                    row.get("scheduled_branch_ids") or row.get("branch_ids") or []
+                )
+            }
         ]
         if len(doctors) < 2:
             continue

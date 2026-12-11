@@ -698,6 +698,7 @@ def _verified_read_context_from_turn(
                     context["appointment_id"] = str(appointment_id)
         for key in (
             "service_id",
+            "branch_id",
             "requested_service_ids",
             "doctor_id",
             "doctor_ids",
@@ -891,6 +892,7 @@ def _availability_reference_context_from_turn(
             }
             for key in (
                 "service_id",
+                "branch_id",
                 "requested_service_ids",
                 "doctor_id",
                 "doctor_ids",
@@ -958,6 +960,7 @@ def _availability_reference_context_from_turn(
         }
         for key in (
             "service_id",
+            "branch_id",
             "requested_service_ids",
             "doctor_id",
             "doctor_ids",

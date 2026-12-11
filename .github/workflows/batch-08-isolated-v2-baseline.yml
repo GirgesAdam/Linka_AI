@@ -1,4 +1,4 @@
-﻿name: Batch 08 Isolated V2 Baseline
+name: Batch 08 Isolated V2 Baseline
 
 on:
   push:
@@ -464,10 +464,22 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          python scripts/run_v2_pulse_live_review.py \
+          pytest -q \
+            tests/test_v2_pulse_domain.py \
+            tests/test_v2_pulse_information_contract.py \
+            tests/test_pulse_checkout_billing.py \
+            tests/test_pulse_wallet_billing.py \
+            tests/test_v2_package_booking_policy_edges.py \
+            tests/test_v2_package_offer_comparison_contract.py \
+            tests/test_v2_package_information_contract.py \
+            tests/test_v2_auto_package_booking.py \
+            tests/test_package_refund_lifecycle_047726.py \
+            tests/test_appointment_checkout_completion_pg17.py \
+            2>&1 | tee artifacts/batch08-v2-pulse-unit-tests.log
+          python scripts/run_v2_package_booking_review.py \
             --workspace-slug tia \
-            --report artifacts/batch08-v2-pulse-review.json \
-            2>&1 | tee artifacts/batch08-v2-pulse-review.log
+            --report artifacts/batch08-v2-package-booking-review.json \
+            2>&1 | tee artifacts/batch08-v2-package-booking-review.log
 
       - name: Prepare V2 benchmark modules
         if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'fix/batch-08-agent-v2-minimal-20261211' || github.ref_name == 'fix/agent-v2-reliability-followup-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'

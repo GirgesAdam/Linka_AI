@@ -47,6 +47,23 @@ def _print_turn(message: str, result) -> None:
                 "has_options": result.active_task.option_snapshot is not None,
             },
         )
+    print("REFERENCE_ACTION:", result.reference_action)
+    print(
+        "OPERATIONS_DETAIL:",
+        [
+            {
+                "type": operation.type,
+                "continues_previous": operation.continues_previous,
+                "execution_intent": operation.execution_intent,
+                "time": (
+                    operation.entities.time.model_dump(mode="json")
+                    if operation.entities.time is not None
+                    else None
+                ),
+            }
+            for operation in result.understanding.operations
+        ],
+    )
     print("Linka V2:", result.reply)
     print("MODEL:", result.responder_model)
 

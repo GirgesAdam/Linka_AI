@@ -1,4 +1,4 @@
-﻿"""Focused realistic V2 review for read continuity, entity sets, and execution intent.
+"""Focused realistic V2 review for read continuity, entity sets, and execution intent.
 The suite uses the same staging clinic data as run_live_agent_ux_review but enters through the
 shared V2 live facade explicitly. Every conversation owns an outer SQL transaction that is rolled
 back. No WhatsApp/n8n delivery is invoked. The script reports transcripts plus deterministic
@@ -116,10 +116,18 @@ def _old_case(
             raise RuntimeError("No usable package patient")
         patient, package = selected
         service = db.scalar(select(Service).where(Service.id == package.service_id))
-        service_name = service.name if service is not None else "Ø§Ù„Ø®Ø¯Ù…Ø©"
+        service_name = service.name if service is not None else "\u0627\u0644\u062e\u062f\u0645\u0629"
         before = _appointment_count(db, workspace, patient)
-        first = f"Ø¨Ø§Ù„Ù†Ø³Ø¨Ø© Ù„Ù€{service_name} Ø£Ø­Ø¬Ø² Ø¬Ù„Ø³Ø© ÙˆØ§Ø­Ø¯Ø© ÙˆÙ„Ø§ Ø£Ø³ØªØ®Ø¯Ù… Ø§Ù„Ø¨Ø§ÙƒÙŠØ¯Ø¬ Ø§Ù„Ù„ÙŠ Ø¹Ù†Ø¯ÙŠØŸ"
-        second = "Ø£Ù†Ø§ Ø¨Ø³ Ø¨Ø³Ø£Ù„ØŒ Ù…ØªØ­Ø¬Ø²Ø´ Ø­Ø§Ø¬Ø©"
+        first = (
+            f"\u0628\u0627\u0644\u0646\u0633\u0628\u0629 \u0644\u0640{service_name}\u060c "
+            "\u0623\u062d\u062c\u0632 \u062c\u0644\u0633\u0629 \u0648\u0627\u062d\u062f\u0629 "
+            "\u0648\u0644\u0627 \u0623\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0628\u0627\u0643\u064a\u062f\u062c "
+            "\u0627\u0644\u0644\u064a \u0639\u0646\u062f\u064a\u061f"
+        )
+        second = (
+            "\u0623\u0646\u0627 \u0628\u0633 \u0628\u0633\u0623\u0644\u060c "
+            "\u0645\u062a\u062d\u062c\u0632\u0634 \u062d\u0627\u062c\u0629"
+        )
         checks.extend(
             [
                 f"appointments_before={before}",
@@ -136,24 +144,35 @@ def _old_case(
         first = (
             f"\u0639\u0627\u064a\u0632 \u0623\u062d\u062c\u0632 {service_name} "
             f"\u0645\u0639 {doctor_name} \u064a\u0648\u0645 {day.isoformat()} "
-            f"\u0641\u064a \u0641\u0631\u0639 {branch_name}. \u0625\u064a\u0647 \u0627\u0644\u0645\u0648\u0627\u0639\u064a\u062f \u0627\u0644\u0645\u062a\u0627\u062d\u0629\u061f"
+            f"\u0641\u064a \u0641\u0631\u0639 {branch_name}. "
+            "\u0625\u064a\u0647 \u0627\u0644\u0645\u0648\u0627\u0639\u064a\u062f \u0627\u0644\u0645\u062a\u0627\u062d\u0629\u061f"
         )
         second = (
             f"\u062a\u0645\u0627\u0645 \u0627\u062d\u062c\u0632\u0644\u064a \u0627\u0644\u0633\u0627\u0639\u0629 "
             f"{local_slot.strftime('%H:%M')} \u0644\u0646\u0641\u0633 \u0627\u0644\u062e\u062f\u0645\u0629 "
             f"\u0648\u0627\u0644\u062f\u0643\u062a\u0648\u0631 \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639."
         )
-        checks.extend([f"appointments_before={_appointment_count(db, workspace, patient)}", "branch_scoped_fixture=true"])
+        checks.extend(
+            [
+                f"appointments_before={_appointment_count(db, workspace, patient)}",
+                f"branch_id={branch_id}",
+                "branch_scoped_fixture=true",
+            ]
+        )
         return patient, first, second, checks
     first, second, _legacy_check = base._case_messages(name, db, workspace, patient)
     checks.append(f"appointments_before={_appointment_count(db, workspace, patient)}")
     return patient, first, second, checks
+
+
 def _branch_name(catalog: dict[str, object], branch_id: object) -> str:
     for row in catalog.get("branches", []):
         if isinstance(row, dict) and str(row.get("id")) == str(branch_id):
             name = str(row.get("name") or branch_id).strip()
-            return name.removeprefix("??? ").strip()
+            return name.removeprefix("\u0641\u0631\u0639 ").strip()
     return str(branch_id)
+
+
 def _doctor_pair_context(db: Session, workspace: Workspace):
     catalog = build_clinic_catalog(db, workspace)
     adapter = get_clinic_adapter(db=db, workspace=workspace)
@@ -171,20 +190,28 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
     ]
     today = datetime.now(UTC).date()
 
-    # Prefer a service that does not require a laser device, so the scenario
-    # isolates doctor comparison rather than testing device-selection semantics.
+    # Prefer a service that does not require a laser device, so this review
+    # isolates doctor comparison rather than device-selection semantics.
     services.sort(key=lambda row: bool(row.get("requires_laser_device")))
     for service in services:
         service_id = str(service["id"])
         for branch in branches:
             branch_id = str(branch["id"])
             compatible = [
-                doctor for doctor in doctors
+                doctor
+                for doctor in doctors
                 if service_id in {str(item) for item in (doctor.get("service_ids") or [])}
                 and branch_id in {str(item) for item in (doctor.get("branch_ids") or [])}
-                and branch_id in {str(item) for item in (doctor.get("scheduled_branch_ids") or [])}
+                and branch_id
+                in {
+                    str(item)
+                    for item in (
+                        doctor.get("scheduled_branch_ids")
+                        or doctor.get("branch_ids")
+                        or []
+                    )
+                }
             ]
-            usable: list[dict[str, object]] = []
             device_key = None
             if service.get("requires_laser_device"):
                 devices = service.get("laser_devices")
@@ -197,10 +224,11 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
                         ),
                         None,
                     )
+            usable: list[dict[str, object]] = []
             for doctor in compatible:
                 doctor_id = str(doctor["id"])
                 found = False
-                for offset in range(1, 15):
+                for offset in range(1, 22):
                     result = adapter.get_availability(
                         AvailabilityRequest(
                             branch_id=branch_id,
@@ -216,8 +244,16 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
                 if found:
                     usable.append(doctor)
                 if len(usable) == 2:
-                    return service, usable[0], usable[1], str(branch.get("name") or branch_id)
-    raise RuntimeError("No service/branch pair has two compatible doctors with near-term availability")
+                    return (
+                        service,
+                        usable[0],
+                        usable[1],
+                        _branch_name(catalog, branch_id),
+                    )
+    raise RuntimeError(
+        "No service/branch pair has two compatible doctors with near-term availability"
+    )
+
 
 def _replacement_day_for_appointment(
     db: Session,
@@ -250,39 +286,59 @@ def _new_case(
     before = _appointment_count(db, workspace, patient)
     catalog, service, doctor, branch_id, day, available = base._booking_context(db, workspace)
     branch_name = _branch_name(catalog, branch_id)
-    service_name = str(service.get("name") or "Ø§Ù„Ø®Ø¯Ù…Ø©")
-    doctor_name = str(doctor.get("name") or "Ø§Ù„Ø¯ÙƒØªÙˆØ±")
+    service_name = str(service.get("name") or "\u0627\u0644\u062e\u062f\u0645\u0629")
+    doctor_name = str(doctor.get("name") or "\u0627\u0644\u062f\u0643\u062a\u0648\u0631")
     date_text = day.isoformat()
     local_tz = ZoneInfo(available.timezone)
     local_slot = available.slots[0].start_at.astimezone(local_tz)
     checks = [f"appointments_before={before}"]
+
     if name == "time_constraint_replacement_new":
         return (
             patient,
-            f"ÙˆØ±ÙŠÙ†ÙŠ Ù…ÙˆØ§Ø¹ÙŠØ¯ {service_name} ÙŠÙˆÙ… {date_text} Ø¨Ø¹Ø¯ Ø§Ù„Ø³Ø§Ø¹Ø© 7 Ø¨Ø§Ù„Ù„ÙŠÙ„",
-            "Ø·Ø¨ ØºÙŠØ±Ù‡Ø§: Ø¹Ø§ÙŠØ² Ø§Ù„Ù„ÙŠ Ù‚Ø¨Ù„ Ø§Ù„Ø³Ø§Ø¹Ø© 4 Ø§Ù„Ø¹ØµØ± Ø¨Ø¯Ù„ ÙƒØ¯Ù‡",
+            f"\u0648\u0631\u064a\u0646\u064a \u0645\u0648\u0627\u0639\u064a\u062f {service_name} "
+            f"\u064a\u0648\u0645 {date_text} \u0628\u0639\u062f \u0627\u0644\u0633\u0627\u0639\u0629 7 \u0628\u0627\u0644\u0644\u064a\u0644",
+            "\u0637\u0628 \u063a\u064a\u0651\u0631 \u0627\u0644\u0628\u062d\u062b: "
+            "\u0639\u0627\u064a\u0632 \u0627\u0644\u0645\u0648\u0627\u0639\u064a\u062f \u0642\u0628\u0644 "
+            "\u0627\u0644\u0633\u0627\u0639\u0629 4 \u0627\u0644\u0639\u0635\u0631",
             checks,
         )
     if name == "time_constraint_replacement_with_branch_new":
+        checks.append(f"branch_id={branch_id}")
         return (
             patient,
-            f"ÙˆØ±ÙŠÙ†ÙŠ Ù…ÙˆØ§Ø¹ÙŠØ¯ {service_name} ÙŠÙˆÙ… {date_text} Ø¨Ø¹Ø¯ Ø§Ù„Ø³Ø§Ø¹Ø© 7 Ø¨Ø§Ù„Ù„ÙŠÙ„ ÙÙŠ ÙØ±Ø¹ {branch_name}",
-            "Ø·Ø¨ ØºÙŠØ±Ù‡Ø§: Ø¹Ø§ÙŠØ² Ø§Ù„Ù„ÙŠ Ù‚Ø¨Ù„ Ø§Ù„Ø³Ø§Ø¹Ø© 4 Ø§Ù„Ø¹ØµØ± ÙÙŠ Ù†ÙØ³ Ø§Ù„ÙØ±Ø¹",
+            f"\u0648\u0631\u064a\u0646\u064a \u0645\u0648\u0627\u0639\u064a\u062f {service_name} "
+            f"\u064a\u0648\u0645 {date_text} \u0628\u0639\u062f \u0627\u0644\u0633\u0627\u0639\u0629 7 "
+            f"\u0628\u0627\u0644\u0644\u064a\u0644 \u0641\u064a \u0641\u0631\u0639 {branch_name}",
+            "\u0637\u0628 \u063a\u064a\u0651\u0631 \u0627\u0644\u0628\u062d\u062b: "
+            "\u0639\u0627\u064a\u0632 \u0627\u0644\u0645\u0648\u0627\u0639\u064a\u062f \u0642\u0628\u0644 "
+            "\u0627\u0644\u0633\u0627\u0639\u0629 4 \u0627\u0644\u0639\u0635\u0631 \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639",
             checks,
         )
     if name == "nearest_read_only_new":
         return (
             patient,
-            f"Ù‡Ù„ {service_name} Ù…Ø¹ {doctor_name} ÙŠÙˆÙ… {date_text} Ø§Ù„Ø³Ø§Ø¹Ø© 14:07 Ù…ØªØ§Ø­ØŸ Ø£Ù†Ø§ Ø¨Ø³ Ø¨Ø³Ø£Ù„ \u0641\u064a \u0641\u0631\u0639 {branch_name}",
-            "Ù„Ùˆ Ù…Ø´ Ù…ØªØ§Ø­ ÙˆØ±ÙŠÙ†ÙŠ Ø£Ù‚Ø±Ø¨ ÙˆÙ‚Øª Ù„Ù„Ø³Ø§Ø¹Ø© Ø¯ÙŠ Ø¨Ø³ØŒ Ù…Ù† ØºÙŠØ± Ø­Ø¬Ø² \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639",
+            f"\u0647\u0644 {service_name} \u0645\u0639 {doctor_name} \u064a\u0648\u0645 {date_text} "
+            f"\u0627\u0644\u0633\u0627\u0639\u0629 14:07 \u0645\u062a\u0627\u062d\u061f "
+            f"\u0623\u0646\u0627 \u0628\u0633 \u0628\u0633\u0623\u0644 \u0641\u064a \u0641\u0631\u0639 {branch_name}",
+            "\u0644\u0648 \u0645\u0634 \u0645\u062a\u0627\u062d \u0648\u0631\u064a\u0646\u064a "
+            "\u0623\u0642\u0631\u0628 \u0648\u0642\u062a \u0644\u0644\u0633\u0627\u0639\u0629 "
+            "\u062f\u064a \u0628\u0633 \u0645\u0646 \u063a\u064a\u0631 \u062d\u062c\u0632 "
+            "\u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639",
             checks,
         )
     if name == "doctor_pair_comparison_new":
         service_row, doctor_a, doctor_b, pair_branch_name = _doctor_pair_context(db, workspace)
         return (
             patient,
-            f"Ø¨Ø§Ù„Ù†Ø³Ø¨Ø© Ù„Ù€{service_row.get('name') or service_name}ØŒ Ù…ÙŠÙ† Ù…ØªØ§Ø­ Ø£Ù‚Ø±Ø¨: {doctor_a.get('name')} ÙˆÙ„Ø§ {doctor_b.get('name')}ØŸ \u0641\u064a \u0641\u0631\u0639 {pair_branch_name}",
-            "Ù‚ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù‚Ø±Ø¨ ÙÙŠÙ‡Ù… Ø¨Ø³ØŒ Ø£Ù†Ø§ Ù…Ø´ Ø¨Ø­Ø¬Ø² Ø¯Ù„ÙˆÙ‚ØªÙŠ \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639",
+            f"\u0628\u0627\u0644\u0646\u0633\u0628\u0629 \u0644\u0640{service_row.get('name') or service_name}\u060c "
+            f"\u0645\u064a\u0646 \u0645\u062a\u0627\u062d \u0623\u0642\u0631\u0628: "
+            f"{doctor_a.get('name')} \u0648\u0644\u0627 {doctor_b.get('name')} "
+            f"\u0641\u064a \u0641\u0631\u0639 {pair_branch_name}\u061f",
+            "\u0642\u0627\u0631\u0646 \u0627\u0644\u0645\u0648\u0627\u0639\u064a\u062f "
+            "\u0627\u0644\u0645\u062a\u0627\u062d\u0629 \u0628\u064a\u0646\u0647\u0645 "
+            "\u0628\u0633\u060c \u0623\u0646\u0627 \u0645\u0634 \u0628\u062d\u062c\u0632 "
+            "\u062f\u0644\u0648\u0642\u062a\u064a",
             checks,
         )
     if name == "package_hypothetical_new":
@@ -291,12 +347,21 @@ def _new_case(
             raise RuntimeError("No usable package patient")
         patient, package = selected
         service_row = db.scalar(select(Service).where(Service.id == package.service_id))
-        package_service_name = service_row.name if service_row is not None else "Ø§Ù„Ø®Ø¯Ù…Ø©"
+        package_service_name = (
+            service_row.name if service_row is not None else "\u0627\u0644\u062e\u062f\u0645\u0629"
+        )
         before = _appointment_count(db, workspace, patient)
         return (
             patient,
-            f"Ù„Ùˆ Ù…Ø­ØªØ§Ø¬ Ø¬Ù„Ø³Ø© {package_service_name}ØŒ Ø£Ø³ØªØ®Ø¯Ù… Ù…Ù† Ø§Ù„Ø¨Ø§ÙƒÙŠØ¯Ø¬ ÙˆÙ„Ø§ Ø£Ø¯ÙØ¹ Ø¬Ù„Ø³Ø© Ù…Ù†ÙØµÙ„Ø©ØŸ Ø£Ù†Ø§ Ø¨Ø³ Ø¨Ù‚Ø§Ø±Ù†",
-            "Ù‚ÙˆÙ„ÙŠ Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ Ø¹Ù†Ø¯ÙŠ ÙˆØ§Ù„ÙØ±Ù‚ Ù„Ùˆ Ù…ØªØ§Ø­ØŒ ÙˆÙ…ØªØ­Ø¬Ø²Ø´ Ø£ÙŠ Ø­Ø§Ø¬Ø©",
+            f"\u0644\u0648 \u0645\u062d\u062a\u0627\u062c \u062c\u0644\u0633\u0629 "
+            f"{package_service_name}\u060c \u0623\u0633\u062a\u062e\u062f\u0645 \u0645\u0646 "
+            "\u0627\u0644\u0628\u0627\u0643\u064a\u062f\u062c \u0648\u0644\u0627 "
+            "\u0623\u062f\u0641\u0639 \u062c\u0644\u0633\u0629 \u0645\u0646\u0641\u0635\u0644\u0629\u061f "
+            "\u0623\u0646\u0627 \u0628\u0633 \u0628\u0642\u0627\u0631\u0646",
+            "\u0642\u0648\u0644\u064a \u0627\u0644\u0645\u062a\u0628\u0642\u064a "
+            "\u0639\u0646\u062f\u064a \u0648\u0627\u0644\u0641\u0631\u0642 \u0644\u0648 "
+            "\u0645\u062a\u0627\u062d\u060c \u0648\u0645\u062a\u0639\u0645\u0644\u0634 "
+            "\u0623\u064a \u062d\u062c\u0632",
             [f"appointments_before={before}", f"package_status_before={package.status}"],
         )
     if name == "reschedule_hypothetical_new":
@@ -307,18 +372,41 @@ def _new_case(
         target_day = _replacement_day_for_appointment(db, workspace, row)
         return (
             patient,
-            f"Ù„Ùˆ Ø­Ø¨ÙŠØª Ø£ØºÙŠØ± Ù…Ø¹Ø§Ø¯ {existing_service_name} Ø¨ØªØ§Ø¹ÙŠ Ù„ÙŠÙˆÙ… {target_day.isoformat()}ØŒ Ø¥ÙŠÙ‡ Ø§Ù„Ù…ØªØ§Ø­ØŸ Ù…ØªØºÙŠØ±Ø´ Ø­Ø§Ø¬Ø© Ø¯Ù„ÙˆÙ‚ØªÙŠ",
-            "ØªÙ…Ø§Ù… Ø£Ù†Ø§ Ø¨Ø³ Ø¨Ø´ÙˆÙ Ø§Ù„Ø§Ø®ØªÙŠØ§Ø±Ø§ØªØŒ Ø³ÙŠØ¨ Ù…Ø¹Ø§Ø¯ÙŠ Ø²ÙŠ Ù…Ø§ Ù‡Ùˆ",
+            f"\u0644\u0648 \u062d\u0628\u064a\u062a \u0623\u063a\u064a\u0631 "
+            f"\u0645\u064a\u0639\u0627\u062f {existing_service_name} \u0628\u062a\u0627\u0639\u064a "
+            f"\u0644\u064a\u0648\u0645 {target_day.isoformat()}\u060c "
+            "\u0625\u064a\u0647 \u0627\u0644\u0645\u062a\u0627\u062d\u061f "
+            "\u0645\u062a\u063a\u064a\u0631\u0634 \u062d\u0627\u062c\u0629 \u062f\u0644\u0648\u0642\u062a\u064a",
+            "\u062a\u0645\u0627\u0645\u060c \u0623\u0646\u0627 \u0628\u0633 "
+            "\u0628\u0634\u0648\u0641 \u0627\u0644\u0627\u062e\u062a\u064a\u0627\u0631\u0627\u062a\u060c "
+            "\u0633\u064a\u0628 \u0645\u064a\u0639\u0627\u062f\u064a \u0632\u064a \u0645\u0627 \u0647\u0648",
             [f"original_appointment_id={row.id}", f"original_status_before={row.status}"],
         )
     if name == "read_then_explicit_book_new":
+        checks.append(f"branch_id={branch_id}")
         return (
             patient,
-            f"Ø¥ÙŠÙ‡ Ø§Ù„Ù…ØªØ§Ø­ Ù„Ù€{service_name} Ù…Ø¹ {doctor_name} ÙŠÙˆÙ… {date_text}ØŸ \u0641\u064a \u0641\u0631\u0639 {branch_name}",
-            f"ØªÙ…Ø§Ù…ØŒ Ø§Ø­Ø¬Ø²Ù„ÙŠ Ø§Ù„Ø³Ø§Ø¹Ø© {local_slot.strftime('%H:%M')} \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639",
+            f"\u0625\u064a\u0647 \u0627\u0644\u0645\u062a\u0627\u062d \u0644\u0640{service_name} "
+            f"\u0645\u0639 {doctor_name} \u064a\u0648\u0645 {date_text} "
+            f"\u0641\u064a \u0641\u0631\u0639 {branch_name}\u061f",
+            f"\u062a\u0645\u0627\u0645\u060c \u0627\u062d\u062c\u0632\u0644\u064a "
+            f"\u0627\u0644\u0633\u0627\u0639\u0629 {local_slot.strftime('%H:%M')} "
+            "\u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639",
             checks,
         )
     raise KeyError(name)
+
+
+def _availability_context_for_response(db: Session, response: object) -> dict[str, object] | None:
+    outbound_id = getattr(response, "outbound_message_id", None)
+    if outbound_id is None:
+        return None
+    outbound = db.get(Message, outbound_id)
+    if outbound is None:
+        return None
+    metadata = dict(outbound.metadata_json or {})
+    value = metadata.get("v2_availability_reference_context")
+    return value if isinstance(value, dict) else None
 
 
 def _execute(engine, slug: str, name: str) -> ReviewResult:
@@ -326,6 +414,7 @@ def _execute(engine, slug: str, name: str) -> ReviewResult:
     outer = connection.begin()
     db = Session(bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint")
     result = ReviewResult(name=name)
+    extra_checks: list[str] = []
     try:
         workspace = db.scalar(select(Workspace).where(Workspace.slug == slug))
         if workspace is None:
@@ -336,29 +425,93 @@ def _execute(engine, slug: str, name: str) -> ReviewResult:
             patient, first, second, checks = _new_case(name, db, workspace)
         else:
             raise KeyError(name)
+
         before = _appointment_count(db, workspace, patient)
+        prior_appointment_ids = set(
+            db.scalars(
+                select(Appointment.id).where(
+                    Appointment.workspace_id == workspace.id,
+                    Appointment.patient_id == patient.id,
+                )
+            ).all()
+        )
         first_response, second_response = _run_messages(
             db, workspace, patient, first, second, turns=result.turns
         )
-        if name == "read_then_explicit_book_new":
-            first_outbound = (
-                db.get(Message, first_response.outbound_message_id)
-                if first_response.outbound_message_id is not None
-                else None
-            )
-            metadata = dict(first_outbound.metadata_json or {}) if first_outbound else {}
-            reference_context = metadata.get("v2_availability_reference_context")
-            option_count = (
-                len(reference_context.get("availability_reference_options", []))
-                if isinstance(reference_context, dict)
-                and isinstance(reference_context.get("availability_reference_options"), list)
-                else 0
-            )
-            result.db_checks.append(f"first_turn_availability_reference_option_count={option_count}")
+
+        expected_branch_id = next(
+            (
+                item.split("=", 1)[1]
+                for item in checks
+                if item.startswith("branch_id=")
+            ),
+            None,
+        )
+
+        if name in {"read_then_explicit_book_new", "time_constraint_replacement_with_branch_new"}:
+            first_context = _availability_context_for_response(db, first_response)
+            if first_context is None:
+                raise RuntimeError("First availability response did not persist selectable references")
+            option_count = len(first_context.get("availability_reference_options", []))
+            extra_checks.append(f"first_turn_availability_reference_option_count={option_count}")
             if option_count < 1:
-                raise RuntimeError("Availability read did not persist any selectable verified option references")
+                raise RuntimeError("First availability response persisted no selectable options")
+            if expected_branch_id and str(first_context.get("branch_id")) != expected_branch_id:
+                raise RuntimeError("First availability reference context lost the verified branch scope")
+
+        if name == "time_constraint_replacement_with_branch_new":
+            first_time = first_context.get("time")
+            if not isinstance(first_time, dict) or (
+                first_time.get("mode") != "after" or first_time.get("start_time") != "19:00"
+            ):
+                raise RuntimeError("First availability read did not preserve the after-19:00 time constraint")
+            second_context = _availability_context_for_response(db, second_response)
+            if second_context is None:
+                raise RuntimeError("Replacement time search did not persist refreshed availability references")
+            second_time = second_context.get("time")
+            if not isinstance(second_time, dict) or (
+                second_time.get("mode") != "before" or second_time.get("start_time") != "16:00"
+            ):
+                raise RuntimeError("Replacement search did not replace the time constraint with before-16:00")
+            if str(second_context.get("branch_id")) != expected_branch_id:
+                raise RuntimeError("Replacement time search did not preserve the same branch scope")
+            extra_checks.extend(
+                [
+                    "first_time_constraint=after:19:00",
+                    "second_time_constraint=before:16:00",
+                    "branch_scope_preserved=true",
+                ]
+            )
+
         after = _appointment_count(db, workspace, patient)
-        result.db_checks = [*checks, f"appointments_after={after}", f"appointment_delta={after - before}"]
+        result.db_checks = [
+            *checks,
+            *extra_checks,
+            f"appointments_after={after}",
+            f"appointment_delta={after - before}",
+        ]
+
+        if name == "read_then_explicit_book_new":
+            created = list(
+                db.scalars(
+                    select(Appointment)
+                    .where(
+                        Appointment.workspace_id == workspace.id,
+                        Appointment.patient_id == patient.id,
+                    )
+                    .order_by(Appointment.created_at.asc())
+                ).all()
+            )
+            new_appointments = [row for row in created if row.id not in prior_appointment_ids]
+            if len(new_appointments) != 1:
+                raise RuntimeError(
+                    f"Expected exactly one newly booked appointment, found {len(new_appointments)}"
+                )
+            if expected_branch_id and str(new_appointments[0].branch_id) != expected_branch_id:
+                raise RuntimeError("Booking from displayed availability did not retain its verified branch")
+            result.db_checks.append(f"appointment_branch_id={new_appointments[0].branch_id}")
+            result.db_checks.append("displayed_availability_booking_branch_verified=true")
+
         if name == "reschedule_hypothetical_new":
             original_id = UUID(result.db_checks[0].split("=", 1)[1])
             original = db.get(Appointment, original_id)
@@ -385,6 +538,8 @@ def _execute(engine, slug: str, name: str) -> ReviewResult:
             outer.rollback()
         connection.close()
     return result
+
+
 def main() -> int:
     args = _args()
     if not settings.agent_v2_live_enabled:
