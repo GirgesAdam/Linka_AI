@@ -202,6 +202,9 @@ def _test_environment() -> V2FixtureEnvironment:
             ],
         }
     ]
+    for doctor in catalog.get("doctors", []):
+        if isinstance(doctor, dict):
+            doctor["branch_ids"] = ["single-location"]
     return V2FixtureEnvironment(
         catalog=catalog,
         clinic_info={
