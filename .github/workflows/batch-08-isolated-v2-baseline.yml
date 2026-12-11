@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - eval/batch-08-v2-baseline-20261211
+      - eval/batch-08-pulse-review-20261211
 
 permissions:
   contents: read
@@ -390,7 +391,18 @@ jobs:
           engine.dispose()
           PY
 
+      - name: Run V2 Pulse and package financial-boundary review
+        id: pulse_review
+        if: github.ref_name == 'eval/batch-08-pulse-review-20261211'
+        continue-on-error: true
+        run: |
+          python scripts/run_v2_pulse_live_review.py \
+            --workspace-slug tia \
+            --report artifacts/batch08-v2-pulse-review.json \
+            2>&1 | tee artifacts/batch08-v2-pulse-review.log
+
       - name: Run complete V2 core evidence audit
+        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
         id: core_audit
         continue-on-error: true
         run: |
@@ -398,6 +410,7 @@ jobs:
           python scripts/run_full_agent_evidence_audit.py 2>&1 | tee artifacts/batch08-full-core-audit.log
 
       - name: Assemble and run 26-scenario V2 realistic benchmark
+        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
         id: v2_benchmark
         continue-on-error: true
         run: |
@@ -405,30 +418,35 @@ jobs:
           python -m v2_benchmark_core 2>&1 | tee artifacts/batch08-v2-realistic-benchmark.log
 
       - name: Run V2 read-semantics and side-question review
+        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
         id: read_semantics
         continue-on-error: true
         run: |
           python scripts/run_v2_read_semantics_live_review.py             --workspace-slug tia             --report artifacts/batch08-v2-read-semantics.json             2>&1 | tee artifacts/batch08-v2-read-semantics.log
 
       - name: Run V2 realistic round 2
+        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
         id: round2
         continue-on-error: true
         run: |
           python scripts/run_v2_realistic_round2.py             --workspace-slug tia             --group all             --report artifacts/batch08-v2-realistic-round2.json             2>&1 | tee artifacts/batch08-v2-realistic-round2.log
 
       - name: Run deterministic V2 multi-turn conversation suite
+        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
         id: simulated_suite
         continue-on-error: true
         run: |
           python scripts/run_v2_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-conversation-suite.log
 
       - name: Run V2 stateful continuity suite
+        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
         id: stateful_suite
         continue-on-error: true
         run: |
           python scripts/run_v2_stateful_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-stateful-suite.log
 
       - name: Run V2 semantic matrix
+        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
         id: semantic_matrix
         continue-on-error: true
         run: |
@@ -449,6 +467,7 @@ jobs:
       - name: Final evidence gate
         if: always()
         env:
+          PULSE_REVIEW_OUTCOME: ${{ steps.pulse_review.outcome }}
           CORE_AUDIT_OUTCOME: ${{ steps.core_audit.outcome }}
           V2_BENCHMARK_OUTCOME: ${{ steps.v2_benchmark.outcome }}
           READ_SEMANTICS_OUTCOME: ${{ steps.read_semantics.outcome }}
@@ -457,6 +476,15 @@ jobs:
           STATEFUL_SUITE_OUTCOME: ${{ steps.stateful_suite.outcome }}
           SEMANTIC_MATRIX_OUTCOME: ${{ steps.semantic_matrix.outcome }}
         run: |
+          if [ "$GITHUB_REF_NAME" = "eval/batch-08-pulse-review-20261211" ]; then
+            echo "pulse_review=$PULSE_REVIEW_OUTCOME"
+            if [ "$PULSE_REVIEW_OUTCOME" != "success" ]; then
+              echo "::error::Batch 08 Pulse review execution failed; inspect artifacts."
+              exit 1
+            fi
+            echo "BATCH08_PULSE_REVIEW_EXECUTION=PASS"
+            exit 0
+          fi
           failed=0
           for pair in \
             "core_audit:$CORE_AUDIT_OUTCOME" \
