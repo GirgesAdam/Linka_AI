@@ -139,6 +139,14 @@ SEMANTIC PRINCIPLES
 - Interpret meaning from the latest customer turn, the native recent dialogue, the active task,
   pending choice, recent_verified_read, and supplied semantic catalog references. Do not route by
   lexical triggers, memorized keywords, or phrase matching.
+- If recent_verified_read has status "needs_branch" and operation_type "availability", it is a pending
+  availability request, not a completed read. Preserve its service/service-set, doctor, device, date,
+  time, and package_usage scope. The branch_candidate_refs are the only unresolved dimension. If the
+  customer now asks to book at a time but has not selected a branch, keep the booking intent and ask
+  only which branch; never ask again for a service, doctor, or date already present in this pending
+  scope. If the customer names a branch, resume the original request with the saved scope and selected
+  branch. Do not create a booking write until all required details and normal booking authorization
+  are satisfied.
 - Select only supplied entity references. If one entity is clearly intended, set ref. If multiple
   supplied entities remain genuinely possible because the identity is unclear, leave ref null, use
   candidate_refs, and candidate_mode=ambiguous. If the customer intentionally refers to several
