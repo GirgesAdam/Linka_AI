@@ -158,6 +158,14 @@ def active_task_semantic_view(
         safe["status"] = active_task.get("status")
 
     if task_type == "booking":
+        # Conversational hint only: the persisted backend task remains the sole
+        # authority for writes. Never expose grant IDs, timestamps or raw metadata.
+        authorization = active_task.get("write_authorization")
+        safe["booking_execution_authorized"] = (
+            isinstance(authorization, dict)
+            and authorization.get("operation") == "booking"
+            and authorization.get("authorized") is True
+        )
         constraints = _safe_constraints(active_task.get("constraints"), context)
         if constraints:
             safe["constraints"] = constraints
@@ -318,8 +326,13 @@ def verified_action_semantic_view(
         return {}
     operation_type = action_context.get("operation_type")
     supported_operation = operation_type in {
-        "buy_pulse_pack", "buy_package", "book", "cancel_appointment"
+        "buy_pulse_pack", "buy_package", "book", "cancel_appointment", "reschedule"
     }
+    if operation_type == "reschedule" and (
+        action_context.get("status") not in {"pending", "confirmed"}
+        or action_context.get("appointment_id") in (None, "")
+    ):
+        return {}
     raw_package_actions = action_context.get("package_actions")
     if not supported_operation and not isinstance(raw_package_actions, list):
         return {}
@@ -368,7 +381,7 @@ def verified_action_semantic_view(
                 package_actions.append(item)
         if package_actions:
             safe["package_actions"] = package_actions
-    if operation_type == "book":
+    if operation_type in {"book", "reschedule"}:
         appointment_ref = _entity_ref(
             action_context.get("appointment_id"),
             kind="appointment",

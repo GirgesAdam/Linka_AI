@@ -100,6 +100,8 @@ def test_booking_task_view_replaces_canonical_ids_with_ephemeral_refs() -> None:
     assert DOCTOR_ID not in payload
     assert PACKAGE_ID not in payload
     assert "internal-turn-123" not in payload
+    assert "write_authorization" not in payload
+    assert safe.model_input["active_task"]["booking_execution_authorized"] is True
     assert "internal-snapshot" not in payload
     assert "internal-slot-ref" not in payload
     assert '"service_ref": "S1"' in payload
@@ -309,3 +311,72 @@ def test_verified_booking_action_reuses_existing_appointment_ref() -> None:
         if target.kind == "appointment"
     ]
     assert len(appointment_targets) == 1
+
+
+def test_recent_reschedule_exposes_only_safe_replacement_context() -> None:
+    context = with_safe_action_context(
+        _context(),
+        action_context={
+            "operation_type": "reschedule",
+            "status": "confirmed",
+            "appointment_id": APPOINTMENT_ID,
+            "previous_appointment_id": "private-previous-appointment",
+            "service_id": SERVICE_ID,
+            "doctor_id": DOCTOR_ID,
+            "start_at": "2026-09-17T16:00:00+00:00",
+        },
+    )
+    recent = context.model_input["recent_verified_action"]
+    assert recent["operation_type"] == "reschedule"
+    assert recent["status"] == "confirmed"
+    assert recent["appointment_ref"] == "A1"
+    assert recent["service_ref"] == "S1"
+    assert recent["doctor_ref"] == "D1"
+    assert recent["start_at"] == "2026-09-17T16:00:00+00:00"
+    assert APPOINTMENT_ID not in json.dumps(recent)
+    assert "private-previous-appointment" not in json.dumps(recent)
+
+
+def test_noncompleted_reschedule_does_not_expose_completion_context() -> None:
+    context = with_safe_action_context(
+        _context(),
+        action_context={
+            "operation_type": "reschedule",
+            "status": "cancelled",
+            "appointment_id": APPOINTMENT_ID,
+        },
+    )
+    assert context.model_input["recent_verified_action"] == {}
+
+
+def test_booking_authorization_view_does_not_invent_permission() -> None:
+    for authorization in (
+        None,
+        {"operation": "booking", "authorized": False},
+        {"operation": "booking", "authorized": "true"},
+        {"operation": "reschedule", "authorized": True},
+    ):
+        safe = with_safe_task_context(
+            _context(),
+            active_task={"task_type": "booking", "write_authorization": authorization},
+        )
+        assert safe.model_input["active_task"]["booking_execution_authorized"] is False
+
+
+def test_booking_authorization_view_never_exposes_internal_grant_metadata() -> None:
+    safe = with_safe_task_context(
+        _context(),
+        active_task={
+            "task_type": "booking",
+            "write_authorization": {
+                "operation": "booking",
+                "authorized": True,
+                "source_turn_id": "private-grant-id",
+                "granted_at": "private-grant-timestamp",
+            },
+        },
+    )
+    assert safe.model_input["active_task"] == {
+        "task_type": "booking",
+        "booking_execution_authorized": True,
+    }

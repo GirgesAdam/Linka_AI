@@ -427,6 +427,25 @@ def _source_appointment_parameters(
         if selected_id not in (None, ""):
             pending_target_id = str(selected_id)
 
+    # For cancellation/confirmation, entities can carry additional selectors for
+    # the existing appointment (there is no replacement appointment in these actions).
+    # Merge them only when a current source selector exists, or when no verified
+    # pending target must be preserved. A prior explicit appointment choice remains
+    # authoritative when the current turn supplies no new source_appointment identity.
+    if operation.type in {"cancel_appointment", "confirm_appointment"}:
+        if selector_has_unresolved_identity:
+            return None
+        if selector is not None and (selector_has_identity or pending_target_id is None):
+            for key in ("appointment_id", "service_id", "doctor_id", "device_key", "date", "time"):
+                value = fallback.get(key)
+                if value is None:
+                    continue
+                existing = selector_params.get(key)
+                if existing is not None and existing != value:
+                    return None
+                selector_params[key] = value
+                selector_has_identity = True
+
     # A source_appointment belongs to the current turn. If it identifies a different
     # lifecycle target, it must win over an older singleton selected on a previous turn.
     # If that current identity is only partially/unresolvably grounded, fail closed rather
@@ -438,6 +457,21 @@ def _source_appointment_parameters(
 
     if pending_target_id is not None:
         return {"appointment_id": pending_target_id}
+
+    # A continuing reschedule already has one server-verified source appointment.
+    # Reuse that canonical ID when the customer supplies replacement constraints
+    # without repeating the source selector. Never inherit it for a fresh task or
+    # when the current turn supplies any source identity of its own.
+    if (
+        operation.type == "reschedule"
+        and operation.active_task_relationship == "continue"
+        and not operation.fresh_task
+        and isinstance(context.active_task, RescheduleTaskState)
+        and not selector_has_identity
+        and not selector_has_unresolved_identity
+        and fallback.get("appointment_id") in (None, "")
+    ):
+        return {"appointment_id": context.active_task.target.appointment_id}
 
     if selector is None:
         if operation.type == "reschedule":

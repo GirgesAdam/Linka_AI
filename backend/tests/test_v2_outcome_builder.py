@@ -1478,3 +1478,48 @@ def test_pilot10b_confirmed_booking_uses_workspace_local_time(
         text = deterministic_terminal_fallback(contract, arabic=False)
         assert "2 PM" in text
         assert "11 AM" not in text
+
+
+@pytest.mark.parametrize(
+    ("allowed", "expected_kind", "expected_names"),
+    [
+        (["prime_lase", "candela_gentle"], "service_device_price_options", ["Prime Lase", "Candela Gentle"]),
+        (["prime_lase"], "service_device_price", ["Prime Lase"]),
+        (["unconfigured"], "price_unavailable", []),
+    ],
+)
+def test_booking_device_price_compatibility_is_applied_before_visible_projection(
+    allowed, expected_kind, expected_names
+) -> None:
+    operation = TurnOperation(type="book", entities=TurnEntities(), execution_intent="execute")
+    step = PlanStep(
+        operation_index=0,
+        operation_type="book",
+        disposition="read",
+        reads=[ReadRequest(kind="service_catalog")],
+        response_goal="answer_price",
+        facts={
+            "booking_device_price_step": True,
+            "compatible_visit_device_keys": allowed,
+        },
+    )
+    reads = ReadExecutionBundle(results=[ReadResult(
+        kind="service_catalog",
+        ok=True,
+        payload={"service": {
+            "name": "ليزر إبط",
+            "requires_laser_device": True,
+            "currency": "EGP",
+            "laser_devices": [
+                {"device_key": "prime_lase", "device_name": "Prime Lase", "price_minor": 55000, "currency": "EGP"},
+                {"device_key": "candela_gentle", "device_name": "Candela Gentle", "price_minor": 65000, "currency": "EGP"},
+            ],
+        }},
+    )])
+    outcome = build_step_outcome(step, turn=_turn(operation), semantic_context=_semantic_context(), reads=reads)
+    truth = build_customer_response_contract([outcome]).units[0].commercial_truth
+    assert truth is not None
+    assert truth.kind == expected_kind
+    assert [option.device_name for option in truth.options] == expected_names
+    assert "compatible_visit_device_keys" not in outcome.facts
+    assert "device_key" not in str(outcome.facts)

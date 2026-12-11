@@ -2297,10 +2297,35 @@ def _recent_reschedule_validation_request(
     recent_action: dict[str, object] | None,
     *,
     timezone_name: str,
+    allow_bare_acknowledgment: bool = False,
 ) -> ReadRequest | None:
     if not isinstance(recent_action, dict):
         return None
-    if not _same_recent_reschedule(
+    # A semantic, read-only continuation of the immediately completed change.
+    # No task, new selector, replacement constraint, or write may be suppressed.
+    bare_acknowledgment = (
+        allow_bare_acknowledgment
+        and step.operation_type == operation.type == "reschedule"
+        and recent_action.get("operation_type") == "reschedule"
+        and recent_action.get("status") in {"pending", "confirmed"}
+        and operation.execution_intent == "informational"
+        and operation.continues_previous
+        and not operation.fresh_task
+        and operation.active_task_relationship != "replace"
+        and operation.selection is None
+        and operation.source_appointment is None
+        and not operation.entities.model_dump(exclude_none=True)
+        and not operation.active_task_explicit_fields
+        and not operation.active_task_corrected_fields
+        and not operation.cleared_active_task_fields
+        and not operation.fresh_task_explicit_fields
+        and not operation.appointment_action_explicit_fields
+        and operation.active_task_relative_date is None
+        and operation.package_usage == "unspecified"
+        and step.write_intent is None
+        and step.state_action == "none"
+    )
+    if not bare_acknowledgment and not _same_recent_reschedule(
         step,
         operation,
         recent_action,
@@ -3881,6 +3906,7 @@ def orchestrate_v2_turn(
             operation,
             recent_action_context,
             timezone_name=timezone_name,
+            allow_bare_acknowledgment=current_task is None and len(understanding.operations) == 1,
         )
         validation_request = recent_booking_validation or recent_reschedule_validation
         validation_reads = ReadExecutionBundle()

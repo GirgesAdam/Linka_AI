@@ -359,6 +359,7 @@ def _service_catalog_facts(
     requested_details: set[str],
     *,
     selected_device_key: str | None = None,
+    compatible_device_keys: set[str] | None = None,
 ) -> dict[str, object]:
     raw_service = result.payload.get("service")
     if not isinstance(raw_service, dict):
@@ -371,6 +372,11 @@ def _service_catalog_facts(
 
     priced_devices = _priced_laser_devices(raw_service)
     requires_device = bool(raw_service.get("requires_laser_device")) or bool(priced_devices)
+    if compatible_device_keys is not None:
+        priced_devices = [
+            device for device in priced_devices
+            if str(device.get("device_key") or "") in compatible_device_keys
+        ]
     if "price" in requested_details:
         if requires_device:
             shaped["requires_laser_device"] = True
@@ -433,6 +439,7 @@ def _read_facts(
     *,
     requested_service_details: set[str],
     selected_device_key: str | None = None,
+    compatible_device_keys: set[str] | None = None,
     requested_offer_service_ids: set[str] | None = None,
     requested_offer_device_keys: set[str] | None = None,
 ) -> dict[str, object]:
@@ -452,6 +459,7 @@ def _read_facts(
                 result,
                 requested_service_details,
                 selected_device_key=selected_device_key,
+                compatible_device_keys=compatible_device_keys,
             )
         }
     if result.kind == "package_offers":
@@ -558,6 +566,7 @@ def _facts_from_reads(
     *,
     requested_service_details: set[str],
     selected_device_key: str | None = None,
+    compatible_device_keys: set[str] | None = None,
     requested_offer_service_ids: set[str] | None = None,
     requested_offer_device_keys: set[str] | None = None,
 ) -> dict[str, object]:
@@ -569,6 +578,7 @@ def _facts_from_reads(
             result,
             requested_service_details=requested_service_details,
             selected_device_key=selected_device_key,
+            compatible_device_keys=compatible_device_keys,
             requested_offer_service_ids=requested_offer_service_ids,
             requested_offer_device_keys=requested_offer_device_keys,
         )
@@ -1418,10 +1428,17 @@ def build_step_outcome(
         for value in step.facts.get("device_keys", [])
         if value not in (None, "")
     } if isinstance(step.facts.get("device_keys"), list) else set()
+    raw_compatible_devices = step.facts.get("compatible_visit_device_keys")
+    compatible_device_keys = (
+        {str(key) for key in raw_compatible_devices if key not in (None, "")}
+        if isinstance(raw_compatible_devices, list) and raw_compatible_devices
+        else None
+    )
     read_facts = _facts_from_reads(
         reads,
         requested_service_details=requested_details,
         selected_device_key=selected_device_key,
+        compatible_device_keys=compatible_device_keys,
         requested_offer_service_ids=requested_offer_service_ids,
         requested_offer_device_keys=requested_offer_device_keys,
     )
@@ -1430,6 +1447,10 @@ def build_step_outcome(
         requested_service_ids=step.facts.get("requested_service_ids"),
     )
     base_facts = {**_visible_dict(step.facts), **read_facts}
+    if compatible_device_keys is not None and "service_catalog" in read_facts:
+        # Compatibility was applied to canonical keys before stripping them.
+        # The responder must not filter already-projected name/price rows again.
+        base_facts.pop("compatible_visit_device_keys", None)
     availability = base_facts.get("availability")
     canonical_service_names = _canonical_service_names(
         step.facts.get("requested_service_ids"),

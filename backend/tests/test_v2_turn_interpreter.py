@@ -1140,3 +1140,104 @@ def test_interpreter_output_parser_failure_uses_same_bounded_fallback(
 
     assert result == semantic_result
     assert calls == ["primary", "primary", "fallback"]
+
+
+def _doctor_conflict_context() -> SemanticContext:
+    return build_semantic_context(
+        {
+            "doctors": [
+                {"id": "doctor-other", "name": "أحمد محمود"},
+                {"id": "doctor-intended", "name": "يوسف سمير"},
+            ],
+        }
+    )
+
+
+def _doctor_conflict_turn(ref: str, name: str | None = "يوسف سمير") -> TiaTurnUnderstanding:
+    return TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="book",
+                fresh_task=True,
+                fresh_task_explicit_fields=["doctor"] if name else [],
+                entities=TurnEntities(doctor=EntityReference(ref=ref, text=name)),
+            )
+        ],
+    )
+
+
+def test_exact_doctor_name_conflict_rejects_wrong_valid_reference() -> None:
+    context = _doctor_conflict_context()
+    with pytest.raises(StructuredOutputError) as exc:
+        interpreter._validate_explicit_doctor_reference(
+            _doctor_conflict_turn("D1"), semantic_context=context
+        )
+    assert exc.value.validation_category == "doctor_reference_conflict"
+
+
+@pytest.mark.parametrize(
+    ("ref", "name"),
+    [("D2", "يوسف سمير"), ("D1", "أحمد"), ("D1", None)],
+)
+def test_doctor_reference_validation_does_not_override_semantic_identity(
+    ref: str, name: str | None
+) -> None:
+    interpreter._validate_explicit_doctor_reference(
+        _doctor_conflict_turn(ref, name), semantic_context=_doctor_conflict_context()
+    )
+
+
+def test_conflicting_doctor_reference_retries_existing_structured_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary = object()
+    replies = iter([_doctor_conflict_turn("D1"), _doctor_conflict_turn("D2")])
+    calls = []
+    monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
+    monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "primary-test")
+    monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
+    monkeypatch.setattr(
+        interpreter, "_messages_for_prompt_cache", lambda _model, messages, **_kwargs: messages
+    )
+
+    def invoke(**_kwargs):
+        calls.append(True)
+        return next(replies)
+
+    monkeypatch.setattr(interpreter, "invoke_typed_structured_output", invoke)
+    result = interpret_customer_turn_v2(
+        history=[HumanMessage(content="احجزي مع يوسف سمير")],
+        semantic_context=_doctor_conflict_context(),
+        timezone_name="Africa/Cairo",
+        local_now=datetime(2026, 10, 10, 12, 0, tzinfo=UTC),
+    )
+    assert calls == [True, True]
+    assert result.operations[0].entities.doctor.ref == "D2"
+
+
+def test_conflicting_doctor_reference_exhaustion_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary = object()
+    calls = []
+    monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
+    monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "primary-test")
+    monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
+    monkeypatch.setattr(
+        interpreter, "_messages_for_prompt_cache", lambda _model, messages, **_kwargs: messages
+    )
+
+    def invoke(**_kwargs):
+        calls.append(True)
+        return _doctor_conflict_turn("D1")
+
+    monkeypatch.setattr(interpreter, "invoke_typed_structured_output", invoke)
+    with pytest.raises(StructuredOutputError) as exc:
+        interpret_customer_turn_v2(
+            history=[HumanMessage(content="احجزي مع يوسف سمير")],
+            semantic_context=_doctor_conflict_context(),
+            timezone_name="Africa/Cairo",
+            local_now=datetime(2026, 10, 10, 12, 0, tzinfo=UTC),
+        )
+    assert calls == [True, True]
+    assert exc.value.validation_category == "doctor_reference_conflict"

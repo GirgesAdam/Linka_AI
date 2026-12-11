@@ -165,6 +165,13 @@ SEMANTIC PRINCIPLES
   action=refresh_availability as the same verified availability search being requested again: emit an
   availability continuation. This hint is semantic only; it never
   supplies canonical IDs, slots, write authority, or permission to invent constraints.
+- A side question introducing a different service or treatment category without asking to change the
+  existing booking or search its available times is informational service_info (or pricing if price is
+  requested). Ground only the service actually asked about; if the category is ambiguous, preserve its
+  ambiguity or ask for a specific treatment. Do not substitute the active booking's service or infer a
+  request for additional slots. When the customer clarifies that this was only a side question and asks
+  to continue the existing booking unchanged, preserve its existing constraints and permission; do not
+  treat that continuation as a request for additional availability.
 - Set continues_previous=true only when the new operation clearly continues recent_verified_read.
   When true, include only constraints the customer newly states or changes. A newly supplied value replaces the previous value in that
   same dimension. For availability, a request for additional results from the immediately previous
@@ -202,7 +209,21 @@ SEMANTIC PRINCIPLES
   the customer authorizes the existing safe write path to complete the booking as soon as required
   details are complete and canonical availability validates. Ask only for missing or ambiguous details,
   retain this authorization across continuations, and do not ask for a second confirmation merely because
-  a time was shown or selected. When the customer explicitly wants to review its details before
+  a time was shown or selected. If an active booking already has write authorization, ordinary
+  answers and corrections to that same booking (including changing the doctor, day, device or time
+  after an unavailable option) remain book/execute/continue. For example, "وكمان غيري اليوم وخليه
+  يوم السبت" changes the date of an already authorized booking; it does not withdraw authorization.
+  active_task.booking_execution_authorized is a server-supplied boolean describing the existing
+  booking permission, not permission to bypass verification. When it is true, choosing a requested
+  laser device (for example "اختاري Prime Lase") or supplying a missing booking detail is a normal
+  book/execute/continue answer, including after the customer has switched from a non-laser service
+  to a laser service. Do not classify the answer as informational merely because more details are
+  still needed or the prior assistant reply was about pricing. When it is false or absent, a
+  constraint-only answer must not grant new permission: honor the existing read-only/proposal flow
+  until the customer explicitly authorizes execution. A separate price question is a read-only
+  side operation, not a change in booking authorization.
+  Switch the booking itself to informational only when the customer requests review without booking
+  or explicitly withholds permission to proceed. When the customer explicitly wants to review its details before
   confirming, use `book` with `execution_intent=informational`: keep the workflow read-only until the
   customer explicitly says to proceed. The backend may present verified availability or a server-owned
   proposal, but must not create an Appointment until that exact proposal is explicitly confirmed when
@@ -356,7 +377,13 @@ SEMANTIC PRINCIPLES
   active_task is empty and a book/reschedule is not explicitly continuing supplied verified context,
   treat it as a fresh task even if older dialogue sounds like an unfinished booking. For fresh_task=true, fresh_task_explicit_fields must contain only
   dimensions actually stated in the latest customer message itself
-  (service/doctor/device/appointment/package/date/time/package_usage). Never list a field merely because
+  (service/doctor/device/appointment/package/date/time/package_usage). For a fresh reschedule,
+  explicitly named existing-appointment selectors use source_appointment/source_service/source_doctor/
+  source_device/source_date/source_time, separately from replacement fields in entities.
+  Example: "عايزة أغير ميعاد حجز هيدرافيشل اللي يوم 2026-12-11" has source_service and source_date,
+  source_appointment.service/date populated, and no replacement service or date. "انقلي ميعاد يوم 11 ليوم 15"
+  has source_date for day 11 and date for day 15. Never mark an older source selector as explicit
+  merely because the replacement dimension is explicit. Never list a field merely because
   recent_verified_action, active_task, assistant prose, or older history contains it. If the customer
   says only that they want a booking, the explicit-field list is empty even if older dialogue had a
   service/date/time/device/doctor. If they explicitly restate Under Arm, list service but do not list
@@ -391,6 +418,16 @@ SEMANTIC PRINCIPLES
   session-package consumption unless the customer separately and explicitly refers to a session
   package. Do not inherit the Pulse purchase when the customer starts an unrelated request or names
   a different device.
+- If recent_verified_action is a completed reschedule with status pending or confirmed, and
+  active_task is empty, distinguish an acknowledgment or repeated request to finish that same
+  already-completed change from a genuinely new request to move an appointment. For the former,
+  when the latest customer turn contains no new appointment selector or replacement constraint,
+  emit reschedule with execution_intent=informational, continues_previous=true, fresh_task=false,
+  empty entities and no source_appointment or selection. The backend will revalidate the exact
+  replacement appointment before acknowledging completion. Never copy old date/time or appointment
+  refs into this bare acknowledgment. An explicit new appointment target, date/time, doctor,
+  device, service or other change is not a bare acknowledgment; interpret it normally. A separate
+  request to start another reschedule must not be suppressed as an acknowledgment.
 - If recent_verified_action is a completed book and the customer clearly revokes or undoes that
   just-completed booking, emit cancel_appointment with execution_intent=execute and
   continues_previous=true. Target that exact recent booking through its verified appointment_ref;
@@ -1373,7 +1410,21 @@ def isolate_fresh_task_context(
             "continues_previous": False,
             "selection": None,
         }
-        if "appointment" not in explicit:
+        if operation.type == "reschedule" and operation.source_appointment is not None:
+            selector = operation.source_appointment
+            source_fields = {}
+            for field in ("appointment", "service", "doctor", "device", "date", "time"):
+                value = getattr(selector, field)
+                # Older semantic outputs may use an unprefixed dimension when
+                # only the source contains it. Never borrow that provenance from
+                # an explicitly populated replacement field.
+                source_only = field in explicit and getattr(operation.entities, field) is None
+                if value is not None and (f"source_{field}" in explicit or source_only):
+                    source_fields[field] = value
+            updates["source_appointment"] = (
+                AppointmentSelector(**source_fields) if source_fields else None
+            )
+        elif "appointment" not in explicit:
             updates["source_appointment"] = None
         if "package_usage" not in explicit:
             updates["package_usage"] = "unspecified"
@@ -1811,6 +1862,50 @@ def _normalize_time_semantics_v2(
     return turn.model_copy(update={"operations": operations}) if changed else turn
 
 
+def _validate_explicit_doctor_reference(
+    turn: TiaTurnUnderstanding,
+    *,
+    semantic_context: SemanticContext,
+) -> None:
+    """Reject a contradictory exact catalog identity; never repair or infer a ref."""
+
+    doctors = semantic_context.model_input.get("doctors")
+    if not isinstance(doctors, list):
+        return
+
+    for operation in turn.operations:
+        doctor = operation.entities.doctor
+        if doctor is None or not doctor.text or not doctor.ref:
+            continue
+        if doctor.candidate_mode == "set":
+            continue
+        selected_id = semantic_context.resolve(doctor.ref, expected_kind="doctor")
+        if selected_id is None:
+            continue
+        explicit_name = " ".join(doctor.text.split()).casefold()
+        matching_ids = {
+            canonical_id
+            for row in doctors
+            if isinstance(row, dict)
+            and isinstance(row.get("name"), str)
+            and " ".join(row["name"].split()).casefold() == explicit_name
+            and isinstance(row.get("ref"), str)
+            and (
+                canonical_id := semantic_context.resolve(
+                    row["ref"], expected_kind="doctor"
+                )
+            )
+            is not None
+        }
+        # Only an exact, unique catalog identity can demonstrate a contradiction.
+        # Unknown names, aliases and ambiguous names remain semantic decisions.
+        if len(matching_ids) == 1 and selected_id not in matching_ids:
+            raise StructuredOutputError(
+                "Explicit doctor identity conflicts with the selected catalog reference.",
+                validation_category="doctor_reference_conflict",
+            )
+
+
 def interpret_customer_turn_v2(
     *,
     history: list[BaseMessage],
@@ -1842,6 +1937,10 @@ def interpret_customer_turn_v2(
                     model=model,
                     schema=TiaTurnUnderstanding,
                     messages=request_messages,
+                )
+                _validate_explicit_doctor_reference(
+                    typed,
+                    semantic_context=semantic_context,
                 )
                 return _validate_spoken_clock_authority(
                     typed,
@@ -1943,6 +2042,7 @@ def interpret_customer_turn_v2(
         semantic_context,
         timezone_name=timezone_name,
     )
+    _validate_explicit_doctor_reference(continued, semantic_context=semantic_context)
     grounded = ground_turn_references(continued, semantic_context)
     grounded = merge_same_turn_pulse_device_context(grounded, semantic_context)
     normalized = normalize_semantic_invariants(grounded)
