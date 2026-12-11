@@ -1,0 +1,479 @@
+name: Batch 08 Isolated V2 Baseline
+
+on:
+  push:
+    branches:
+      - eval/batch-08-v2-baseline-20261211
+
+permissions:
+  contents: read
+
+concurrency:
+  group: batch-08-isolated-v2-baseline
+  cancel-in-progress: false
+
+jobs:
+  v2-baseline:
+    name: V2 live baseline on disposable PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: staging
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: batch08_user
+          POSTGRES_PASSWORD: batch08_disposable_password
+          POSTGRES_DB: batch08_v2
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U batch08_user -d batch08_v2"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONPATH: ".:/tmp:../.github/benchmark"
+      ENVIRONMENT: staging
+      DEBUG: "false"
+      DOCS_ENABLED: "false"
+      DEMO_MODE: "true"
+      DEMO_ALLOW_EXTERNAL_DISPATCH: "false"
+      DATABASE_URL: postgresql+psycopg://batch08_user:batch08_disposable_password@127.0.0.1:5432/batch08_v2
+      MIGRATION_DATABASE_URL: postgresql+psycopg://batch08_user:batch08_disposable_password@127.0.0.1:5432/batch08_v2
+      FULL_AUDIT_LIVE_DATABASE_URL: postgresql+psycopg://batch08_user:batch08_disposable_password@127.0.0.1:5432/batch08_v2
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_batch08_unused
+      SUPABASE_SECRET_KEY: sb_secret_batch08_unused
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      LLM_PROVIDER: openai
+      OPENAI_MODEL: gpt-6-luna
+      OPENAI_FALLBACK_MODEL: gpt-5-mini
+      OPENAI_REASONING_EFFORT: low
+      OPENAI_FALLBACK_REASONING_EFFORT: low
+      LLM_TIMEOUT_SECONDS: "60"
+      LLM_MAX_RETRIES: "1"
+      LLM_REALTIME_MAX_RETRIES: "0"
+      AGENT_V2_LIVE_ENABLED: "true"
+      AGENT_UNIFIED_TURN_INTERPRETER_ENABLED: "true"
+      CORS_ORIGINS: ""
+
+    steps:
+      - name: Checkout frozen Batch 7 main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify isolated database and model credentials
+        run: |
+          test -n "$OPENAI_API_KEY"
+          python - <<'PY'
+          import os
+          from sqlalchemy.engine import make_url
+          expected = ("127.0.0.1", 5432, "batch08_v2", "batch08_user")
+          for name in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "FULL_AUDIT_LIVE_DATABASE_URL"):
+              url = make_url(os.environ[name])
+              actual = (url.host, url.port, url.database, url.username)
+              if actual != expected:
+                  raise SystemExit(f"{name} is not the disposable Batch 08 database: {actual}")
+          if os.environ.get("DEMO_ALLOW_EXTERNAL_DISPATCH", "").lower() != "false":
+              raise SystemExit("External dispatch must remain disabled")
+          if os.environ.get("AGENT_V2_LIVE_ENABLED", "").lower() != "true":
+              raise SystemExit("V2 must be explicitly enabled; V1 fallback is forbidden")
+          print("BATCH08_DB_ISOLATION=PASS")
+          print("BATCH08_EXTERNAL_DISPATCH=DISABLED")
+          print("BATCH08_RUNTIME=V2")
+          PY
+
+      - name: Bootstrap Supabase compatibility roles
+        env:
+          PGPASSWORD: batch08_disposable_password
+        run: |
+          psql -h 127.0.0.1 -U batch08_user -d batch08_v2 -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+              CREATE ROLE anon NOLOGIN;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+              CREATE ROLE authenticated NOLOGIN;
+            END IF;
+          END
+          $$;
+          SQL
+
+      - name: Apply all migrations to clean PostgreSQL 17.6
+        run: python -m alembic upgrade head
+
+      - name: Create isolated demo workspace
+        run: |
+          python - <<'PY'
+          from sqlalchemy import create_engine, select
+          from sqlalchemy.orm import Session
+          from app.models.workspace import Workspace
+          engine = create_engine(__import__("os").environ["DATABASE_URL"])
+          with Session(engine) as db:
+              if db.scalar(select(Workspace.id).limit(1)) is not None:
+                  raise SystemExit("Expected a clean disposable database with no workspaces")
+              workspace = Workspace(
+                  name="Batch 08 Isolated V2 Clinic",
+                  slug="tia",
+                  timezone="Africa/Cairo",
+                  is_active=True,
+                  is_demo=True,
+              )
+              db.add(workspace)
+              db.commit()
+              print("BATCH08_WORKSPACE=isolated-demo")
+          engine.dispose()
+          PY
+
+      - name: Seed synthetic clinic catalog and schedule
+        run: python -m scripts.seed_realistic_aesthetic_clinic --workspace-slug tia
+
+      - name: Seed laser, package, and Pulse evaluation fixtures
+        run: |
+          python - <<'PY'
+          from datetime import UTC, datetime, timedelta
+          from sqlalchemy import create_engine, select
+          from sqlalchemy.orm import Session
+          from app.models.workspace import Workspace
+          from app.models.branch import Branch
+          from app.models.service import Service
+          from app.models.patient import Patient
+          from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
+          from app.models.service_package_offer import ServicePackageOffer
+          from app.models.patient_package import PatientPackage
+          from app.models.payment_transaction import PaymentTransaction
+          from app.models.pulse_billing import PulseBillingSettings, PulsePackOffer, PatientPulsePack
+
+          engine = create_engine(__import__("os").environ["DATABASE_URL"], pool_pre_ping=True)
+          with Session(engine) as db:
+              workspace = db.scalar(select(Workspace).where(Workspace.slug == "tia"))
+              if workspace is None or workspace.is_demo is not True:
+                  raise SystemExit("Expected the isolated demo workspace")
+              branch = db.scalar(select(Branch).where(
+                  Branch.workspace_id == workspace.id,
+                  Branch.code == "nasr-city",
+              ))
+              if branch is None:
+                  raise SystemExit("Synthetic primary branch was not seeded")
+              workspace.primary_branch_id = branch.id
+
+              devices = {}
+              for key, name in (("prime_lase", "Prime Lase"), ("candela_gentle", "Candela Gentle")):
+                  row = db.scalar(select(ClinicLaserDevice).where(
+                      ClinicLaserDevice.workspace_id == workspace.id,
+                      ClinicLaserDevice.device_key == key,
+                  ))
+                  if row is None:
+                      row = ClinicLaserDevice(workspace_id=workspace.id, device_key=key, name=name, is_active=True)
+                      db.add(row)
+                  else:
+                      row.name = name
+                      row.is_active = True
+                  devices[key] = row
+              db.flush()
+
+              laser_services = list(db.scalars(select(Service).where(
+                  Service.workspace_id == workspace.id,
+                  Service.category.in_(("Laser Hair Removal", "Laser Skin")),
+                  Service.is_active.is_(True),
+              )))
+              if not laser_services:
+                  raise SystemExit("No synthetic laser services were seeded")
+              for service in laser_services:
+                  service.operational_category = "laser"
+                  service.requires_laser_device = True
+                  for key, name in (("prime_lase", "Prime Lase"), ("candela_gentle", "Candela Gentle")):
+                      price = db.scalar(select(ServiceDevicePrice).where(
+                          ServiceDevicePrice.workspace_id == workspace.id,
+                          ServiceDevicePrice.service_id == service.id,
+                          ServiceDevicePrice.device_key == key,
+                      ))
+                      if price is None:
+                          price = ServiceDevicePrice(
+                              workspace_id=workspace.id,
+                              service_id=service.id,
+                              device_key=key,
+                              device_name=name,
+                              price_minor=service.price_minor + (10000 if key == "candela_gentle" else 0),
+                              duration_minutes=service.duration_minutes,
+                              currency="EGP",
+                              is_active=True,
+                          )
+                          db.add(price)
+                      else:
+                          price.device_name = name
+                          price.price_minor = service.price_minor + (10000 if key == "candela_gentle" else 0)
+                          price.duration_minutes = service.duration_minutes
+                          price.is_active = True
+              db.flush()
+
+              underarm = db.scalar(select(Service).where(
+                  Service.workspace_id == workspace.id,
+                  Service.name == "ليزر إزالة الشعر - إبط",
+              ))
+              bikini = db.scalar(select(Service).where(
+                  Service.workspace_id == workspace.id,
+                  Service.name == "ليزر إزالة الشعر - بكيني",
+              ))
+              if underarm is None or bikini is None:
+                  raise SystemExit("Required synthetic underarm/bikini services are missing")
+
+              offers = {}
+              for service, key, device_name, price_minor in (
+                  (underarm, "prime_lase", "Prime Lase", 300000),
+                  (underarm, "candela_gentle", "Candela Gentle", 330000),
+                  (bikini, "prime_lase", "Prime Lase", 360000),
+                  (bikini, "candela_gentle", "Candela Gentle", 390000),
+              ):
+                  offer = db.scalar(select(ServicePackageOffer).where(
+                      ServicePackageOffer.workspace_id == workspace.id,
+                      ServicePackageOffer.service_id == service.id,
+                      ServicePackageOffer.device_key == key,
+                      ServicePackageOffer.sessions_count == 6,
+                  ))
+                  if offer is None:
+                      offer = ServicePackageOffer(
+                          workspace_id=workspace.id,
+                          service_id=service.id,
+                          device_key=key,
+                          device_name=device_name,
+                          sessions_count=6,
+                          price_minor=price_minor,
+                          currency="EGP",
+                          is_active=True,
+                      )
+                      db.add(offer)
+                  else:
+                      offer.device_name = device_name
+                      offer.price_minor = price_minor
+                      offer.is_active = True
+                  offers[(service.id, key)] = offer
+              db.flush()
+
+              pulse_settings = db.scalar(select(PulseBillingSettings).where(
+                  PulseBillingSettings.workspace_id == workspace.id,
+                  PulseBillingSettings.device_key == "prime_lase",
+              ))
+              if pulse_settings is None:
+                  db.add(PulseBillingSettings(
+                      workspace_id=workspace.id,
+                      device_key="prime_lase",
+                      overage_price_minor=25,
+                      currency="EGP",
+                  ))
+              pulse_offer = db.scalar(select(PulsePackOffer).where(
+                  PulsePackOffer.workspace_id == workspace.id,
+                  PulsePackOffer.device_key == "prime_lase",
+                  PulsePackOffer.pulses_count == 10000,
+              ))
+              if pulse_offer is None:
+                  pulse_offer = PulsePackOffer(
+                      workspace_id=workspace.id,
+                      device_key="prime_lase",
+                      device_name="Prime Lase",
+                      pulses_count=10000,
+                      price_minor=250000,
+                      currency="EGP",
+                      is_active=True,
+                  )
+                  db.add(pulse_offer)
+              db.flush()
+
+              patient = db.scalar(select(Patient).where(
+                  Patient.workspace_id == workspace.id,
+                  Patient.first_name == "نورهان",
+                  Patient.status == "active",
+              ))
+              if patient is None:
+                  patient = db.scalar(select(Patient).where(
+                      Patient.workspace_id == workspace.id,
+                      Patient.status == "active",
+                  ))
+              if patient is None:
+                  raise SystemExit("No synthetic active patient is available")
+
+              package_payment = PaymentTransaction(
+                  workspace_id=workspace.id,
+                  branch_id=branch.id,
+                  patient_id=patient.id,
+                  transaction_type="payment",
+                  amount_minor=300000,
+                  currency="EGP",
+                  payment_method="card",
+                  source="system",
+                  idempotency_key="batch08-seed-package-payment",
+              )
+              db.add(package_payment)
+              db.flush()
+              package = PatientPackage(
+                  workspace_id=workspace.id,
+                  patient_id=patient.id,
+                  branch_id=branch.id,
+                  service_id=underarm.id,
+                  purchase_transaction_id=package_payment.id,
+                  package_offer_id=offers[(underarm.id, "prime_lase")].id,
+                  name="باكدج ليزر إبط 6 جلسات",
+                  sessions_purchased=6,
+                  opening_sessions_remaining=6,
+                  sessions_total_known=True,
+                  sale_price_minor=300000,
+                  standalone_session_price_minor_at_purchase=underarm.price_minor,
+                  laser_device_key="prime_lase",
+                  laser_device_name="Prime Lase",
+                  currency="EGP",
+                  purchased_at=datetime.now(UTC) - timedelta(days=14),
+                  status="active",
+                  source="staff",
+                  idempotency_key="batch08-seed-patient-package",
+              )
+              db.add(package)
+              db.flush()
+              package_payment.patient_package_id = package.id
+
+              pulse_payment = PaymentTransaction(
+                  workspace_id=workspace.id,
+                  branch_id=branch.id,
+                  patient_id=patient.id,
+                  transaction_type="payment",
+                  amount_minor=250000,
+                  currency="EGP",
+                  payment_method="card",
+                  source="system",
+                  idempotency_key="batch08-seed-pulse-payment",
+              )
+              db.add(pulse_payment)
+              db.flush()
+              patient_pulse_pack = PatientPulsePack(
+                  workspace_id=workspace.id,
+                  patient_id=patient.id,
+                  pulse_pack_offer_id=pulse_offer.id,
+                  purchase_transaction_id=pulse_payment.id,
+                  device_key="prime_lase",
+                  device_name="Prime Lase",
+                  pulses_purchased=10000,
+                  sale_price_minor=250000,
+                  standalone_pulse_price_minor_at_purchase=25,
+                  currency="EGP",
+                  purchased_at=datetime.now(UTC) - timedelta(days=14),
+                  status="active",
+                  idempotency_key="batch08-seed-patient-pulse-pack",
+              )
+              db.add(patient_pulse_pack)
+              db.flush()
+              pulse_payment.patient_pulse_pack_id = patient_pulse_pack.id
+              db.commit()
+
+              print("BATCH08_LASER_DEVICES=2")
+              print(f"BATCH08_LASER_SERVICES={len(laser_services)}")
+              print("BATCH08_PACKAGE_OFFERS=4")
+              print("BATCH08_PATIENT_PACKAGE=1")
+              print("BATCH08_PULSE_OFFERS=1")
+              print("BATCH08_PATIENT_PULSE_PACK=1")
+          engine.dispose()
+          PY
+
+      - name: Run complete V2 core evidence audit
+        id: core_audit
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts
+          python scripts/run_full_agent_evidence_audit.py 2>&1 | tee artifacts/batch08-full-core-audit.log
+
+      - name: Assemble and run 26-scenario V2 realistic benchmark
+        id: v2_benchmark
+        continue-on-error: true
+        run: |
+          cat ../.github/benchmark/v2_benchmark_scenarios.part.* > /tmp/v2_benchmark_scenarios.py
+          python -m v2_benchmark_core 2>&1 | tee artifacts/batch08-v2-realistic-benchmark.log
+
+      - name: Run V2 read-semantics and side-question review
+        id: read_semantics
+        continue-on-error: true
+        run: |
+          python scripts/run_v2_read_semantics_live_review.py             --workspace-slug tia             --report artifacts/batch08-v2-read-semantics.json             2>&1 | tee artifacts/batch08-v2-read-semantics.log
+
+      - name: Run V2 realistic round 2
+        id: round2
+        continue-on-error: true
+        run: |
+          python scripts/run_v2_realistic_round2.py             --workspace-slug tia             --group all             --report artifacts/batch08-v2-realistic-round2.json             2>&1 | tee artifacts/batch08-v2-realistic-round2.log
+
+      - name: Run deterministic V2 multi-turn conversation suite
+        id: simulated_suite
+        continue-on-error: true
+        run: |
+          python scripts/run_v2_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-conversation-suite.log
+
+      - name: Run V2 stateful continuity suite
+        id: stateful_suite
+        continue-on-error: true
+        run: |
+          python scripts/run_v2_stateful_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-stateful-suite.log
+
+      - name: Run V2 semantic matrix
+        id: semantic_matrix
+        continue-on-error: true
+        run: |
+          python scripts/run_v2_turn_semantic_matrix.py 2>&1 | tee artifacts/batch08-v2-semantic-matrix.log
+
+      - name: Upload Batch 08 baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: batch-08-v2-baseline-evidence
+          path: |
+            backend/artifacts/batch08-*
+            backend/artifacts/core-agent-evidence-audit.json
+            backend/artifacts/v2-realistic-benchmark.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Final evidence gate
+        if: always()
+        env:
+          CORE_AUDIT_OUTCOME: ${{ steps.core_audit.outcome }}
+          V2_BENCHMARK_OUTCOME: ${{ steps.v2_benchmark.outcome }}
+          READ_SEMANTICS_OUTCOME: ${{ steps.read_semantics.outcome }}
+          ROUND2_OUTCOME: ${{ steps.round2.outcome }}
+          SIMULATED_SUITE_OUTCOME: ${{ steps.simulated_suite.outcome }}
+          STATEFUL_SUITE_OUTCOME: ${{ steps.stateful_suite.outcome }}
+          SEMANTIC_MATRIX_OUTCOME: ${{ steps.semantic_matrix.outcome }}
+        run: |
+          failed=0
+          for pair in \
+            "core_audit:$CORE_AUDIT_OUTCOME" \
+            "v2_benchmark:$V2_BENCHMARK_OUTCOME" \
+            "read_semantics:$READ_SEMANTICS_OUTCOME" \
+            "round2:$ROUND2_OUTCOME" \
+            "simulated_suite:$SIMULATED_SUITE_OUTCOME" \
+            "stateful_suite:$STATEFUL_SUITE_OUTCOME" \
+            "semantic_matrix:$SEMANTIC_MATRIX_OUTCOME"; do
+            name="${pair%%:*}"
+            outcome="${pair#*:}"
+            echo "$name=$outcome"
+            if [ "$outcome" != "success" ]; then failed=1; fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::At least one Batch 08 baseline suite failed. Preserve artifacts and investigate before any runtime changes."
+            exit 1
+          fi
+          echo "BATCH08_BASELINE_EXECUTION=PASS"
