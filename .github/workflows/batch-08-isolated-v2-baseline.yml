@@ -127,7 +127,7 @@ jobs:
             -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
           psql -h 127.0.0.1 -p 55432 -U package_ci_user -d package_service_ci \
             -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $body$
           BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'anon') THEN
               EXECUTE 'CREATE ROLE anon NOLOGIN';
@@ -136,7 +136,7 @@ jobs:
               EXECUTE 'CREATE ROLE authenticated NOLOGIN';
             END IF;
           END
-          $;
+          $body$;
           SQL
           python - <<'PY'
           import os
