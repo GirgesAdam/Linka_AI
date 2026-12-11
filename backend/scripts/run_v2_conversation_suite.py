@@ -306,6 +306,18 @@ def _assert_expected_turn(
     simulated_writes = tuple(
         trace.simulated_write for trace in result.traces if trace.simulated_write is not None
     )
+    trace_summary = [
+        {
+            "operation": trace.operation_type,
+            "reads": trace.read_kinds,
+            "status": trace.outcome.status,
+            "facts": trace.outcome.facts,
+        }
+        for trace in result.traces
+    ]
+    active_task_summary = (
+        result.active_task.model_dump(mode="json") if result.active_task else None
+    )
 
     assert operations == expected.operations, (
         f"conversation {conversation_index} turn {turn_index}: "
@@ -316,9 +328,8 @@ def _assert_expected_turn(
         f"statuses {statuses!r} != {expected.statuses!r}; "
         f"understanding={result.understanding.model_dump(mode='json')!r}; "
         f"plan={result.plan.model_dump(mode='json')!r}; "
-        f"traces={[{'operation': trace.operation_type, 'reads': trace.read_kinds, "
-        f"'status': trace.outcome.status, 'facts': trace.outcome.facts} for trace in result.traces]!r}; "
-        f"active_task={result.active_task.model_dump(mode='json') if result.active_task else None!r}; "
+        f"traces={trace_summary!r}; "
+        f"active_task={active_task_summary!r}; "
         f"availability_reference_context={result.availability_reference_context!r}"
     )
     assert simulated_writes == expected.simulated_writes, (
