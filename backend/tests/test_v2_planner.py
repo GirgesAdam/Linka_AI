@@ -920,6 +920,65 @@ def test_open_ended_service_info_reads_catalog_without_forcing_service_choice() 
     assert step.reads[0].parameters == {}
 
 
+def test_service_info_routes_explicit_service_set_to_scoped_catalog_read() -> None:
+    operation = TurnOperation(
+        type="service_info",
+        entities=TurnEntities(
+            service=EntityReference(
+                text="ليزر إبط وليزر بكيني",
+                candidate_refs=["S1", "S2"],
+                candidate_mode="set",
+            )
+        ),
+        requested_service_details=["price", "duration"],
+        execution_intent="informational",
+    )
+
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]), _context()).steps[0]
+
+    assert step.disposition == "read"
+    assert step.response_goal == "answer_service"
+    assert step.reads == [
+        ReadRequest(
+            kind="service_catalog_set",
+            parameters={
+                "service_ids": ["service-underarm", "service-bikini"],
+            },
+        )
+    ]
+    assert step.facts["requested_service_ids"] == ["service-underarm", "service-bikini"]
+    assert step.write_intent is None
+
+
+def test_pricing_routes_explicit_service_set_to_scoped_catalog_read() -> None:
+    operation = TurnOperation(
+        type="pricing",
+        entities=TurnEntities(
+            service=EntityReference(
+                text="ليزر إبط وليزر بكيني",
+                candidate_refs=["S1", "S2"],
+                candidate_mode="set",
+            )
+        ),
+        execution_intent="informational",
+    )
+
+    step = plan_turn(TiaTurnUnderstanding(operations=[operation]), _context()).steps[0]
+
+    assert step.disposition == "read"
+    assert step.response_goal == "answer_price"
+    assert step.reads == [
+        ReadRequest(
+            kind="service_catalog_set",
+            parameters={
+                "service_ids": ["service-underarm", "service-bikini"],
+            },
+        )
+    ]
+    assert step.facts["requested_service_ids"] == ["service-underarm", "service-bikini"]
+    assert step.write_intent is None
+
+
 def test_multiple_safe_reads_keep_order_before_one_handoff() -> None:
     turn = TiaTurnUnderstanding(
         operations=[
