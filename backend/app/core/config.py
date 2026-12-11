@@ -29,7 +29,8 @@ class Settings(BaseSettings):
 
     # OpenAI remains the production default. Meta Model API is an opt-in,
     # OpenAI-compatible Responses API provider used by isolated model evaluations.
-    llm_provider: Literal["openai", "meta"] = "openai"
+    # Muse Ember is the current project-wide primary; OpenAI remains opt-in.
+    llm_provider: Literal["openai", "meta"] = "meta"
     openai_api_key: str | None = None
     openai_model: str = "gpt-6-luna"
     openai_fallback_model: str | None = "gpt-5-mini"
