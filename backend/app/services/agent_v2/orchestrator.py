@@ -4051,6 +4051,7 @@ def orchestrate_v2_turn(
             catalog=canonical_catalog,
             now=local_now,
             turn_id=resolved_turn_id,
+            completed_action_context=completed_action_context,
         )
         operation_reads[effective_step.operation_index] = reads
         if effective_step.operation_type == "appointment_list":
@@ -4166,6 +4167,7 @@ def orchestrate_v2_turn(
                 catalog=canonical_catalog,
                 now=local_now,
                 turn_id=resolved_turn_id,
+                completed_action_context=completed_action_context,
             )
             continuation_transition = apply_step_state(
                 current_task,
