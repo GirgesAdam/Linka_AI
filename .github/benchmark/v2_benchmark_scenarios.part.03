@@ -119,7 +119,7 @@ def _two_packages_same_visit(db: Session, workspace: Workspace) -> PreparedScena
         f"بكام باكيدج 6 جلسات ليزر إبط وباكيدج 6 جلسات بكيني على Prime Lase؟ وإيه أقرب ميعاد متاح أقدر أعمل فيه أول جلسة للخدمتين مع بعض في نفس الزيارة مع نفس الدكتور في فرع {branch_name}؟",
         "تمام، اشتريلي الباكيدجين واحجزلي أول زيارة للخدمتين مع بعض على أقرب ميعاد مناسب، نفس الدكتور وفي زيارة واحدة في نفس الفرع",
     ])
-HANDLERS = {
+_HANDLERS = {
     "single_session_booking": _single_session_booking,
     "package_purchase": _package_purchase,
     "session_vs_package_ambiguity": _session_vs_package_ambiguity,
