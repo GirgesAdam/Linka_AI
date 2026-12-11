@@ -112,6 +112,7 @@ _DETERMINISTIC_SINGLE_UNIT_FAST_PATH_GOALS = frozenset(
     {
         "booking_completed",
         "reschedule_completed",
+        "pulse_pack_purchased",
     }
 )
 
