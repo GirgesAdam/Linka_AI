@@ -126,18 +126,8 @@ jobs:
           psql -h 127.0.0.1 -p 55432 -U package_ci_user -d package_service_ci \
             -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
           psql -h 127.0.0.1 -p 55432 -U package_ci_user -d package_service_ci \
-            -v ON_ERROR_STOP=1 <<'SQL'
-          DO $body$
-          BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'anon') THEN
-              EXECUTE 'CREATE ROLE anon NOLOGIN';
-            END IF;
-            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'authenticated') THEN
-              EXECUTE 'CREATE ROLE authenticated NOLOGIN';
-            END IF;
-          END
-          $body$;
-          SQL
+            -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN;" \
+            -c "CREATE ROLE authenticated NOLOGIN;"
           python - <<'PY'
           import os
           from sqlalchemy import create_engine, text
