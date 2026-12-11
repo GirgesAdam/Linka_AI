@@ -232,6 +232,19 @@ def verified_read_semantic_view(
         return {}
     safe: dict[str, object] = {"operation_type": operation_type}
     safe.update(_safe_constraints(read_context, context))
+    status = read_context.get("status")
+    if isinstance(status, str) and status:
+        safe["status"] = status
+    branch_refs = read_context.get("branch_candidate_refs")
+    if isinstance(branch_refs, list):
+        safe_branch_refs = [
+            str(value) for value in branch_refs if isinstance(value, str) and value
+        ]
+        if safe_branch_refs:
+            safe["branch_candidate_refs"] = safe_branch_refs
+    branch_reason = read_context.get("branch_resolution_reason")
+    if isinstance(branch_reason, str) and branch_reason:
+        safe["branch_resolution_reason"] = branch_reason
     appointment_ref = _entity_ref(
         read_context.get("appointment_id"),
         kind="appointment",
