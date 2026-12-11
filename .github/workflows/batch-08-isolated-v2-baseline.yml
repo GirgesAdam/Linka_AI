@@ -5,6 +5,7 @@ on:
     branches:
       - eval/batch-08-v2-baseline-20261211
       - eval/batch-08-pulse-review-20261211
+      - eval/batch-08-harness-review-20261211
 
 permissions:
   contents: read
@@ -391,66 +392,146 @@ jobs:
           engine.dispose()
           PY
 
+      - name: Seed a valid released package usage for no-show semantics
+        if: github.ref_name == 'eval/batch-08-harness-review-20261211' || github.ref_name == 'eval/batch-08-v2-baseline-20261211'
+        run: |
+          python - <<'PY'
+          from datetime import UTC, datetime, timedelta
+          from sqlalchemy import create_engine, select
+          from sqlalchemy.orm import Session
+          import scripts.run_live_agent_ux_review as base
+          from app.models.appointment import Appointment
+          from app.models.patient import Patient
+          from app.models.patient_package import PackageUsage, PatientPackage
+          from app.models.service import Service
+          from app.models.workspace import Workspace
+          from app.models.clinic_inventory import ServiceDevicePrice
+
+          engine = create_engine(__import__("os").environ["DATABASE_URL"], pool_pre_ping=True)
+          with Session(engine) as db:
+              workspace = db.scalar(select(Workspace).where(Workspace.slug == "tia"))
+              service = db.scalar(select(Service).where(Service.workspace_id == workspace.id, Service.name == "ليزر إزالة الشعر - إبط"))
+              patient = db.scalar(select(Patient).where(Patient.workspace_id == workspace.id, Patient.first_name == "نورهان", Patient.status == "active"))
+              package = db.scalar(select(PatientPackage).where(PatientPackage.workspace_id == workspace.id, PatientPackage.patient_id == patient.id, PatientPackage.service_id == service.id, PatientPackage.status == "active"))
+              device_price = db.scalar(select(ServiceDevicePrice).where(ServiceDevicePrice.workspace_id == workspace.id, ServiceDevicePrice.service_id == service.id, ServiceDevicePrice.device_key == "prime_lase"))
+              catalog = base.build_clinic_catalog(db, workspace)
+              doctors = [row for row in catalog.get("doctors", []) if str(service.id) in {str(v) for v in row.get("service_ids", [])} and str(workspace.primary_branch_id) in {str(v) for v in (row.get("scheduled_branch_ids") or row.get("branch_ids") or [])}]
+              if not all((workspace, service, patient, package, device_price)) or not doctors:
+                  raise SystemExit("No valid synthetic package/no-show fixture prerequisites")
+              now = datetime.now(UTC)
+              start = now - timedelta(days=10)
+              duration = int(service.duration_minutes or 30)
+              appointment = Appointment(workspace_id=workspace.id, patient_id=patient.id, branch_id=workspace.primary_branch_id, doctor_id=__import__("uuid").UUID(str(doctors[0]["id"])), service_id=service.id, patient_package_id=package.id, status="no_show", source="staff", start_at=start, end_at=start + timedelta(minutes=duration), busy_start_at=start, busy_end_at=start + timedelta(minutes=duration), duration_minutes=duration, price_minor=device_price.price_minor, currency="EGP", payment_status="paid", payment_method="unknown", billing_context="package_prepaid", laser_device_key="prime_lase", laser_device_name="Prime Lase", confirmed_at=start - timedelta(days=2))
+              db.add(appointment)
+              db.flush()
+              db.add(PackageUsage(workspace_id=workspace.id, patient_package_id=package.id, appointment_id=appointment.id, sessions_used=1, status="released"))
+              db.commit()
+              print("BATCH08_NO_SHOW_RELEASED_PACKAGE_USAGE=1")
+          engine.dispose()
+          PY
+
       - name: Run V2 Pulse and package financial-boundary review
         id: pulse_review
         if: github.ref_name == 'eval/batch-08-pulse-review-20261211'
         continue-on-error: true
         run: |
+          set -o pipefail
           python scripts/run_v2_pulse_live_review.py \
             --workspace-slug tia \
             --report artifacts/batch08-v2-pulse-review.json \
             2>&1 | tee artifacts/batch08-v2-pulse-review.log
 
+      - name: Prepare V2 benchmark modules
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
+        run: |
+          cat ../.github/benchmark/v2_benchmark_scenarios.part.* > /tmp/v2_benchmark_scenarios.py
+          python - <<'PY'
+          import v2_benchmark_scenarios
+          print(f"BATCH08_V2_SCENARIOS={len(v2_benchmark_scenarios.SCENARIOS)}")
+          PY
+
       - name: Run complete V2 core evidence audit
-        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         id: core_audit
         continue-on-error: true
         run: |
+          set -o pipefail
           mkdir -p artifacts
           python scripts/run_full_agent_evidence_audit.py 2>&1 | tee artifacts/batch08-full-core-audit.log
 
       - name: Assemble and run 26-scenario V2 realistic benchmark
-        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211'
         id: v2_benchmark
         continue-on-error: true
         run: |
-          cat ../.github/benchmark/v2_benchmark_scenarios.part.* > /tmp/v2_benchmark_scenarios.py
+          set -o pipefail
           python -m v2_benchmark_core 2>&1 | tee artifacts/batch08-v2-realistic-benchmark.log
 
       - name: Run V2 read-semantics and side-question review
-        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211'
         id: read_semantics
         continue-on-error: true
         run: |
+          set -o pipefail
           python scripts/run_v2_read_semantics_live_review.py             --workspace-slug tia             --report artifacts/batch08-v2-read-semantics.json             2>&1 | tee artifacts/batch08-v2-read-semantics.log
 
       - name: Run V2 realistic round 2
-        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211'
         id: round2
         continue-on-error: true
         run: |
+          set -o pipefail
           python scripts/run_v2_realistic_round2.py             --workspace-slug tia             --group all             --report artifacts/batch08-v2-realistic-round2.json             2>&1 | tee artifacts/batch08-v2-realistic-round2.log
 
       - name: Run deterministic V2 multi-turn conversation suite
-        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         id: simulated_suite
         continue-on-error: true
         run: |
+          set -o pipefail
           python scripts/run_v2_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-conversation-suite.log
 
       - name: Run V2 stateful continuity suite
-        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211' || github.ref_name == 'eval/batch-08-harness-review-20261211'
         id: stateful_suite
         continue-on-error: true
         run: |
+          set -o pipefail
           python scripts/run_v2_stateful_conversation_suite.py 2>&1 | tee artifacts/batch08-v2-stateful-suite.log
 
       - name: Run V2 semantic matrix
-        if: github.ref_name != 'eval/batch-08-pulse-review-20261211'
+        if: github.ref_name == 'eval/batch-08-v2-baseline-20261211'
         id: semantic_matrix
         continue-on-error: true
         run: |
+          set -o pipefail
           python scripts/run_v2_turn_semantic_matrix.py 2>&1 | tee artifacts/batch08-v2-semantic-matrix.log
+
+      - name: Run targeted unresolved-branch and verified-read continuity review
+        id: targeted_read
+        if: github.ref_name == 'eval/batch-08-harness-review-20261211'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python scripts/run_v2_read_semantics_live_review.py \
+            --workspace-slug tia \
+            --case time_constraint_replacement_new \
+            --case read_then_explicit_book_new \
+            --case time_constraint_replacement_with_branch_new \
+            --case read_then_explicit_book_with_branch_new \
+            --case doctor_pair_comparison_new \
+            --report artifacts/batch08-targeted-read-semantics.json \
+            2>&1 | tee artifacts/batch08-targeted-read-semantics.log
+
+      - name: Run corrected targeted V2 scenario replay
+        id: targeted_replay
+        if: github.ref_name == 'eval/batch-08-harness-review-20261211'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python scripts/run_v2_batch08_targeted_replay.py \
+            --report artifacts/batch08-targeted-v2-replay.json \
+            2>&1 | tee artifacts/batch08-targeted-v2-replay.log
 
       - name: Upload Batch 08 baseline evidence
         if: always()
@@ -475,32 +556,38 @@ jobs:
           SIMULATED_SUITE_OUTCOME: ${{ steps.simulated_suite.outcome }}
           STATEFUL_SUITE_OUTCOME: ${{ steps.stateful_suite.outcome }}
           SEMANTIC_MATRIX_OUTCOME: ${{ steps.semantic_matrix.outcome }}
+          TARGETED_READ_OUTCOME: ${{ steps.targeted_read.outcome }}
+          TARGETED_REPLAY_OUTCOME: ${{ steps.targeted_replay.outcome }}
         run: |
+          check() {
+            name="$1"
+            outcome="$2"
+            echo "$name=$outcome"
+            [ "$outcome" = "success" ] || return 1
+          }
           if [ "$GITHUB_REF_NAME" = "eval/batch-08-pulse-review-20261211" ]; then
-            echo "pulse_review=$PULSE_REVIEW_OUTCOME"
-            if [ "$PULSE_REVIEW_OUTCOME" != "success" ]; then
-              echo "::error::Batch 08 Pulse review execution failed; inspect artifacts."
-              exit 1
-            fi
+            check pulse_review "$PULSE_REVIEW_OUTCOME" || exit 1
             echo "BATCH08_PULSE_REVIEW_EXECUTION=PASS"
             exit 0
           fi
-          failed=0
-          for pair in \
-            "core_audit:$CORE_AUDIT_OUTCOME" \
-            "v2_benchmark:$V2_BENCHMARK_OUTCOME" \
-            "read_semantics:$READ_SEMANTICS_OUTCOME" \
-            "round2:$ROUND2_OUTCOME" \
-            "simulated_suite:$SIMULATED_SUITE_OUTCOME" \
-            "stateful_suite:$STATEFUL_SUITE_OUTCOME" \
-            "semantic_matrix:$SEMANTIC_MATRIX_OUTCOME"; do
-            name="${pair%%:*}"
-            outcome="${pair#*:}"
-            echo "$name=$outcome"
-            if [ "$outcome" != "success" ]; then failed=1; fi
-          done
-          if [ "$failed" -ne 0 ]; then
-            echo "::error::At least one Batch 08 baseline suite failed. Preserve artifacts and investigate before any runtime changes."
-            exit 1
+          if [ "$GITHUB_REF_NAME" = "eval/batch-08-harness-review-20261211" ]; then
+            failed=0
+            check core_audit "$CORE_AUDIT_OUTCOME" || failed=1
+            check simulated_suite "$SIMULATED_SUITE_OUTCOME" || failed=1
+            check stateful_suite "$STATEFUL_SUITE_OUTCOME" || failed=1
+            check targeted_read "$TARGETED_READ_OUTCOME" || failed=1
+            check targeted_replay "$TARGETED_REPLAY_OUTCOME" || failed=1
+            [ "$failed" -eq 0 ] || exit 1
+            echo "BATCH08_HARNESS_REVIEW_EXECUTION=PASS"
+            exit 0
           fi
+          failed=0
+          check core_audit "$CORE_AUDIT_OUTCOME" || failed=1
+          check v2_benchmark "$V2_BENCHMARK_OUTCOME" || failed=1
+          check read_semantics "$READ_SEMANTICS_OUTCOME" || failed=1
+          check round2 "$ROUND2_OUTCOME" || failed=1
+          check simulated_suite "$SIMULATED_SUITE_OUTCOME" || failed=1
+          check stateful_suite "$STATEFUL_SUITE_OUTCOME" || failed=1
+          check semantic_matrix "$SEMANTIC_MATRIX_OUTCOME" || failed=1
+          [ "$failed" -eq 0 ] || exit 1
           echo "BATCH08_BASELINE_EXECUTION=PASS"
