@@ -51,6 +51,8 @@ NEW_CASES = (
     "package_hypothetical_new",
     "reschedule_hypothetical_new",
     "read_then_explicit_book_new",
+    "time_constraint_replacement_with_branch_new",
+    "read_then_explicit_book_with_branch_new",
 )
 DEFAULT_CASES = OLD_CASES + NEW_CASES
 
@@ -174,7 +176,16 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
         if found:
             usable.append(doctor)
         if len(usable) == 2:
-            return service, usable[0], usable[1]
+            branch = next(
+                (
+                    row for row in catalog.get("branches", [])
+                    if isinstance(row, dict) and str(row.get("id")) == str(branch_id)
+                ),
+                None,
+            )
+            if branch is None or not branch.get("name"):
+                raise RuntimeError("Primary branch name missing from catalog")
+            return service, usable[0], usable[1], str(branch["name"])
     raise RuntimeError("No service has two doctors with near-term availability")
 
 
@@ -209,8 +220,15 @@ def _new_case(
 ) -> tuple[Patient, str, str, list[str]]:
     patient = base._base_patient(db, workspace)
     before = _appointment_count(db, workspace, patient)
-    catalog, service, doctor, _branch_id, day, available = base._booking_context(db, workspace)
-    del catalog
+    catalog, service, doctor, branch_id, day, available = base._booking_context(db, workspace)
+    branch_row = next(
+        (
+            row for row in catalog.get("branches", [])
+            if isinstance(row, dict) and str(row.get("id")) == str(branch_id)
+        ),
+        None,
+    )
+    branch_name = str(branch_row.get("name") or "") if branch_row else ""
     service_name = str(service.get("name") or "الخدمة")
     doctor_name = str(doctor.get("name") or "الدكتور")
     date_text = day.isoformat()
@@ -233,11 +251,11 @@ def _new_case(
             checks,
         )
     if name == "doctor_pair_comparison_new":
-        service_row, doctor_a, doctor_b = _doctor_pair_context(db, workspace)
+        service_row, doctor_a, doctor_b, pair_branch_name = _doctor_pair_context(db, workspace)
         return (
             patient,
-            f"بالنسبة لـ{service_row.get('name') or service_name}، مين متاح أقرب: {doctor_a.get('name')} ولا {doctor_b.get('name')}؟",
-            "قولي الأقرب فيهم بس، أنا مش بحجز دلوقتي",
+            f"بالنسبة لـ{service_row.get('name') or service_name}، مين متاح أقرب: {doctor_a.get('name')} ولا {doctor_b.get('name')} في فرع {pair_branch_name}؟",
+            "قولي الأقرب فيهم في نفس الفرع بس، أنا مش بحجز دلوقتي",
             checks,
         )
     if name == "package_hypothetical_new":
@@ -271,6 +289,24 @@ def _new_case(
             patient,
             f"إيه المتاح لـ{service_name} مع {doctor_name} يوم {date_text}؟",
             f"تمام، احجزلي الساعة {local_slot.strftime('%H:%M')}",
+            checks,
+        )
+    if name == "time_constraint_replacement_with_branch_new":
+        if not branch_name:
+            raise RuntimeError("Primary branch name missing")
+        return (
+            patient,
+            f"وريني مواعيد {service_name} يوم {date_text} بعد الساعة 7 بالليل في فرع {branch_name}",
+            "طب غيرها: عايز اللي قبل الساعة 4 العصر بدل كده، في نفس الفرع",
+            checks,
+        )
+    if name == "read_then_explicit_book_with_branch_new":
+        if not branch_name:
+            raise RuntimeError("Primary branch name missing")
+        return (
+            patient,
+            f"إيه المتاح لـ{service_name} مع {doctor_name} يوم {date_text} في فرع {branch_name}؟",
+            f"تمام، احجزلي الساعة {local_slot.strftime('%H:%M')} مع نفس الدكتور والخدمة في نفس الفرع",
             checks,
         )
     raise KeyError(name)
@@ -307,12 +343,13 @@ def _execute(engine, slug: str, name: str) -> ReviewResult:
             result.db_checks.append("expected_write_delta=0")
         if name in {
             "time_constraint_replacement_new",
+            "time_constraint_replacement_with_branch_new",
             "nearest_read_only_new",
             "doctor_pair_comparison_new",
             "reschedule_hypothetical_new",
         }:
             result.db_checks.append("expected_write_delta=0")
-        if name in {"book_from_window", "read_then_explicit_book_new"}:
+        if name in {"book_from_window", "read_then_explicit_book_new", "read_then_explicit_book_with_branch_new"}:
             result.db_checks.append("expected_write_delta=1")
     except Exception as exc:  # noqa: BLE001
         result.error = f"{type(exc).__name__}: {exc}"
