@@ -23,6 +23,11 @@ from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.services.agent_v2.branch_resolution import resolve_single_location_branch_id
 from app.services.agent_v2.planner import PlanStep, ReadKind, ReadRequest, VerificationFacts
+from app.services.agent_v2.multi_service_booking import (
+    MultiServiceBookingError,
+    common_doctor_ids,
+    select_main_service_id,
+)
 from app.services.booking import BookingCompatibilityError, BookingRuleError
 from app.services.clinic_knowledge_base import relevant_knowledge_context
 from app.services.laser_slot_metadata import decode_laser_slot_branch
@@ -880,8 +885,16 @@ def _read_availability(
     inherited: dict[str, object] | None = None,
 ) -> tuple[ReadResult, VerificationFacts]:
     params = {**dict(inherited or {}), **request.parameters}
-    service_id = params.get("service_id")
-    if service_id is None:
+    raw_service_ids = params.get("service_ids") or params.get("requested_service_ids")
+    requested_service_ids = (
+        list(dict.fromkeys(str(item) for item in raw_service_ids if item not in (None, "")))
+        if isinstance(raw_service_ids, list)
+        else []
+    )
+    service_id = str(params["service_id"]) if params.get("service_id") else None
+    if service_id and service_id not in requested_service_ids:
+        requested_service_ids.insert(0, service_id)
+    if service_id is None and not requested_service_ids:
         return ReadResult(kind=request.kind, ok=False, error_code="missing_service"), VerificationFacts()
 
     date_values, truncated, stop_on_first = _constraint_dates(
@@ -894,13 +907,46 @@ def _read_availability(
     branch_id = str(params.get("branch_id") or _single_location_branch_id(context))
     doctor_id = str(params["doctor_id"]) if params.get("doctor_id") else None
     raw_doctor_ids = params.get("doctor_ids")
-    requested_doctors = (
-        [str(item) for item in raw_doctor_ids]
-        if isinstance(raw_doctor_ids, list) and raw_doctor_ids
-        else ([doctor_id] if doctor_id is not None else [None])
-    )
     appointment_id = str(params["appointment_id"]) if params.get("appointment_id") else None
     device_key = str(params["device_key"]) if params.get("device_key") else None
+
+    if len(requested_service_ids) > 1:
+        catalog = _catalog(context)
+        try:
+            service_id = select_main_service_id(
+                catalog,
+                requested_service_ids,
+                device_key=device_key,
+            )
+        except MultiServiceBookingError as exc:
+            return (
+                ReadResult(
+                    kind=request.kind,
+                    ok=False,
+                    error_code="incompatible_service_set",
+                    payload={"reason": str(exc), "dimension": exc.dimension},
+                ),
+                VerificationFacts(),
+            )
+        compatible_doctors = set(
+            common_doctor_ids(catalog, requested_service_ids, branch_id=branch_id)
+        )
+        if doctor_id is not None:
+            requested_doctors = [doctor_id] if doctor_id in compatible_doctors else []
+        elif isinstance(raw_doctor_ids, list) and raw_doctor_ids:
+            requested_doctors = [
+                str(item) for item in raw_doctor_ids if str(item) in compatible_doctors
+            ]
+        else:
+            requested_doctors = sorted(compatible_doctors)
+    else:
+        if service_id is None:
+            service_id = requested_service_ids[0]
+        requested_doctors = (
+            [str(item) for item in raw_doctor_ids]
+            if isinstance(raw_doctor_ids, list) and raw_doctor_ids
+            else ([doctor_id] if doctor_id is not None else [None])
+        )
     adapter = _adapter(context)
     adapter.require_capability(ClinicCapability.AVAILABILITY_READ)
 
@@ -1032,6 +1078,8 @@ def _read_availability(
         }
         if slot.get("laser_device_key"):
             verified["device_key"] = slot["laser_device_key"]
+        if len(requested_service_ids) > 1:
+            verified["service_ids"] = requested_service_ids
         if appointment_id is not None:
             verified["appointment_id"] = appointment_id
 
@@ -1046,6 +1094,11 @@ def _read_availability(
                 "matching_slot_count": len(slots),
                 "nearest_alternative_slots": nearest_alternatives,
                 "search_truncated": truncated,
+                **(
+                    {"requested_service_ids": requested_service_ids}
+                    if len(requested_service_ids) > 1
+                    else {}
+                ),
             },
         ),
         VerificationFacts(exact_slot_match_count=exact_count, verified_parameters=verified),
