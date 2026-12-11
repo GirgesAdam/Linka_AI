@@ -168,6 +168,35 @@ jobs:
           print(f"BATCH08_META_MODEL_API=PASS model={response.model}")
           PY
 
+      - name: Smoke-test LangChain agent transport through Muse
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          from app.agents.model_provider import active_model_label, build_chat_model
+
+          model = build_chat_model()
+          response = model.invoke("Reply with the exact token MUSE_LANGCHAIN_READY.")
+          content = response.content
+          if isinstance(content, str):
+              rendered = content
+          elif isinstance(content, list):
+              rendered = " ".join(
+                  str(part.get("text", "")) if isinstance(part, dict) else str(part)
+                  for part in content
+              )
+          else:
+              rendered = str(content)
+          if not rendered.strip():
+              raise SystemExit("LangChain Meta Responses API returned an empty response")
+          actual_model = (
+              response.response_metadata.get("model_name")
+              or response.response_metadata.get("model")
+          )
+          if actual_model and actual_model != "muse-ember-1.1":
+              raise SystemExit(f"LangChain returned unexpected model: {actual_model!r}")
+          print(f"BATCH08_LANGCHAIN_META=PASS {active_model_label()}")
+          PY
+
       - name: Verify isolated package-service PostgreSQL 17.6
         working-directory: backend
         env:
