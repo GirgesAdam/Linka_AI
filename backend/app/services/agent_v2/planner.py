@@ -197,6 +197,36 @@ def _base_parameters(
             values[set_key] = requested_set
         ambiguous[field] = is_ambiguous
 
+    package_entity = operation.entities.package
+    if package_entity is not None:
+        package_refs: list[str] = []
+        if package_entity.ref:
+            package_refs.append(str(package_entity.ref))
+        package_refs.extend(
+            str(value)
+            for value in package_entity.candidate_refs
+            if isinstance(value, str) and value
+        )
+        focus_details = context.semantic_context.server_metadata.get("focus_details", {})
+        package_ids_by_service: dict[str, str] = {}
+        if isinstance(focus_details, dict):
+            for package_ref in dict.fromkeys(package_refs):
+                package_id = context.semantic_context.resolve(
+                    package_ref,
+                    expected_kind="package",
+                )
+                detail = focus_details.get(package_ref)
+                service_ref = detail.get("service_ref") if isinstance(detail, dict) else None
+                service_id = (
+                    context.semantic_context.resolve(service_ref, expected_kind="service")
+                    if isinstance(service_ref, str) and service_ref
+                    else None
+                )
+                if package_id and service_id:
+                    package_ids_by_service[str(service_id)] = str(package_id)
+        if package_ids_by_service:
+            values["package_ids_by_service"] = package_ids_by_service
+
     if operation.entities.date is not None:
         values["date"] = operation.entities.date.model_dump(mode="json")
     if operation.entities.time is not None:
