@@ -11,7 +11,7 @@ from langchain_core.messages import BaseMessage, HumanMessage
 from sqlalchemy.orm import Session
 
 from app.agents.clinic_grounding import build_clinic_catalog
-from app.agents.explicit_time import extract_single_explicit_hhmm
+from app.agents.explicit_time import extract_explicit_clock_hhmm
 from app.agents.structured_output import StructuredOutputError
 from app.agents.v2.availability_reference_interpreter import (
     ReferenceDecision,
@@ -3036,7 +3036,7 @@ def orchestrate_v2_turn(
         ),
         "",
     )
-    explicit_user_time = extract_single_explicit_hhmm(latest_customer_text)
+    explicit_user_time = extract_explicit_clock_hhmm(latest_customer_text)
 
     canonical_catalog = catalog or build_clinic_catalog(db, workspace)
     semantic_context: SemanticContext = build_semantic_context(canonical_catalog)
