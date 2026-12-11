@@ -25,7 +25,10 @@ from app.agents.v2.turn_contract import (
     TurnEntities,
     TurnOperation,
 )
-from app.agents.v2.turn_interpreter import _normalize_time_semantics_v2
+from app.agents.v2.turn_interpreter import (
+    _normalize_time_semantics_v2,
+    _validate_spoken_clock_authority,
+)
 from app.services.agent_v2.planner import (
     _EXPLICIT_TIME_AUTHORITY_PARAM,
     PlannerContext,
@@ -484,6 +487,52 @@ def test_explicit_period_relative_time_becomes_typed_v2_constraint(
         mode=mode,
         start_time=clock,
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "model_value", "expected_base", "expected_hint"),
+    [
+        ("احجزي الساعة 8 مساءً", "08:00", "08:00", "pm"),
+        ("احجز 8 بالليل", "20:00", "08:00", "pm"),
+        ("book at 8 pm", "08:00", "08:00", "pm"),
+        ("احجز الساعة 3 الصبح", "15:00", "03:00", "am"),
+        ("احجز الساعة 12 صباحًا", "00:00", "12:00", "midnight"),
+    ],
+)
+def test_v2_explicit_period_recovers_missing_or_drifted_model_hint(
+    text: str,
+    model_value: str,
+    expected_base: str,
+    expected_hint: str,
+) -> None:
+    corrected = _normalize_time_semantics_v2(
+        _v2_turn(value=model_value, ambiguity="twelve_hour", hint="none"),
+        latest_customer_text=text,
+    )
+    constraint = corrected.operations[0].entities.time
+    assert constraint is not None
+    assert constraint.start_time == expected_base
+    assert constraint.start_time_ambiguity == "twelve_hour"
+    assert constraint.spoken_period_hint == expected_hint
+
+
+def test_v2_explicit_period_does_not_override_a_different_model_clock() -> None:
+    corrected = _normalize_time_semantics_v2(
+        _v2_turn(value="07:00", ambiguity="twelve_hour", hint="none"),
+        latest_customer_text="احجزي الساعة 8 مساءً",
+    )
+    constraint = corrected.operations[0].entities.time
+    assert constraint is not None
+    assert constraint.start_time == "07:00"
+    assert constraint.spoken_period_hint == "none"
+
+
+def test_v2_explicit_10pm_authority_survives_pre_normalization_validation() -> None:
+    turn = _v2_turn(value="22:00", ambiguity="twelve_hour", hint="none")
+    assert _validate_spoken_clock_authority(
+        turn,
+        latest_customer_text="احجز الساعة 10 بالليل",
+    ) == turn
 
 
 def test_bare_relative_clock_without_explicit_period_remains_unresolved() -> None:
