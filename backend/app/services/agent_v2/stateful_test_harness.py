@@ -231,6 +231,112 @@ def _fixture_availability_context(
     return context
 
 
+def _fixture_recent_read_context(
+    *,
+    plan: TurnPlan,
+    traces: list[V2HarnessStepTrace],
+    fixture: V2FixtureEnvironment,
+    active_task: ActiveTaskState | None,
+    previous_read_context: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Mirror live_chat's last-verified-read scope independently of availability refs."""
+    for step in reversed(plan.steps):
+        if step.facts.get("verified_availability_reference") is True and isinstance(
+            previous_read_context, dict
+        ):
+            context = dict(previous_read_context)
+            selected_index = step.facts.get("availability_reference_index")
+            if isinstance(selected_index, int) and not isinstance(selected_index, bool):
+                context["availability_reference_anchor_index"] = selected_index
+            return context
+
+    for step in reversed(plan.steps):
+        if step.disposition != "read" or step.write_intent is not None or not step.reads:
+            continue
+        context: dict[str, Any] = {"operation_type": step.operation_type}
+        scope_source = step.facts
+        if step.operation_type == "appointment_list":
+            appointment_read = next(
+                (request for request in step.reads if request.kind == "appointments"),
+                None,
+            )
+            if appointment_read is not None:
+                scope_source = appointment_read.parameters
+
+        for key in (
+            "service_id",
+            "branch_id",
+            "requested_service_ids",
+            "doctor_id",
+            "doctor_ids",
+            "device_key",
+            "date",
+            "time",
+            "package_usage",
+        ):
+            value = scope_source.get(key)
+            if value not in (None, "", [], {}):
+                context[key] = value
+
+        trace = next(
+            (
+                item for item in reversed(traces)
+                if item.operation_index == step.operation_index
+            ),
+            None,
+        )
+        if trace is not None:
+            verified = getattr(trace, "verified_parameters", {})
+            if isinstance(verified, dict):
+                if step.operation_type == "appointment_list":
+                    appointment_id = verified.get("appointment_id")
+                    if appointment_id not in (None, ""):
+                        context["appointment_id"] = str(appointment_id)
+                if any(request.kind == "package_offers" for request in step.reads):
+                    package_offer_id = verified.get("package_offer_id")
+                    package_sessions = verified.get("package_sessions")
+                    service_id = verified.get("service_id")
+                    if (
+                        package_offer_id not in (None, "")
+                        and isinstance(package_sessions, int)
+                        and not isinstance(package_sessions, bool)
+                        and package_sessions > 0
+                        and service_id not in (None, "")
+                    ):
+                        context["package_offer_id"] = str(package_offer_id)
+                        context["package_sessions"] = package_sessions
+                        context["service_id"] = str(service_id)
+                        if verified.get("device_key") not in (None, ""):
+                            context["device_key"] = str(verified["device_key"])
+
+            if step.operation_type in {"availability", "book", "reschedule"}:
+                availability_context = _fixture_availability_context(
+                    plan=plan,
+                    traces=traces,
+                    fixture=fixture,
+                    active_task=active_task,
+                )
+                if availability_context is not None:
+                    context.update(availability_context)
+
+        if step.operation_type == "doctor_info" and context.get("service_id") and not (
+            context.get("doctor_id") or context.get("doctor_ids")
+        ):
+            service_id = str(context["service_id"])
+            doctor_ids = [
+                str(row["id"])
+                for row in (fixture.catalog.get("doctors") or [])
+                if isinstance(row, dict)
+                and row.get("id")
+                and isinstance(row.get("service_ids"), list)
+                and service_id in {str(item) for item in row["service_ids"]}
+            ]
+            if doctor_ids:
+                context["doctor_ids"] = doctor_ids
+        return context
+    return None
+
+
 def _task_dict(active_task: ActiveTaskState | None) -> dict[str, Any] | None:
     return active_task.model_dump(mode="json") if active_task is not None else None
 
@@ -735,15 +841,28 @@ def run_v2_stateful_fixture_turn(
         history=history,
         outcomes=outcomes,
     )
+    next_read_context = _fixture_recent_read_context(
+        plan=plan,
+        traces=traces,
+        fixture=fixture,
+        active_task=current_task,
+        previous_read_context=recent_read_context,
+    )
     next_availability_context = _fixture_availability_context(
         plan=plan,
         traces=traces,
         fixture=fixture,
         active_task=current_task,
     )
-    if next_availability_context is None:
+    completed_booking_or_reschedule = any(
+        outcome.status == "completed"
+        and outcome.response_goal in {"booking_completed", "reschedule_completed"}
+        for outcome in outcomes
+    )
+    if completed_booking_or_reschedule:
+        next_availability_context = None
+    elif next_availability_context is None:
         next_availability_context = availability_reference_context
-    next_read_context = next_availability_context or recent_read_context
     return V2StatefulHarnessResult(
         understanding=understanding,
         plan=plan,
