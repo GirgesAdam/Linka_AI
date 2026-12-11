@@ -234,7 +234,7 @@ def test_ordinary_social_ack_still_uses_generic_responder(monkeypatch) -> None:
     )
 
     assert reply == "You're welcome."
-    assert source == "openai:ordinary-social-stub"
+    assert source == "meta:ordinary-social-stub"
 
 
 def test_compound_action_acknowledgment_preserves_separate_factual_unit() -> None:
