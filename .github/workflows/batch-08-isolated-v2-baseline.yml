@@ -234,9 +234,16 @@ jobs:
                           price.is_active = True
               db.flush()
 
-              if len(laser_services) < 2:
-                  raise SystemExit("At least two synthetic laser services are required")
-              underarm, bikini = laser_services[:2]
+              underarm = db.scalar(select(Service).where(
+                  Service.workspace_id == workspace.id,
+                  Service.slug == "laser-hair-underarm",
+              ))
+              bikini = db.scalar(select(Service).where(
+                  Service.workspace_id == workspace.id,
+                  Service.slug == "laser-hair-bikini",
+              ))
+              if underarm is None or bikini is None:
+                  raise SystemExit("Required synthetic underarm/bikini services are missing by stable slug")
 
               offers = {}
               for service, key, device_name, price_minor in (
