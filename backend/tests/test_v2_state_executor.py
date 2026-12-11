@@ -588,6 +588,9 @@ def test_verified_matching_price_side_read_updates_active_booking_commercial_bas
         transition.active_task.derived.commercial_basis_presented_key
         == "svc-underarm|candela_gentle|standalone"
     )
+    assert transition.active_task.option_snapshot is not None
+    assert transition.active_task.option_snapshot.snapshot_id == state.option_snapshot.snapshot_id
+    assert transition.active_task.option_snapshot.task_version == transition.active_task.version
     assert transition.active_task.write_authorization == state.write_authorization
 
 
