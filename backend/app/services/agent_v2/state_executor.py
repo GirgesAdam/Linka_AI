@@ -82,7 +82,7 @@ def _state_time_constraint(
     *,
     semantic: TimeConstraint | None,
 ) -> TimeConstraint | None:
-    """Carry only unresolved 10/11 tie-break semantics into durable task state."""
+    """Carry explicit AM/PM provenance when an ambiguous clock remains unresolved."""
     constraint = _time_constraint(value if value is not None else semantic)
     if constraint is None or semantic is None:
         return constraint
@@ -92,12 +92,6 @@ def _state_time_constraint(
         or constraint.start_time != semantic.start_time
         or semantic.spoken_period_hint not in {"am", "pm"}
     ):
-        return constraint
-    try:
-        hour = int(str(constraint.start_time).split(":", 1)[0])
-    except (TypeError, ValueError):
-        return constraint
-    if hour not in {10, 11}:
         return constraint
     return constraint.model_copy(
         update={"spoken_period_hint": semantic.spoken_period_hint}
