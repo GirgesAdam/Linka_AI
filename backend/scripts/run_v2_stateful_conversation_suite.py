@@ -95,16 +95,16 @@ def _progressive_booking_with_side_read() -> None:
     active_task = device_selected.active_task
     assert isinstance(active_task, BookingTaskState), "booking state disappeared after device selection"
     assert active_task.constraints.device_key == "prime_lase", "device choice was not applied"
-    assert active_task.option_snapshot is not None, "verified availability options were not persisted after required inputs were supplied"
-    snapshot_before_side_read = active_task.option_snapshot.snapshot_id
+    # A unique slot shown alongside the price does not need a choice snapshot;
+    # the booking task remains active and resumable.
+    assert active_task.option_snapshot is None, "unique availability should not create a redundant choice snapshot"
     version_before_side_read = active_task.version
 
     side_read = _turn(history=history, active_task=active_task, message="وسعر الإبط كام؟", turn_number=4)
     active_task = side_read.active_task
     assert isinstance(active_task, BookingTaskState), "side read cancelled the active booking"
     assert active_task.version == version_before_side_read, "side read mutated booking version"
-    assert active_task.option_snapshot is not None, "side read cleared the verified choices"
-    assert active_task.option_snapshot.snapshot_id == snapshot_before_side_read, "side read replaced the verified choice snapshot"
+    assert active_task.option_snapshot is None, "side read created or replaced a booking choice snapshot"
 
     filtered = _turn(history=history, active_task=active_task, message="خلي المواعيد بعد 6 مساءً", turn_number=5)
     active_task = filtered.active_task
@@ -113,7 +113,7 @@ def _progressive_booking_with_side_read() -> None:
     assert active_task.constraints.time.mode == "after"
     assert active_task.constraints.time.start_time == "18:00"
     assert active_task.option_snapshot is not None, "filtered availability snapshot was not persisted"
-    assert active_task.option_snapshot.snapshot_id != snapshot_before_side_read, "time mutation failed to invalidate stale choices"
+    assert active_task.option_snapshot.purpose == "booking_slot", "filtered snapshot has the wrong purpose"
 
     completed = _turn(history=history, active_task=active_task, message="احجزي الساعة 7 مساءً", turn_number=6)
     booking_writes = [trace for trace in completed.traces if trace.simulated_write == "booking"]
