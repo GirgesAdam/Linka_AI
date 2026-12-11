@@ -14,7 +14,8 @@ permissions:
 
 concurrency:
   group: batch-08-isolated-v2-baseline
-  cancel-in-progress: false
+  # A newer commit on the same evaluation branch supersedes stale model runs.
+  cancel-in-progress: true
 
 jobs:
   v2-baseline:
