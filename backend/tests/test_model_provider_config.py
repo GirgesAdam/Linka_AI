@@ -10,11 +10,12 @@ BASE = {
 
 
 def _set_base(monkeypatch) -> None:
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
     for key, value in BASE.items():
         monkeypatch.setenv(key, value)
 
 
-def test_openai_is_the_only_configured_provider(monkeypatch) -> None:
+def test_openai_remains_the_default_provider(monkeypatch) -> None:
     _set_base(monkeypatch)
 
     settings = Settings(_env_file=None)
