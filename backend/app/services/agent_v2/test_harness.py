@@ -290,6 +290,8 @@ class V2HarnessStepTrace:
     read_kinds: tuple[str, ...]
     simulated_write: str | None
     outcome: TurnOutcome
+    verified_parameters: dict[str, object] = field(default_factory=dict)
+    availability_slots: tuple[dict[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -708,6 +710,15 @@ def run_v2_fixture_turn(
                 read_kinds=tuple(result.kind for result in bundle.results),
                 simulated_write=simulated_write,
                 outcome=outcome,
+                verified_parameters=dict(bundle.verification.verified_parameters),
+                availability_slots=tuple(
+                    dict(slot)
+                    for result in bundle.results
+                    if result.kind == "availability"
+                    and isinstance(result.payload.get("slots"), list)
+                    for slot in result.payload["slots"]
+                    if isinstance(slot, dict)
+                ),
             )
         )
         outcomes.append(outcome)
