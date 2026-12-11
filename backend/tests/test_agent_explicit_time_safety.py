@@ -12,6 +12,7 @@ import app.services.agent_chat as agent_chat
 from app.agents.capability_policy import resolve_capability_policy
 from app.agents.explicit_time import (
     extract_explicit_hhmm_values,
+    extract_explicit_relative_time_constraint,
     extract_single_explicit_hhmm,
 )
 from app.agents.turn_interpreter import UnifiedTurnDecision
@@ -437,3 +438,75 @@ def test_v2_explicit_03_is_preserved_for_read_and_reschedule_semantics(operation
     assert constraint is not None
     assert constraint.start_time == "03:00"
     assert constraint.start_time_ambiguity == "none"
+
+
+@pytest.mark.parametrize(
+    ("text", "mode", "clock"),
+    [
+        ("وريني مواعيد الخدمة بعد الساعة 7 بالليل", "after", "19:00"),
+        ("وريني المواعيد قبل الساعة 4 العصر", "before", "16:00"),
+        ("عايز وقت بعد ٦ مساءً", "after", "18:00"),
+        ("show availability after 7 pm", "after", "19:00"),
+        ("show availability before 4 in the afternoon", "before", "16:00"),
+    ],
+)
+def test_explicit_period_relative_time_becomes_typed_v2_constraint(
+    text: str,
+    mode: str,
+    clock: str,
+) -> None:
+    extracted = extract_explicit_relative_time_constraint(text)
+    assert extracted == (mode, clock)
+
+    turn = TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="book",
+                entities=TurnEntities(),
+            )
+        ],
+        safety_signals=[],
+    )
+    normalized = _normalize_time_semantics_v2(
+        turn,
+        latest_customer_text=text,
+    )
+    assert normalized.operations[0].entities.time == TimeConstraint(
+        mode=mode,
+        start_time=clock,
+    )
+
+
+def test_bare_relative_clock_without_explicit_period_remains_unresolved() -> None:
+    turn = TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="book",
+                entities=TurnEntities(),
+            )
+        ],
+        safety_signals=[],
+    )
+    normalized = _normalize_time_semantics_v2(
+        turn,
+        latest_customer_text="وريني المواعيد بعد الساعة 7",
+    )
+    assert normalized.operations[0].entities.time is None
+
+
+def test_explicit_relative_time_does_not_route_or_mutate_an_informational_operation() -> None:
+    turn = TiaTurnUnderstanding(
+        operations=[
+            TurnOperation(
+                type="pricing",
+                entities=TurnEntities(),
+            )
+        ],
+        safety_signals=[],
+    )
+    normalized = _normalize_time_semantics_v2(
+        turn,
+        latest_customer_text="قبل الساعة 4 العصر",
+    )
+    assert normalized.operations[0].type == "pricing"
+    assert normalized.operations[0].entities.time is None
