@@ -85,7 +85,7 @@ jobs:
       - name: Run focused V2 unit tests
         id: focused_v2_tests
         run: |
-          pytest -q tests/test_v2_planner.py tests/test_agent_v2_live_read_context.py
+          pytest -q tests/test_v2_planner.py tests/test_agent_v2_live_read_context.py tests/test_v2_multi_service_single_appointment_db.py
 
       - name: Verify isolated database and model credentials
         run: |
