@@ -290,6 +290,19 @@ def test_explicit_pm_hint_resolves_eight_even_when_both_periods_are_open() -> No
     assert _prepared_ambiguity(prepared) == "none"
 
 
+def test_explicit_pm_followup_resolves_persisted_eight_when_both_periods_are_open() -> None:
+    resolved = resolve_pending_bare_clock_period(
+        _booking("08:30"),
+        "pm",
+        context=_context(start="08:00", end="22:00"),
+    )
+    assert resolved is not None
+    prepared, period = resolved
+    assert period == "pm"
+    assert _prepared_clock(prepared) == "20:30"
+    assert _prepared_ambiguity(prepared) == "none"
+
+
 def test_ap7_persisted_bare_twelve_is_noon_never_midnight() -> None:
     prepared, gate = prepare_active_task_clock_progress(
         _booking("12:00"),
