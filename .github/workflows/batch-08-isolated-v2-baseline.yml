@@ -82,6 +82,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Run focused V2 unit tests
+        id: focused_v2_tests
+        run: |
+          pytest -q tests/test_v2_planner.py tests/test_agent_v2_live_read_context.py
+
       - name: Verify isolated database and model credentials
         run: |
           test -n "$OPENAI_API_KEY"
@@ -564,6 +569,7 @@ jobs:
           STATEFUL_SUITE_OUTCOME: ${{ steps.stateful_suite.outcome }}
           SEMANTIC_MATRIX_OUTCOME: ${{ steps.semantic_matrix.outcome }}
           TARGETED_READ_OUTCOME: ${{ steps.targeted_read.outcome }}
+          FOCUSED_V2_TESTS_OUTCOME: ${{ steps.focused_v2_tests.outcome }}
         run: |
           check() {
             name="$1"
@@ -587,6 +593,7 @@ jobs:
             check stateful_suite "$STATEFUL_SUITE_OUTCOME" || failed=1
             check semantic_matrix "$SEMANTIC_MATRIX_OUTCOME" || failed=1
             check targeted_read "$TARGETED_READ_OUTCOME" || failed=1
+            check focused_v2_tests "$FOCUSED_V2_TESTS_OUTCOME" || failed=1
             [ "$failed" -eq 0 ] || exit 1
             echo "BATCH08_FIX_VALIDATION=PASS"
             exit 0
