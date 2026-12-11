@@ -111,13 +111,11 @@ def _fixture_availability_context(
     canonical_grouped_requested: list[str] = []
     components: list[tuple[str, dict[str, object], list[dict[str, object]], list[str]]] = []
     for trace in traces:
-        if trace.outcome.response_goal != "present_availability":
-            continue
         step = next(
             (item for item in plan.steps if item.operation_index == trace.operation_index),
             None,
         )
-        if step is None:
+        if step is None or not any(request.kind == "availability" for request in step.reads):
             continue
         step_requested = step.facts.get("requested_service_ids")
         if (
@@ -181,7 +179,16 @@ def _fixture_availability_context(
         keys.update(selected_keys)
         scope = {
             key: value
-            for key in ("branch_id", "date", "package_usage")
+            for key in (
+                "service_id",
+                "branch_id",
+                "doctor_id",
+                "doctor_ids",
+                "device_key",
+                "date",
+                "time",
+                "package_usage",
+            )
             if (value := params.get(key)) not in (None, "", [], {})
         }
         common_scope = scope if common_scope is None else {
@@ -204,6 +211,21 @@ def _fixture_availability_context(
     if requested:
         context["requested_service_ids"] = requested
         context["multi_service_single_appointment"] = True
+    else:
+        requested_from_steps = [
+            str(item)
+            for trace in traces
+            for step in plan.steps
+            if step.operation_index == trace.operation_index
+            for item in (
+                step.facts.get("requested_service_ids")
+                if isinstance(step.facts.get("requested_service_ids"), list)
+                else []
+            )
+            if item not in (None, "")
+        ]
+        if requested_from_steps:
+            context["requested_service_ids"] = list(dict.fromkeys(requested_from_steps))
     if keys:
         context["availability_presented_window_keys"] = sorted(keys)
     return context
