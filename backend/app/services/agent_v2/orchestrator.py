@@ -264,6 +264,30 @@ def _proposal_matches_current_exact_time(
     return local_time == str(constraint.start_time).strip()[:5]
 
 
+def _completed_package_ids_by_service(
+    completed_action_context: dict[str, object] | None,
+) -> dict[str, str]:
+    if not isinstance(completed_action_context, dict):
+        return {}
+    raw_actions = completed_action_context.get("package_actions")
+    if not isinstance(raw_actions, list):
+        return {}
+    candidates: dict[str, list[str]] = {}
+    for item in raw_actions:
+        if not isinstance(item, dict):
+            continue
+        service_id = item.get("service_id")
+        package_id = item.get("patient_package_id")
+        if service_id in (None, "") or package_id in (None, ""):
+            continue
+        candidates.setdefault(str(service_id), []).append(str(package_id))
+    return {
+        service_id: package_ids[0]
+        for service_id, package_ids in candidates.items()
+        if len(set(package_ids)) == 1
+    }
+
+
 def _prepare_booking_proposal(
     step: PlanStep,
     *,
@@ -276,6 +300,7 @@ def _prepare_booking_proposal(
     catalog: dict[str, Any],
     now: datetime,
     turn_id: str,
+    completed_action_context: dict[str, object] | None = None,
     additional_service_resolver: Callable[[BookingProposal], list[object]] | None = None,
 ) -> tuple[PlanStep, BookingProposal | None]:
     intent = step.write_intent
@@ -451,7 +476,22 @@ def _prepare_booking_proposal(
             if service_id != main_service_id and visit_device_key is not None
         },
         package_usage=str(params.get("package_usage") or "unspecified"),
-        package_id=(str(params["package_id"]) if params.get("package_id") else None),
+        package_id=(
+            str(params["package_id"])
+            if params.get("package_id")
+            else _completed_package_ids_by_service(completed_action_context).get(main_service_id)
+        ),
+        additional_service_package_ids=(
+            {
+                service_id: package_id
+                for service_id, package_id in _completed_package_ids_by_service(
+                    completed_action_context
+                ).items()
+                if service_id in [item for item in requested if item != main_service_id]
+            }
+            if str(params.get("package_usage") or "unspecified") == "use_existing"
+            else {}
+        ),
         task_version=max(getattr(current_task, "version", 1), 1),
         proposal_version=previous_version + 1,
         created_at=now,
