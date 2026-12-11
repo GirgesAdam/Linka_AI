@@ -189,6 +189,7 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
         if isinstance(row, dict) and row.get("id")
     ]
     today = datetime.now(UTC).date()
+    pair_diagnostics: list[dict[str, object]] = []
 
     # Prefer a service that does not require a laser device, so this review
     # isolates doctor comparison rather than device-selection semantics.
@@ -225,9 +226,11 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
                         None,
                     )
             usable: list[dict[str, object]] = []
+            checked: list[str] = []
             for doctor in compatible:
                 doctor_id = str(doctor["id"])
                 found = False
+                first_available_day = None
                 for offset in range(1, 22):
                     result = adapter.get_availability(
                         AvailabilityRequest(
@@ -240,7 +243,12 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
                     )
                     if result.slots:
                         found = True
+                        first_available_day = (today + timedelta(days=offset)).isoformat()
                         break
+                checked.append(
+                    f"{doctor.get('name') or doctor_id}:"
+                    f"{'available=' + first_available_day if found else 'no_slots_in_21_days'}"
+                )
                 if found:
                     usable.append(doctor)
                 if len(usable) == 2:
@@ -250,8 +258,18 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
                         usable[1],
                         _branch_name(catalog, branch_id),
                     )
+            if compatible:
+                pair_diagnostics.append(
+                    {
+                        "service": service.get("name"),
+                        "branch": branch.get("name"),
+                        "compatible_doctors": [doctor.get("name") for doctor in compatible],
+                        "availability_checks": checked,
+                    }
+                )
     raise RuntimeError(
-        "No service/branch pair has two compatible doctors with near-term availability"
+        "No service/branch pair has two compatible doctors with near-term availability; "
+        f"diagnostics={json.dumps(pair_diagnostics, ensure_ascii=False)}"
     )
 
 
