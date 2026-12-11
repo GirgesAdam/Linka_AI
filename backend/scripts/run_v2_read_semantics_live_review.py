@@ -235,7 +235,7 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
                             service_id=service_id,
                             booking_date=today + timedelta(days=offset),
                             doctor_id=doctor_id,
-                            device_key=device_key,
+                            laser_device_key=device_key,
                         )
                     )
                     if result.slots:
