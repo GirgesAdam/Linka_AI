@@ -26,6 +26,7 @@ def test_openai_only_settings_use_luna_with_gpt5_mini_fallback() -> None:
     configured = Settings(
         _env_file=None,
         **_settings_kwargs(),
+        llm_provider="openai",
         openai_api_key="sk-test-not-a-real-key",
     )
 
