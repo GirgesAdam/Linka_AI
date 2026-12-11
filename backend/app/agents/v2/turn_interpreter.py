@@ -1841,7 +1841,7 @@ def _normalize_time_semantics_v2(
         constraint = entities.time
         selection = operation.selection
 
-        if relative_time_applies:
+        if relative_time_applies and relative_time is not None:
             relative_mode, relative_clock = relative_time
             constraint = TimeConstraint(mode=relative_mode, start_time=relative_clock)
             entities = entities.model_copy(update={"time": constraint})
