@@ -661,6 +661,40 @@ def _verified_read_context_from_turn(
                 return context
 
     for step in reversed(turn.plan.steps):
+        if (
+            step.operation_type == "availability"
+            and step.disposition == "clarify"
+            and step.clarification_field == "branch"
+            and step.facts.get("branch_resolution_reason") is not None
+        ):
+            pending_scope: dict[str, Any] = {
+                "operation_type": "availability",
+                "status": "needs_branch",
+                "branch_resolution_reason": str(step.facts["branch_resolution_reason"]),
+            }
+            for key in (
+                "service_id",
+                "requested_service_ids",
+                "doctor_id",
+                "doctor_ids",
+                "device_key",
+                "date",
+                "time",
+                "package_usage",
+            ):
+                value = step.facts.get(key)
+                if value not in (None, "", [], {}):
+                    pending_scope[key] = value
+            raw_branch_refs = step.facts.get("_verified_candidate_refs")
+            if isinstance(raw_branch_refs, list):
+                branch_refs = [
+                    str(value) for value in raw_branch_refs if isinstance(value, str) and value
+                ]
+                if branch_refs:
+                    pending_scope["branch_candidate_refs"] = branch_refs
+            return pending_scope
+
+    for step in reversed(turn.plan.steps):
         if step.disposition != "read" or step.write_intent is not None or not step.reads:
             continue
         context: dict[str, Any] = {"operation_type": step.operation_type}
@@ -701,6 +735,7 @@ def _verified_read_context_from_turn(
             "requested_service_ids",
             "doctor_id",
             "doctor_ids",
+            "branch_id",
             "device_key",
             "date",
             "time",
@@ -961,6 +996,7 @@ def _availability_reference_context_from_turn(
             "requested_service_ids",
             "doctor_id",
             "doctor_ids",
+            "branch_id",
             "device_key",
             "date",
             "time",
