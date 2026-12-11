@@ -74,75 +74,49 @@ def _turn(
 
 
 def _progressive_booking_with_side_read() -> None:
-    print("\nSTATEFUL CONVERSATION A — progressive booking + side read + selection")
+    print("\\nSTATEFUL CONVERSATION A — progressive booking + device selection + side read + time filter")
     history: list[BaseMessage] = []
     active_task: ActiveTaskState | None = None
 
-    first = _turn(
-        history=history,
-        active_task=active_task,
-        message="عايزة أحجز جلسة ليزر بكرة، المنطقة لسه هحددها",
-        turn_number=1,
-    )
+    first = _turn(history=history, active_task=active_task,
+        message="عايزة أحجز جلسة ليزر بكرة، المنطقة لسه هحددها", turn_number=1)
     active_task = first.active_task
     assert isinstance(active_task, BookingTaskState), "booking intent was not persisted"
     assert active_task.constraints.service_id is None, "ambiguous service was guessed"
     assert active_task.constraints.date is not None, "known booking date was not persisted"
 
-    second = _turn(
-        history=history,
-        active_task=active_task,
-        message="الإبط",
-        turn_number=2,
-    )
+    second = _turn(history=history, active_task=active_task, message="الإبط", turn_number=2)
     active_task = second.active_task
     assert isinstance(active_task, BookingTaskState), "booking state disappeared after service choice"
     assert active_task.constraints.service_id == "svc-underarm", "service choice was not applied"
-    assert active_task.option_snapshot is not None, "verified availability options were not persisted"
+    assert active_task.option_snapshot is None, "availability was exposed before the required laser device was selected"
+
+    device_selected = _turn(history=history, active_task=active_task, message="Prime Lase", turn_number=3)
+    active_task = device_selected.active_task
+    assert isinstance(active_task, BookingTaskState), "booking state disappeared after device selection"
+    assert active_task.service_device_keys.get("svc-underarm") == "prime_lase", "device choice was not applied"
+    assert active_task.option_snapshot is not None, "verified availability options were not persisted after required inputs were supplied"
     snapshot_before_side_read = active_task.option_snapshot.snapshot_id
     version_before_side_read = active_task.version
 
-    side_read = _turn(
-        history=history,
-        active_task=active_task,
-        message="وسعر الإبط كام؟",
-        turn_number=3,
-    )
+    side_read = _turn(history=history, active_task=active_task, message="وسعر الإبط كام؟", turn_number=4)
     active_task = side_read.active_task
     assert isinstance(active_task, BookingTaskState), "side read cancelled the active booking"
     assert active_task.version == version_before_side_read, "side read mutated booking version"
     assert active_task.option_snapshot is not None, "side read cleared the verified choices"
-    assert (
-        active_task.option_snapshot.snapshot_id == snapshot_before_side_read
-    ), "side read replaced the verified choice snapshot"
+    assert active_task.option_snapshot.snapshot_id == snapshot_before_side_read, "side read replaced the verified choice snapshot"
 
-    filtered = _turn(
-        history=history,
-        active_task=active_task,
-        message="خلي المواعيد بعد 6 مساءً",
-        turn_number=4,
-    )
+    filtered = _turn(history=history, active_task=active_task, message="خلي المواعيد بعد 6 مساءً", turn_number=5)
     active_task = filtered.active_task
     assert isinstance(active_task, BookingTaskState), "booking state disappeared after time update"
     assert active_task.constraints.time is not None
     assert active_task.constraints.time.mode == "after"
     assert active_task.constraints.time.start_time == "18:00"
     assert active_task.option_snapshot is not None, "filtered availability snapshot was not persisted"
-    assert (
-        active_task.option_snapshot.snapshot_id != snapshot_before_side_read
-    ), "time mutation failed to invalidate stale choices"
+    assert active_task.option_snapshot.snapshot_id != snapshot_before_side_read, "time mutation failed to invalidate stale choices"
 
-    completed = _turn(
-        history=history,
-        active_task=active_task,
-        message="احجزي الساعة 8 مساءً",
-        turn_number=5,
-    )
-    booking_writes = [
-        trace
-        for trace in completed.traces
-        if trace.simulated_write == "booking"
-    ]
+    completed = _turn(history=history, active_task=active_task, message="احجزي الساعة 7 مساءً", turn_number=6)
+    booking_writes = [trace for trace in completed.traces if trace.simulated_write == "booking"]
     assert len(booking_writes) == 1, "final selection did not produce exactly one booking write"
     assert completed.active_task is None, "completed booking task was not cleared"
     assert any(outcome.status == "completed" for outcome in completed.outcomes)
