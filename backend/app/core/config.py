@@ -27,9 +27,9 @@ class Settings(BaseSettings):
     supabase_publishable_key: str
     supabase_secret_key: str
 
-    # Linka uses OpenAI for all LLM generation. Luna is the normal low-cost model;
-    # GPT-5 mini is a separate affordable model used only for cross-model failover.
-    llm_provider: Literal["openai"] = "openai"
+    # OpenAI remains the production default. Meta Model API is an opt-in,
+    # OpenAI-compatible Responses API provider used by isolated model evaluations.
+    llm_provider: Literal["openai", "meta"] = "openai"
     openai_api_key: str | None = None
     openai_model: str = "gpt-6-luna"
     openai_fallback_model: str | None = "gpt-5-mini"
@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     ] = "low"
     openai_fallback_reasoning_effort: Literal[
         "none", "low", "medium", "high"
+    ] = "low"
+
+    meta_model_api_key: str | None = None
+    meta_model_base_url: str = "https://api.meta.ai/v1"
+    meta_model: str = "muse-ember-1.1"
+    meta_reasoning_effort: Literal[
+        "minimal", "low", "medium", "high", "xhigh"
     ] = "low"
     openai_onboarding_max_output_tokens: int = Field(
         default=8192,
@@ -161,6 +168,7 @@ class Settings(BaseSettings):
     @field_validator(
         "openai_api_key",
         "openai_fallback_model",
+        "meta_model_api_key",
         mode="before",
     )
     @classmethod
@@ -170,24 +178,39 @@ class Settings(BaseSettings):
             return value or None
         return value
 
-    @field_validator("openai_model", "openai_embedding_model")
+    @field_validator("openai_model", "openai_embedding_model", "meta_model")
     @classmethod
     def validate_required_model_name(cls, value: str) -> str:
         normalized = value.strip()
         if not normalized:
-            raise ValueError("OpenAI model names cannot be empty.")
+            raise ValueError("Model names cannot be empty.")
         return normalized
 
-    # Compatibility aliases keep the existing orchestration call sites stable
-    # while the provider itself is now OpenAI-only. These all resolve to OpenAI
-    # model IDs and never select another provider.
+    # Compatibility aliases keep existing orchestration call sites stable while
+    # resolving to whichever explicitly configured provider is active.
+    @property
+    def active_llm_model(self) -> str:
+        return self.meta_model if self.llm_provider == "meta" else self.openai_model
+
+    @property
+    def active_llm_fallback_model(self) -> str | None:
+        return None if self.llm_provider == "meta" else self.openai_fallback_model
+
+    @property
+    def active_llm_reasoning_effort(self) -> str:
+        return (
+            self.meta_reasoning_effort
+            if self.llm_provider == "meta"
+            else self.openai_reasoning_effort
+        )
+
     @property
     def gemini_realtime_interpreter_model(self) -> str:
-        return self.openai_model
+        return self.active_llm_model
 
     @property
     def gemini_realtime_interpreter_fallback_model(self) -> str | None:
-        return self.openai_fallback_model
+        return self.active_llm_fallback_model
 
     @property
     def gemini_realtime_interpreter_emergency_model(self) -> None:
@@ -195,67 +218,67 @@ class Settings(BaseSettings):
 
     @property
     def gemini_realtime_interpreter_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
+        return self.active_llm_reasoning_effort
 
     @property
     def gemini_realtime_composer_model(self) -> str:
-        return self.openai_model
+        return self.active_llm_model
 
     @property
     def gemini_realtime_composer_fallback_model(self) -> str | None:
-        return self.openai_fallback_model
+        return self.active_llm_fallback_model
 
     @property
     def gemini_realtime_composer_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
+        return self.active_llm_reasoning_effort
 
     @property
     def gemini_agent_model(self) -> str:
-        return self.openai_model
+        return self.active_llm_model
 
     @property
     def gemini_agent_fallback_model(self) -> str | None:
-        return self.openai_fallback_model
+        return self.active_llm_fallback_model
 
     @property
     def gemini_agent_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
+        return self.active_llm_reasoning_effort
 
     @property
     def gemini_router_model(self) -> str:
-        return self.openai_model
+        return self.active_llm_model
 
     @property
     def gemini_router_fallback_model(self) -> str | None:
-        return self.openai_fallback_model
+        return self.active_llm_fallback_model
 
     @property
     def gemini_router_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
+        return self.active_llm_reasoning_effort
 
     @property
     def gemini_flow_model(self) -> str:
-        return self.openai_model
+        return self.active_llm_model
 
     @property
     def gemini_flow_fallback_model(self) -> str | None:
-        return self.openai_fallback_model
+        return self.active_llm_fallback_model
 
     @property
     def gemini_flow_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
+        return self.active_llm_reasoning_effort
 
     @property
     def gemini_onboarding_model(self) -> str:
-        return self.openai_model
+        return self.active_llm_model
 
     @property
     def gemini_onboarding_fallback_model(self) -> str | None:
-        return self.openai_fallback_model
+        return self.active_llm_fallback_model
 
     @property
     def gemini_onboarding_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
+        return self.active_llm_reasoning_effort
 
     @property
     def gemini_onboarding_max_output_tokens(self) -> int:
@@ -263,11 +286,11 @@ class Settings(BaseSettings):
 
     @property
     def gemini_utility_model(self) -> str:
-        return self.openai_model
+        return self.active_llm_model
 
     @property
     def gemini_utility_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
+        return self.active_llm_reasoning_effort
 
     @property
     def gemini_embedding_model(self) -> str:
