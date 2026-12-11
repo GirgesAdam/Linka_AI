@@ -124,8 +124,16 @@ def test_no_configured_fallback_surfaces_primary_503(monkeypatch) -> None:
     assert exc_info.value.status_code == 503
 
 
-def test_default_models_use_luna_primary_and_gpt5_mini_fallback() -> None:
+def test_default_onboarding_model_uses_muse_without_openai_fallback() -> None:
     from app.core.config import Settings
 
-    assert Settings.model_fields["openai_model"].default == "gpt-6-luna"
-    assert Settings.model_fields["openai_fallback_model"].default == "gpt-5-mini"
+    assert Settings.model_fields["llm_provider"].default == "meta"
+    assert Settings.model_fields["meta_model"].default == "muse-ember-1.1"
+    assert Settings.model_fields["meta_model_base_url"].default == "https://api.meta.ai/v1"
+    assert Settings.model_fields["active_llm_fallback_model"].fget(
+        Settings(_env_file=None, database_url="postgresql+psycopg://user:pass@localhost/db",
+                 migration_database_url="postgresql+psycopg://user:pass@localhost/db",
+                 supabase_url="https://example.supabase.co",
+                 supabase_publishable_key="sb_publishable_test",
+                 supabase_secret_key="sb_secret_test")
+    ) is None
