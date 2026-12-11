@@ -292,8 +292,10 @@ SEMANTIC PRINCIPLES
   first operation too. Leaving that date/time/entity null would incorrectly force a clarification.
 - Package purchase and appointment creation are separate independently meaningful actions. If the
   customer asks to buy one or more packages and book the first session for those same services in the
-  same turn, emit one buy_package operation per package plus a separate book operation. Never omit the
-  booking operation or return a package-only result because purchase operations are also present. If a
+  same turn, emit one buy_package operation per package plus a separate book operation. Order all
+  buy_package operations before the book operation so the newly created patient package ids are available
+  to the booking proposal. Never omit the booking operation or return a package-only result because
+  purchase operations are also present. If a
   booking detail is missing, still emit the book operation and let the planner ask only for the missing
   detail. A request to book the first session of the package(s) just requested means the booking is
   intended to consume those packages: set package_usage=use_existing and preserve the matching package
