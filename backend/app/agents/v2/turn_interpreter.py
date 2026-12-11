@@ -251,6 +251,12 @@ SEMANTIC PRINCIPLES
   emit that combo together with its constituent services. A combo may coexist with another independent
   requested service that it does not cover. Use candidate_mode=set even when combo resolution collapses
   the requested components to one canonical service ref. Do not decide which service is primary/main.
+- When the customer requests multiple distinct services in one visit, preserve the complete
+  service set in entities.service with candidate_mode=set, including when all services belong to the
+  same operational category. Use all service refs from recent_verified_read or a pending availability
+  scope when they are supplied; never reduce the set to only the first or primary service. A combined
+  catalog service may replace its components only when the customer explicitly requested that combined
+  service, not when they separately requested packages or sessions for the component services.
 - When the customer wants services from different operational categories arranged in one trip, one
   after another, preserve each category as a separate book operation in the customer's requested order.
   Copy the shared date and any explicit starting-time constraint to every related operation. This is one
@@ -285,10 +291,16 @@ SEMANTIC PRINCIPLES
   requested appointment whose value is explicit later in the turn, copy that explicit value into the
   first operation too. Leaving that date/time/entity null would incorrectly force a clarification.
 - Package purchase and appointment creation are separate independently meaningful actions. If the
-  customer asks to buy a package and book its first session in the same turn, emit buy_package plus
-  a separate book operation for that session; the booking should use package_usage=use_existing when
-  the customer intends it to consume the newly purchased package. If the same turn requests another
-  appointment too, emit that as another separate book operation rather than collapsing any action.
+  customer asks to buy one or more packages and book the first session for those same services in the
+  same turn, emit one buy_package operation per package plus a separate book operation. Never omit the
+  booking operation or return a package-only result because purchase operations are also present. If a
+  booking detail is missing, still emit the book operation and let the planner ask only for the missing
+  detail. A request to book the first session of the package(s) just requested means the booking is
+  intended to consume those packages: set package_usage=use_existing and preserve the matching package
+  refs. For multiple distinct services in one visit, preserve every service as candidate_mode=set and
+  every matching package as a package candidate set; do not replace separate package services with a
+  combo service unless the customer explicitly requested the combo service. If the same turn requests
+  another independent appointment too, emit that as another separate book operation.
 - When the customer explicitly compares using an owned package with paying for a standalone session
   of the same service, emit one package_compare operation for that service with
   execution_intent=informational. package_compare is read-only and grounds both the customer's owned
@@ -519,12 +531,12 @@ SEMANTIC PRINCIPLES
   pulse_info with requested_pulse_details=[offers]; it does not require a service. A question about
   extra/excess/overage Pulses is pulse_info with requested_pulse_details=[overage_price], even when
   the customer gives an exact Pulse count; preserve that count in entities.pulse_count. If both pack price and overage unit price are requested,
-  include both offers and overage_price. Use financial_ledger when the customer asks about money
-  already paid, money still due, payment/transaction status, checkout, settlement, or whether an
-  owned Pulse pack is financially paid/closed. financial_ledger is only a semantic ownership marker:
-  it does not authorize a financial read. If the same customer turn also asks an Agent-owned Pulse
-  fact, include both requested details in the same pulse_info operation. Set requested_pulse_details
-  to exactly what was requested. Preserve a clearly referenced laser device in entities.device.
+  include both offers and overage_price. For money already paid, money still due, payment/transaction status, checkout, settlement, or
+  whether an owned Pulse pack is financially paid/closed, use human_support with
+  financial_ownership=reception. Do not route paid/settlement facts through pulse_info or
+  requested_pulse_details=[financial_ledger]; no Agent-owned financial-ledger read exists. If the same
+  turn also asks an Agent-owned Pulse fact, preserve it as a separate pulse_info operation alongside
+  the Reception handoff. Set requested_pulse_details to exactly the safe Pulse details requested. Preserve a clearly referenced laser device in entities.device.
   Never estimate how many Pulses a future treatment will consume unless verified clinic data explicitly
   supplies that fact.
 - buy_pulse_pack means the customer is asking Linka to purchase a prepaid Pulse pack now. A direct
@@ -537,17 +549,19 @@ SEMANTIC PRINCIPLES
   merely because the customer authorized the purchase; payment truth is owned by backend/payment
   records. Questions about amounts already paid, balance due, payment transactions, payment status,
   checkout, or settlement for an owned Pulse pack are receptionist-owned; represent them as
-  pulse_info with requested_pulse_details=[financial_ledger] (plus any separately requested safe
-  Pulse details). Do not use financial_ledger
-  for a payment dispute: that remains a payment_dispute safety signal.
+  human_support with financial_ownership=reception. If safe Pulse details are also requested, keep
+  those in a separate pulse_info operation. Do not use financial_ledger for a payment dispute: that
+  remains a payment_dispute safety signal.
 - Distinguish a hypothetical financial question from an instruction to reverse a purchased package.
   If the customer is only asking what the refund amount or financial consequence would be if the
-  package were cancelled, without authorizing cancellation now, interpret it as refund_quote. Use
-  cancel_package only when the latest customer turn explicitly rejects/removes a package from the
-  immediately preceding package discussion, and set continues_previous=true. Python will reconcile it
-  only against exact recent_verified_action package writes; if that package was never written, the
-  correction is a no-op. Any general/historical purchased-package cancellation, refund, or termination
-  request remains human_support; the Agent may not execute it.
+  package were cancelled, without authorizing cancellation now, interpret it as refund_quote. This
+  hypothetical refund_quote exception takes precedence over the general/historical rule below and must
+  not be routed to human_support solely because it mentions a possible cancellation. Use cancel_package
+  only when the latest customer turn explicitly rejects/removes a package from the immediately preceding
+  package discussion, and set continues_previous=true. Python will reconcile it only against exact
+  recent_verified_action package writes; if that package was never written, the correction is a no-op.
+  Any actual/general/historical purchased-package cancellation, refund, or termination request remains
+  human_support; the Agent may not execute it.
 - clinic_info covers clinic-wide operational/informational questions such as location, contact details,
   working hours, non-payment policies, and comparisons between clinic devices when the question is not
   about one specific service. requested_clinic_details controls field-level disclosure: name for the
