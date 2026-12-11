@@ -25,6 +25,26 @@ def test_openai_is_the_only_configured_provider(monkeypatch) -> None:
     assert settings.llm_realtime_max_retries == 0
 
 
+def test_meta_provider_can_be_selected_without_changing_openai_defaults(monkeypatch) -> None:
+    _set_base(monkeypatch)
+
+    settings = Settings(
+        _env_file=None,
+        llm_provider="meta",
+        meta_model_api_key="meta-test-not-a-real-key",
+        meta_model="muse-ember-1.1",
+        meta_model_base_url="https://api.meta.ai/v1",
+        meta_reasoning_effort="low",
+    )
+
+    assert settings.llm_provider == "meta"
+    assert settings.meta_model_api_key == "meta-test-not-a-real-key"
+    assert settings.active_llm_model == "muse-ember-1.1"
+    assert settings.active_llm_fallback_model is None
+    assert settings.openai_model == "gpt-6-luna"
+    assert settings.openai_fallback_model == "gpt-5-mini"
+
+
 def test_openai_fallback_can_be_disabled(monkeypatch) -> None:
     _set_base(monkeypatch)
     monkeypatch.setenv("OPENAI_FALLBACK_MODEL", "")
