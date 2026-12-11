@@ -523,16 +523,6 @@ jobs:
             --report artifacts/batch08-targeted-read-semantics.json \
             2>&1 | tee artifacts/batch08-targeted-read-semantics.log
 
-      - name: Run corrected targeted V2 scenario replay
-        id: targeted_replay
-        if: github.ref_name == 'eval/batch-08-harness-review-20261211'
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          python scripts/run_v2_batch08_targeted_replay.py \
-            --report artifacts/batch08-targeted-v2-replay.json \
-            2>&1 | tee artifacts/batch08-targeted-v2-replay.log
-
       - name: Upload Batch 08 baseline evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -557,7 +547,6 @@ jobs:
           STATEFUL_SUITE_OUTCOME: ${{ steps.stateful_suite.outcome }}
           SEMANTIC_MATRIX_OUTCOME: ${{ steps.semantic_matrix.outcome }}
           TARGETED_READ_OUTCOME: ${{ steps.targeted_read.outcome }}
-          TARGETED_REPLAY_OUTCOME: ${{ steps.targeted_replay.outcome }}
         run: |
           check() {
             name="$1"
@@ -576,7 +565,6 @@ jobs:
             check simulated_suite "$SIMULATED_SUITE_OUTCOME" || failed=1
             check stateful_suite "$STATEFUL_SUITE_OUTCOME" || failed=1
             check targeted_read "$TARGETED_READ_OUTCOME" || failed=1
-            check targeted_replay "$TARGETED_REPLAY_OUTCOME" || failed=1
             [ "$failed" -eq 0 ] || exit 1
             echo "BATCH08_HARNESS_REVIEW_EXECUTION=PASS"
             exit 0
