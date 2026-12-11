@@ -8,6 +8,17 @@ from app.agents.model_provider import (
     active_model_label,
     build_chat_fallback_model,
     build_chat_model,
+    build_flow_interpreter_fallback_model,
+    build_flow_interpreter_model,
+    build_onboarding_fallback_model,
+    build_onboarding_model,
+    build_realtime_composer_fallback_model,
+    build_realtime_composer_model,
+    build_realtime_interpreter_fallback_model,
+    build_realtime_interpreter_model,
+    build_semantic_router_fallback_model,
+    build_semantic_router_model,
+    build_utility_model,
 )
 from app.core.config import Settings, settings
 
@@ -84,6 +95,40 @@ def test_meta_provider_uses_responses_api_and_never_falls_back_to_openai(monkeyp
     assert primary.reasoning == {"effort": "low"}
     assert build_chat_fallback_model() is None
     assert active_model_label() == "meta:muse-ember-1.1"
+
+
+def test_all_agent_model_builders_use_muse_without_openai_fallback(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "llm_provider", "meta")
+    monkeypatch.setattr(settings, "meta_model_api_key", "meta-test-not-a-real-key")
+    monkeypatch.setattr(settings, "meta_model", "muse-ember-1.1")
+    monkeypatch.setattr(settings, "meta_model_base_url", "https://api.meta.ai/v1")
+    monkeypatch.setattr(settings, "meta_reasoning_effort", "low")
+    monkeypatch.setattr(settings, "openai_fallback_model", "gpt-5-mini")
+
+    primary_builders = (
+        build_chat_model,
+        build_realtime_interpreter_model,
+        build_realtime_composer_model,
+        build_semantic_router_model,
+        build_flow_interpreter_model,
+        build_onboarding_model,
+        build_utility_model,
+    )
+    fallback_builders = (
+        build_chat_fallback_model,
+        build_realtime_interpreter_fallback_model,
+        build_realtime_composer_fallback_model,
+        build_semantic_router_fallback_model,
+        build_flow_interpreter_fallback_model,
+        build_onboarding_fallback_model,
+    )
+
+    for build in primary_builders:
+        model = build()
+        assert model.model_name == "muse-ember-1.1"
+        assert model.openai_api_base.rstrip("/") == "https://api.meta.ai/v1"
+
+    assert all(build() is None for build in fallback_builders)
 
 
 def test_meta_provider_does_not_use_openai_key_when_meta_secret_is_missing(monkeypatch) -> None:
