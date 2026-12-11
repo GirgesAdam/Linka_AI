@@ -154,6 +154,8 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
         if isinstance(row, dict)
         and row.get("id")
         and service_id in {str(item) for item in (row.get("service_ids") or [])}
+        and isinstance(row.get("branch_ids"), list)
+        and str(branch_id) in {str(item) for item in row.get("branch_ids", [])}
     ]
     adapter = get_clinic_adapter(db=db, workspace=workspace)
     today = datetime.now(UTC).date()
