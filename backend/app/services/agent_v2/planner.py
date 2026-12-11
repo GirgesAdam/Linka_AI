@@ -1174,6 +1174,25 @@ def _plan_operation(
                 response_goal="answer_price",
                 facts=params,
             )
+        requested_service_ids = params.get("service_ids")
+        if isinstance(requested_service_ids, list) and requested_service_ids:
+            read_parameters: dict[str, object] = {
+                "service_ids": list(dict.fromkeys(str(item) for item in requested_service_ids))
+            }
+            if params.get("device_key") is not None:
+                read_parameters["device_key"] = params["device_key"]
+            return PlanStep(
+                operation_index=index,
+                operation_type=operation.type,
+                disposition="read",
+                reads=[ReadRequest(kind="service_catalog_set", parameters=read_parameters)],
+                state_action="none",
+                response_goal="answer_price",
+                facts={
+                    **params,
+                    "requested_service_ids": read_parameters["service_ids"],
+                },
+            )
         if "service_id" not in params and isinstance(context.active_task, BookingTaskState):
             task = context.active_task
             active_service_ids = list(task.requested_service_ids)
@@ -1253,18 +1272,35 @@ def _plan_operation(
         )
 
     if operation.type == "service_info":
-        service_params = (
-            {"service_id": params["service_id"]}
-            if "service_id" in params
-            else {}
-        )
+        requested_service_ids = params.get("service_ids")
+        if isinstance(requested_service_ids, list) and requested_service_ids:
+            service_params: dict[str, object] = {
+                "service_ids": list(dict.fromkeys(str(item) for item in requested_service_ids))
+            }
+            if params.get("device_key") is not None:
+                service_params["device_key"] = params["device_key"]
+            read_kind = "service_catalog_set"
+        else:
+            service_params = (
+                {"service_id": params["service_id"]}
+                if "service_id" in params
+                else {}
+            )
+            read_kind = "service_catalog"
         return PlanStep(
             operation_index=index,
             operation_type=operation.type,
             disposition="read",
-            reads=[ReadRequest(kind="service_catalog", parameters=service_params)],
+            reads=[ReadRequest(kind=read_kind, parameters=service_params)],
             response_goal="answer_service",
-            facts=params,
+            facts={
+                **params,
+                **(
+                    {"requested_service_ids": service_params["service_ids"]}
+                    if read_kind == "service_catalog_set"
+                    else {}
+                ),
+            },
         )
 
     if operation.type == "doctor_info":
