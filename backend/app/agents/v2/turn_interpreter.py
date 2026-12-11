@@ -10,8 +10,6 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.agents.explicit_time import (
-    extract_explicit_clock_hhmm,
-    extract_explicit_period_hhmm,
     extract_explicit_relative_time_constraint,
     extract_single_explicit_hhmm,
 )
@@ -1815,15 +1813,13 @@ def _normalize_time_semantics_v2(
 ) -> TiaTurnUnderstanding:
     """Keep language meaning in the LLM while Python owns clock authority."""
     relative_time = extract_explicit_relative_time_constraint(latest_customer_text)
-    explicit_period_clock = extract_explicit_period_hhmm(latest_customer_text)
     relative_time_applies = (
         relative_time is not None
-        and explicit_period_clock is None
         and len(turn.operations) == 1
         and turn.operations[0].type in {"book", "reschedule", "availability"}
     )
     structural_literal = (
-        None if relative_time_applies else extract_explicit_clock_hhmm(latest_customer_text)
+        None if relative_time_applies else extract_single_explicit_hhmm(latest_customer_text)
     )
     time_target_count = _count_time_targets(turn)
     literal_clock = (
