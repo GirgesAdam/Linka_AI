@@ -546,7 +546,6 @@ jobs:
             --case time_constraint_replacement_new \
             --case read_then_explicit_book_new \
             --case time_constraint_replacement_with_branch_new \
-            --case read_then_explicit_book_with_branch_new \
             --case doctor_pair_comparison_new \
             --report artifacts/batch08-targeted-read-semantics.json \
             2>&1 | tee artifacts/batch08-targeted-read-semantics.log

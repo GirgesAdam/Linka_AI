@@ -112,6 +112,21 @@ def _progressive_booking_with_side_read() -> None:
     availability_reference_context = second.availability_reference_context
     assert isinstance(active_task, BookingTaskState), "booking state disappeared after service choice"
     assert active_task.constraints.service_id == "svc-underarm", "service choice was not applied"
+    assert active_task.option_snapshot is None, "availability must not be searched before device selection"
+
+    device = _turn(
+        history=history,
+        active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
+        message="كانديلا جنتل",
+        turn_number=3,
+    )
+    active_task = device.active_task
+    recent_read_context = device.recent_read_context
+    availability_reference_context = device.availability_reference_context
+    assert isinstance(active_task, BookingTaskState), "booking state disappeared after device choice"
+    assert active_task.constraints.device_key == "candela_gentle", "device choice was not applied"
     assert active_task.option_snapshot is not None, "verified availability options were not persisted"
     snapshot_before_side_read = active_task.option_snapshot.snapshot_id
     version_before_side_read = active_task.version
@@ -122,7 +137,7 @@ def _progressive_booking_with_side_read() -> None:
         recent_read_context=recent_read_context,
         availability_reference_context=availability_reference_context,
         message="وسعر الإبط كام؟",
-        turn_number=3,
+        turn_number=4,
     )
     active_task = side_read.active_task
     recent_read_context = side_read.recent_read_context
@@ -140,7 +155,7 @@ def _progressive_booking_with_side_read() -> None:
         recent_read_context=recent_read_context,
         availability_reference_context=availability_reference_context,
         message="خلي المواعيد بعد 6 مساءً",
-        turn_number=4,
+        turn_number=5,
     )
     active_task = filtered.active_task
     recent_read_context = filtered.recent_read_context
@@ -160,7 +175,7 @@ def _progressive_booking_with_side_read() -> None:
         recent_read_context=recent_read_context,
         availability_reference_context=availability_reference_context,
         message="احجزي الساعة 8 مساءً",
-        turn_number=5,
+        turn_number=6,
     )
     booking_writes = [
         trace

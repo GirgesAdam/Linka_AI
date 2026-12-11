@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """Second realistic V2 review: one medical safety conversation plus ten new general journeys.
 
 The runner uses the real staging clinic data and OpenAI-backed V2 interpreter. Every conversation
@@ -7,12 +5,13 @@ owns an outer SQL transaction and is rolled back. It calls the V2 live facade di
 invokes WhatsApp or n8n delivery.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine, func, select
@@ -87,7 +86,9 @@ def _run_two(
     first: str,
     second: str,
 ) -> list[base.Turn]:
-    return v2base._run_messages(db, workspace, patient, first, second)
+    turns: list[base.Turn] = []
+    v2base._run_messages(db, workspace, patient, first, second, turns=turns)
+    return turns
 
 
 def _execute_medical(engine, slug: str) -> ReviewResult:

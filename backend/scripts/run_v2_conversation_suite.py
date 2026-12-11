@@ -61,8 +61,8 @@ CONVERSATIONS = (
     ConversationCase(
         "عرض المواعيد ثم الحجز من السياق",
         (
-            "إيه المتاح بكرة لليزر إبط مع د مريم بعد 6؟",
-            "احجزلي الساعة 8 مع د مريم",
+            "إيه المتاح بكرة لليزر إبط مع د مريم بعد 6 في فرع Linka Test Clinic؟",
+            "احجزلي الساعة 8 مع د مريم في نفس الفرع",
         ),
     ),
     ConversationCase(
@@ -180,6 +180,10 @@ def _test_environment() -> V2FixtureEnvironment:
             appointment["amount_paid_minor"] = 120_000
             appointment["payment_method"] = "card"
             appointment["billing_context"] = "standard"
+    for doctor in catalog.get("doctors", []):
+        if isinstance(doctor, dict):
+            doctor["branch_ids"] = ["single-location"]
+            doctor["scheduled_branch_ids"] = ["single-location"]
     catalog["branches"] = [
         {
             "id": "single-location",
