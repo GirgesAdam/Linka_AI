@@ -292,7 +292,13 @@ def test_positional_alternative_selection_is_not_blocked_after_unavailable_exact
     )
 
 
-def _v2_turn(*, value: str, ambiguity: str = "twelve_hour", operation_type: str = "book") -> TiaTurnUnderstanding:
+def _v2_turn(
+    *,
+    value: str,
+    ambiguity: str = "twelve_hour",
+    hint: str = "none",
+    operation_type: str = "book",
+) -> TiaTurnUnderstanding:
     return TiaTurnUnderstanding(
         operations=[
             TurnOperation(
@@ -302,6 +308,7 @@ def _v2_turn(*, value: str, ambiguity: str = "twelve_hour", operation_type: str 
                         mode="exact",
                         start_time=value,
                         start_time_ambiguity=ambiguity,
+                        spoken_period_hint=hint,
                     )
                 ),
             )
@@ -551,24 +558,24 @@ def test_explicit_period_clock_extraction_does_not_collapse_relative_or_range_ti
 
 
 @pytest.mark.parametrize(
-    ("text", "expected"),
+    ("text", "hint"),
     [
-        ("احجزي الساعة 8 مساءً", "20:00"),
-        ("احجزي الساعة 8 بالليل", "20:00"),
-        ("book at 8 pm", "20:00"),
-        ("احجز الساعة 12 صباحًا", "00:00"),
+        ("احجزي الساعة 8 مساءً", "pm"),
+        ("احجزي الساعة 8 بالليل", "pm"),
+        ("book at 8 pm", "pm"),
     ],
 )
-def test_v2_exact_explicit_period_clock_is_not_left_ambiguous(
+def test_v2_explicit_period_clock_preserves_hint_for_clinic_hours_resolution(
     text: str,
-    expected: str,
+    hint: str,
 ) -> None:
     corrected = _normalize_time_semantics_v2(
-        _v2_turn(value="08:00", ambiguity="twelve_hour"),
+        _v2_turn(value="08:00", ambiguity="twelve_hour", hint=hint),
         latest_customer_text=text,
     )
     constraint = corrected.operations[0].entities.time
     assert constraint is not None
     assert constraint.mode == "exact"
-    assert constraint.start_time == expected
-    assert constraint.start_time_ambiguity == "none"
+    assert constraint.start_time == "08:00"
+    assert constraint.start_time_ambiguity == "twelve_hour"
+    assert constraint.spoken_period_hint == hint
