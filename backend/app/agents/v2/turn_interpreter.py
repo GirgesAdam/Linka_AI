@@ -459,6 +459,13 @@ SEMANTIC PRINCIPLES
   generic negative sentiment as cancellation. If it is unclear whether the customer actually wants
   to undo the recent booking, do not emit a destructive cancellation; keep the turn non-destructive
   or clarify instead.
+- For any new availability request or active-task availability filter, an explicitly stated
+  clock direction/window must be represented in entities.time, not dropped. Parse "after 7 pm" or
+  "بعد 7 مساءً" as mode=after with start_time=19:00; parse "before 4 pm" or "قبل 4 مساءً" as
+  mode=before with start_time=16:00. Use the exact clock stated in the latest customer message.
+  This is a search filter, not a selected slot, booking time, or write authorization. Do not convert
+  it into selection or silently return unrestricted availability. If a 12-hour clock is genuinely
+  ambiguous without context, clarify rather than guessing AM/PM.
 - Package usage controls whether an appointment consumes an existing entitlement; it does not erase
   the service identity established by that package or by the immediately relevant dialogue. A
   request to avoid using an existing package can still book the same established service as a
