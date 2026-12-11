@@ -187,7 +187,7 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
             )
             if branch is None or not branch.get("name"):
                 raise RuntimeError("Primary branch name missing from catalog")
-            return service, usable[0], usable[1], str(branch["name"])
+            return service, usable[0], usable[1], str(branch["name"]).removeprefix("فرع ").strip()
     raise RuntimeError("No service has two doctors with near-term availability")
 
 
@@ -230,7 +230,7 @@ def _new_case(
         ),
         None,
     )
-    branch_name = str(branch_row.get("name") or "") if branch_row else ""
+    branch_name = str(branch_row.get("name") or "").removeprefix("فرع ").strip() if branch_row else ""
     service_name = str(service.get("name") or "الخدمة")
     doctor_name = str(doctor.get("name") or "الدكتور")
     date_text = day.isoformat()
