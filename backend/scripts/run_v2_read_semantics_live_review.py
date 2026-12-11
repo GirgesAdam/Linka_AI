@@ -1,13 +1,12 @@
-from __future__ import annotations
-
 """Focused realistic V2 review for read continuity, entity sets, and execution intent.
-
 The suite uses the same staging clinic data as run_live_agent_ux_review but enters through the
 shared V2 live facade explicitly. Every conversation owns an outer SQL transaction that is rolled
 back. No WhatsApp/n8n delivery is invoked. The script reports transcripts plus deterministic
 DB-safety checks; reply quality is meant to be reviewed from the transcript rather than reduced to
 brittle phrase matching.
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -22,7 +21,6 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 import scripts.run_live_agent_ux_review as base
-from app.agents.clinic_grounding import build_clinic_catalog
 from app.core.config import settings
 from app.integrations.clinic.base import AvailabilityRequest
 from app.integrations.clinic.registry import get_clinic_adapter
@@ -31,7 +29,6 @@ from app.models.patient import Patient
 from app.models.service import Service
 from app.models.workspace import Workspace
 from app.services.agent_v2.live_chat import run_agent_chat as run_agent_chat_v2
-
 
 OLD_CASES = (
     "general_availability_ranges",
@@ -53,24 +50,18 @@ NEW_CASES = (
     "read_then_explicit_book_new",
 )
 DEFAULT_CASES = OLD_CASES + NEW_CASES
-
-
 @dataclass
 class ReviewResult:
     name: str
     turns: list[base.Turn] = field(default_factory=list)
     db_checks: list[str] = field(default_factory=list)
     error: str | None = None
-
-
 def _args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workspace-slug", default="tia")
     parser.add_argument("--report", default="artifacts/v2-read-semantics-live-review.json")
     parser.add_argument("--case", dest="cases", action="append", default=None)
     return parser.parse_args()
-
-
 def _appointment_count(db: Session, workspace: Workspace, patient: Patient) -> int:
     return int(
         db.scalar(
@@ -81,8 +72,6 @@ def _appointment_count(db: Session, workspace: Workspace, patient: Patient) -> i
         )
         or 0
     )
-
-
 def _send_v2(
     db: Session,
     workspace: Workspace,
@@ -97,22 +86,19 @@ def _send_v2(
         payload=base._payload(patient.id, message, conversation_id),
     )
     return response, int((perf_counter() - started) * 1000)
-
-
 def _run_messages(
     db: Session,
     workspace: Workspace,
     patient: Patient,
     first: str,
     second: str,
-) -> list[base.Turn]:
+    *,
+    turns: list[base.Turn],
+) -> None:
     one, d1 = _send_v2(db, workspace, patient, first, None)
-    turns = [base.Turn(first, one.reply, one.model, d1)]
+    turns.append(base.Turn(first, one.reply, one.model, d1))
     two, d2 = _send_v2(db, workspace, patient, second, one.conversation_id)
     turns.append(base.Turn(second, two.reply, two.model, d2))
-    return turns
-
-
 def _old_case(
     name: str,
     db: Session,
@@ -137,14 +123,35 @@ def _old_case(
             ]
         )
         return patient, first, second, checks
-
+    if name == "book_from_window":
+        catalog, service, doctor, branch_id, day, availability = base._booking_context(db, workspace)
+        branch_name = _branch_name(catalog, branch_id)
+        local_slot = availability.slots[0].start_at.astimezone(ZoneInfo(availability.timezone))
+        service_name = str(service.get("name") or "laser")
+        doctor_name = str(doctor.get("name") or "doctor")
+        first = (
+            f"\u0639\u0627\u064a\u0632 \u0623\u062d\u062c\u0632 {service_name} "
+            f"\u0645\u0639 {doctor_name} \u064a\u0648\u0645 {day.isoformat()} "
+            f"\u0641\u064a \u0641\u0631\u0639 {branch_name}. \u0625\u064a\u0647 \u0627\u0644\u0645\u0648\u0627\u0639\u064a\u062f \u0627\u0644\u0645\u062a\u0627\u062d\u0629\u061f"
+        )
+        second = (
+            f"\u062a\u0645\u0627\u0645 \u0627\u062d\u062c\u0632\u0644\u064a \u0627\u0644\u0633\u0627\u0639\u0629 "
+            f"{local_slot.strftime('%H:%M')} \u0644\u0646\u0641\u0633 \u0627\u0644\u062e\u062f\u0645\u0629 "
+            f"\u0648\u0627\u0644\u062f\u0643\u062a\u0648\u0631 \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639."
+        )
+        checks.extend([f"appointments_before={_appointment_count(db, workspace, patient)}", "branch_scoped_fixture=true"])
+        return patient, first, second, checks
     first, second, _legacy_check = base._case_messages(name, db, workspace, patient)
     checks.append(f"appointments_before={_appointment_count(db, workspace, patient)}")
     return patient, first, second, checks
-
-
+def _branch_name(catalog: dict[str, object], branch_id: object) -> str:
+    for row in catalog.get("branches", []):
+        if isinstance(row, dict) and str(row.get("id")) == str(branch_id):
+            return str(row.get("name") or branch_id)
+    return str(branch_id)
 def _doctor_pair_context(db: Session, workspace: Workspace):
     catalog, service, _doctor, branch_id, _day, _available = base._booking_context(db, workspace)
+    branch_name = _branch_name(catalog, branch_id)
     service_id = str(service["id"])
     compatible = [
         row
@@ -152,6 +159,8 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
         if isinstance(row, dict)
         and row.get("id")
         and service_id in {str(item) for item in (row.get("service_ids") or [])}
+        and str(branch_id) in {str(item) for item in (row.get("branch_ids") or [])}
+        and str(branch_id) in {str(item) for item in (row.get("scheduled_branch_ids") or [])}
     ]
     adapter = get_clinic_adapter(db=db, workspace=workspace)
     today = datetime.now(UTC).date()
@@ -174,10 +183,8 @@ def _doctor_pair_context(db: Session, workspace: Workspace):
         if found:
             usable.append(doctor)
         if len(usable) == 2:
-            return service, usable[0], usable[1]
-    raise RuntimeError("No service has two doctors with near-term availability")
-
-
+            return service, usable[0], usable[1], branch_name
+    raise RuntimeError("No service/branch pair has two doctors with near-term availability")
 def _replacement_day_for_appointment(
     db: Session,
     workspace: Workspace,
@@ -200,8 +207,6 @@ def _replacement_day_for_appointment(
         if result.slots:
             return day
     raise RuntimeError("No replacement day available for hypothetical reschedule")
-
-
 def _new_case(
     name: str,
     db: Session,
@@ -209,15 +214,14 @@ def _new_case(
 ) -> tuple[Patient, str, str, list[str]]:
     patient = base._base_patient(db, workspace)
     before = _appointment_count(db, workspace, patient)
-    catalog, service, doctor, _branch_id, day, available = base._booking_context(db, workspace)
-    del catalog
+    catalog, service, doctor, branch_id, day, available = base._booking_context(db, workspace)
+    branch_name = _branch_name(catalog, branch_id)
     service_name = str(service.get("name") or "الخدمة")
     doctor_name = str(doctor.get("name") or "الدكتور")
     date_text = day.isoformat()
     local_tz = ZoneInfo(available.timezone)
     local_slot = available.slots[0].start_at.astimezone(local_tz)
     checks = [f"appointments_before={before}"]
-
     if name == "time_constraint_replacement_new":
         return (
             patient,
@@ -228,16 +232,16 @@ def _new_case(
     if name == "nearest_read_only_new":
         return (
             patient,
-            f"هل {service_name} مع {doctor_name} يوم {date_text} الساعة 14:07 متاح؟ أنا بس بسأل",
-            "لو مش متاح وريني أقرب وقت للساعة دي بس، من غير حجز",
+            f"هل {service_name} مع {doctor_name} يوم {date_text} الساعة 14:07 متاح؟ أنا بس بسأل \u0641\u064a \u0641\u0631\u0639 {branch_name}",
+            "لو مش متاح وريني أقرب وقت للساعة دي بس، من غير حجز \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639",
             checks,
         )
     if name == "doctor_pair_comparison_new":
-        service_row, doctor_a, doctor_b = _doctor_pair_context(db, workspace)
+        service_row, doctor_a, doctor_b, pair_branch_name = _doctor_pair_context(db, workspace)
         return (
             patient,
-            f"بالنسبة لـ{service_row.get('name') or service_name}، مين متاح أقرب: {doctor_a.get('name')} ولا {doctor_b.get('name')}؟",
-            "قولي الأقرب فيهم بس، أنا مش بحجز دلوقتي",
+            f"بالنسبة لـ{service_row.get('name') or service_name}، مين متاح أقرب: {doctor_a.get('name')} ولا {doctor_b.get('name')}؟ \u0641\u064a \u0641\u0631\u0639 {pair_branch_name}",
+            "قولي الأقرب فيهم بس، أنا مش بحجز دلوقتي \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639",
             checks,
         )
     if name == "package_hypothetical_new":
@@ -269,8 +273,8 @@ def _new_case(
     if name == "read_then_explicit_book_new":
         return (
             patient,
-            f"إيه المتاح لـ{service_name} مع {doctor_name} يوم {date_text}؟",
-            f"تمام، احجزلي الساعة {local_slot.strftime('%H:%M')}",
+            f"إيه المتاح لـ{service_name} مع {doctor_name} يوم {date_text}؟ \u0641\u064a \u0641\u0631\u0639 {branch_name}",
+            f"تمام، احجزلي الساعة {local_slot.strftime('%H:%M')} \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u0641\u0631\u0639",
             checks,
         )
     raise KeyError(name)
@@ -291,12 +295,10 @@ def _execute(engine, slug: str, name: str) -> ReviewResult:
             patient, first, second, checks = _new_case(name, db, workspace)
         else:
             raise KeyError(name)
-
         before = _appointment_count(db, workspace, patient)
-        result.turns = _run_messages(db, workspace, patient, first, second)
+        _run_messages(db, workspace, patient, first, second, turns=result.turns)
         after = _appointment_count(db, workspace, patient)
         result.db_checks = [*checks, f"appointments_after={after}", f"appointment_delta={after - before}"]
-
         if name == "reschedule_hypothetical_new":
             original_id = UUID(result.db_checks[0].split("=", 1)[1])
             original = db.get(Appointment, original_id)
@@ -322,8 +324,6 @@ def _execute(engine, slug: str, name: str) -> ReviewResult:
             outer.rollback()
         connection.close()
     return result
-
-
 def main() -> int:
     args = _args()
     if not settings.agent_v2_live_enabled:
@@ -342,7 +342,6 @@ def main() -> int:
             print(json.dumps(asdict(result), ensure_ascii=False, separators=(",", ":")), flush=True)
     finally:
         engine.dispose()
-
     payload = {
         "started_at": datetime.now(UTC).isoformat(),
         "workspace_slug": args.workspace_slug,
@@ -359,7 +358,5 @@ def main() -> int:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Report: {path}", flush=True)
     return 1 if any(item.error for item in results) else 0
-
-
 if __name__ == "__main__":
     raise SystemExit(main())

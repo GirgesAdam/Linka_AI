@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
@@ -272,8 +273,11 @@ def _execute_step(
     timezone_name: str,
     turn_id: str,
     simulate_writes: bool,
+    read_bundle_transform: Callable[[ReadExecutionBundle, str], ReadExecutionBundle] | None = None,
 ) -> tuple[V2HarnessStepTrace, TurnOutcome, ActiveTaskState | None]:
     bundle = execute_fixture_reads(step, fixture) if step.reads else ReadExecutionBundle()
+    if read_bundle_transform is not None and bundle.results:
+        bundle = read_bundle_transform(bundle, step.operation_type)
     advanced = _advance(step, bundle)
     advanced, pending_proposal = _prepare_booking_proposal(
         advanced,
@@ -357,6 +361,7 @@ def run_v2_stateful_fixture_turn(
     availability_reference_context: dict[str, Any] | None = None,
     simulate_writes: bool = True,
     turn_id: str | None = None,
+    read_bundle_transform: Callable[[ReadExecutionBundle, str], ReadExecutionBundle] | None = None,
 ) -> V2StatefulHarnessResult:
     """Run one real V2 semantic turn while persisting workflow state in memory only.
 
@@ -435,6 +440,23 @@ def run_v2_stateful_fixture_turn(
         )
         if grouped_reference is not None:
             grouped_reference_understanding, grouped_reference_task = grouped_reference
+
+    decision = reference_interpretation.decision if reference_interpretation is not None else None
+    if decision is not None and decision.action in {"new_search", "refresh_availability"}:
+        model_input = dict(semantic_context.model_input)
+        model_input["availability_followup_intent"] = {
+            "action": decision.action,
+            "time_constraint": (
+                decision.time_constraint.model_dump(mode="json")
+                if decision.time_constraint is not None
+                else None
+            ),
+        }
+        semantic_context = SemanticContext(
+            model_input=model_input,
+            reference_map=semantic_context.reference_map,
+            server_metadata=semantic_context.server_metadata,
+        )
 
     contextual_period_resolution = resolve_pending_bare_clock_period(
         active_task,
@@ -645,6 +667,7 @@ def run_v2_stateful_fixture_turn(
                     timezone_name=timezone_name,
                     turn_id=resolved_turn_id,
                     simulate_writes=simulate_writes,
+                    read_bundle_transform=read_bundle_transform,
                 )
             else:
                 progress = plan_active_task_progress(
@@ -663,6 +686,7 @@ def run_v2_stateful_fixture_turn(
                     timezone_name=timezone_name,
                     turn_id=resolved_turn_id,
                     simulate_writes=simulate_writes,
+                    read_bundle_transform=read_bundle_transform,
                 )
         else:
             trace, outcome, current_task = _execute_step(
@@ -676,6 +700,7 @@ def run_v2_stateful_fixture_turn(
                 timezone_name=timezone_name,
                 turn_id=resolved_turn_id,
                 simulate_writes=simulate_writes,
+                read_bundle_transform=read_bundle_transform,
             )
 
         traces.append(trace)

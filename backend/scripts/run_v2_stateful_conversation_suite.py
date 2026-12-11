@@ -57,6 +57,8 @@ def _turn(
     active_task: ActiveTaskState | None,
     message: str,
     turn_number: int,
+    recent_read_context: dict[str, object] | None = None,
+    availability_reference_context: dict[str, object] | None = None,
     env: V2FixtureEnvironment | None = None,
 ):
     history.append(HumanMessage(content=message))
@@ -64,6 +66,8 @@ def _turn(
         history=history,
         local_now=NOW,
         active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         env=env,
         simulate_writes=True,
         turn_id=f"live-stateful-{turn_number}",
@@ -77,14 +81,20 @@ def _progressive_booking_with_side_read() -> None:
     print("\nSTATEFUL CONVERSATION A — progressive booking + side read + selection")
     history: list[BaseMessage] = []
     active_task: ActiveTaskState | None = None
+    recent_read_context: dict[str, object] | None = None
+    availability_reference_context: dict[str, object] | None = None
 
     first = _turn(
         history=history,
         active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         message="عايزة أحجز جلسة ليزر بكرة، المنطقة لسه هحددها",
         turn_number=1,
     )
     active_task = first.active_task
+    recent_read_context = first.recent_read_context
+    availability_reference_context = first.availability_reference_context
     assert isinstance(active_task, BookingTaskState), "booking intent was not persisted"
     assert active_task.constraints.service_id is None, "ambiguous service was guessed"
     assert active_task.constraints.date is not None, "known booking date was not persisted"
@@ -92,10 +102,14 @@ def _progressive_booking_with_side_read() -> None:
     second = _turn(
         history=history,
         active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         message="الإبط",
         turn_number=2,
     )
     active_task = second.active_task
+    recent_read_context = second.recent_read_context
+    availability_reference_context = second.availability_reference_context
     assert isinstance(active_task, BookingTaskState), "booking state disappeared after service choice"
     assert active_task.constraints.service_id == "svc-underarm", "service choice was not applied"
     assert active_task.option_snapshot is not None, "verified availability options were not persisted"
@@ -105,10 +119,14 @@ def _progressive_booking_with_side_read() -> None:
     side_read = _turn(
         history=history,
         active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         message="وسعر الإبط كام؟",
         turn_number=3,
     )
     active_task = side_read.active_task
+    recent_read_context = side_read.recent_read_context
+    availability_reference_context = side_read.availability_reference_context
     assert isinstance(active_task, BookingTaskState), "side read cancelled the active booking"
     assert active_task.version == version_before_side_read, "side read mutated booking version"
     assert active_task.option_snapshot is not None, "side read cleared the verified choices"
@@ -119,10 +137,14 @@ def _progressive_booking_with_side_read() -> None:
     filtered = _turn(
         history=history,
         active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         message="خلي المواعيد بعد 6 مساءً",
         turn_number=4,
     )
     active_task = filtered.active_task
+    recent_read_context = filtered.recent_read_context
+    availability_reference_context = filtered.availability_reference_context
     assert isinstance(active_task, BookingTaskState), "booking state disappeared after time update"
     assert active_task.constraints.time is not None
     assert active_task.constraints.time.mode == "after"
@@ -135,6 +157,8 @@ def _progressive_booking_with_side_read() -> None:
     completed = _turn(
         history=history,
         active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         message="احجزي الساعة 8 مساءً",
         turn_number=5,
     )
@@ -151,19 +175,27 @@ def _progressive_booking_with_side_read() -> None:
 def _cancel_unfinished_booking() -> None:
     print("\nSTATEFUL CONVERSATION B — cancel unfinished task only")
     history: list[BaseMessage] = []
+    recent_read_context: dict[str, object] | None = None
+    availability_reference_context: dict[str, object] | None = None
 
     started = _turn(
         history=history,
         active_task=None,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         message="عايزة أحجز ليزر إبط بكرة",
         turn_number=101,
     )
     active_task = started.active_task
+    recent_read_context = started.recent_read_context
+    availability_reference_context = started.availability_reference_context
     assert isinstance(active_task, BookingTaskState), "booking task did not start"
 
     cancelled = _turn(
         history=history,
         active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         message="خلاص الغي طلب الحجز ده، مش الموعد الموجود عندي",
         turn_number=102,
     )
@@ -183,6 +215,8 @@ def _cancel_unfinished_booking() -> None:
 def _progressive_reschedule() -> None:
     print("\nSTATEFUL CONVERSATION C — verified target + replacement revalidation")
     history: list[BaseMessage] = []
+    recent_read_context: dict[str, object] | None = None
+    availability_reference_context: dict[str, object] | None = None
     base_env = V2FixtureEnvironment()
     env = V2FixtureEnvironment(
         slots=[
@@ -206,11 +240,15 @@ def _progressive_reschedule() -> None:
     started = _turn(
         history=history,
         active_task=None,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         message="عايزة أغير ميعاد ليزر الإبط اللي عندي بكرة، لسه هحدد الوقت الجديد",
         turn_number=201,
         env=env,
     )
     active_task = started.active_task
+    recent_read_context = started.recent_read_context
+    availability_reference_context = started.availability_reference_context
     assert isinstance(active_task, RescheduleTaskState), "verified reschedule target was not persisted"
     assert active_task.target.appointment_id == "apt-underarm-sat"
     assert active_task.replacement.date is not None
@@ -219,6 +257,8 @@ def _progressive_reschedule() -> None:
     completed = _turn(
         history=history,
         active_task=active_task,
+        recent_read_context=recent_read_context,
+        availability_reference_context=availability_reference_context,
         message="خليه بعد بكرة الساعة 8 مساءً",
         turn_number=202,
         env=env,
