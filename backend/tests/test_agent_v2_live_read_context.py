@@ -6,6 +6,7 @@ from app.services.agent_v2.live_chat import (
     _availability_reference_context_from_turn,
     _verified_read_context_from_turn,
 )
+from app.services.agent_v2.orchestrator import _completed_package_ids_by_service
 
 
 def _turn(*, steps: list[object], outcomes: list[object] | None = None) -> SimpleNamespace:
@@ -96,3 +97,19 @@ def test_availability_reference_context_preserves_branch_id() -> None:
     assert context is not None
     assert context["branch_id"] == "branch-nasr-city"
     assert context["service_id"] == "service-underarm"
+
+
+
+def test_completed_package_mapping_uses_only_unambiguous_service_packages() -> None:
+    context = {
+        "package_actions": [
+            {"service_id": "service-a", "patient_package_id": "package-a"},
+            {"service_id": "service-b", "patient_package_id": "package-b1"},
+            {"service_id": "service-b", "patient_package_id": "package-b2"},
+            {"service_id": None, "patient_package_id": "package-without-service"},
+        ]
+    }
+
+    assert _completed_package_ids_by_service(context) == {
+        "service-a": "package-a",
+    }
