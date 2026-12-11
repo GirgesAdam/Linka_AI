@@ -47,6 +47,22 @@ def _print_turn(message: str, result) -> None:
                 "has_options": result.active_task.option_snapshot is not None,
             },
         )
+    print(
+        "TIME_INPUTS:",
+        [
+            {
+                "operation": operation.type,
+                "time": operation.entities.time.model_dump(mode="json")
+                if operation.entities.time is not None
+                else None,
+            }
+            for operation in result.understanding.operations
+        ],
+    )
+    print(
+        "PLAN_TIME_FACTS:",
+        [step.facts.get("time") for step in result.plan.steps if "time" in step.facts],
+    )
     print("Linka V2:", result.reply)
     print("MODEL:", result.responder_model)
 
