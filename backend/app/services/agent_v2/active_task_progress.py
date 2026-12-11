@@ -899,7 +899,7 @@ def resolve_pending_bare_clock_period(
     *,
     context: SemanticContext,
 ) -> tuple[ActiveTaskState, Literal["am", "pm"]] | None:
-    """Resolve a persisted 10/11 ambiguity from one typed semantic hint.
+    """Resolve a persisted 12-hour ambiguity from one typed semantic hint.
 
     The hint never outranks clinic hours: this path is available only when both
     backend-generated candidates are operationally valid.
@@ -927,7 +927,7 @@ def resolve_pending_bare_clock_period(
         minute = int(parts[1]) if len(parts) > 1 else 0
     except (TypeError, ValueError):
         return None
-    if hour not in {10, 11}:
+    if hour not in range(1, 12):
         return None
 
     resolution = resolve_bare_clock_constraint(
