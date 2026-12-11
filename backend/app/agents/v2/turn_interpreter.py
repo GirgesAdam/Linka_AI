@@ -1846,7 +1846,11 @@ def _normalize_time_semantics_v2(
             constraint = TimeConstraint(mode=relative_mode, start_time=relative_clock)
             entities = entities.model_copy(update={"time": constraint})
 
-        if constraint is not None and constraint.start_time is not None:
+        if (
+            constraint is not None
+            and constraint.start_time is not None
+            and not relative_time_applies
+        ):
             value, ambiguity = _normalize_one_spoken_clock(
                 constraint.start_time,
                 literal_clock=literal_clock,
