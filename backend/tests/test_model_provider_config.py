@@ -16,15 +16,29 @@ def _set_base(monkeypatch) -> None:
         monkeypatch.setenv(key, value)
 
 
-def test_openai_remains_the_default_provider(monkeypatch) -> None:
+def test_meta_muse_is_the_project_default_provider(monkeypatch) -> None:
     _set_base(monkeypatch)
 
     settings = Settings(_env_file=None)
 
-    assert settings.llm_provider == "openai"
+    assert settings.llm_provider == "meta"
+    assert settings.meta_model == "muse-ember-1.1"
+    assert settings.meta_model_base_url == "https://api.meta.ai/v1"
+    assert settings.active_llm_model == "muse-ember-1.1"
+    assert settings.active_llm_fallback_model is None
     assert settings.openai_model == "gpt-6-luna"
     assert settings.openai_fallback_model == "gpt-5-mini"
     assert settings.llm_realtime_max_retries == 0
+
+
+def test_openai_can_still_be_selected_explicitly(monkeypatch) -> None:
+    _set_base(monkeypatch)
+
+    settings = Settings(_env_file=None, llm_provider="openai")
+
+    assert settings.llm_provider == "openai"
+    assert settings.active_llm_model == "gpt-6-luna"
+    assert settings.active_llm_fallback_model == "gpt-5-mini"
 
 
 def test_meta_provider_can_be_selected_without_changing_openai_defaults(monkeypatch) -> None:
