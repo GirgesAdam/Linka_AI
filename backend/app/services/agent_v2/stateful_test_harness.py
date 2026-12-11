@@ -31,7 +31,10 @@ from app.services.agent_v2.active_task_progress import (
     prepare_active_task_clock_progress,
     resolve_pending_bare_clock_period,
 )
-from app.services.agent_v2.compound_turn_policy import normalize_compound_turn_plan
+from app.services.agent_v2.compound_turn_policy import (
+    compound_write_group,
+    normalize_compound_turn_plan,
+)
 from app.services.agent_v2.grouped_booking_continuity import (
     explicitly_narrow_grouped_booking_task,
     restore_grouped_booking_understanding,
@@ -407,6 +410,7 @@ def _execute_step(
     timezone_name: str,
     turn_id: str,
     simulate_writes: bool,
+    step_group_key: str | None = None,
     read_bundle_transform: Callable[[ReadExecutionBundle, str], ReadExecutionBundle] | None = None,
 ) -> tuple[V2HarnessStepTrace, TurnOutcome, ActiveTaskState | None, tuple[PlanStep, ...]]:
     executed_steps: list[PlanStep] = [step]
@@ -468,7 +472,7 @@ def _execute_step(
     if (
         continue_same_turn_booking
         and isinstance(task_after_transition, BookingTaskState)
-        and step.facts.get("multi_service_single_appointment") is not True
+        and step_group_key is None
     ):
         task_after_transition, clock_gate = prepare_active_task_clock_progress(
             task_after_transition,
@@ -921,6 +925,10 @@ def run_v2_stateful_fixture_turn(
                     timezone_name=timezone_name,
                     turn_id=resolved_turn_id,
                     simulate_writes=simulate_writes,
+                    step_group_key=(
+                        compound_write_group(effective_step)
+                        or compound_write_group(planned_step)
+                    ),
                     read_bundle_transform=read_bundle_transform,
                 )
             else:
@@ -946,6 +954,10 @@ def run_v2_stateful_fixture_turn(
                     timezone_name=timezone_name,
                     turn_id=resolved_turn_id,
                     simulate_writes=simulate_writes,
+                    step_group_key=(
+                        compound_write_group(effective_step)
+                        or compound_write_group(planned_step)
+                    ),
                     read_bundle_transform=read_bundle_transform,
                 )
         else:
@@ -960,6 +972,10 @@ def run_v2_stateful_fixture_turn(
                 timezone_name=timezone_name,
                 turn_id=resolved_turn_id,
                 simulate_writes=simulate_writes,
+                step_group_key=(
+                    compound_write_group(effective_step)
+                    or compound_write_group(planned_step)
+                ),
                 read_bundle_transform=read_bundle_transform,
             )
 
