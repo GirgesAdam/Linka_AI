@@ -474,7 +474,12 @@ def _run_internal_v2() -> int:
             and str(workspace.primary_branch_id)
             in {str(value) for value in (row.get("branch_ids") or [])}
             and str(workspace.primary_branch_id)
-            in {str(value) for value in (row.get("scheduled_branch_ids") or [])}
+            in {
+                str(value)
+                for value in (
+                    row.get("scheduled_branch_ids") or row.get("branch_ids") or []
+                )
+            }
         ]
         if not doctors:
             raise RuntimeError("Core nearest-availability fixture has no canonical service doctors.")
