@@ -159,6 +159,7 @@ class BookingProposalVisit(StrictStateModel):
     additional_service_device_keys: dict[str, str] = Field(default_factory=dict)
     package_usage: PackageUsage = "unspecified"
     package_id: str | None = None
+    additional_service_package_ids: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_visit(self) -> BookingProposalVisit:
@@ -174,6 +175,10 @@ class BookingProposalVisit(StrictStateModel):
             raise ValueError("booking proposal visit end_at must be after start_at.")
         if set(self.additional_service_device_keys) - set(self.additional_service_ids):
             raise ValueError("booking proposal visit device map contains a non-additional service.")
+        if set(self.additional_service_package_ids) - set(self.additional_service_ids):
+            raise ValueError("booking proposal visit package map contains a non-additional service.")
+        if self.additional_service_package_ids and self.package_usage != "use_existing":
+            raise ValueError("booking proposal visit package ids require package_usage=use_existing.")
         if self.additional_service_device_keys:
             if self.device_key is None:
                 raise ValueError("booking proposal visit laser devices require a visit device.")
@@ -203,6 +208,7 @@ class BookingProposal(StrictStateModel):
     additional_service_device_keys: dict[str, str] = Field(default_factory=dict)
     package_usage: PackageUsage = "unspecified"
     package_id: str | None = None
+    additional_service_package_ids: dict[str, str] = Field(default_factory=dict)
     visits: list[BookingProposalVisit] = Field(default_factory=list)
     task_version: int = 1
     proposal_version: int = 1
@@ -231,6 +237,9 @@ class BookingProposal(StrictStateModel):
                 or self.start_at != first.start_at
                 or self.end_at != first.end_at
                 or self.device_key != first.device_key
+                or self.package_id != first.package_id
+                or self.package_usage != first.package_usage
+                or self.additional_service_package_ids != first.additional_service_package_ids
             ):
                 raise ValueError("compound booking proposal compatibility summary must mirror first visit.")
             for previous, current in zip(self.visits, self.visits[1:], strict=False):
@@ -248,6 +257,10 @@ class BookingProposal(StrictStateModel):
             raise ValueError("booking proposal versions must be positive.")
         if set(self.additional_service_device_keys) - set(self.additional_service_ids):
             raise ValueError("booking proposal device map contains a non-additional service.")
+        if set(self.additional_service_package_ids) - set(self.additional_service_ids):
+            raise ValueError("booking proposal package map contains a non-additional service.")
+        if self.additional_service_package_ids and self.package_usage != "use_existing":
+            raise ValueError("booking proposal package ids require package_usage=use_existing.")
         if self.additional_service_device_keys:
             if self.device_key is None:
                 raise ValueError("booking proposal additional laser devices require a visit device.")
