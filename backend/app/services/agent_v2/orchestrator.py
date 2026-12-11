@@ -336,6 +336,16 @@ def _prepare_booking_proposal(
         return step, None
     requested = list(dict.fromkeys(str(item) for item in requested_raw if item not in (None, "")))
     params = dict(intent.parameters)
+    package_ids_by_service = _completed_package_ids_by_service(completed_action_context)
+    raw_package_ids_by_service = params.get("package_ids_by_service")
+    if isinstance(raw_package_ids_by_service, dict):
+        package_ids_by_service.update(
+            {
+                str(service_id): str(package_id)
+                for service_id, package_id in raw_package_ids_by_service.items()
+                if service_id not in (None, "") and package_id not in (None, "")
+            }
+        )
     main_service_id = str(params.get("service_id") or "")
     start_raw = str(params.get("start_at") or "")
     branch_id = str(params.get("branch_id") or "")
@@ -480,7 +490,7 @@ def _prepare_booking_proposal(
             (
                 str(params["package_id"])
                 if params.get("package_id")
-                else _completed_package_ids_by_service(completed_action_context).get(main_service_id)
+                else package_ids_by_service.get(main_service_id)
             )
             if str(params.get("package_usage") or "unspecified") == "use_existing"
             else None
@@ -488,9 +498,7 @@ def _prepare_booking_proposal(
         additional_service_package_ids=(
             {
                 service_id: package_id
-                for service_id, package_id in _completed_package_ids_by_service(
-                    completed_action_context
-                ).items()
+                for service_id, package_id in package_ids_by_service.items()
                 if service_id in [item for item in requested if item != main_service_id]
             }
             if str(params.get("package_usage") or "unspecified") == "use_existing"
