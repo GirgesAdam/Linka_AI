@@ -162,3 +162,22 @@ def test_runtime_has_no_groq_dependency() -> None:
     assert "chatgroq" not in source
     assert "langchain_groq" not in source
     assert "groq_api_key" not in source
+
+
+def test_v2_runtime_model_selection_uses_active_provider_settings() -> None:
+    backend = Path(__file__).resolve().parent.parent
+    paths = (
+        "app/agents/v2/turn_interpreter.py",
+        "app/agents/v2/responder.py",
+        "app/agents/v2/terminal_composer.py",
+        "app/agents/v2/availability_reference_interpreter.py",
+        "app/agents/v2/availability_composer.py",
+        "app/agents/v2/price_device_composer.py",
+        "app/services/agent_v2/live_chat.py",
+    )
+    for path in paths:
+        source = (backend / path).read_text(encoding="utf-8")
+        assert "settings.openai_model" not in source, path
+        assert "settings.openai_fallback_model" not in source, path
+        assert "settings.active_llm_model" in source, path
+        assert "settings.active_llm_fallback_model" in source, path

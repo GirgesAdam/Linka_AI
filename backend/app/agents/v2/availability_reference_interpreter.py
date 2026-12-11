@@ -285,11 +285,11 @@ def interpret_availability_reference_turn(
         availability_context=availability_context,
     )
     attempts: list[tuple[str, object]] = [
-        (settings.openai_model, build_realtime_interpreter_model()),
+        (settings.active_llm_model, build_realtime_interpreter_model()),
     ]
-    fallback_name = settings.openai_fallback_model
+    fallback_name = settings.active_llm_fallback_model
     fallback_model = build_realtime_interpreter_fallback_model()
-    if fallback_name and fallback_model is not None and fallback_name != settings.openai_model:
+    if fallback_name and fallback_model is not None and fallback_name != settings.active_llm_model:
         attempts.append((fallback_name, fallback_model))
 
     saw_structured_error = False

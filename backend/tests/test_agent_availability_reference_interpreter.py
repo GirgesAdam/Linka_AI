@@ -179,6 +179,7 @@ def test_lightweight_resolver_returns_small_semantic_decisions(
     expected_ref: str | None,
 ) -> None:
     model = object()
+    monkeypatch.setattr(settings, "llm_provider", "openai")
     monkeypatch.setattr(settings, "openai_model", "primary-test")
     monkeypatch.setattr(settings, "openai_fallback_model", "")
     monkeypatch.setattr(resolver, "build_realtime_interpreter_model", lambda: model)
@@ -203,6 +204,7 @@ def test_lightweight_resolver_returns_small_semantic_decisions(
 def test_schema_failure_is_contained_as_clarification_without_guess(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(settings, "llm_provider", "openai")
     monkeypatch.setattr(settings, "openai_model", "primary-test")
     monkeypatch.setattr(settings, "openai_fallback_model", "fallback-test")
     monkeypatch.setattr(resolver, "build_realtime_interpreter_model", lambda: object())
@@ -233,6 +235,7 @@ def test_primary_schema_failure_can_recover_on_fallback_model(
 ) -> None:
     primary = object()
     fallback = object()
+    monkeypatch.setattr(settings, "llm_provider", "openai")
     monkeypatch.setattr(settings, "openai_model", "primary-test")
     monkeypatch.setattr(settings, "openai_fallback_model", "fallback-test")
     monkeypatch.setattr(resolver, "build_realtime_interpreter_model", lambda: primary)
@@ -265,6 +268,7 @@ def test_more_availability_contract_does_not_require_selected_option_anchor() ->
 def test_more_availability_paraphrases_can_route_to_refresh_without_anchor(
     monkeypatch: pytest.MonkeyPatch, customer_text: str
 ) -> None:
+    monkeypatch.setattr(settings, "llm_provider", "openai")
     monkeypatch.setattr(settings, "openai_model", "primary-test")
     monkeypatch.setattr(settings, "openai_fallback_model", "")
     monkeypatch.setattr(resolver, "build_realtime_interpreter_model", lambda: object())
@@ -290,6 +294,7 @@ def _interpret_mocked_decision(
     context: dict[str, object],
     customer_text: str,
 ):
+    monkeypatch.setattr(settings, "llm_provider", "openai")
     monkeypatch.setattr(settings, "openai_model", "primary-test")
     monkeypatch.setattr(settings, "openai_fallback_model", "")
     monkeypatch.setattr(resolver, "build_realtime_interpreter_model", lambda: object())
