@@ -371,10 +371,22 @@ def _assert_expected_turn(
         f"conversation {conversation_index} turn {turn_index}: "
         f"operations {operations!r} != {expected.operations!r}"
     )
-    assert statuses == expected.statuses, (
-        f"conversation {conversation_index} turn {turn_index}: "
-        f"statuses {statuses!r} != {expected.statuses!r}"
-    )
+    if statuses != expected.statuses:
+        plan_summary = [
+            (
+                step.operation_type,
+                step.disposition,
+                step.response_goal,
+                step.facts.get("booking_next_field"),
+                step.facts.get("booking_commercial_basis_step"),
+            )
+            for step in result.plan.steps
+        ]
+        raise AssertionError(
+            f"conversation {conversation_index} turn {turn_index}: "
+            f"statuses {statuses!r} != {expected.statuses!r}; "
+            f"reply={result.reply!r}; plan={plan_summary!r}"
+        )
     assert simulated_writes == expected.simulated_writes, (
         f"conversation {conversation_index} turn {turn_index}: "
         f"simulated writes {simulated_writes!r} != {expected.simulated_writes!r}"
