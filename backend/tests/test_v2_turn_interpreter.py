@@ -1050,7 +1050,7 @@ def test_bare_ten_cannot_promote_incomplete_2200_to_pm(monkeypatch: pytest.Monke
     assert constraint.spoken_period_hint == "none"
 
 
-def test_literal_2200_without_period_hint_remains_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_literal_2200_without_period_hint_remains_exact_24_hour_time(monkeypatch: pytest.MonkeyPatch) -> None:
     result, calls = _run_clock_interpreter(
         monkeypatch,
         customer_text="احجز لي بكرة 22:00",
@@ -1059,12 +1059,12 @@ def test_literal_2200_without_period_hint_remains_valid(monkeypatch: pytest.Monk
     assert calls == ["primary"]
     constraint = result.operations[0].entities.time
     assert constraint is not None
-    assert constraint.start_time == "10:00"
-    assert constraint.start_time_ambiguity == "twelve_hour"
-    assert constraint.spoken_period_hint == "pm"
+    assert constraint.start_time == "22:00"
+    assert constraint.start_time_ambiguity == "none"
+    assert constraint.spoken_period_hint == "none"
 
 
-def test_nonliteral_2200_with_pm_authority_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nonliteral_2200_with_pm_authority_preserves_period_until_clinic_hours_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     result, calls = _run_clock_interpreter(
         monkeypatch,
         customer_text="احجز لي بكرة الساعة 10 بالليل",
@@ -1073,9 +1073,9 @@ def test_nonliteral_2200_with_pm_authority_is_accepted(monkeypatch: pytest.Monke
     assert calls == ["primary"]
     constraint = result.operations[0].entities.time
     assert constraint is not None
-    assert constraint.start_time == "22:00"
-    assert constraint.start_time_ambiguity == "none"
-    assert constraint.spoken_period_hint == "none"
+    assert constraint.start_time == "10:00"
+    assert constraint.start_time_ambiguity == "twelve_hour"
+    assert constraint.spoken_period_hint == "pm"
 
 
 def test_nonliteral_1000_without_period_hint_keeps_existing_ambiguity(monkeypatch: pytest.MonkeyPatch) -> None:
