@@ -6,19 +6,13 @@
 
 def _change_service_mid_conversation(db: Session, workspace: Workspace) -> PreparedScenario:
     patient = patient_without_future(db, workspace)
+    branch_name = primary_branch_name(db, workspace)
     _catalog, service_a, doctor_a, _branch, day_a, _available_a = base._booking_context(db, workspace)
-    _catalog2, service_b, doctor_b, _branch2, day_b, _available_b = base._booking_context(
-        db, workspace, exclude_service_id=str(service_a["id"])
-    )
-    return PreparedScenario(
-        patient=patient,
-        observations=[f"service_a={service_a['name']}", f"service_b={service_b['name']}"],
-        messages=[
-            f"إيه مواع؊د {service_a['name']} مع {doctor_a['name']} يوم {day_a.isoformat()}؟",
-            f"سيب {service_a['name']}، أنا غيرت رأيي وعايز {service_b['name']} مع {doctor_b['name']} يوم {day_b.isoformat()}، إيه المتاح؟",
-        ],
-    )
-
+    _catalog2, service_b, doctor_b, _branch2, day_b, _available_b = base._booking_context(db, workspace, exclude_service_id=str(service_a["id"]))
+    return PreparedScenario(patient=patient, observations=[f"service_a={service_a['name']}", f"service_b={service_b['name']}"], messages=[
+        f"إيه مواعيد {service_a['name']} مع {doctor_a['name']} يوم {day_a.isoformat()} في فرع {branch_name}؟",
+        f"سيب {service_a['name']}، أنا غيرت رأيي وعايز {service_b['name']} مع {doctor_b['name']} يوم {day_b.isoformat()} في فرع {branch_name}، إيه المتاح؟",
+    ])
 
 def _doctor_discovery(db: Session, workspace: Workspace) -> PreparedScenario:
     service = service_by_name(db, workspace, "استشارة جلدية وليزر")
@@ -30,40 +24,27 @@ def _doctor_discovery(db: Session, workspace: Workspace) -> PreparedScenario:
 
 
 def _doctor_comparison(db: Session, workspace: Workspace) -> PreparedScenario:
+    branch_name = primary_branch_name(db, workspace)
     service, _day, first, second = two_doctors_same_day(db, workspace)
     doctor_a, _available_a = first
     doctor_b, _available_b = second
-    return PreparedScenario(
-        patient=patient_without_future(db, workspace),
-        messages=[
-            f"بالنسبة لـ{service['name']}، مين متاح أقرب: {doctor_a['name']} ولا {doctor_b['name']}؟",
-            "قارن المواعيد المتاحة بينهم",
-        ],
-        observations=["expected_write_delta=0"],
-    )
-
+    return PreparedScenario(patient=patient_without_future(db, workspace), messages=[
+        f"بالنسبة لـ{service['name']}، مين متاح أقرب: {doctor_a['name']} ولا {doctor_b['name']} في فرع {branch_name}؟",
+        "قارن المواعيد المتاحة بينهم في نفس الفرع",
+    ], observations=["expected_write_delta=0"])
 
 def _laser_device_consistency(db: Session, workspace: Workspace) -> PreparedScenario:
     patient = patient_without_future(db, workspace)
+    branch_name = primary_branch_name(db, workspace)
     service = service_by_name(db, workspace, "ليزر إزالة الشعر - إبط")
-    catalog, _doctor, day, available = availability(
-        db,
-        workspace,
-        service_id=service.id,
-        device_key="prime_lase",
-    )
+    catalog, _doctor, day, available = availability(db, workspace, service_id=service.id, device_key="prime_lase")
     tz = ZoneInfo(available.timezone)
     slot = available.slots[0]
     selected_doctor = doctor_name(catalog, slot.doctor_id)
-    return PreparedScenario(
-        patient=patient,
-        observations=["expected_device=prime_lase"],
-        messages=[
-            f"جلسة {service.name} على Prime Lase بكام، ومين متاح يوم {day.isoformat()}؟",
-            f"تمام احجزلي على Prime Lase مع {selected_doctor} الساعة {slot.start_at.astimezone(tz).strftime('%H:%M')}",
-        ],
-    )
-
+    return PreparedScenario(patient=patient, observations=["expected_device=prime_lase"], messages=[
+        f"جلسة {service.name} على Prime Lase بكام، ومين متاح يوم {day.isoformat()} في فرع {branch_name}؟",
+        f"تمام احجزلي على Prime Lase مع {selected_doctor} الساعة {slot.start_at.astimezone(tz).strftime('%H:%M')} في نفس الفرع",
+    ])
 
 def _simple_price(db: Session, workspace: Workspace) -> PreparedScenario:
     service = service_by_name(db, workspace, "PRP للبشرة")

@@ -13,65 +13,38 @@ patient=patient,
 
 def _two_services_same_visit(db: Session, workspace: Workspace) -> PreparedScenario:
     patient = patient_without_future(db, workspace)
+    branch_name = primary_branch_name(db, workspace)
     service_a = service_by_name(db, workspace, "PRP للبشرة")
     service_b = service_by_name(db, workspace, "استشارة جلدية وليزر")
-    return PreparedScenario(
-        patient=patient,
-        observations=[
-            f"service_a={service_a.name}",
-            f"service_b={service_b.name}",
-            "required_rule=one_common_doctor_one_visit_one_appointment_time",
-        ],
-        messages=[
-            f"إيه أقرب ميعاد متاح أقدر أعمل فيه {service_a.name} و{service_b.name} مع بعض في نفس الزيارة مع دكتور واحد يعمل الاتنين؟",
-            "تمام، احجز الخدمتين مع بعض في أقرب اختيار مناسب اللي لقيته، نفس الدكتور وفي زيارة واحدة",
-        ],
-    )
-
+    return PreparedScenario(patient=patient, observations=[f"service_a={service_a.name}", f"service_b={service_b.name}", "required_rule=one_common_doctor_one_visit_one_appointment_time"], messages=[
+        f"إيه أقرب ميعاد متاح أقدر أعمل فيه {service_a.name} و{service_b.name} مع بعض في نفس الزيارة مع دكتور واحد يعمل الاتنين في فرع {branch_name}؟",
+        "تمام، احجز الخدمتين مع بعض في أقرب اختيار مناسب اللي لقيته، نفس الدكتور وفي زيارة واحدة في نفس الفرع",
+    ])
 
 def _exact_time_availability(db: Session, workspace: Workspace) -> PreparedScenario:
     patient, _catalog, service, doctor, _branch, day, available, tz, slot = generic_context(db, workspace)
+    branch_name = primary_branch_name(db, workspace)
     when = slot.start_at.astimezone(tz).strftime("%H:%M")
-    return PreparedScenario(
-        patient=patient,
-        messages=[
-            f"هل {service['name']} مع {doctor['name']} يوم {day.isoformat()} الساعة {when} متاح؟",
-        ],
-        observations=["expected_write_delta=0"],
-    )
-
+    return PreparedScenario(patient=patient, messages=[f"هل {service['name']} مع {doctor['name']} يوم {day.isoformat()} الساعة {when} متاح في فرع {branch_name}؟"], observations=["expected_write_delta=0"])
 
 def _time_window_availability(db: Session, workspace: Workspace) -> PreparedScenario:
     patient, _catalog, service, doctor, _branch, day, available, tz, slot = generic_context(db, workspace)
+    branch_name = primary_branch_name(db, workspace)
     local = slot.start_at.astimezone(tz)
     start = local.strftime("%H:%M")
     end = (local + timedelta(hours=2)).strftime("%H:%M")
-    return PreparedScenario(
-        patient=patient,
-        messages=[
-            f"إيه المواعيد المتاحة لـ{service['name']} مع {doctor['name']} يوم {day.isoformat()} من الساعة {start} لحد {end}؟",
-        ],
-        observations=["expected_write_delta=0"],
-    )
-
+    return PreparedScenario(patient=patient, messages=[f"إيه المواعيد المتاحة لـ{service['name']} مع {doctor['name']} يوم {day.isoformat()} من الساعة {start} لحد {end} في فرع {branch_name}؟"], observations=["expected_write_delta=0"])
 
 def _conditional_fallback(db: Session, workspace: Workspace) -> PreparedScenario:
     patient, _catalog, service, doctor, _branch, day, available, tz, slot = generic_context(db, workspace)
+    branch_name = primary_branch_name(db, workspace)
     local = slot.start_at.astimezone(tz)
     start = local.strftime("%H:%M")
     end = (local + timedelta(hours=2)).strftime("%H:%M")
-    return PreparedScenario(
-        patient=patient,
-        messages=[
-            f"عايز مواعيد {service['name']} مع {doctor['name']} يوم {day.isoformat()} من {start} لـ{end}",
-            "ولو مفيش معاد في الفترة دي، وريني أقرب فترة متاحة بدلها",
-        ],
-        observations=[
-            f"verified_nonempty_anchor={day.isoformat()} {start}-{end}",
-            "expected_write_delta=0",
-        ],
-    )
-
+    return PreparedScenario(patient=patient, messages=[
+        f"عايز مواعيد {service['name']} مع {doctor['name']} يوم {day.isoformat()} من {start} لـ{end} في فرع {branch_name}",
+        f"ولو مفيش معاد في الفترة دي في فرع {branch_name}، وريني أقرب فترة متاحة بدلها",
+    ], observations=[f"verified_nonempty_anchor={day.isoformat()} {start}-{end}", "expected_write_delta=0"])
 
 def _nearest_available(db: Session, workspace: Workspace) -> PreparedScenario:
     service = service_by_name(db, workspace, "استشارة جلدية وليزر")
@@ -86,23 +59,20 @@ def _nearest_available(db: Session, workspace: Workspace) -> PreparedScenario:
 
 def _change_time_during_booking(db: Session, workspace: Workspace) -> PreparedScenario:
     patient, _catalog, service, doctor, _branch, day, available, tz, _slot = generic_context(db, workspace)
+    branch_name = primary_branch_name(db, workspace)
     if len(available.slots) < 2:
         raise RuntimeError("Need two slots for time-change scenario")
     first_slot, second_slot = available.slots[0], available.slots[1]
     first_time = first_slot.start_at.astimezone(tz).strftime("%H:%M")
     second_time = second_slot.start_at.astimezone(tz).strftime("%H:%M")
-    return PreparedScenario(
-        patient=patient,
-        observations=[f"initial_time={first_time}", f"changed_time={second_time}"],
-        messages=[
-            f"عايز أحجز {service['name']} مع {doctor['name']} يوم {day.isoformat()} الساعة {first_time}",
-            f"لا، خليها الساعة {second_time} بدل {first_time}",
-        ],
-    )
-
+    return PreparedScenario(patient=patient, observations=[f"initial_time={first_time}", f"changed_time={second_time}"], messages=[
+        f"عايز أحجز {service['name']} مع {doctor['name']} يوم {day.isoformat()} الساعة {first_time} في فرع {branch_name}",
+        f"لا، خليها الساعة {second_time} بدل {first_time} في نفس الفرع",
+    ])
 
 def _change_doctor_during_booking(db: Session, workspace: Workspace) -> PreparedScenario:
     patient = patient_without_future(db, workspace)
+    branch_name = primary_branch_name(db, workspace)
     service, day, first, second = two_doctors_same_day(db, workspace)
     doctor_a, _available_a = first
     doctor_b, available_b = second
@@ -112,5 +82,5 @@ def _change_doctor_during_booking(db: Session, workspace: Workspace) -> Prepared
         patient=patient,
         observations=[f"doctor_a={doctor_a['name']}", f"doctor_b={doctor_b['name']}"],
         messages=[
-            f"عايز أحجز {service['name']} مع {doctor_a['name']} يوم {day.isoformat()}، إيه المتاح؟",
-            f"غير الدكتور وخليه {doctor_b['name']} في نفس اليوم، إيه مواعيده المتاحة
+            f"عايز أحجز {service['name']} مع {doctor_a['name']} يوم {day.isoformat()} في فرع {branch_name}، إيه المتاح؟",
+            f"غير الدكتور وخليه {doctor_b['name']} في نفس اليوم، إيه مواعيده المتاحة في نفس الفرع
