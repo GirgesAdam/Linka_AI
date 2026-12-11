@@ -115,10 +115,15 @@ def _fixture_availability_context(
     components: list[tuple[str, dict[str, object], list[dict[str, object]], list[str]]] = []
     for trace in traces:
         step = next(
-            (item for item in plan.steps if item.operation_index == trace.operation_index),
+            (
+                item
+                for item in reversed(plan.steps)
+                if item.operation_index == trace.operation_index
+                and any(request.kind == "availability" for request in item.reads)
+            ),
             None,
         )
-        if step is None or not any(request.kind == "availability" for request in step.reads):
+        if step is None:
             continue
         step_requested = step.facts.get("requested_service_ids")
         if (
@@ -904,7 +909,6 @@ def run_v2_stateful_fixture_turn(
                 catalog=fixture.catalog,
             )
             current_task = initial_transition.active_task
-            executed_steps.append(effective_step)
             if current_task is None:
                 trace, outcome, current_task, step_history = _execute_step(
                     step=effective_step,
@@ -920,6 +924,7 @@ def run_v2_stateful_fixture_turn(
                     read_bundle_transform=read_bundle_transform,
                 )
             else:
+                executed_steps.append(effective_step)
                 current_task, clock_gate = prepare_active_task_clock_progress(
                     current_task,
                     operation_index=effective_step.operation_index,
