@@ -234,16 +234,9 @@ jobs:
                           price.is_active = True
               db.flush()
 
-              underarm = db.scalar(select(Service).where(
-                  Service.workspace_id == workspace.id,
-                  Service.name == "┘ä┘è╪▓╪▒ ╪Ñ╪▓╪º┘ä╪⌐ ╪º┘ä╪┤╪╣╪▒ - ╪Ñ╪¿╪╖",
-              ))
-              bikini = db.scalar(select(Service).where(
-                  Service.workspace_id == workspace.id,
-                  Service.name == "┘ä┘è╪▓╪▒ ╪Ñ╪▓╪º┘ä╪⌐ ╪º┘ä╪┤╪╣╪▒ - ╪¿┘â┘è┘å┘è",
-              ))
-              if underarm is None or bikini is None:
-                  raise SystemExit("Required synthetic underarm/bikini services are missing")
+              if len(laser_services) < 2:
+                  raise SystemExit("At least two synthetic laser services are required")
+              underarm, bikini = laser_services[:2]
 
               offers = {}
               for service, key, device_name, price_minor in (
@@ -433,9 +426,14 @@ jobs:
           engine = create_engine(__import__("os").environ["DATABASE_URL"], pool_pre_ping=True)
           with Session(engine) as db:
               workspace = db.scalar(select(Workspace).where(Workspace.slug == "tia"))
-              service = db.scalar(select(Service).where(Service.workspace_id == workspace.id, Service.name == "┘ä┘è╪▓╪▒ ╪Ñ╪▓╪º┘ä╪⌐ ╪º┘ä╪┤╪╣╪▒ - ╪Ñ╪¿╪╖"))
-              patient = db.scalar(select(Patient).where(Patient.workspace_id == workspace.id, Patient.first_name == "┘å┘ê╪▒┘ç╪º┘å", Patient.status == "active"))
-              package = db.scalar(select(PatientPackage).where(PatientPackage.workspace_id == workspace.id, PatientPackage.patient_id == patient.id, PatientPackage.service_id == service.id, PatientPackage.status == "active"))
+              package = db.scalar(select(PatientPackage).where(
+                  PatientPackage.workspace_id == workspace.id,
+                  PatientPackage.status == "active",
+              ).limit(1))
+              if package is None:
+                  raise SystemExit("No seeded active patient package is available")
+              service = db.get(Service, package.service_id)
+              patient = db.get(Patient, package.patient_id)
               device_price = db.scalar(select(ServiceDevicePrice).where(ServiceDevicePrice.workspace_id == workspace.id, ServiceDevicePrice.service_id == service.id, ServiceDevicePrice.device_key == "prime_lase"))
               catalog = base.build_clinic_catalog(db, workspace)
               doctors = [row for row in catalog.get("doctors", []) if str(service.id) in {str(v) for v in row.get("service_ids", [])} and str(workspace.primary_branch_id) in {str(v) for v in (row.get("scheduled_branch_ids") or row.get("branch_ids") or [])}]
