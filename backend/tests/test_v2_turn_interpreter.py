@@ -973,6 +973,7 @@ def _run_clock_interpreter(
     model = object()
     calls: list[str] = []
     queue = list(semantic_results)
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "primary-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: model)
@@ -1099,6 +1100,7 @@ def test_interpreter_structured_primary_exhaustion_uses_configured_fallback(
     fallback = object()
     calls: list[str] = []
     semantic_result = _minimal_semantic_turn()
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "fallback-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1135,6 +1137,7 @@ def test_interpreter_all_bounded_structured_attempts_still_raise(
     primary = object()
     fallback = object()
     calls: list[str] = []
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "fallback-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1169,6 +1172,7 @@ def test_interpreter_output_parser_failure_uses_same_bounded_fallback(
     fallback = object()
     calls: list[str] = []
     semantic_result = _minimal_semantic_turn()
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "fallback-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1250,6 +1254,7 @@ def test_conflicting_doctor_reference_retries_existing_structured_path(
     primary = object()
     replies = iter([_doctor_conflict_turn("D1"), _doctor_conflict_turn("D2")])
     calls = []
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "primary-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1277,6 +1282,7 @@ def test_conflicting_doctor_reference_exhaustion_fails_closed(
 ) -> None:
     primary = object()
     calls = []
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "openai")
     monkeypatch.setattr(interpreter.settings, "openai_model", "primary-test")
     monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "primary-test")
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
@@ -1298,3 +1304,44 @@ def test_conflicting_doctor_reference_exhaustion_fails_closed(
         )
     assert calls == [True, True]
     assert exc.value.validation_category == "doctor_reference_conflict"
+
+
+@pytest.mark.parametrize("failure_kind", ["schema", "provider"])
+def test_muse_interpreter_never_builds_openai_fallback(monkeypatch, failure_kind) -> None:
+    from app.agents.llm_runtime import LLMProviderError
+
+    primary = object()
+    calls = []
+    monkeypatch.setattr(interpreter.settings, "llm_provider", "meta")
+    monkeypatch.setattr(interpreter.settings, "meta_model", "muse-ember-1.1")
+    monkeypatch.setattr(interpreter.settings, "openai_fallback_model", "gpt-5-mini")
+    monkeypatch.setattr(interpreter.settings, "llm_realtime_circuit_breaker_cooldown_seconds", 0)
+    monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: primary)
+    monkeypatch.setattr(
+        interpreter, "build_realtime_interpreter_fallback_model",
+        lambda: pytest.fail("Muse must not build an OpenAI fallback"),
+    )
+    monkeypatch.setattr(
+        interpreter, "_messages_for_prompt_cache",
+        lambda _model, messages, **_kwargs: messages,
+    )
+
+    def invoke(*, model, **_kwargs):
+        assert model is primary
+        calls.append(model)
+        if failure_kind == "schema":
+            raise StructuredOutputError("invalid")
+        raise LLMProviderError("unavailable", status_code=503, retryable=True)
+
+    monkeypatch.setattr(interpreter, "invoke_typed_structured_output", invoke)
+    expected_error = StructuredOutputError if failure_kind == "schema" else LLMProviderError
+    with pytest.raises(expected_error):
+        interpret_customer_turn_v2(
+            history=[HumanMessage(content="ممكن توضحي؟")],
+            semantic_context=build_semantic_context(
+                {"services": [], "doctors": [], "appointments": []}
+            ),
+            timezone_name="Africa/Cairo",
+            local_now=datetime(2026, 10, 10, 12, 0, tzinfo=UTC),
+        )
+    assert len(calls) == (2 if failure_kind == "schema" else 1)

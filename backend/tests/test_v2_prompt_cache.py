@@ -165,6 +165,7 @@ def test_structured_retry_reuses_same_cache_wrapped_messages(monkeypatch) -> Non
     seen_messages = []
 
     monkeypatch.setattr(interpreter, "build_realtime_interpreter_model", lambda: model)
+    monkeypatch.setattr(settings, "llm_provider", "openai")
     monkeypatch.setattr(settings, "openai_model", "gpt-6-luna")
     monkeypatch.setattr(settings, "openai_fallback_model", "")
 

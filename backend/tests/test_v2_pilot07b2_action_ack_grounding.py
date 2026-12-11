@@ -210,18 +210,22 @@ def test_existing_same_booking_acknowledgment_keeps_specialized_status_wording()
 
 
 def test_ordinary_social_ack_still_uses_generic_responder(monkeypatch) -> None:
+    monkeypatch.setattr(responder.settings, "llm_provider", "meta")
+    monkeypatch.setattr(responder.settings, "meta_model", "muse-ember-1.1")
+    monkeypatch.setattr(responder.settings, "openai_fallback_model", "gpt-5-mini")
     monkeypatch.setattr(responder, "build_realtime_composer_model", lambda: object())
-    monkeypatch.setattr(
-        responder,
-        "invoke_with_model_chain",
-        lambda **kwargs: SimpleNamespace(
+
+    def invoke(*, model_calls, **kwargs):
+        assert [name for name, _ in model_calls] == ["muse-ember-1.1"]
+        return SimpleNamespace(
             value=ResponderDraft(
                 reply="You're welcome.",
                 availability_claim="not_applicable",
             ),
-            model_name="ordinary-social-stub",
-        ),
-    )
+            model_name=model_calls[0][0],
+        )
+
+    monkeypatch.setattr(responder, "invoke_with_model_chain", invoke)
     outcome = TurnOutcome(status="answered", response_goal="social_ack")
     assert build_customer_response_contract([outcome]).units[0].action_truth is None
 
@@ -234,7 +238,7 @@ def test_ordinary_social_ack_still_uses_generic_responder(monkeypatch) -> None:
     )
 
     assert reply == "You're welcome."
-    assert source == "meta:ordinary-social-stub"
+    assert source == "meta:muse-ember-1.1"
 
 
 def test_compound_action_acknowledgment_preserves_separate_factual_unit() -> None:

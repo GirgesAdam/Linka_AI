@@ -1170,8 +1170,8 @@ def _persist_structured_interpretation_failure(
             "v2_structured_interpretation_failure": {
                 "stage": "turn_interpretation",
                 "category": "StructuredOutputError",
-                "primary_model": settings.openai_model,
-                "fallback_model": settings.openai_fallback_model or None,
+                "primary_model": settings.active_llm_model,
+                "fallback_model": settings.active_llm_fallback_model or None,
                 "attempts_per_model": 2,
             },
             # A failed semantic turn is state-neutral. Carry only the already
@@ -1308,8 +1308,8 @@ def _run_v2_after_inbound(
             run_id,
             conversation.id,
             inbound.id,
-            settings.openai_model,
-            settings.openai_fallback_model or None,
+            settings.active_llm_model,
+            settings.active_llm_fallback_model or None,
         )
         return _persist_structured_interpretation_failure(
             db=db,

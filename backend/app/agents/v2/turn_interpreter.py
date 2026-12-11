@@ -2090,8 +2090,8 @@ def interpret_customer_turn_v2(
         timezone_name=timezone_name,
         local_now=local_now,
     )
-    primary_name = settings.openai_model
-    fallback_name = settings.openai_fallback_model
+    primary_name = settings.active_llm_model
+    fallback_name = settings.active_llm_fallback_model
     primary_model = build_realtime_interpreter_model()
 
     def invoke_structured(
