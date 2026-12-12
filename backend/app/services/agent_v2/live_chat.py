@@ -31,14 +31,13 @@ from app.services.agent_runtime_common import (
     AgentRuntimeError,
     _uuid_from_metadata,
 )
-from app.services.agent_v2.runtime_helpers import _history_from_db, _workspace_clock
-
 from app.services.agent_v2.orchestrator import (
     V2OrchestratedTurn,
     V2TurnInterpretationStructuredOutputError,
     orchestrate_v2_turn,
 )
 from app.services.agent_v2.reference_resolution import build_availability_reference_options
+from app.services.agent_v2.runtime_helpers import _history_from_db, _workspace_clock
 from app.services.agent_v2.state import BookingTaskState
 from app.services.agent_v2.write_executor import execute_write_ready_step
 from app.services.conversation_ownership import (
