@@ -16,11 +16,12 @@ from alembic import command
 from app.models.channel_connection import ChannelConnection
 from app.models.channel_inbound_event import ChannelInboundEvent
 from app.models.conversation import Conversation
+from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.schemas.agent import AgentChatResponse
-from app.services import channels
+from app.services import agent_runtime, channels
 from app.services import meta_whatsapp_transport as transport
 
 
@@ -199,6 +200,51 @@ def test_disabled_runtime_processes_real_inbound_without_any_ai_reply(p0_case):
     with Session(p0_case.engine) as db:
         inbound = db.get(Message, p0_case.ids.inbound)
         assert inbound.metadata_json["agent_runtime"]["mode"] == "disabled"
+        ai_messages = db.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(
+                Message.conversation_id == p0_case.ids.conversation,
+                Message.sender_type == "ai",
+            )
+        )
+        assert ai_messages == 0
+        # Reception sees the conversation in the Team Inbox handoff queue.
+        conversation = db.get(Conversation, p0_case.ids.conversation)
+        assert conversation.owner_type == "human"
+        handoffs = list(
+            db.scalars(
+                select(HandoffRequest).where(
+                    HandoffRequest.conversation_id == p0_case.ids.conversation
+                )
+            )
+        )
+        assert len(handoffs) == 1
+        assert handoffs[0].status == "pending"
+        assert handoffs[0].workspace_id == p0_case.ids.workspace
+        assert handoffs[0].reason == agent_runtime.RUNTIME_DISABLED_HANDOFF_REASON
+        assert result.agent_response.handoff_required is True
+
+
+def test_disabled_runtime_repeat_inbound_reuses_one_reception_handoff(p0_case):
+    with Session(p0_case.engine) as db:
+        channels.process_inbound_event(
+            db, connection=_connection(db, p0_case), event_id=p0_case.ids.event
+        )
+    later = _add_later_inbound(p0_case)
+    with Session(p0_case.engine) as db:
+        result = channels.process_inbound_event(
+            db, connection=_connection(db, p0_case), event_id=later.event
+        )
+        assert result.event.status == "processed"
+        assert result.dispatch is None
+    with Session(p0_case.engine) as db:
+        handoffs = db.scalar(
+            select(func.count())
+            .select_from(HandoffRequest)
+            .where(HandoffRequest.conversation_id == p0_case.ids.conversation)
+        )
+        assert handoffs == 1
         ai_messages = db.scalar(
             select(func.count())
             .select_from(Message)

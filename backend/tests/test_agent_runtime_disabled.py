@@ -56,13 +56,14 @@ def _turn(**overrides):
     values = {
         "workspace": SimpleNamespace(id=workspace_id),
         "patient": SimpleNamespace(id=patient_id, status="active"),
-        "conversation": SimpleNamespace(id=conversation_id, patient_id=patient_id),
+        "conversation": SimpleNamespace(id=conversation_id, patient_id=patient_id, owner_type="ai"),
         "inbound": SimpleNamespace(
             id=uuid4(),
             workspace_id=workspace_id,
             conversation_id=conversation_id,
             sender_type="patient",
             direction="inbound",
+            content="عايز احجز",
             metadata_json={"source": "meta"},
         ),
     }
@@ -70,7 +71,14 @@ def _turn(**overrides):
     return values
 
 
-def test_channel_inbound_is_stored_for_staff_with_no_ai_reply() -> None:
+@pytest.fixture
+def handoff_calls(monkeypatch):
+    calls: list[dict] = []
+    monkeypatch.setattr(agent_runtime, "create_handoff", lambda db, **kwargs: calls.append(kwargs))
+    return calls
+
+
+def test_channel_inbound_is_stored_for_staff_with_no_ai_reply(handoff_calls) -> None:
     db = _RecordingDb()
     turn = _turn()
     response = agent_runtime.run_agent_for_existing_inbound(db=db, source="meta_whatsapp", **turn)
@@ -86,7 +94,33 @@ def test_channel_inbound_is_stored_for_staff_with_no_ai_reply() -> None:
     assert metadata["source"] == "meta"
 
 
-def test_channel_inbound_keeps_tenant_and_ownership_preconditions() -> None:
+def test_disabled_runtime_hands_ai_owned_conversation_to_reception(handoff_calls) -> None:
+    db = _RecordingDb()
+    turn = _turn()
+    response = agent_runtime.run_agent_for_existing_inbound(db=db, **turn)
+
+    assert response.handoff_required is True
+    assert response.outbound_message_id is None
+    assert len(handoff_calls) == 1
+    call = handoff_calls[0]
+    assert call["conversation"] is turn["conversation"]
+    assert call["patient"] is turn["patient"]
+    assert call["workspace_id"] == turn["workspace"].id
+    assert call["reason"] == agent_runtime.RUNTIME_DISABLED_HANDOFF_REASON
+    assert call["commit"] is False
+    assert db.commits == 1
+
+
+def test_disabled_runtime_leaves_staff_owned_conversation_alone(handoff_calls) -> None:
+    turn = _turn()
+    turn["conversation"].owner_type = "human"
+    response = agent_runtime.run_agent_for_existing_inbound(db=_RecordingDb(), **turn)
+
+    assert response.handoff_required is True
+    assert handoff_calls == []
+
+
+def test_channel_inbound_keeps_tenant_and_ownership_preconditions(handoff_calls) -> None:
     turn = _turn()
     turn["inbound"].workspace_id = uuid4()
     with pytest.raises(AgentChatError):

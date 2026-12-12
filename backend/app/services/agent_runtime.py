@@ -3,8 +3,8 @@
 Every inbound customer turn (WhatsApp transport, generic channel processing) and
 the dashboard HTTP agent route call this module and nothing else. Until Agent V3
 passes its acceptance gates and the owner approves cutover, the only runtime
-mode is ``disabled``: inbound messages are stored for staff, no AI reply is
-created, and there is no fallback to V1, V2 or any other legacy agent.
+mode is ``disabled``: inbound messages are stored and handed to reception, no AI
+reply is created, and there is no fallback to V1, V2 or any other legacy agent.
 """
 
 from __future__ import annotations
@@ -24,8 +24,11 @@ from app.services.agent_runtime_common import (
     AgentRuntimeDisabledError,
     uuid_from_metadata,
 )
+from app.services.conversation_ownership import OWNER_AI
+from app.services.handoffs import create_handoff
 
 RUNTIME_DISABLED = "disabled"
+RUNTIME_DISABLED_HANDOFF_REASON = "الرد الآلي متوقف حاليًا، والرسالة تحتاج رد من الريسبشن."
 DISABLED_DETAIL = "The customer agent is disabled until Agent V3 passes its acceptance gates."
 
 
@@ -54,7 +57,13 @@ def run_agent_for_existing_inbound(
     inbound: Message,
     source: str = "channel_adapter",
 ) -> AgentChatResponse:
-    """Channel inbound turn. While disabled the message stays stored for staff only."""
+    """Channel inbound turn.
+
+    While the runtime is disabled no AI reply is produced. An AI-owned conversation
+    is handed to reception through the existing handoff queue so staff see it in the
+    Team Inbox; no message is sent to the customer. A conversation that staff
+    already own is left as it is.
+    """
     if inbound.workspace_id != workspace.id:
         raise AgentChatError("Inbound message belongs to another workspace.")
     if inbound.conversation_id != conversation.id:
@@ -69,6 +78,28 @@ def run_agent_for_existing_inbound(
     metadata["agent_run_id"] = str(run_id)
     metadata["agent_runtime"] = {"mode": settings.agent_runtime_mode, "source": source}
     inbound.metadata_json = metadata
+
+    handoff_required = False
+    if not agent_runtime_enabled():
+        if conversation.owner_type == OWNER_AI:
+            # source="ai" lets an already in-flight provider send finish instead of
+            # failing the inbound event; queued legacy AI replies are cancelled.
+            create_handoff(
+                db,
+                workspace_id=workspace.id,
+                conversation=conversation,
+                patient=patient,
+                reason=RUNTIME_DISABLED_HANDOFF_REASON,
+                category="other",
+                priority="normal",
+                source="ai",
+                handoff_context={
+                    "latest_customer_message": (inbound.content or "")[:1000],
+                    "agent_runtime": "disabled",
+                },
+                commit=False,
+            )
+        handoff_required = True
     db.commit()
 
     return AgentChatResponse(
@@ -77,7 +108,7 @@ def run_agent_for_existing_inbound(
         inbound_message_id=inbound.id,
         outbound_message_id=None,
         reply=None,
-        handoff_required=False,
+        handoff_required=handoff_required,
         agent_paused=True,
         model=None,
     )
