@@ -15,6 +15,20 @@ from app.services.agent_runtime_common import (
 )
 
 
+def _paused_response(conversation: Conversation, inbound: Message) -> AgentChatResponse:
+    run_id = _uuid_from_metadata((inbound.metadata_json or {}).get("agent_run_id")) or uuid4()
+    return AgentChatResponse(
+        run_id=run_id,
+        conversation_id=conversation.id,
+        inbound_message_id=inbound.id,
+        outbound_message_id=None,
+        reply=None,
+        handoff_required=False,
+        agent_paused=True,
+        model=None,
+    )
+
+
 def run_agent_chat(
     *,
     db,
@@ -26,8 +40,15 @@ def run_agent_chat(
         raise AgentRuntimeDisabledError(
             "Customer agent is disabled until Agent V3 passes its acceptance gates."
         )
-    from app.services.agent_v3.live_chat import run_agent_chat as run_v3_agent_chat
+    from app.services.agent_v3.live_chat import (
+        V3_RUNTIME_READY,
+        run_agent_chat as run_v3_agent_chat,
+    )
 
+    if not V3_RUNTIME_READY:
+        raise AgentRuntimeDisabledError(
+            "Agent V3 is not ready for live execution. Keep AGENT_RUNTIME_MODE=disabled."
+        )
     return run_v3_agent_chat(db=db, workspace=workspace, payload=payload)
 
 
@@ -55,21 +76,15 @@ def run_agent_for_existing_inbound(
         raise AgentRuntimeError("Blocked patients cannot use the automated customer agent.")
 
     if settings.agent_runtime_mode != "v3":
-        run_id = _uuid_from_metadata((inbound.metadata_json or {}).get("agent_run_id")) or uuid4()
-        return AgentChatResponse(
-            run_id=run_id,
-            conversation_id=conversation.id,
-            inbound_message_id=inbound.id,
-            outbound_message_id=None,
-            reply=None,
-            handoff_required=False,
-            agent_paused=True,
-            model=None,
-        )
+        return _paused_response(conversation, inbound)
 
     from app.services.agent_v3.live_chat import (
+        V3_RUNTIME_READY,
         run_agent_for_existing_inbound as run_v3_for_existing_inbound,
     )
+
+    if not V3_RUNTIME_READY:
+        return _paused_response(conversation, inbound)
 
     return run_v3_for_existing_inbound(
         db=db,
