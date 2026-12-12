@@ -7,6 +7,9 @@ from app.models.workspace import Workspace
 from app.schemas.agent import AgentChatRequest, AgentChatResponse
 from app.services.agent_runtime_common import AgentRuntimeDisabledError
 
+# Set to True only when the complete V3 runtime and acceptance suite are implemented.
+V3_RUNTIME_READY = False
+
 
 def run_agent_chat(
     *,
