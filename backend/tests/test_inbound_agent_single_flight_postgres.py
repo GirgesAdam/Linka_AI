@@ -20,7 +20,7 @@ from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.schemas.agent import AgentChatResponse
-from app.services import agent_chat, channels
+from app.services import channels
 from app.services import meta_whatsapp_transport as transport
 
 
@@ -184,6 +184,30 @@ def _fake_agent(counter: dict[str, int]):
             model="test",
         )
     return run
+
+
+def test_disabled_runtime_processes_real_inbound_without_any_ai_reply(p0_case):
+    """End to end on PostgreSQL: the real facade, no fake agent, no legacy fallback."""
+    with Session(p0_case.engine) as db:
+        result = channels.process_inbound_event(
+            db, connection=_connection(db, p0_case), event_id=p0_case.ids.event
+        )
+        assert result.event.status == "processed"
+        assert result.dispatch is None
+        assert result.agent_response.agent_paused is True
+        assert result.agent_response.outbound_message_id is None
+    with Session(p0_case.engine) as db:
+        inbound = db.get(Message, p0_case.ids.inbound)
+        assert inbound.metadata_json["agent_runtime"]["mode"] == "disabled"
+        ai_messages = db.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(
+                Message.conversation_id == p0_case.ids.conversation,
+                Message.sender_type == "ai",
+            )
+        )
+        assert ai_messages == 0
 
 
 def test_later_turn_cannot_claim_before_older_turn(p0_case):
@@ -395,8 +419,8 @@ def test_old_reply_is_directly_recoverable_after_over_100_messages(p0_case):
                 content=f"later-{i}", delivery_status="received", metadata_json={},
             ))
         db.commit()
-        recovered = agent_chat._existing_agent_response_for_inbound(
-            db, conversation=conversation, inbound=inbound, run_id=run_id
+        recovered = channels._correlated_agent_response(
+            db, conversation=conversation, inbound=inbound
         )
         assert recovered is not None and recovered.outbound_message_id == reply.id
 

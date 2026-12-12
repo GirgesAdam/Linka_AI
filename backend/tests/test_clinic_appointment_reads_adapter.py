@@ -150,18 +150,6 @@ def test_invalid_native_patient_id_is_rejected_at_adapter_boundary() -> None:
         )
 
 
-def test_customer_appointment_tool_reads_through_adapter_not_native_table() -> None:
-    backend = Path(__file__).resolve().parent.parent
-    source = (backend / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-
-    start = source.index("    def get_customer_appointments(")
-    end = source.index("\n    @tool\n    def book_appointment(", start)
-    function_source = source[start:end]
-
-    assert "_adapter_patient_appointments(" in function_source
-    assert "_canonical_appointment_summary(" in function_source
-    assert "select(Appointment)" not in function_source
-    assert "ctx.db.scalars" not in function_source
 
 
 def test_native_adapter_owns_appointment_read_query() -> None:

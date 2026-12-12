@@ -97,15 +97,6 @@ def test_confirmation_action_id_is_semantic_and_legacy_ticket_ids_remain_accepte
     assert current.appointment_id == legacy.appointment_id == str(appointment_id)
 
 
-def test_confirmation_ticket_reschedule_flow_has_server_owned_locks() -> None:
-    interactions = (_root() / "app/services/whatsapp_interactions.py").read_text(encoding="utf-8")
-    tools = (_root() / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-    assert '"locked_service_id": str(appointment.service_id)' in interactions
-    assert '"locked_laser_device_key": appointment.laser_device_key' in interactions
-    assert '"reschedule_origin": "confirmation_ticket"' in interactions
-    assert 'service_id = str(ticket_state["locked_service_id"])' in tools
-    assert 'target_device_key = ticket_state.get("locked_laser_device_key")' in tools
-    assert 'laser_device_key=locked_device_key' in tools
 
 
 def test_frontend_appointment_pending_label_is_booked() -> None:

@@ -29,7 +29,10 @@ from app.models.workspace import Workspace
 from app.schemas.agent import AgentChatResponse
 from app.schemas.channel import DispatchClaimItem, NormalizedInboundMessage
 from app.schemas.crm import normalize_phone
-from app.services.agent_v2.live_chat import run_agent_for_existing_inbound
+from app.services.agent_runtime import (
+    legacy_agent_dispatch_blocked,
+    run_agent_for_existing_inbound,
+)
 from app.services.conversation_ownership import (
     DISPATCH_SEND_LEASE,
     OWNER_HUMAN,
@@ -43,10 +46,7 @@ from app.services.crm_campaigns import (
     reconcile_campaign_dispatch,
 )
 from app.services.crm_tasks import reconcile_ai_followup_dispatch
-from app.services.whatsapp_interactions import (
-    process_whatsapp_booking_action,
-    whatsapp_booking_dispatch_metadata,
-)
+from app.services.whatsapp_interactions import process_whatsapp_booking_action
 from app.services.workspace_runtime_policy import (
     demo_whatsapp_reply_test_enabled,
     workspace_runtime_policy,
@@ -888,6 +888,9 @@ def process_inbound_event(
             raise ChannelError("Inbound event must reference a patient inbound message.")
 
         with _fence_inbound_commits(db, event_id=event_id, token=token):
+            # Finalization-retry recovery: reuse a reply already committed for this
+            # inbound instead of producing a second one. A replayed legacy-agent reply
+            # is still refused at dispatch by legacy_agent_dispatch_blocked.
             agent_response = _correlated_agent_response(
                 db,
                 conversation=conversation,
@@ -1230,6 +1233,15 @@ def claim_dispatches(
         if other_processing is not None:
             continue
 
+        if legacy_agent_dispatch_blocked(message):
+            cancel_dispatch_for_ownership(
+                dispatch,
+                message,
+                reason="Cancelled because the customer agent runtime is disabled.",
+            )
+            reconcile_ai_followup_dispatch(db, dispatch=dispatch, message=message)
+            continue
+
         active_handoff = None
         if message.sender_type == "ai":
             active_handoff = db.scalar(
@@ -1291,11 +1303,7 @@ def claim_dispatches(
                 ),
                 message_type=message.message_type,
                 content=message.content,
-                metadata=(
-                    whatsapp_booking_dispatch_metadata(db, message=message)
-                    if connection.channel == "whatsapp"
-                    else (message.metadata_json or {})
-                ),
+                metadata=message.metadata_json or {},
                 attempt=dispatch.attempts,
             )
         )

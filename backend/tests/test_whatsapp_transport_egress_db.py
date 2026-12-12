@@ -33,7 +33,7 @@ from app.models.patient import Patient
 from app.models.service import Service
 from app.models.staff import Staff
 from app.models.workspace import Workspace
-from app.services import channels
+from app.services import agent_runtime, channels
 from app.services import meta_whatsapp_transport as transport
 from app.services.conversation_ownership import DISPATCH_SEND_LEASE
 
@@ -853,6 +853,9 @@ def test_demo_reply_test_proactive_dispatch_is_cheap_skip(transport_case, monkey
 
 
 def test_demo_reply_test_reactive_dispatch_enters_real_claim_path(transport_case, monkeypatch):
+    # Transport mechanics for a future approved runtime; the disabled default is
+    # covered by test_disabled_agent_runtime_cancels_reactive_ai_reply_at_claim.
+    monkeypatch.setattr(agent_runtime, "agent_runtime_enabled", lambda: True)
     _set_demo_mode(transport_case, reply_test=True)
     created = _add_demo_dispatch(transport_case, reactive=True)
     sent_ids = []
@@ -974,7 +977,29 @@ def test_unactionable_demo_dispatch_does_not_activate_other_connection(
     assert result["connections_skipped_preflight"] == 2
 
 
+def test_disabled_agent_runtime_cancels_reactive_ai_reply_at_claim(transport_case, monkeypatch):
+    _set_demo_mode(transport_case, reply_test=True)
+    created = _add_demo_dispatch(transport_case, reactive=True)
+    sent_ids = []
+    monkeypatch.setattr(transport, "_decrypt_connection_token", lambda *_a, **_k: ("token", None))
+    monkeypatch.setattr(
+        transport,
+        "_send_claimed_dispatch",
+        lambda _db, *, connection, token, item: sent_ids.append(item.dispatch_id) or True,
+    )
+    transport.run_meta_transport_tick(transport_case.db)
+    transport_case.db.refresh(created.dispatch)
+    transport_case.db.refresh(created.message)
+    assert sent_ids == []
+    assert created.dispatch.status == "cancelled"
+    assert created.message.delivery_status == "cancelled"
+    assert "agent runtime is disabled" in created.dispatch.last_error
+
+
 def test_demo_idle_then_reactive_reply_is_seen_on_next_tick(transport_case, monkeypatch):
+    # Transport mechanics for a future approved runtime; the disabled default is
+    # covered by test_disabled_agent_runtime_cancels_reactive_ai_reply_at_claim.
+    monkeypatch.setattr(agent_runtime, "agent_runtime_enabled", lambda: True)
     _set_demo_mode(transport_case, reply_test=True)
     first = transport.run_meta_transport_tick(transport_case.db)
     assert first["connections_skipped_preflight"] == 1

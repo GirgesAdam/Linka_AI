@@ -1,11 +1,6 @@
-from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
-from app.services.whatsapp_interactions import (
-    parse_whatsapp_booking_action,
-    whatsapp_booking_dispatch_metadata,
-)
+from app.services.whatsapp_interactions import parse_whatsapp_booking_action
 
 
 def test_plain_customer_text_is_not_treated_as_a_button_action() -> None:
@@ -46,95 +41,16 @@ def test_structured_proposal_button_routes_by_proposal_id_only() -> None:
     assert action.appointment_id is None
 
 
-def test_pending_booking_proposal_dispatch_gets_confirm_and_edit_buttons() -> None:
-    run_id = uuid4()
-    proposal_id = str(uuid4())
-    message = _booking_message(run_id)
-    message.metadata_json["v2_booking_proposal"] = {
-        "proposal_id": proposal_id,
-        "expires_at": "2026-10-11T20:00:00+00:00",
-    }
-    metadata = whatsapp_booking_dispatch_metadata(SimpleNamespace(), message=message)
-    interactive = metadata["whatsapp_interactive"]
-    assert interactive["type"] == "button"
-    assert interactive["buttons"] == [
-        {
-            "id": f"tia.booking.proposal.confirm:{proposal_id}",
-            "title": "تأكيد الحجز",
-        },
-        {
-            "id": f"tia.booking.proposal.edit:{proposal_id}",
-            "title": "تعديل",
-        },
-    ]
 
 
-def _booking_message(run_id):
-    return SimpleNamespace(
-        workspace_id=uuid4(),
-        conversation_id=uuid4(),
-        sender_type="ai",
-        metadata_json={"agent_run_id": str(run_id)},
-    )
 
 
-def test_pending_booking_dispatch_does_not_get_immediate_confirm_button() -> None:
-    run_id = uuid4()
-    appointment_id = str(uuid4())
-    db = SimpleNamespace(
-        scalar=lambda _statement: SimpleNamespace(
-            output_json={
-                "ok": True,
-                "appointment": {
-                    "appointment_id": appointment_id,
-                    "status": "pending",
-                },
-            }
-        )
-    )
-
-    metadata = whatsapp_booking_dispatch_metadata(db, message=_booking_message(run_id))
-    assert "whatsapp_interactive" not in metadata
 
 
-def test_confirmed_booking_dispatch_uses_plain_text_without_buttons() -> None:
-    run_id = uuid4()
-    appointment_id = str(uuid4())
-    db = SimpleNamespace(
-        scalar=lambda _statement: SimpleNamespace(
-            output_json={
-                "ok": True,
-                "appointment": {
-                    "appointment_id": appointment_id,
-                    "status": "confirmed",
-                },
-            }
-        )
-    )
-
-    metadata = whatsapp_booking_dispatch_metadata(db, message=_booking_message(run_id))
-
-    assert "whatsapp_interactive" not in metadata
 
 
-def test_reschedule_discovery_is_pinned_to_structured_appointment_id() -> None:
-    backend = Path(__file__).resolve().parent.parent
-    agent_chat = (backend / "app/services/agent_chat.py").read_text(encoding="utf-8")
-    tools = (backend / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-
-    assert 'appointment_id = text_value("appointment_id")' in agent_chat
-    assert '"appointment_id": appointment_id' in agent_chat
-    assert 'appointment_id: str = ""' in tools
-    assert 'appointment.appointment_id == appointment_id' in tools
 
 
-def test_completed_booking_uses_grounded_language_layer_with_deterministic_fallback() -> None:
-    backend = Path(__file__).resolve().parent.parent
-    source = (backend / "app/services/agent_chat.py").read_text(encoding="utf-8")
-
-    assert '"flow-interpreter:verified-booking"' in source
-    assert "compose_grounded_customer_reply(" in source
-    assert "_package_booking_success_reply(appointment, package_result)" in source
 
 
 def test_native_whatsapp_transport_supports_structured_reply_buttons() -> None:

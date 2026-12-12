@@ -1,14 +1,7 @@
 name: V2 Stateful Conversation Suite
 
 on:
-  push:
-    branches:
-      - agent-core-v2-semantic-contract
-    paths:
-      - .github/workflows/v2-stateful-conversation-suite.yml
-      - backend/scripts/run_v2_stateful_conversation_suite.py
-      - backend/app/agents/v2/**
-      - backend/app/services/agent_v2/**
+  # Legacy V1/V2 live tooling: manual dispatch only after the Agent V3 legacy closure.
   workflow_dispatch:
 
 permissions:

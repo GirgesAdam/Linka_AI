@@ -1,18 +1,15 @@
 from pathlib import Path
 
 
-def test_new_whatsapp_bookings_do_not_offer_reschedule_button() -> None:
+def test_no_whatsapp_booking_buttons_are_produced_at_dispatch() -> None:
     backend = Path(__file__).resolve().parent.parent
-    source = (backend / "app/services/whatsapp_interactions.py").read_text(encoding="utf-8")
-    producer = source.split("def whatsapp_booking_dispatch_metadata", 1)[1]
+    interactions = (backend / "app/services/whatsapp_interactions.py").read_text(encoding="utf-8")
+    channels = (backend / "app/services/channels.py").read_text(encoding="utf-8")
 
-    assert '"title": "تغيير الميعاد"' not in producer
-    assert '_RESCHEDULE_PREFIX' not in producer
-    assert '_PROPOSAL_CONFIRM_PREFIX' in producer
-    assert '_PROPOSAL_EDIT_PREFIX' in producer
-    assert 'metadata["whatsapp_interactive"]' in producer
-    assert '"title": "تأكيد الحجز"' in producer
-    assert '"title": "تعديل"' in producer
+    # The V2 proposal-button producer was removed with the legacy agent shutdown.
+    assert "def whatsapp_booking_dispatch_metadata" not in interactions
+    assert "whatsapp_booking_dispatch_metadata" not in channels
+    assert '"title": "تغيير الميعاد"' not in interactions
 
 
 def test_legacy_reschedule_button_reply_remains_parseable() -> None:
