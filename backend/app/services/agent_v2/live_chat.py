@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,15 +29,9 @@ from app.schemas.agent import AgentChatRequest, AgentChatResponse
 from app.services.agent_runtime_common import (
     AgentRuntimeDisabledError,
     AgentRuntimeError,
-    _existing_agent_response_for_inbound,
-    _get_or_create_conversation,
-    _history_from_db,
     _uuid_from_metadata,
-    _workspace_clock,
 )
 
-# Compatibility alias for V2-only tests/tools; live callers must use agent_runtime.
-AgentChatError = AgentRuntimeError
 from app.services.agent_v2.orchestrator import (
     V2OrchestratedTurn,
     V2TurnInterpretationStructuredOutputError,
@@ -50,9 +44,11 @@ from app.services.conversation_ownership import (
     OWNER_HUMAN,
     agent_can_reply,
     lock_conversation_ownership,
-    record_customer_inbound,
 )
 from app.services.handoffs import create_handoff, get_active_handoff
+
+# Compatibility alias for V2-only tests/tools; live callers must use agent_runtime.
+AgentChatError = AgentRuntimeError
 
 logger = logging.getLogger(__name__)
 
