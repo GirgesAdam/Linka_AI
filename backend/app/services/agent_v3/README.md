@@ -38,7 +38,7 @@ Do not create one service, agent, or workflow node per responsibility unless mea
 
 ## Business Logic preservation gates
 
-The authoritative product contract is the approved Linka V3 Business Logic handover, currently `Linka_V3_Product_Business_Logic_v1.7_FINAL_HANDOVER_AR.md`. V2 runtime behavior is not the source of truth; it may be consulted only as historical evidence and must be revalidated against the approved business rules.
+The authoritative product contract is the owner-approved Linka V3 Business Logic handover (version 1.7), maintained as a separate project handover artifact. Its controlled canonical copy must be added to the repository documentation before implementation begins. V2 runtime behavior is not the source of truth; it may be consulted only as historical evidence and must be revalidated against the approved business rules.
 
 - Booking, cancellation, rescheduling, and customer confirmation remain server-authorized operations.
 - Availability references are scoped to the exact service, device, doctor, branch, and search that produced them.
