@@ -103,3 +103,20 @@ def test_transport_blocks_legacy_conversational_ai_outbounds(monkeypatch) -> Non
         message=staff_reply,
         active_handoff=None,
     ) is True
+def test_v3_mode_still_fails_closed_until_v3_readiness_is_explicit(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    workspace, patient, conversation, inbound = _channel_turn()
+
+    result = run_agent_for_existing_inbound(
+        db=object(),
+        workspace=workspace,
+        patient=patient,
+        conversation=conversation,
+        inbound=inbound,
+    )
+    assert result.agent_paused is True
+    assert result.reply is None
+    assert result.outbound_message_id is None
+
+    with pytest.raises(AgentRuntimeDisabledError, match="Agent V3 is not ready"):
+        run_agent_chat(db=object(), workspace=workspace, payload=object())
