@@ -122,6 +122,7 @@ def test_transport_never_dispatches_legacy_replies_even_after_v3_cutover(monkeyp
     monkeypatch.setattr(settings, "agent_v3_live_ready", True)
     v3_reply = SimpleNamespace(
         sender_type="ai",
+        in_reply_to_message_id=uuid4(),
         metadata_json={
             "in_reply_to_message_id": str(uuid4()),
             "agent_runtime_version": "v3",
@@ -131,6 +132,13 @@ def test_transport_never_dispatches_legacy_replies_even_after_v3_cutover(monkeyp
     assert ai_dispatch_is_sendable(
         conversation=conversation,
         message=v3_reply,
+        active_handoff=None,
+    ) is True
+
+    automated_notice = SimpleNamespace(sender_type="ai", metadata_json={})
+    assert ai_dispatch_is_sendable(
+        conversation=conversation,
+        message=automated_notice,
         active_handoff=None,
     ) is True
 
