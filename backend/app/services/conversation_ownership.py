@@ -96,11 +96,17 @@ def ai_dispatch_is_sendable(
     # escape through the independent transport worker while the approved runtime
     # is disabled. Non-conversational automations remain governed by their own
     # dispatch policy.
-    if settings.agent_runtime_mode != "v3" and (
+    is_conversational_reply = bool(
         metadata.get("in_reply_to_message_id")
         or metadata.get("handoff_ack") is True
         or metadata.get("handoff_continuation") is True
+    )
+    if is_conversational_reply and not (
+        settings.agent_runtime_mode == "v3"
+        and settings.agent_v3_live_ready
+        and metadata.get("agent_runtime_version") == "v3"
     ):
+        # Never send a legacy V1/V2 reply, even after V3 is later enabled.
         return False
 
     if metadata.get("handoff_continuation") is True:
