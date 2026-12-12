@@ -4,7 +4,7 @@
 
 ## Non-negotiable runtime rules
 
-1. `AGENT_RUNTIME_MODE` defaults to `disabled`. It may become `v3` only after the V3 acceptance gates pass.
+1. `AGENT_RUNTIME_MODE` defaults to `disabled`. It may become `v3` only after the V3 acceptance gates pass, and `AGENT_V3_LIVE_READY` must also be explicitly true.
 2. There is no fallback to Agent V1 or Agent V2. A disabled or unavailable V3 runtime must fail closed.
 3. Channel ingress may persist an inbound message and complete its transport event while the agent is disabled. It must not interpret, write, send an AI reply, replay a legacy reply, or execute legacy WhatsApp quick actions.
 4. The HTTP agent endpoint returns a controlled 503 while disabled. It must not create an inbound turn or mutate CRM data.
@@ -24,7 +24,7 @@
 - **Write authorization:** explicit customer intent plus verified target, current ownership, and all required preconditions. Language-model output alone is never authorization.
 - **Write executor:** the only path to business mutations. It uses existing domain operations, transaction boundaries, idempotency, and concurrency protections.
 - **Outcome/response:** compose customer-visible claims only from verified outcomes. A failed or unverified write must never be described as completed.
-- **Delivery:** send only a durable, authorized outbound message that still belongs to the current conversation ownership epoch.
+- **Delivery:** send only a durable, authorized outbound message that still belongs to the current conversation ownership epoch. Every V3 conversational outbound must carry `agent_runtime_version: v3`; legacy V1/V2 outbounds remain blocked even after V3 is enabled.
 
 ## Business logic preservation gates
 
