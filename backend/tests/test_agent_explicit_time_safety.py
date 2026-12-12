@@ -29,6 +29,7 @@ from app.services.agent_v2.state import (
     WriteAuthorization,
 )
 
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
