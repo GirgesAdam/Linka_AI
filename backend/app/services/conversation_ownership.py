@@ -7,7 +7,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
 from app.core.config import settings
-
 from app.models.channel_inbound_event import ChannelInboundEvent
 from app.models.conversation import Conversation
 from app.models.handoff_request import HandoffRequest
