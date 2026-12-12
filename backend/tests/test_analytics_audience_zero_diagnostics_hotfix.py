@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import create_engine, text
@@ -106,8 +105,3 @@ def test_zero_audience_explains_status_mismatch_instead_of_silent_zero() -> None
     assert "لا تحسب حجزًا لم يتم كجلسة فعلية" in result.answer
 
 
-def test_planner_requests_all_clearly_matching_services_for_broad_service_wording() -> None:
-    root = Path(__file__).resolve().parents[1]
-    source = (root / "app/agents/analytics_orchestrator.py").read_text(encoding="utf-8")
-    assert "include every clearly matching service ID" in source
-    assert "choosing one arbitrary service" in source

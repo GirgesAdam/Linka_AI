@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -8,36 +7,17 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agents.tools.clinic_tools import AgentToolContext, build_clinic_tools
 from app.core.whatsapp_booking_actions import (
     ATTENDANCE_CONFIRM_PREFIX,
     LEGACY_BOOKING_CONFIRM_PREFIX,
     RESCHEDULE_PREFIX,
 )
-from app.integrations.clinic.authority import require_tia_workspace_domain_write
 from app.models.appointment import Appointment
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.schemas.agent import AgentChatResponse
-from app.services.agent_v2.multi_service_booking import (
-    MultiServiceBookingError,
-    MultiServiceBookingUnavailable,
-    execute_booking_proposal,
-)
-from app.services.agent_v2.state import BookingTaskState
-from app.services.agent_v2.state_persistence import (
-    V2StateConflictError,
-    complete_active_task,
-    load_active_task,
-    save_active_task,
-)
-from app.services.agent_v2.state_rules import (
-    booking_proposal_is_current,
-    invalidate_booking_proposal,
-)
-from app.services.appointment_commerce import AppointmentCommerceError
 from app.services.appointment_confirmation import (
     can_customer_confirm_appointment,
     confirmation_timezone,
@@ -46,13 +26,13 @@ from app.services.appointment_operations import (
     AppointmentOperationError,
     confirm_appointment_operation,
 )
-from app.services.conversation_flows import start_flow
 from app.services.conversation_ownership import OWNER_HUMAN, agent_can_reply
 from app.services.handoffs import get_active_handoff
 
 _PROPOSAL_CONFIRM_PREFIX = "tia.booking.proposal.confirm:"
 _PROPOSAL_EDIT_PREFIX = "tia.booking.proposal.edit:"
 _MAX_APPOINTMENT_REF_LENGTH = 180
+_LIVE_DETERMINISTIC_ACTIONS = frozenset({"attendance_confirm"})
 
 
 @dataclass(frozen=True)
@@ -101,18 +81,6 @@ def _uuid(value: object) -> UUID | None:
         return None
 
 
-def _invoke_tool(ctx: AgentToolContext, tool_name: str, arguments: dict) -> dict | None:
-    tool = next((item for item in build_clinic_tools(ctx) if item.name == tool_name), None)
-    if tool is None:
-        return None
-    raw = tool.invoke(arguments)
-    try:
-        value = json.loads(raw)
-    except (TypeError, json.JSONDecodeError):
-        return None
-    return value if isinstance(value, dict) else None
-
-
 def _existing_response(
     db: Session,
     *,
@@ -135,6 +103,11 @@ def _existing_response(
     if outbound is None:
         return None
     metadata = outbound.metadata_json or {}
+    if (
+        metadata.get("source") != "whatsapp_interactive"
+        or metadata.get("interactive_action") not in _LIVE_DETERMINISTIC_ACTIONS
+    ):
+        return None
     return AgentChatResponse(
         run_id=_uuid(metadata.get("agent_run_id")) or run_id,
         conversation_id=conversation.id,
@@ -210,15 +183,6 @@ def _action_appointment(
     )
 
 
-def _booking_proposal_success_reply(result: dict[str, object]) -> str:
-    status = str(result.get("status") or "").strip().casefold()
-    if status == "confirmed":
-        return "تم تأكيد الحجز بكل الخدمات المطلوبة ✅"
-    if status == "pending":
-        return "تم تسجيل الحجز بكل الخدمات المطلوبة، وهو في انتظار تأكيد الحضور ✅"
-    return "تم تسجيل الحجز بكل الخدمات المطلوبة ✅"
-
-
 def _confirmation_reply(
     db: Session,
     *,
@@ -241,154 +205,6 @@ def _confirmation_reply(
     )
 
 
-def _process_booking_proposal_action(
-    db: Session,
-    *,
-    workspace: Workspace,
-    patient: Patient,
-    conversation: Conversation,
-    inbound: Message,
-    action: WhatsAppBookingAction,
-    run_id: UUID,
-) -> AgentChatResponse:
-    persisted = load_active_task(
-        db,
-        workspace_id=workspace.id,
-        conversation_id=conversation.id,
-        patient_id=patient.id,
-        run_id=run_id,
-    )
-    task = persisted.active_task if persisted is not None else None
-    now = datetime.now(UTC)
-    proposal_id = action.proposal_id or ""
-    if (
-        persisted is None
-        or not isinstance(task, BookingTaskState)
-        or task.proposal is None
-        or not booking_proposal_is_current(task, proposal_id=proposal_id, now=now)
-    ):
-        return _persist_reply(
-            db,
-            conversation=conversation,
-            inbound=inbound,
-            run_id=run_id,
-            reply="الاقتراح ده لم يعد صالحًا. قولي تحب أراجعلك المواعيد المتاحة من جديد.",
-            action=action.action,
-        )
-
-    if action.action == "proposal_edit":
-        edited = invalidate_booking_proposal(task)
-        save_active_task(
-            db,
-            workspace_id=workspace.id,
-            conversation_id=conversation.id,
-            patient_id=patient.id,
-            active_task=edited,
-            run_id=run_id,
-            expected=persisted,
-        )
-        return _persist_reply(
-            db,
-            conversation=conversation,
-            inbound=inbound,
-            run_id=run_id,
-            reply="أكيد، تحب تعدل إيه؟",
-            action="proposal_edit",
-        )
-
-    try:
-        with db.begin_nested():
-            require_tia_workspace_domain_write(
-                db, workspace_id=workspace.id, domain="appointments"
-            )
-            result = execute_booking_proposal(
-                db,
-                workspace=workspace,
-                patient=patient,
-                proposal=task.proposal,
-                idempotency_key=f"proposal-button:{proposal_id}",
-            )
-            complete_active_task(
-                db,
-                workspace_id=workspace.id,
-                conversation_id=conversation.id,
-                patient_id=patient.id,
-                expected=persisted,
-                run_id=run_id,
-                result=result,
-            )
-    except MultiServiceBookingUnavailable as exc:
-        alternatives = "\n".join(
-            f"• {item['date']} · {item['time']}" for item in exc.alternatives
-        )
-        reply = "الموعد لم يعد متاحًا بنفس التفاصيل."
-        if alternatives:
-            reply += f"\nالمتاح الأقرب:\n{alternatives}"
-        else:
-            reply += " قولي تحب أراجعلك يوم أو وقت تاني."
-        if persisted is not None and isinstance(task, BookingTaskState):
-            try:
-                invalidated = invalidate_booking_proposal(task)
-                save_active_task(
-                    db,
-                    workspace_id=workspace.id,
-                    conversation_id=conversation.id,
-                    patient_id=patient.id,
-                    active_task=invalidated,
-                    run_id=run_id,
-                    expected=persisted,
-                )
-            except V2StateConflictError:
-                pass
-        return _persist_reply(
-            db,
-            conversation=conversation,
-            inbound=inbound,
-            run_id=run_id,
-            reply=reply,
-            action="proposal_confirm_unavailable",
-        )
-    except (
-        AppointmentOperationError,
-        AppointmentCommerceError,
-        MultiServiceBookingError,
-        V2StateConflictError,
-    ):
-        # Any appointment/additional rows created before the failure are rolled back with
-        # the savepoint. Invalidate the stale proposal so a second click cannot claim success.
-        if persisted is not None and isinstance(task, BookingTaskState):
-            try:
-                invalidated = invalidate_booking_proposal(task)
-                save_active_task(
-                    db,
-                    workspace_id=workspace.id,
-                    conversation_id=conversation.id,
-                    patient_id=patient.id,
-                    active_task=invalidated,
-                    run_id=run_id,
-                    expected=persisted,
-                )
-            except V2StateConflictError:
-                pass
-        return _persist_reply(
-            db,
-            conversation=conversation,
-            inbound=inbound,
-            run_id=run_id,
-            reply="الموعد لم يعد متاحًا بنفس التفاصيل. قولي تحب أراجعلك المتاح الجديد.",
-            action="proposal_confirm_unavailable",
-        )
-
-    return _persist_reply(
-        db,
-        conversation=conversation,
-        inbound=inbound,
-        run_id=run_id,
-        reply=_booking_proposal_success_reply(result),
-        action="proposal_confirm",
-    )
-
-
 def process_whatsapp_booking_action(
     db: Session,
     *,
@@ -397,9 +213,15 @@ def process_whatsapp_booking_action(
     conversation: Conversation,
     inbound: Message,
 ) -> AgentChatResponse | None:
-    """Execute trusted appointment-specific WhatsApp quick replies only."""
+    """Execute the deterministic attendance-confirmation quick reply only.
+
+    Attendance confirmation (OD-01) is a window-enforced domain operation, not agent
+    behaviour, so it stays live while the customer agent is disabled. Legacy V2
+    proposal and reschedule buttons are recognised but never executed: they return
+    ``None`` and the inbound is handled by the disabled agent runtime (stored for staff).
+    """
     action = parse_whatsapp_booking_action(inbound.metadata_json or {})
-    if action is None:
+    if action is None or action.action not in _LIVE_DETERMINISTIC_ACTIONS:
         return None
     if not agent_can_reply(conversation):
         return None
@@ -423,17 +245,6 @@ def process_whatsapp_booking_action(
     )
     if recovered is not None:
         return recovered
-
-    if action.action in {"proposal_confirm", "proposal_edit"}:
-        return _process_booking_proposal_action(
-            db,
-            workspace=workspace,
-            patient=patient,
-            conversation=conversation,
-            inbound=inbound,
-            action=action,
-            run_id=run_id,
-        )
 
     if action.appointment_id is None:
         return None
@@ -498,77 +309,3 @@ def process_whatsapp_booking_action(
             reply=reply,
             action="attendance_confirm",
         )
-
-    if appointment.status not in {"pending", "confirmed"} or appointment.start_at <= now:
-        return _persist_reply(
-            db,
-            conversation=conversation,
-            inbound=inbound,
-            run_id=run_id,
-            reply="الطلب ده لم يعد صالحًا للموعد الحالي. ممكن أراجعلك المواعيد القادمة.",
-            action="reschedule",
-        )
-
-    current = {
-        "appointment_id": str(appointment.id),
-        "branch_id": str(appointment.branch_id),
-        "doctor_id": str(appointment.doctor_id),
-        "service_id": str(appointment.service_id),
-        "laser_device_key": appointment.laser_device_key,
-        "start_at": appointment.start_at.isoformat(),
-        "status": appointment.status,
-    }
-    start_flow(
-        db,
-        workspace_id=workspace.id,
-        conversation_id=conversation.id,
-        patient_id=patient.id,
-        flow_type="appointment_reschedule",
-        capabilities=["appointment_reschedule"],
-        entity_state={
-            "appointment_id": str(appointment.id),
-            "locked_service_id": str(appointment.service_id),
-            "locked_laser_device_key": appointment.laser_device_key,
-            "current_appointment": current,
-            "reschedule_origin": "confirmation_ticket",
-        },
-        missing_information=["requested_date"],
-        last_decision={
-            "source": "whatsapp_confirmation_ticket",
-            "action": "reschedule",
-            "appointment_id": str(appointment.id),
-        },
-        run_id=run_id,
-    )
-    return _persist_reply(
-        db,
-        conversation=conversation,
-        inbound=inbound,
-        run_id=run_id,
-        reply="تمام، تحب تغيّر الموعد ليوم إيه ووقت كام؟",
-        action="reschedule",
-    )
-
-
-def whatsapp_booking_dispatch_metadata(
-    db: Session,
-    *,
-    message: Message,
-) -> dict:
-    """Attach proposal-specific quick replies without routing on customer-visible text."""
-    del db
-    metadata = dict(message.metadata_json or {})
-    proposal = metadata.get("v2_booking_proposal")
-    if not isinstance(proposal, dict):
-        return metadata
-    proposal_id = str(proposal.get("proposal_id") or "").strip()
-    if not proposal_id:
-        return metadata
-    metadata["whatsapp_interactive"] = {
-        "type": "button",
-        "buttons": [
-            {"id": f"{_PROPOSAL_CONFIRM_PREFIX}{proposal_id}", "title": "تأكيد الحجز"},
-            {"id": f"{_PROPOSAL_EDIT_PREFIX}{proposal_id}", "title": "تعديل"},
-        ],
-    }
-    return metadata

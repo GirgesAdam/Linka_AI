@@ -96,58 +96,15 @@ def test_lifecycle_request_ids_are_source_agnostic_strings() -> None:
     assert reschedule.doctor_id == "DR-OMAR-2"
 
 
-def test_agent_lifecycle_tools_delegate_writes_to_adapter() -> None:
-    backend = Path(__file__).resolve().parent.parent
-    source = (backend / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-
-    start = source.index("    def book_appointment(")
-    end = source.index("\n    @tool\n    def escalate_to_human(", start)
-    lifecycle_source = source[start:end]
-
-    assert "adapter.create_appointment(" in lifecycle_source
-    assert "CreateAppointmentRequest(" in lifecycle_source
-    assert "adapter.confirm_appointment(" in lifecycle_source
-    assert "ConfirmAppointmentRequest(" in lifecycle_source
-    assert "adapter.cancel_appointment(" in lifecycle_source
-    assert "CancelAppointmentRequest(" in lifecycle_source
-    assert "adapter.reschedule_appointment(" in lifecycle_source
-    assert "RescheduleAppointmentRequest(" in lifecycle_source
-
-    assert "Appointment(" not in lifecycle_source
-    assert "select(Appointment)" not in lifecycle_source
-    assert "find_exact_slot(" not in lifecycle_source
-    assert "AppointmentStatusHistory(" not in lifecycle_source
 
 
-def test_reschedule_discovery_reads_appointments_through_adapter() -> None:
-    backend = Path(__file__).resolve().parent.parent
-    source = (backend / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-    start = source.index("    def get_reschedule_options(")
-    end = source.index("\n    @tool\n    def get_available_slots(", start)
-    function_source = source[start:end]
-
-    assert "_adapter_patient_appointments(" in function_source
-    assert "_canonical_appointment_summary(" in function_source
-    assert "select(Appointment)" not in function_source
-    assert "current.branch_id" in function_source
-    assert "current.service_id" in function_source
-    assert "exclude_appointment_id=current.appointment_id" in function_source
 
 
 def test_native_adapter_owns_lifecycle_policy_and_native_history() -> None:
     backend = Path(__file__).resolve().parent.parent
-    tool_source = (backend / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
     adapter_source = (
         backend / "app/integrations/clinic/tia_database.py"
     ).read_text(encoding="utf-8")
-
-    assert "from app.models.appointment import Appointment" not in tool_source
-    assert (
-        "from app.models.appointment_status_history import AppointmentStatusHistory"
-        not in tool_source
-    )
-    assert "find_exact_slot" not in tool_source
-    assert "get_effective_booking_settings" not in tool_source
 
     assert "def create_appointment(" in adapter_source
     assert "def confirm_appointment(" in adapter_source

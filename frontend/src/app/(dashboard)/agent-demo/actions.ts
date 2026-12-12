@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { tiaRequest } from "@/lib/tia/api";
+import { TiaApiError, tiaRequest } from "@/lib/tia/api";
 import { initialAgentDemoState, normalizeAgentDemoState, type AgentDemoState } from "./state";
 
 interface AgentChatResponse {
@@ -11,6 +11,16 @@ interface AgentChatResponse {
   model: string | null;
   handoff_required: boolean;
   agent_paused: boolean;
+}
+
+const AGENT_RUNTIME_DISABLED_MESSAGE =
+  "مساعد Linka الذكي متوقف مؤقتًا لحين اكتمال النسخة الجديدة. لن يتم إنشاء ردود آلية.";
+
+function isAgentRuntimeDisabled(error: unknown): boolean {
+  if (!(error instanceof TiaApiError) || error.status !== 503) return false;
+  const detail = error.detail;
+  return typeof detail === "object" && detail !== null
+    && (detail as { code?: unknown }).code === "agent_runtime_disabled";
 }
 
 export async function runAgentDemoAction(
@@ -66,7 +76,9 @@ export async function runAgentDemoAction(
       conversationId,
       messages: history,
       model: safePreviousState.model,
-      error: error instanceof Error ? error.message : "تعذر تشغيل Linka الآن.",
+      error: isAgentRuntimeDisabled(error)
+        ? AGENT_RUNTIME_DISABLED_MESSAGE
+        : error instanceof Error ? error.message : "تعذر تشغيل Linka الآن.",
     };
   }
 }

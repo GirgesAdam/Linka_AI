@@ -10,7 +10,6 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.schemas.analytics_business import AnalyticsBusinessPlan
-from app.schemas.analytics_composable import AnalyticsComposePlan
 from app.services.analytics_business import execute_business_plan
 
 NOW = datetime(2026, 8, 28, 12, 0, tzinfo=UTC)
@@ -366,48 +365,9 @@ def test_business_plan_rejects_unsafe_or_ambiguous_combinations() -> None:
 
 
 
-def test_composer_business_mode_is_read_only_and_previous_plan_context_is_typed() -> None:
-    business = _plan(metrics=["appointments", "completion_rate"], group_by=["source"])
-    composed = AnalyticsComposePlan.model_validate({
-        "mode": "business",
-        "reuse_previous_audience": False,
-        "metric_plan": None,
-        "business_plan": business.model_dump(mode="json"),
-        "audience_plan": None,
-        "action": {
-            "kind": "none", "title": None, "description": None, "due_in_days": None,
-            "priority": None, "reason": "read only",
-        },
-        "reason": "business analysis",
-    })
-    assert composed.business_plan == business
-
-    with pytest.raises(ValidationError):
-        AnalyticsComposePlan.model_validate({
-            **composed.model_dump(mode="json"),
-            "action": {
-                "kind": "save_audience", "title": "x", "description": None,
-                "due_in_days": None, "priority": None, "reason": "must not write",
-            },
-        })
-
-    root = Path(__file__).resolve().parents[2]
-    frontend_action = (root / "frontend/src/app/(dashboard)/analytics/actions.ts").read_text(encoding="utf-8")
-    catalog_ui = (root / "frontend/src/app/(dashboard)/analytics/catalog.tsx").read_text(encoding="utf-8")
-    orchestrator = (Path(__file__).resolve().parent.parent / "app/agents/analytics_orchestrator.py").read_text(encoding="utf-8")
-    # v0.47 makes the deterministic catalog the primary frontend path. The
-    # legacy composable orchestrator remains backend-compatible but is no longer
-    # required by the Analytics page.
-    assert "runAnalyticsCatalogAction" in frontend_action
-    assert "AnalyticsCatalogPanel" in catalog_ui
-    assert "previous_business_plan" in orchestrator
 
 def test_phase71_source_has_no_runtime_sql_or_lexical_routing() -> None:
     backend = Path(__file__).resolve().parent.parent
     service = (backend / "app/services/analytics_business.py").read_text(encoding="utf-8").lower()
-    orchestrator = (backend / "app/agents/analytics_orchestrator.py").read_text(encoding="utf-8").lower()
     assert "text(" not in service
     assert "exec_driver_sql" not in service
-    assert "re.compile" not in orchestrator
-    assert "re.search" not in orchestrator
-    assert "keyword" not in orchestrator

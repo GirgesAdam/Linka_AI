@@ -413,16 +413,14 @@ def test_patient_name_lookup_fails_closed_when_exact_name_is_ambiguous() -> None
 
 def test_bi_architecture_uses_typed_planner_and_no_arbitrary_sql_or_patient_rows_in_prompt() -> None:
     root = Path(__file__).resolve().parents[1]
-    planner = (root / "app/agents/analytics_planner.py").read_text(encoding="utf-8").lower()
     service = (root / "app/services/analytics_bi.py").read_text(encoding="utf-8").lower()
     route = (root / "app/api/routes/analytics.py").read_text(encoding="utf-8")
     schema = (root / "app/schemas/analytics_bi.py").read_text(encoding="utf-8")
     assert "analyticssbiplan" not in schema.lower()  # typo guard: contract name stays stable.
     assert "class AnalyticsBIPlan" in schema
-    assert "do not write sql" in planner
-    assert "patient rows" not in planner
-    # The typed planner remains covered as internal/legacy code, but Phase 7.7
-    # retires the public free-text analytics endpoints from the product surface.
+    # Phase 7.7 retired the public free-text analytics endpoints; the orphaned
+    # analytics planner/orchestrator modules were removed during V3 legacy closure.
+    assert not (root / "app/agents/analytics_planner.py").exists()
     assert "analytics_planner" not in route
     assert 'router.post("/ask"' not in route
     assert 'router.post("/compose"' not in route

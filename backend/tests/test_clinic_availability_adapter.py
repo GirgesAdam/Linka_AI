@@ -187,11 +187,8 @@ def test_agent_tools_no_longer_call_native_availability_engine_directly() -> Non
     from pathlib import Path
 
     backend = Path(__file__).resolve().parent.parent
-    tool_source = (backend / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
     adapter_source = (
         backend / "app/integrations/clinic/tia_database.py"
     ).read_text(encoding="utf-8")
 
-    assert "calculate_availability(" not in tool_source
-    assert "_adapter_availability(" in tool_source
     assert "calculate_availability(" in adapter_source

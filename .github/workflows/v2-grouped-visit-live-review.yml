@@ -1,15 +1,7 @@
 name: V2 Grouped Visit Live Review
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - core-evidence-audit-pr278
-      - core-next-availability-pr278-01d
-      - core-next-availability-pr278-01e
-    paths:
-      - .github/workflows/v2-grouped-visit-live-review.yml
+  # Legacy V1/V2 live tooling: manual dispatch only after the Agent V3 legacy closure.
   workflow_dispatch:
     inputs:
       audit_mode:

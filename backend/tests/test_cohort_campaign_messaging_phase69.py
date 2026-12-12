@@ -260,18 +260,6 @@ def test_campaign_write_routes_require_admin_and_have_explicit_prepare_confirm_s
     assert 'require_section_access("administration")' in campaign_sections
 
 
-def test_customer_opt_out_is_semantic_tool_not_keyword_router() -> None:
-    root = Path(__file__).resolve().parents[1]
-    router = (root / "app/agents/turn_models.py").read_text(encoding="utf-8")
-    policy = (root / "app/agents/capability_policy.py").read_text(encoding="utf-8")
-    tools = (root / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-    prompt = (root / "app/agents/prompts/customer_service.py").read_text(encoding="utf-8")
-    assert '"marketing_preferences"' in router
-    assert '"marketing_preferences": frozenset({"update_marketing_consent"})' in policy
-    assert "def update_marketing_consent(consent: bool)" in tools
-    assert "طلب صريح" in prompt
-    assert "re.compile" not in router
-    assert "re.search" not in router
 
 
 def test_frontend_campaign_flow_has_preview_then_separate_confirmation() -> None:

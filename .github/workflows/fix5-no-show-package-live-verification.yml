@@ -1,14 +1,7 @@
 name: Fix5 No-show Package Live Verification
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - .github/workflows/fix5-no-show-package-live-verification.yml
-      - backend/app/schemas/patient_history.py
-      - backend/app/services/patient_history.py
-      - backend/scripts/run_fix5_no_show_package_live_verification.py
+  # Legacy V1/V2 live tooling: manual dispatch only after the Agent V3 legacy closure.
   workflow_dispatch:
 
 permissions:

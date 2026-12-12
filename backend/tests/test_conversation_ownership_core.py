@@ -84,31 +84,13 @@ def test_pending_status_is_still_a_compatibility_pause() -> None:
     assert agent_can_reply(conversation) is False  # type: ignore[arg-type]
 
 
-def test_agent_runtime_rechecks_locked_ownership_before_outbound() -> None:
+def test_ownership_lock_refreshes_existing_rows() -> None:
     backend = Path(__file__).resolve().parent.parent
-    source = (backend / "app/services/agent_chat.py").read_text(encoding="utf-8")
-
-    assert source.count("lock_conversation_ownership(") >= 1
     assert "populate_existing=True" in (
         backend / "app/services/conversation_ownership.py"
     ).read_text(encoding="utf-8")
-    lock_pos = source.index("locked_conversation = lock_conversation_ownership(")
-    outbound_pos = source.index("outbound = Message(", lock_pos)
-    guard_pos = source.index("if (not agent_can_reply(conversation)", lock_pos)
-    assert lock_pos < guard_pos < outbound_pos
 
 
-def test_escalation_creates_real_handoff_instead_of_only_setting_pending() -> None:
-    backend = Path(__file__).resolve().parent.parent
-    source = (backend / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-    start = source.index("def escalate_to_human")
-    end = source.index("return [", start)
-    block = source[start:end]
-
-    assert "create_handoff(" in block
-    assert 'source="ai"' in block
-    assert 'commit=False' in block
-    assert 'ctx.conversation.status = "pending"' not in block
 
 
 def test_handoff_transitions_drive_conversation_ownership() -> None:
@@ -136,16 +118,6 @@ def test_migration_backfills_existing_human_owned_conversations() -> None:
     assert "c.assigned_user_id IS NOT NULL" in migration
 
 
-def test_current_ai_handoff_can_send_one_ack_but_claimed_handoff_cannot() -> None:
-    backend = Path(__file__).resolve().parent.parent
-    source = (backend / "app/services/agent_chat.py").read_text(encoding="utf-8")
-
-    assert "def _current_run_can_send_handoff_ack(" in source
-    assert 'getattr(active_handoff, "source", None) != "ai"' in source
-    assert 'getattr(active_handoff, "status", None) != "pending"' in source
-    assert 'getattr(active_handoff, "assigned_user_id", None) is not None' in source
-    assert 'AgentAction.tool_name == "escalate_to_human"' in source
-    assert "and not handoff_ack_allowed" in source
 
 
 def test_inbox_read_receipt_is_small_and_explicit() -> None:

@@ -1,32 +1,5 @@
 from pathlib import Path
 
-from app.agents.capability_policy import (
-    CAPABILITY_TOOL_POLICY,
-    WRITE_TOOL_CAPABILITY,
-)
-from app.agents.turn_models import SemanticCapabilityDecision
-
-
-def test_customer_email_capability_is_not_exposed() -> None:
-    assert "email_communication" not in CAPABILITY_TOOL_POLICY
-    assert "send_email_to_customer" not in WRITE_TOOL_CAPABILITY
-    assert CAPABILITY_TOOL_POLICY["follow_up_request"] == frozenset({"create_follow_up_task"})
-    assert WRITE_TOOL_CAPABILITY["create_follow_up_task"] == "follow_up_request"
-
-
-def test_semantic_schema_does_not_offer_customer_email_capability() -> None:
-    raw = str(SemanticCapabilityDecision.model_json_schema())
-    assert "email_communication" not in raw
-    assert "follow_up_request" in raw
-
-
-def test_agent_tools_do_not_include_customer_email_delivery() -> None:
-    backend = Path(__file__).resolve().parent.parent
-    source = (backend / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-    assert "send_email_to_customer" not in source
-    assert "queue_patient_email" not in source
-    assert "ctx.patient.email" not in source
-
 
 def test_patient_email_outbound_service_is_retired() -> None:
     backend = Path(__file__).resolve().parent.parent
