@@ -49,7 +49,7 @@ V3 must reuse or deliberately replace existing domain operations; it must not re
 
 ### Phase 1 — Contracts and context
 
-- Define strict inbound, context, intent, plan, authorization, outcome, and response contracts.
+- Define strict inbound, context, intent, plan, authorization, outcome, and response contracts. The first strict inbound envelope and language-only interpretation contract are now scaffolded in `contracts.py`.
 - Build a deterministic context assembler with explicit provenance and size limits.
 - Add multi-turn state fixtures without connecting live writes.
 
