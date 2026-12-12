@@ -29,7 +29,7 @@ from app.models.workspace import Workspace
 from app.schemas.agent import AgentChatResponse
 from app.schemas.channel import DispatchClaimItem, NormalizedInboundMessage
 from app.schemas.crm import normalize_phone
-from app.services.agent_v2.live_chat import run_agent_for_existing_inbound
+from app.services.agent_runtime import run_agent_for_existing_inbound
 from app.services.conversation_ownership import (
     DISPATCH_SEND_LEASE,
     OWNER_HUMAN,
@@ -43,10 +43,6 @@ from app.services.crm_campaigns import (
     reconcile_campaign_dispatch,
 )
 from app.services.crm_tasks import reconcile_ai_followup_dispatch
-from app.services.whatsapp_interactions import (
-    process_whatsapp_booking_action,
-    whatsapp_booking_dispatch_metadata,
-)
 from app.services.workspace_runtime_policy import (
     demo_whatsapp_reply_test_enabled,
     workspace_runtime_policy,
@@ -785,40 +781,6 @@ def _fence_inbound_commits(db: Session, *, event_id: UUID, token: UUID):
         sa_event.remove(db, "before_commit", before_commit)
 
 
-def _correlated_agent_response(
-    db: Session,
-    *,
-    conversation: Conversation,
-    inbound: Message,
-) -> AgentChatResponse | None:
-    outbound = db.scalar(
-        select(Message).where(
-            Message.workspace_id == conversation.workspace_id,
-            Message.conversation_id == conversation.id,
-            Message.in_reply_to_message_id == inbound.id,
-            Message.sender_type == "ai",
-            Message.direction == "outbound",
-        )
-    )
-    if outbound is None:
-        return None
-    metadata = outbound.metadata_json or {}
-    try:
-        run_id = UUID(str(metadata.get("agent_run_id")))
-    except (TypeError, ValueError):
-        run_id = UUID(int=0)
-    return AgentChatResponse(
-        run_id=run_id,
-        conversation_id=conversation.id,
-        inbound_message_id=inbound.id,
-        outbound_message_id=outbound.id,
-        reply=outbound.content,
-        handoff_required=conversation.owner_type == OWNER_HUMAN,
-        agent_paused=False,
-        model=metadata.get("model"),
-    )
-
-
 def _mark_inbound_failed_if_owned(
     db: Session,
     *,
@@ -888,27 +850,16 @@ def process_inbound_event(
             raise ChannelError("Inbound event must reference a patient inbound message.")
 
         with _fence_inbound_commits(db, event_id=event_id, token=token):
-            agent_response = _correlated_agent_response(
-                db,
+            # The runtime dispatcher is the only agent entrypoint. While disabled,
+            # it records no AI action and returns a paused response; V1/V2 quick
+            # replies and correlated legacy outbounds are never replayed.
+            agent_response = run_agent_for_existing_inbound(
+                db=db,
+                workspace=workspace,
+                patient=patient,
                 conversation=conversation,
                 inbound=inbound,
             )
-            if agent_response is None and connection.channel == "whatsapp":
-                agent_response = process_whatsapp_booking_action(
-                    db,
-                    workspace=workspace,
-                    patient=patient,
-                    conversation=conversation,
-                    inbound=inbound,
-                )
-            if agent_response is None:
-                agent_response = run_agent_for_existing_inbound(
-                    db=db,
-                    workspace=workspace,
-                    patient=patient,
-                    conversation=conversation,
-                    inbound=inbound,
-                )
 
         # This row lock and ownership check are in the same short transaction as
         # dispatch/event finalization. No lock is held while the LLM is running.
@@ -1291,11 +1242,7 @@ def claim_dispatches(
                 ),
                 message_type=message.message_type,
                 content=message.content,
-                metadata=(
-                    whatsapp_booking_dispatch_metadata(db, message=message)
-                    if connection.channel == "whatsapp"
-                    else (message.metadata_json or {})
-                ),
+                metadata=message.metadata_json or {},
                 attempt=dispatch.attempts,
             )
         )

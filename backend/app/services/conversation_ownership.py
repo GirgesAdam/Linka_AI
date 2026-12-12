@@ -6,6 +6,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
+from app.core.config import settings
+
 from app.models.channel_inbound_event import ChannelInboundEvent
 from app.models.conversation import Conversation
 from app.models.handoff_request import HandoffRequest
@@ -90,6 +92,17 @@ def ai_dispatch_is_sendable(
         return True
 
     metadata = message.metadata_json or {}
+    # Legacy V1/V2 conversational replies and handoff acknowledgements must not
+    # escape through the independent transport worker while the approved runtime
+    # is disabled. Non-conversational automations remain governed by their own
+    # dispatch policy.
+    if settings.agent_runtime_mode != "v3" and (
+        metadata.get("in_reply_to_message_id")
+        or metadata.get("handoff_ack") is True
+        or metadata.get("handoff_continuation") is True
+    ):
+        return False
+
     if metadata.get("handoff_continuation") is True:
         expected_handoff_id = str(metadata.get("handoff_id") or "")
         return (

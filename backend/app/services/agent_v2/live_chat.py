@@ -26,19 +26,14 @@ from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.schemas.agent import AgentChatRequest, AgentChatResponse
-from app.services.agent_chat import (
-    AgentChatError,
+from app.services.agent_runtime_common import (
+    AgentRuntimeDisabledError,
+    AgentRuntimeError,
     _existing_agent_response_for_inbound,
     _get_or_create_conversation,
     _history_from_db,
     _uuid_from_metadata,
     _workspace_clock,
-)
-from app.services.agent_chat import (
-    run_agent_chat as run_agent_chat_v1,
-)
-from app.services.agent_chat import (
-    run_agent_for_existing_inbound as run_agent_for_existing_inbound_v1,
 )
 from app.services.agent_v2.orchestrator import (
     V2OrchestratedTurn,
@@ -67,7 +62,7 @@ def _get_patient_v2(db: Session, *, workspace_id: UUID, patient_id: UUID) -> Pat
         )
     )
     if patient is None:
-        raise AgentChatError("Patient not found in this workspace.")
+        raise AgentRuntimeError("Patient not found in this workspace.")
     return patient
 
 
@@ -160,7 +155,7 @@ def _persist_handoff_continuation(
         conversation_id=conversation.id,
     )
     if locked_conversation is None:
-        raise AgentChatError("Conversation disappeared before handoff continuation.")
+        raise AgentRuntimeError("Conversation disappeared before handoff continuation.")
     conversation = locked_conversation
     active_handoff = get_active_handoff(
         db,
@@ -1122,7 +1117,7 @@ def _persist_structured_interpretation_failure(
         conversation_id=conversation.id,
     )
     if locked_conversation is None:
-        raise AgentChatError(
+        raise AgentRuntimeError(
             "Conversation disappeared before structured-output clarification was persisted."
         )
     conversation = locked_conversation
@@ -1349,7 +1344,7 @@ def _run_v2_after_inbound(
         conversation_id=conversation.id,
     )
     if locked_conversation is None:
-        raise AgentChatError("Conversation disappeared before the agent response was persisted.")
+        raise AgentRuntimeError("Conversation disappeared before the agent response was persisted.")
     conversation = locked_conversation
     active_handoff = get_active_handoff(
         db,
@@ -1475,49 +1470,9 @@ def run_agent_chat(
     workspace: Workspace,
     payload: AgentChatRequest,
 ) -> AgentChatResponse:
-    if not settings.agent_v2_live_enabled:
-        return run_agent_chat_v1(db=db, workspace=workspace, payload=payload)
-
-    now = datetime.now(UTC)
-    run_id = uuid4()
-    patient = _get_patient_v2(db, workspace_id=workspace.id, patient_id=payload.patient_id)
-    conversation = _get_or_create_conversation(
-        db,
-        workspace=workspace,
-        patient=patient,
-        payload=payload,
-        now=now,
-    )
-    activity_now = datetime.now(UTC)
-    inbound = Message(
-        workspace_id=workspace.id,
-        conversation_id=conversation.id,
-        channel_connection_id=conversation.channel_connection_id,
-        sender_type="patient",
-        direction="inbound",
-        created_at=activity_now,
-        message_type="text",
-        content=payload.message,
-        delivery_status="received",
-        metadata_json={"agent_run_id": str(run_id), "source": "agent_api"},
-    )
-    record_customer_inbound(conversation, now=activity_now)
-    patient.last_contact_at = activity_now
-    db.add(inbound)
-    db.commit()
-    db.refresh(inbound)
-    db.refresh(conversation)
-    db.refresh(patient)
-
-    return _run_v2_after_inbound(
-        db=db,
-        workspace=workspace,
-        patient=patient,
-        conversation=conversation,
-        inbound=inbound,
-        run_id=run_id,
-        outbound_delivery_status="sent",
-        source="agent_api",
+    """V2 is retained for reference only and cannot execute live customer turns."""
+    raise AgentRuntimeDisabledError(
+        "Agent V2 is retired from live traffic. Agent V3 must be explicitly enabled after acceptance."
     )
 
 
@@ -1530,58 +1485,7 @@ def run_agent_for_existing_inbound(
     inbound: Message,
     source: str = "channel_adapter",
 ) -> AgentChatResponse:
-    if not settings.agent_v2_live_enabled:
-        return run_agent_for_existing_inbound_v1(
-            db=db,
-            workspace=workspace,
-            patient=patient,
-            conversation=conversation,
-            inbound=inbound,
-            source=source,
-        )
-
-    if inbound.workspace_id != workspace.id:
-        raise AgentChatError("Inbound message belongs to another workspace.")
-    if inbound.conversation_id != conversation.id:
-        raise AgentChatError("Inbound message belongs to another conversation.")
-    if conversation.patient_id != patient.id:
-        raise AgentChatError("Conversation belongs to another patient.")
-    if inbound.sender_type != "patient" or inbound.direction != "inbound":
-        raise AgentChatError(
-            "Only inbound patient messages can be processed by the customer agent."
-        )
-
-    metadata = dict(inbound.metadata_json or {})
-    existing_run_id = _uuid_from_metadata(metadata.get("agent_run_id"))
-    run_id = existing_run_id or uuid4()
-    metadata["agent_run_id"] = str(run_id)
-    try:
-        prior_attempts = int(metadata.get("agent_processing_attempts") or 0)
-    except (TypeError, ValueError):
-        prior_attempts = 0
-    metadata["agent_processing_attempts"] = prior_attempts + 1
-    inbound.metadata_json = metadata
-    patient.last_contact_at = inbound.created_at
-    db.commit()
-    db.refresh(inbound)
-
-    if existing_run_id is not None:
-        existing_response = _existing_agent_response_for_inbound(
-            db,
-            conversation=conversation,
-            inbound=inbound,
-            run_id=run_id,
-        )
-        if existing_response is not None:
-            return existing_response
-
-    return _run_v2_after_inbound(
-        db=db,
-        workspace=workspace,
-        patient=patient,
-        conversation=conversation,
-        inbound=inbound,
-        run_id=run_id,
-        outbound_delivery_status="queued",
-        source=source,
+    """V2 channel entrypoint is permanently disabled; no V1 fallback is permitted."""
+    raise AgentRuntimeDisabledError(
+        "Agent V2 is retired from live traffic. Agent V3 must be explicitly enabled after acceptance."
     )

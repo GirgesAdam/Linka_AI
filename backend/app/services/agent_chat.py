@@ -84,6 +84,7 @@ from app.services.conversation_flows import (
     sync_flow_from_agent_run,
     transition_flow,
 )
+from app.services.agent_runtime_common import AgentRuntimeDisabledError
 from app.services.conversation_ownership import (
     OWNER_HUMAN,
     agent_can_reply,
@@ -3627,50 +3628,11 @@ def run_agent_chat(
     workspace: Workspace,
     payload: AgentChatRequest,
 ) -> AgentChatResponse:
-    now = datetime.now(UTC)
-    run_id = uuid4()
-    patient = _get_patient(db, workspace.id, payload.patient_id)
-    conversation = _get_or_create_conversation(
-        db,
-        workspace=workspace,
-        patient=patient,
-        payload=payload,
-        now=now,
+    """Retired V1 entrypoint. The old implementation remains only as migration reference."""
+    raise AgentRuntimeDisabledError(
+        "Agent V1 has been retired. Live customer turns remain disabled until Agent V3 is accepted."
     )
-    # Existing conversations are row-locked by `_get_or_create_conversation`.
-    # Take the activity timestamp after that lock is acquired so a request that
-    # waited behind a staff read/reply cannot overwrite newer inbox activity
-    # with a stale pre-lock timestamp.
-    activity_now = datetime.now(UTC)
-    inbound = Message(
-        workspace_id=workspace.id,
-        conversation_id=conversation.id,
-        channel_connection_id=conversation.channel_connection_id,
-        sender_type="patient",
-        direction="inbound",
-        created_at=activity_now,
-        message_type="text",
-        content=payload.message,
-        delivery_status="received",
-        metadata_json={"agent_run_id": str(run_id), "source": "agent_api"},
-    )
-    record_customer_inbound(conversation, now=activity_now)
-    patient.last_contact_at = activity_now
-    db.add(inbound)
-    db.commit()
-    db.refresh(inbound)
-    db.refresh(conversation)
-    db.refresh(patient)
-    return _run_after_inbound(
-        db=db,
-        workspace=workspace,
-        patient=patient,
-        conversation=conversation,
-        inbound=inbound,
-        run_id=run_id,
-        outbound_delivery_status="sent",
-        source="agent_api",
-    )
+
 
 def run_agent_for_existing_inbound(
     *,
@@ -3681,59 +3643,7 @@ def run_agent_for_existing_inbound(
     inbound: Message,
     source: str = "channel_adapter",
 ) -> AgentChatResponse:
-    if inbound.workspace_id != workspace.id:
-        raise AgentChatError("Inbound message belongs to another workspace.")
-    if inbound.conversation_id != conversation.id:
-        raise AgentChatError("Inbound message belongs to another conversation.")
-    if conversation.patient_id != patient.id:
-        raise AgentChatError("Conversation belongs to another patient.")
-    if inbound.sender_type != "patient" or inbound.direction != "inbound":
-        raise AgentChatError(
-            "Only inbound patient messages can be processed by the customer agent."
-        )
-    if patient.status == "blocked":
-        raise AgentChatError("Blocked patients cannot use the automated customer agent.")
-    metadata = dict(inbound.metadata_json or {})
-    existing_run_id = _uuid_from_metadata(metadata.get("agent_run_id"))
-    run_id = existing_run_id or uuid4()
-    metadata["agent_run_id"] = str(run_id)
-    try:
-        prior_attempts = int(metadata.get("agent_processing_attempts") or 0)
-    except (TypeError, ValueError):
-        prior_attempts = 0
-    metadata["agent_processing_attempts"] = prior_attempts + 1
-    inbound.metadata_json = metadata
-    patient.last_contact_at = inbound.created_at
-    db.commit()
-    db.refresh(inbound)
-    if existing_run_id is not None:
-        logger.info(
-            "Linka inbound retry inbound_message_id=%s run_id=%s attempt=%s",
-            inbound.id,
-            run_id,
-            metadata["agent_processing_attempts"],
-        )
-    existing_response = _existing_agent_response_for_inbound(
-        db,
-        conversation=conversation,
-        inbound=inbound,
-        run_id=run_id,
-    )
-    if existing_response is not None:
-        logger.info(
-            "Linka inbound recovery inbound_message_id=%s run_id=%s outbound_message_id=%s",
-            inbound.id,
-            run_id,
-            existing_response.outbound_message_id,
-        )
-        return existing_response
-    return _run_after_inbound(
-        db=db,
-        workspace=workspace,
-        patient=patient,
-        conversation=conversation,
-        inbound=inbound,
-        run_id=run_id,
-        outbound_delivery_status="queued",
-        source=source,
+    """Retired V1 channel entrypoint; there is intentionally no fallback."""
+    raise AgentRuntimeDisabledError(
+        "Agent V1 has been retired. Live customer turns remain disabled until Agent V3 is accepted."
     )

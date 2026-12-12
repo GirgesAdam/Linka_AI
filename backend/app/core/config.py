@@ -66,8 +66,10 @@ class Settings(BaseSettings):
     agent_max_tool_rounds: int = Field(default=2, ge=1, le=4)
     agent_prefetch_reads_enabled: bool = True
 
-    # Agent Core V2 is opt-in until cutover is explicitly enabled. Both HTTP and
-    # channel turns pass through the same live facade, so one flag controls them.
+    # The customer-agent runtime stays disabled until Agent V3 passes its acceptance gates.
+    # There is deliberately no V1/V2 fallback. V2's old flag is retained only so existing
+    # Railway environments remain parseable; no live entrypoint reads it.
+    agent_runtime_mode: Literal["disabled", "v3"] = "disabled"
     agent_v2_live_enabled: bool = False
 
     # PostgreSQL owns outbound retry state. n8n performs one provider attempt per

@@ -15,8 +15,11 @@ from app.database.session import get_db
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.schemas.agent import AgentChatRequest, AgentChatResponse
-from app.services.agent_chat import AgentChatError
-from app.services.agent_v2.live_chat import run_agent_chat
+from app.services.agent_runtime import run_agent_chat
+from app.services.agent_runtime_common import (
+    AgentRuntimeDisabledError,
+    AgentRuntimeError,
+)
 from app.services.conversation_flows import FlowStateConflictError
 from app.services.workspace_runtime_policy import workspace_runtime_policy
 
@@ -79,7 +82,12 @@ def chat_with_tia_agent(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="AI semantic routing returned an invalid structured result.",
         ) from exc
-    except AgentChatError as exc:
+    except AgentRuntimeDisabledError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except AgentRuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
