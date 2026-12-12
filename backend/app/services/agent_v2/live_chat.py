@@ -35,6 +35,9 @@ from app.services.agent_runtime_common import (
     _uuid_from_metadata,
     _workspace_clock,
 )
+
+# Compatibility alias for V2-only tests/tools; live callers must use agent_runtime.
+AgentChatError = AgentRuntimeError
 from app.services.agent_v2.orchestrator import (
     V2OrchestratedTurn,
     V2TurnInterpretationStructuredOutputError,
