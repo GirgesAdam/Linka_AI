@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -41,6 +42,7 @@ def _channel_turn():
 
 def test_agent_runtime_is_disabled_by_default() -> None:
     assert Settings.model_fields["agent_runtime_mode"].default == "disabled"
+    assert Settings.model_fields["agent_v3_live_ready"].default is False
 
 
 def test_http_agent_entrypoint_fails_closed_without_writing(monkeypatch) -> None:
@@ -138,8 +140,11 @@ def test_v3_mode_without_readiness_remains_persist_only(monkeypatch) -> None:
     assert result.agent_paused is True
     assert result.reply is None
     assert result.outbound_message_id is None
+
+
 def test_v3_mode_still_fails_closed_until_v3_readiness_is_explicit(monkeypatch) -> None:
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_live_ready", False)
     workspace, patient, conversation, inbound = _channel_turn()
 
     result = run_agent_for_existing_inbound(
@@ -155,3 +160,16 @@ def test_v3_mode_still_fails_closed_until_v3_readiness_is_explicit(monkeypatch) 
 
     with pytest.raises(AgentRuntimeDisabledError, match="Agent V3 is not ready"):
         run_agent_chat(db=object(), workspace=workspace, payload=object())
+
+
+def test_live_channel_path_does_not_select_v1_v2_or_legacy_whatsapp_actions() -> None:
+    backend = Path(__file__).resolve().parent.parent
+    channels = (backend / "app/services/channels.py").read_text(encoding="utf-8")
+    agent_route = (backend / "app/api/routes/agent.py").read_text(encoding="utf-8")
+
+    assert "app.services.agent_runtime import run_agent_for_existing_inbound" in channels
+    assert "app.services.agent_v2.live_chat" not in channels
+    assert "process_whatsapp_booking_action" not in channels
+    assert "whatsapp_booking_dispatch_metadata" not in channels
+    assert "app.services.agent_runtime import run_agent_chat" in agent_route
+    assert "app.services.agent_v2.live_chat" not in agent_route
