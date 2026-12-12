@@ -40,16 +40,13 @@ def run_agent_chat(
         raise AgentRuntimeDisabledError(
             "Customer agent is disabled until Agent V3 passes its acceptance gates."
         )
-    from app.services.agent_v3.live_chat import (
-        V3_RUNTIME_READY,
-        run_agent_chat as run_v3_agent_chat,
-    )
+    from app.services.agent_v3 import live_chat as v3_runtime
 
-    if not V3_RUNTIME_READY:
+    if not v3_runtime.V3_RUNTIME_READY:
         raise AgentRuntimeDisabledError(
             "Agent V3 is not ready for live execution. Keep AGENT_RUNTIME_MODE=disabled."
         )
-    return run_v3_agent_chat(db=db, workspace=workspace, payload=payload)
+    return v3_runtime.run_agent_chat(db=db, workspace=workspace, payload=payload)
 
 
 def run_agent_for_existing_inbound(
@@ -78,15 +75,12 @@ def run_agent_for_existing_inbound(
     if settings.agent_runtime_mode != "v3" or not settings.agent_v3_live_ready:
         return _paused_response(conversation, inbound)
 
-    from app.services.agent_v3.live_chat import (
-        V3_RUNTIME_READY,
-        run_agent_for_existing_inbound as run_v3_for_existing_inbound,
-    )
+    from app.services.agent_v3 import live_chat as v3_runtime
 
-    if not V3_RUNTIME_READY:
+    if not v3_runtime.V3_RUNTIME_READY:
         return _paused_response(conversation, inbound)
 
-    return run_v3_for_existing_inbound(
+    return v3_runtime.run_agent_for_existing_inbound(
         db=db,
         workspace=workspace,
         patient=patient,
