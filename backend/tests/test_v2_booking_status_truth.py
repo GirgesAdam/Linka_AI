@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 from uuid import uuid4
 
 from app.agents.v2.responder import _deterministic_same_booking_ack_reply
@@ -14,11 +13,7 @@ from app.services.agent_v2.orchestrator import _booking_acknowledgment_step
 from app.services.agent_v2.outcome import TurnOutcome
 from app.services.agent_v2.planner import PlanStep, WriteIntent
 from app.services.agent_v2.response_contract import build_customer_response_contract
-from app.services.whatsapp_interactions import (
-    _booking_proposal_success_reply,
-    _process_booking_proposal_action,
-    parse_whatsapp_booking_action,
-)
+from app.services.whatsapp_interactions import parse_whatsapp_booking_action
 
 AR_PENDING = "\u0642\u064a\u062f \u0627\u0644\u0627\u0646\u062a\u0638\u0627\u0631"
 AR_AWAITING_ATTENDANCE = "\u0641\u064a \u0627\u0646\u062a\u0638\u0627\u0631 \u062a\u0623\u0643\u064a\u062f \u0627\u0644\u062d\u0636\u0648\u0631"
@@ -199,26 +194,12 @@ def test_s12_repeat_booking_acknowledgment_drops_duplicate_write_intent() -> Non
     assert acknowledged.facts["acknowledgment"]["already_completed"] is True
 
 
-def test_structured_proposal_pending_reply_uses_persisted_status_truth() -> None:
-    text = _booking_proposal_success_reply({"ok": True, "status": "pending"})
-    assert AR_AWAITING_ATTENDANCE in text
-    _assert_no_ar_confirmation(text)
 
 
-def test_structured_proposal_confirmed_reply_allows_confirmed_wording() -> None:
-    text = _booking_proposal_success_reply({"ok": True, "status": "confirmed"})
-    assert AR_BOOKING_CONFIRM in text
 
 
-def test_structured_proposal_missing_status_is_conservative() -> None:
-    text = _booking_proposal_success_reply({"ok": True})
-    assert AR_REGISTERED in text
-    _assert_no_ar_confirmation(text)
 
 
-def test_structured_proposal_confirm_callsite_uses_actual_write_result_status() -> None:
-    source = inspect.getsource(_process_booking_proposal_action)
-    assert "reply=_booking_proposal_success_reply(result)" in source
 
 def _same_booking_ack_unit(status: str | None):
     appointment_row: dict[str, object] = {

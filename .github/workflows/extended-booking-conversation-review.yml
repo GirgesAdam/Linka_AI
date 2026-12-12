@@ -1,20 +1,8 @@
 name: Extended Booking Conversation Review
 
 on:
+  # Legacy V1/V2 live tooling: manual dispatch only after the Agent V3 legacy closure.
   workflow_dispatch:
-  push:
-    branches:
-      - test/daily-clinic-conversation-review
-    paths:
-      - .github/workflows/extended-booking-conversation-review.yml
-      - backend/scripts/run_extended_booking_conversation_review.py
-      - backend/app/agents/capability_policy.py
-      - backend/app/agents/turn_interpreter.py
-      - backend/app/services/agent_chat.py
-      - backend/app/services/patient_history.py
-      - backend/app/services/patient_packages.py
-      - backend/app/schemas/patient_history.py
-
 permissions:
   contents: read
 

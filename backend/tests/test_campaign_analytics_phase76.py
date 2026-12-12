@@ -169,7 +169,6 @@ def test_phase76_routes_migration_and_frontend_are_explicit_about_attribution() 
     readiness = (root / "app/services/operational_readiness.py").read_text(encoding="utf-8")
     route = (root / "app/api/routes/campaign_analytics.py").read_text(encoding="utf-8")
     attribution = (root / "app/services/campaign_attribution.py").read_text(encoding="utf-8")
-    tools = (root / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
     operations = (root / "app/services/appointment_operations.py").read_text(encoding="utf-8")
     frontend = root.parent / "frontend/src/app/(dashboard)/analytics/campaigns/page.tsx"
     frontend_detail = root.parent / "frontend/src/app/(dashboard)/analytics/campaigns/[campaignId]/page.tsx"
@@ -184,7 +183,7 @@ def test_phase76_routes_migration_and_frontend_are_explicit_about_attribution() 
     assert "direct_same_conversation_response" in attribution
     assert "MessageDispatch.sent_at" in attribution
     assert "Message.direction == \"inbound\"" in attribution
-    assert "record_direct_campaign_booking_conversion" in tools
+    assert "def record_direct_campaign_booking_conversion(" in attribution
     assert "transfer_campaign_booking_conversion" in operations
     assert frontend.exists() and frontend_detail.exists()
     assert "حجوزات متتبعة" in frontend.read_text(encoding="utf-8")

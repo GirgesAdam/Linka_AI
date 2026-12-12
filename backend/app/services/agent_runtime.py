@@ -1,0 +1,121 @@
+"""The single customer-agent entrypoint for every live path.
+
+Every inbound customer turn (WhatsApp transport, generic channel processing) and
+the dashboard HTTP agent route call this module and nothing else. Until Agent V3
+passes its acceptance gates and the owner approves cutover, the only runtime
+mode is ``disabled``: inbound messages are stored for staff, no AI reply is
+created, and there is no fallback to V1, V2 or any other legacy agent.
+"""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models.conversation import Conversation
+from app.models.message import Message
+from app.models.patient import Patient
+from app.models.workspace import Workspace
+from app.schemas.agent import AgentChatRequest, AgentChatResponse
+from app.services.agent_runtime_common import (
+    AgentChatError,
+    AgentRuntimeDisabledError,
+    uuid_from_metadata,
+)
+
+RUNTIME_DISABLED = "disabled"
+DISABLED_DETAIL = "The customer agent is disabled until Agent V3 passes its acceptance gates."
+
+
+def agent_runtime_enabled() -> bool:
+    """Whether any customer-agent runtime may create conversational AI replies."""
+    return settings.agent_runtime_mode != RUNTIME_DISABLED
+
+
+def run_agent_chat(
+    *,
+    db: Session,
+    workspace: Workspace,
+    payload: AgentChatRequest,
+) -> AgentChatResponse:
+    """HTTP agent turn. Refused while disabled; nothing is written."""
+    del db, workspace, payload
+    raise AgentRuntimeDisabledError(DISABLED_DETAIL)
+
+
+def run_agent_for_existing_inbound(
+    *,
+    db: Session,
+    workspace: Workspace,
+    patient: Patient,
+    conversation: Conversation,
+    inbound: Message,
+    source: str = "channel_adapter",
+) -> AgentChatResponse:
+    """Channel inbound turn. While disabled the message stays stored for staff only."""
+    if inbound.workspace_id != workspace.id:
+        raise AgentChatError("Inbound message belongs to another workspace.")
+    if inbound.conversation_id != conversation.id:
+        raise AgentChatError("Inbound message belongs to another conversation.")
+    if conversation.patient_id != patient.id:
+        raise AgentChatError("Conversation belongs to another patient.")
+    if inbound.sender_type != "patient" or inbound.direction != "inbound":
+        raise AgentChatError("Only inbound patient messages can be processed by the customer agent.")
+
+    metadata = dict(inbound.metadata_json or {})
+    run_id = uuid_from_metadata(metadata.get("agent_run_id")) or uuid4()
+    metadata["agent_run_id"] = str(run_id)
+    metadata["agent_runtime"] = {"mode": settings.agent_runtime_mode, "source": source}
+    inbound.metadata_json = metadata
+    db.commit()
+
+    return AgentChatResponse(
+        run_id=run_id,
+        conversation_id=conversation.id,
+        inbound_message_id=inbound.id,
+        outbound_message_id=None,
+        reply=None,
+        handoff_required=False,
+        agent_paused=True,
+        model=None,
+    )
+
+
+# Deterministic, non-agent replies that stay live while the agent is disabled.
+# Attendance confirmation (OD-01) is a domain operation triggered by a structured
+# Meta button; it is window-enforced and never routed through an LLM.
+_DETERMINISTIC_INTERACTIVE_ACTIONS = frozenset({"attendance_confirm"})
+
+
+def is_deterministic_interactive_reply(message: Message) -> bool:
+    metadata = message.metadata_json or {}
+    return (
+        metadata.get("source") == "whatsapp_interactive"
+        and metadata.get("interactive_action") in _DETERMINISTIC_INTERACTIVE_ACTIONS
+    )
+
+
+def legacy_agent_dispatch_blocked(message: Message) -> bool:
+    """Refuse provider dispatch of any customer-agent output while disabled.
+
+    This is the last line of defence: a reply queued by V1/V2 before shutdown, an
+    agent handoff acknowledgement, or an LLM-written follow-up never reaches the
+    provider. Staff messages, templates from deterministic automations and the
+    attendance-confirmation reply are unaffected.
+    """
+    if agent_runtime_enabled() or message.sender_type != "ai":
+        return False
+    if is_deterministic_interactive_reply(message):
+        return False
+    metadata = message.metadata_json or {}
+    return bool(
+        message.in_reply_to_message_id is not None
+        or metadata.get("in_reply_to_message_id")
+        or metadata.get("handoff_ack") is True
+        or metadata.get("handoff_continuation") is True
+        or metadata.get("source") == "ai_followup"
+        or metadata.get("v2_booking_proposal") is not None
+        or metadata.get("agent_run_id")
+    )

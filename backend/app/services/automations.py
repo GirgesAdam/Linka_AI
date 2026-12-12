@@ -37,6 +37,7 @@ from app.models.workspace import Workspace
 from app.schemas.automation import AutomationClaimedJob, AutomationOperationsOverview
 from app.schemas.crm import normalize_patient_identity_phone
 from app.services.activity import record_activity_event
+from app.services.agent_runtime import agent_runtime_enabled
 from app.services.appointment_confirmation import (
     confirmation_ticket_delivery_time,
     confirmation_ticket_delivery_time_for_timezones,
@@ -1950,6 +1951,19 @@ def _execute_crm_followup_job(
         job.result_json = {"reason": "follow_up_rescheduled"}
         db.commit()
         return ExecutionResult(job=job, reason="follow_up_rescheduled")
+    if not agent_runtime_enabled():
+        # AI follow-ups are customer-agent output (LLM text or an agent-chosen
+        # template). While the agent runtime is disabled the due follow-up becomes
+        # a staff task instead; nothing is sent to the customer.
+        result = _handoff_followup_to_staff(
+            task=task,
+            job=job,
+            conversation=None,
+            reason="agent_runtime_disabled",
+            now=now,
+        )
+        db.commit()
+        return result
     if patient.status != "active":
         task.status = "cancelled"
         task.completed_at = now

@@ -221,14 +221,6 @@ def test_handoff_read_exposes_context_to_team_inbox() -> None:
     assert value.context_json == {"risk_flags": ["medical"]}
 
 
-def test_agent_handoff_uses_same_turn_context_without_second_intelligence_model() -> None:
-    agent_chat = (_root() / "app/services/agent_chat.py").read_text(encoding="utf-8")
-    tools = (_root() / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-
-    assert "handoff_context=_handoff_context_for_turn(" in agent_chat
-    assert 'trigger="semantic_policy" if policy.requires_human else "agent_tool"' in agent_chat
-    assert "handoff_context=ctx.handoff_context" in tools
-    assert "build_handoff_context(" not in tools
 
 
 def test_handoff_intelligence_migration_is_incremental() -> None:
@@ -241,14 +233,3 @@ def test_handoff_intelligence_migration_is_incremental() -> None:
     assert "'escalated'" in migration
 
 
-def test_adapter_requires_human_creates_real_handoff_not_status_only() -> None:
-    tools = (_root() / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-    start = tools.index("def _set_handoff(")
-    end = tools.index("def build_clinic_tools(", start)
-    helper = tools[start:end]
-
-    assert "create_handoff(" in helper
-    assert 'source="system"' in helper
-    assert 'category: str = "booking_exception"' in helper
-    assert 'ctx.conversation.status = "pending"' not in helper
-    assert '"handoff_id": str(handoff.id)' in tools

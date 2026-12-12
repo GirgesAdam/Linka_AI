@@ -25,14 +25,6 @@ def test_channel_inbound_serializes_conversation_activity_updates() -> None:
     assert "record_customer_inbound(conversation, now=now)" in source
 
 
-def test_agent_api_locks_existing_conversation_before_recording_inbound() -> None:
-    source = (_backend() / "app/services/agent_chat.py").read_text(encoding="utf-8")
-    lookup = _function_block(source, "_get_or_create_conversation", "_history_from_db")
-    run = _function_block(source, "run_agent_chat", "run_agent_for_existing_inbound")
-
-    assert ".with_for_update()" in lookup
-    assert "activity_now = datetime.now(UTC)" in run
-    assert "record_customer_inbound(conversation, now=activity_now)" in run
 
 
 def test_crm_message_write_cannot_bypass_phase4_ownership() -> None:

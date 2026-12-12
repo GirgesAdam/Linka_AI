@@ -153,20 +153,6 @@ def test_task_routes_are_workspace_scoped_and_overdue_is_computed_at_read_time()
     assert "llm" not in route.lower()
 
 
-def test_ai_followup_uses_existing_semantic_turn_and_backend_validated_tool() -> None:
-    semantic = (_root() / "backend/app/agents/turn_models.py").read_text(encoding="utf-8")
-    policy = (_root() / "backend/app/agents/capability_policy.py").read_text(encoding="utf-8")
-    tools = (_root() / "backend/app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-    prompt = (_root() / "backend/app/agents/prompts/customer_service.py").read_text(encoding="utf-8")
-
-    assert '"follow_up_request"' in semantic
-    assert '"follow_up_request": frozenset({"create_follow_up_task"})' in policy
-    assert '"create_follow_up_task": "follow_up_request"' in policy
-    assert "def create_follow_up_task(" in tools
-    assert "create_crm_task(" in tools
-    assert 'dedupe_key=f"agent:{ctx.run_id}:follow_up"' in tools
-    assert "Follow-up time must be in the future." in tools
-    assert "create_follow_up_task" not in prompt
 
 
 

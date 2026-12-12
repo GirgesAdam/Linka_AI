@@ -31,7 +31,9 @@ from app.models.patient_package import PatientPackage
 from app.models.service import Service
 from app.models.workspace import Workspace
 from app.schemas.agent import AgentChatRequest
-from app.services.agent_chat import run_agent_chat
+# V1 was removed; this frozen reference tool now drives the V2 reference runtime,
+# which refuses unless AGENT_V2_LIVE_ENABLED=true is set for offline tooling.
+from app.services.agent_v2.live_chat import run_agent_chat
 from app.services.patient_packages import list_patient_packages
 
 _UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b", re.I)

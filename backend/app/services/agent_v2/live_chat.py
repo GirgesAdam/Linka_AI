@@ -26,7 +26,14 @@ from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.schemas.agent import AgentChatRequest, AgentChatResponse
-from app.services.agent_chat import (
+from app.services.agent_runtime_common import AgentRuntimeDisabledError
+from app.services.agent_v2.orchestrator import (
+    V2OrchestratedTurn,
+    V2TurnInterpretationStructuredOutputError,
+    orchestrate_v2_turn,
+)
+from app.services.agent_v2.reference_resolution import build_availability_reference_options
+from app.services.agent_v2.runtime_helpers import (
     AgentChatError,
     _existing_agent_response_for_inbound,
     _get_or_create_conversation,
@@ -34,18 +41,6 @@ from app.services.agent_chat import (
     _uuid_from_metadata,
     _workspace_clock,
 )
-from app.services.agent_chat import (
-    run_agent_chat as run_agent_chat_v1,
-)
-from app.services.agent_chat import (
-    run_agent_for_existing_inbound as run_agent_for_existing_inbound_v1,
-)
-from app.services.agent_v2.orchestrator import (
-    V2OrchestratedTurn,
-    V2TurnInterpretationStructuredOutputError,
-    orchestrate_v2_turn,
-)
-from app.services.agent_v2.reference_resolution import build_availability_reference_options
 from app.services.agent_v2.state import BookingTaskState
 from app.services.agent_v2.write_executor import execute_write_ready_step
 from app.services.conversation_ownership import (
@@ -57,6 +52,18 @@ from app.services.conversation_ownership import (
 from app.services.handoffs import create_handoff, get_active_handoff
 
 logger = logging.getLogger(__name__)
+
+
+def _require_frozen_v2_opt_in() -> None:
+    """V2 is a frozen reference. No production path calls it, and it never falls back.
+
+    The live product routes every customer turn through ``app.services.agent_runtime``.
+    These entrypoints remain only for offline reference tooling that opts in explicitly.
+    """
+    if not settings.agent_v2_live_enabled:
+        raise AgentRuntimeDisabledError(
+            "Agent V2 is frozen; set AGENT_V2_LIVE_ENABLED=true only in offline reference tooling."
+        )
 
 
 def _get_patient_v2(db: Session, *, workspace_id: UUID, patient_id: UUID) -> Patient:
@@ -1475,8 +1482,7 @@ def run_agent_chat(
     workspace: Workspace,
     payload: AgentChatRequest,
 ) -> AgentChatResponse:
-    if not settings.agent_v2_live_enabled:
-        return run_agent_chat_v1(db=db, workspace=workspace, payload=payload)
+    _require_frozen_v2_opt_in()
 
     now = datetime.now(UTC)
     run_id = uuid4()
@@ -1530,15 +1536,7 @@ def run_agent_for_existing_inbound(
     inbound: Message,
     source: str = "channel_adapter",
 ) -> AgentChatResponse:
-    if not settings.agent_v2_live_enabled:
-        return run_agent_for_existing_inbound_v1(
-            db=db,
-            workspace=workspace,
-            patient=patient,
-            conversation=conversation,
-            inbound=inbound,
-            source=source,
-        )
+    _require_frozen_v2_opt_in()
 
     if inbound.workspace_id != workspace.id:
         raise AgentChatError("Inbound message belongs to another workspace.")

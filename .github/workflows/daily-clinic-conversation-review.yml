@@ -1,17 +1,8 @@
 name: Daily Clinic Conversation Review
 
 on:
+  # Legacy V1/V2 live tooling: manual dispatch only after the Agent V3 legacy closure.
   workflow_dispatch:
-  push:
-    branches:
-      - test/daily-clinic-conversation-review
-    paths:
-      - .github/workflows/daily-clinic-conversation-review.yml
-      - backend/scripts/run_daily_clinic_conversation_review.py
-      - backend/scripts/run_live_agent_ux_review.py
-      - backend/app/agents/**
-      - backend/app/services/agent_chat.py
-
 permissions:
   contents: read
 

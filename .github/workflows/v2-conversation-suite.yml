@@ -1,15 +1,7 @@
 name: V2 Conversation Suite
 
 on:
-  push:
-    branches:
-      - agent-core-v2-semantic-contract
-    paths:
-      - .github/workflows/v2-conversation-suite.yml
-      - backend/scripts/run_v2_conversation_suite.py
-      - backend/app/agents/availability_presentation.py
-      - backend/app/agents/v2/**
-      - backend/app/services/agent_v2/**
+  # Legacy V1/V2 live tooling: manual dispatch only after the Agent V3 legacy closure.
   workflow_dispatch:
 
 permissions:

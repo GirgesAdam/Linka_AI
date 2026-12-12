@@ -217,9 +217,6 @@ def test_staff_handoff_paths_quiesce_ai_and_safe_resume_waits_for_staff_outbox()
     assert "ensure_staff_outbox_drained_before_ai(" in resolve
 
 
-def test_agent_marks_handoff_ack_explicitly_for_outbox_policy() -> None:
-    source = (_root() / "backend/app/services/agent_chat.py").read_text(encoding="utf-8")
-    assert '"handoff_ack": handoff_ack_allowed' in source
 
 
 def test_cancelled_message_migration_extends_only_delivery_status_constraint() -> None:

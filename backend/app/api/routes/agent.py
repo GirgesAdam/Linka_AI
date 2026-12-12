@@ -15,8 +15,8 @@ from app.database.session import get_db
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.schemas.agent import AgentChatRequest, AgentChatResponse
-from app.services.agent_chat import AgentChatError
-from app.services.agent_v2.live_chat import run_agent_chat
+from app.services.agent_runtime import run_agent_chat
+from app.services.agent_runtime_common import AgentChatError, AgentRuntimeDisabledError
 from app.services.conversation_flows import FlowStateConflictError
 from app.services.workspace_runtime_policy import workspace_runtime_policy
 
@@ -59,6 +59,11 @@ def chat_with_tia_agent(
             workspace=access.workspace,
             payload=payload,
         )
+    except AgentRuntimeDisabledError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "agent_runtime_disabled", "message": str(exc)},
+        ) from exc
     except LLMConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

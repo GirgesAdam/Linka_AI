@@ -22,14 +22,6 @@ def test_patient_customer_contract_has_no_email_field() -> None:
     assert "email" not in PATIENT_EXTERNAL_SYNC_FIELDS
 
 
-def test_customer_email_agent_capability_is_retired() -> None:
-    backend = Path(__file__).resolve().parent.parent
-    tools = (backend / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
-    contracts = (backend / "app/agents/turn_models.py").read_text(encoding="utf-8")
-    policy = (backend / "app/agents/capability_policy.py").read_text(encoding="utf-8")
-    assert "send_email_to_customer" not in tools
-    assert "email_communication" not in contracts
-    assert "email_communication" not in policy
 
 
 def test_frontend_patient_views_do_not_reference_patient_email() -> None:

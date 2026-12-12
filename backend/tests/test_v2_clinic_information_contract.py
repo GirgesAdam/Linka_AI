@@ -436,13 +436,6 @@ def test_clinic_read_does_not_pick_first_branch_when_single_location_is_ambiguou
     assert "Address B" not in str(result.payload)
 
 
-def test_legacy_clinic_public_info_payload_is_phone_only() -> None:
-    from app.services.agent_chat import _clinic_public_info_payload
-
-    source = getsource(_clinic_public_info_payload)
-
-    assert '"phone": location.phone' in source
-    assert '"email": location.email' not in source
 
 
 def test_native_catalog_projects_customer_contact_without_internal_config() -> None:

@@ -9,8 +9,6 @@ from uuid import uuid4
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.agents.tools import clinic_tools
-from app.agents.tools.clinic_tools import AgentToolContext, build_clinic_tools
 from app.integrations.clinic.mapped_sync import canonicalize_raw_sync_page
 from app.integrations.clinic.sync_contract import ClinicRawSyncPage, ClinicSyncDomain
 from app.models.patient import Patient
@@ -192,15 +190,6 @@ def test_historical_analytics_uses_full_history_and_repeat_patients() -> None:
         assert result.top_services[0].unique_patients == 1
 
 
-def test_customer_history_is_read_only_semantic_capability() -> None:
-    root = Path(__file__).resolve().parents[1]
-    policy = (root / "app/agents/capability_policy.py").read_text(encoding="utf-8")
-    router = (root / "app/agents/turn_models.py").read_text(encoding="utf-8")
-    customer_agent = (root / "app/agents/tia_customer_agent.py").read_text(encoding="utf-8")
-    assert '"customer_history": frozenset({"get_customer_history"})' in policy
-    assert '"customer_history"' in router
-    assert '"get_customer_history"' in customer_agent
-    assert '"get_customer_history": "' not in (root / "app/agents/capability_policy.py").read_text(encoding="utf-8").split("WRITE_TOOL_CAPABILITY", 1)[1].split("}", 1)[0]
 
 
 def test_history_routes_and_analytics_use_canonical_data_without_runtime_ai() -> None:
@@ -225,11 +214,10 @@ def test_migration_preserves_original_patient_timestamp_and_head() -> None:
     assert 'EXPECTED_MIGRATION_HEAD = "0072_workspace_demo_policy"' in readiness
     assert len("0037_patient_history") <= 32
 
-def test_populated_customer_id_is_absent_from_agent_tool_and_agent_v2_payloads(monkeypatch) -> None:
+def test_populated_customer_id_is_absent_from_history_and_agent_v2_payloads() -> None:
     engine = create_engine("sqlite+pysqlite:///:memory:")
     _schema(engine)
     customer_id_secret = "PRIVATE-CUSTOMER-ID-009812"
-    monkeypatch.setattr(clinic_tools, "_record_action", lambda *args, **kwargs: None)
 
     with Session(engine) as db:
         workspace_id, patient_id = _seed(db)
@@ -241,19 +229,6 @@ def test_populated_customer_id_is_absent_from_agent_tool_and_agent_v2_payloads(m
         history_json = history.model_dump_json()
         assert customer_id_secret not in history_json
         assert "customer_id" not in history_json
-
-        agent_context = AgentToolContext(
-            db=db,
-            workspace=SimpleNamespace(id=workspace_id),
-            patient=patient,
-            conversation=SimpleNamespace(id=uuid4()),
-            run_id=uuid4(),
-        )
-        tools = {item.name: item for item in build_clinic_tools(agent_context)}
-        for tool_name in ("get_customer_profile", "get_customer_history"):
-            tool_payload = tools[tool_name].invoke({})
-            assert customer_id_secret not in tool_payload
-            assert "customer_id" not in tool_payload
 
         v2_context = ReadExecutionContext(
             db=db,

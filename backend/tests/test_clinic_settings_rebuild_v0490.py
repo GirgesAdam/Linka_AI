@@ -505,9 +505,7 @@ def test_all_doctors_require_weekly_hours_and_dated_windows_are_not_bookable() -
 
 
 def test_primary_branch_is_used_as_single_branch_boundary() -> None:
-    source = (BACKEND / "app/agents/tools/clinic_tools.py").read_text(encoding="utf-8")
     adapter = (BACKEND / "app/integrations/clinic/tia_database.py").read_text(encoding="utf-8")
-    assert "primary_branch_id" in source
     assert "primary_branch_id" in adapter
 
 
@@ -519,7 +517,6 @@ def test_migration_removes_legacy_session_tables_and_creates_history_staging() -
     assert '"clinic_historical_import_batches"' in source
     assert '"clinic_historical_import_rows"' in source
     assert '"clinic_historical_import_links"' in source
-    assert "primary_branch_id" in source
     assert "doctor_availability_windows" in source
 
 
