@@ -6,7 +6,7 @@
 
 This document records safety invariants and a candidate responsibility decomposition. It does **not** lock in a final V3 architecture or require a fixed multi-stage workflow.
 
-Phase 1 must compare the simplest viable agent patterns against the approved product scope, the current backend boundaries, and current professional agent-engineering guidance. The owner must review the Architecture Decision Records before implementation beyond this isolation foundation.
+Phase 1 must compare the simplest viable agent patterns against the approved product scope, the current backend boundaries, and current professional agent-engineering guidance. No fixed intent taxonomy, turn schema, capability schema, or conversation workflow is approved in Phase 0. The owner must review the Architecture Decision Records before implementation beyond this isolation foundation.
 
 V3 must not inherit V1/V2 orchestration, prompt chains, intent routing, task state, or internal agent abstractions merely because they exist. Reuse of a domain operation is allowed only after its ownership, correctness, and independence from the old agent runtime are verified.
 
@@ -57,7 +57,7 @@ The authoritative product contract is the owner-approved Linka V3 Business Logic
 - Route HTTP and channel ingress through one disabled-by-default runtime facade.
 - Remove the legacy WhatsApp quick-reply execution path from live channel processing.
 - Block stale V1/V2 conversational outbounds.
-- Add the V3 package scaffold and fail-closed regression tests.
+- Add only a disabled V3 runtime stub and fail-closed regression tests; defer intent and task contracts until Architecture Approval.
 
 ### Phase 1 — Research, requirements, and architecture
 
