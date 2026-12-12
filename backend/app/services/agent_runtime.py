@@ -69,11 +69,11 @@ def run_agent_for_existing_inbound(
         raise AgentRuntimeError(
             "Only inbound patient messages can be processed by the customer agent."
         )
-    if patient.status == "blocked":
-        raise AgentRuntimeError("Blocked patients cannot use the automated customer agent.")
-
     if settings.agent_runtime_mode != "v3" or not settings.agent_v3_live_ready:
         return _paused_response(conversation, inbound)
+
+    if patient.status == "blocked":
+        raise AgentRuntimeError("Blocked patients cannot use the automated customer agent.")
 
     from app.services.agent_v3 import live_chat as v3_runtime
 
