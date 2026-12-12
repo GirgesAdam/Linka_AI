@@ -36,7 +36,7 @@ def run_agent_chat(
     payload: AgentChatRequest,
 ) -> AgentChatResponse:
     """Single HTTP entrypoint; V3 is the only runtime that may be selected."""
-    if settings.agent_runtime_mode != "v3":
+    if settings.agent_runtime_mode != "v3" or not settings.agent_v3_live_ready:
         raise AgentRuntimeDisabledError(
             "Customer agent is disabled until Agent V3 passes its acceptance gates."
         )
@@ -75,7 +75,7 @@ def run_agent_for_existing_inbound(
     if patient.status == "blocked":
         raise AgentRuntimeError("Blocked patients cannot use the automated customer agent.")
 
-    if settings.agent_runtime_mode != "v3":
+    if settings.agent_runtime_mode != "v3" or not settings.agent_v3_live_ready:
         return _paused_response(conversation, inbound)
 
     from app.services.agent_v3.live_chat import (
