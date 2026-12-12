@@ -95,8 +95,12 @@ def ai_dispatch_is_sendable(
     # escape through the independent transport worker while the approved runtime
     # is disabled. Non-conversational automations remain governed by their own
     # dispatch policy.
+    has_inbound_reply_reference = bool(
+        getattr(message, "in_reply_to_message_id", None)
+        or metadata.get("in_reply_to_message_id")
+    )
     is_conversational_reply = bool(
-        metadata.get("in_reply_to_message_id")
+        has_inbound_reply_reference
         or metadata.get("handoff_ack") is True
         or metadata.get("handoff_continuation") is True
     )
@@ -135,7 +139,7 @@ def ai_dispatch_is_sendable(
     # created. A queued reply from before a takeover/hand-back must never become
     # sendable again. Templates and independent automations do not carry this
     # in-reply-to marker and are intentionally unaffected.
-    if metadata.get("in_reply_to_message_id"):
+    if has_inbound_reply_reference:
         created_at = getattr(message, "created_at", None)
         ownership_changed_at = getattr(conversation, "ownership_changed_at", None)
         if isinstance(created_at, datetime) and isinstance(ownership_changed_at, datetime):
