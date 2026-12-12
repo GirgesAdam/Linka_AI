@@ -103,6 +103,21 @@ def test_transport_never_dispatches_legacy_replies_even_after_v3_cutover(monkeyp
             active_handoff=None,
         ) is False
 
+    legacy_reply_with_only_fk = SimpleNamespace(
+        sender_type="ai",
+        metadata_json={},
+        in_reply_to_message_id=uuid4(),
+        created_at=datetime.now(UTC),
+    )
+    for mode, ready in (("disabled", False), ("v3", False), ("v3", True)):
+        monkeypatch.setattr(settings, "agent_runtime_mode", mode)
+        monkeypatch.setattr(settings, "agent_v3_live_ready", ready)
+        assert ai_dispatch_is_sendable(
+            conversation=conversation,
+            message=legacy_reply_with_only_fk,
+            active_handoff=None,
+        ) is False
+
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
     monkeypatch.setattr(settings, "agent_v3_live_ready", True)
     v3_reply = SimpleNamespace(
