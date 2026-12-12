@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     # There is deliberately no V1/V2 fallback. V2's old flag is retained only so existing
     # Railway environments remain parseable; no live entrypoint reads it.
     agent_runtime_mode: Literal["disabled", "v3"] = "disabled"
+    # Must remain false until V3 implementation and acceptance are complete.
+    agent_v3_live_ready: bool = False
     agent_v2_live_enabled: bool = False
 
     # PostgreSQL owns outbound retry state. n8n performs one provider attempt per
