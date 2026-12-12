@@ -8,7 +8,6 @@ from uuid import uuid4
 import pytest
 
 from app.core.config import Settings, settings
-from app.services.agent_chat import run_agent_chat as run_agent_chat_v1
 from app.services.agent_runtime import run_agent_chat, run_agent_for_existing_inbound
 from app.services.agent_runtime_common import AgentRuntimeDisabledError
 from app.services.agent_v2 import live_chat as v2_live_chat
@@ -70,14 +69,17 @@ def test_channel_inbound_is_persist_only_while_runtime_is_disabled(monkeypatch) 
     assert result.conversation_id == conversation.id
 
 
-def test_v1_and_v2_entrypoints_cannot_be_reenabled_by_legacy_flag(monkeypatch) -> None:
+def test_v2_entrypoint_cannot_be_reenabled_by_legacy_flag(monkeypatch) -> None:
     monkeypatch.setattr(settings, "agent_v2_live_enabled", True)
     monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
 
-    with pytest.raises(AgentRuntimeDisabledError):
-        run_agent_chat_v1(db=object(), workspace=object(), payload=object())
-    with pytest.raises(AgentRuntimeDisabledError):
+    with pytest.raises(AgentRuntimeDisabledError, match="Agent V2 is retired"):
         v2_live_chat.run_agent_chat(db=object(), workspace=object(), payload=object())
+
+
+def test_v1_runtime_module_is_physically_removed() -> None:
+    backend = Path(__file__).resolve().parent.parent
+    assert not (backend / "app/services/agent_chat.py").exists()
 
 
 def test_transport_never_dispatches_legacy_replies_even_after_v3_cutover(monkeypatch) -> None:
