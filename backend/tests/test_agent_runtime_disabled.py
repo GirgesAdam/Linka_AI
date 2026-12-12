@@ -69,6 +69,24 @@ def test_channel_inbound_is_persist_only_while_runtime_is_disabled(monkeypatch) 
     assert result.conversation_id == conversation.id
 
 
+def test_disabled_runtime_still_completes_persist_only_for_blocked_customer(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
+    workspace, patient, conversation, inbound = _channel_turn()
+    patient.status = "blocked"
+
+    result = run_agent_for_existing_inbound(
+        db=object(),
+        workspace=workspace,
+        patient=patient,
+        conversation=conversation,
+        inbound=inbound,
+    )
+
+    assert result.agent_paused is True
+    assert result.reply is None
+    assert result.outbound_message_id is None
+
+
 def test_v2_entrypoint_cannot_be_reenabled_by_legacy_flag(monkeypatch) -> None:
     monkeypatch.setattr(settings, "agent_v2_live_enabled", True)
     monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
