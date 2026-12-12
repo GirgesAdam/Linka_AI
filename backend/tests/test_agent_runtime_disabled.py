@@ -78,24 +78,42 @@ def test_v1_and_v2_entrypoints_cannot_be_reenabled_by_legacy_flag(monkeypatch) -
         v2_live_chat.run_agent_chat(db=object(), workspace=object(), payload=object())
 
 
-def test_transport_blocks_legacy_conversational_ai_outbounds(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
+def test_transport_never_dispatches_legacy_replies_even_after_v3_cutover(monkeypatch) -> None:
     conversation = SimpleNamespace(
         owner_type="ai",
         status="open",
         ownership_changed_at=None,
     )
-    old_ai_reply = SimpleNamespace(
+    legacy_reply = SimpleNamespace(
         sender_type="ai",
         metadata_json={"in_reply_to_message_id": str(uuid4())},
         created_at=datetime.now(UTC),
     )
 
+    for mode, ready in (("disabled", False), ("v3", False), ("v3", True)):
+        monkeypatch.setattr(settings, "agent_runtime_mode", mode)
+        monkeypatch.setattr(settings, "agent_v3_live_ready", ready)
+        assert ai_dispatch_is_sendable(
+            conversation=conversation,
+            message=legacy_reply,
+            active_handoff=None,
+        ) is False
+
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_live_ready", True)
+    v3_reply = SimpleNamespace(
+        sender_type="ai",
+        metadata_json={
+            "in_reply_to_message_id": str(uuid4()),
+            "agent_runtime_version": "v3",
+        },
+        created_at=datetime.now(UTC),
+    )
     assert ai_dispatch_is_sendable(
         conversation=conversation,
-        message=old_ai_reply,
+        message=v3_reply,
         active_handoff=None,
-    ) is False
+    ) is True
 
     staff_reply = SimpleNamespace(sender_type="staff", metadata_json={})
     assert ai_dispatch_is_sendable(
@@ -103,6 +121,23 @@ def test_transport_blocks_legacy_conversational_ai_outbounds(monkeypatch) -> Non
         message=staff_reply,
         active_handoff=None,
     ) is True
+
+
+def test_v3_mode_without_readiness_remains_persist_only(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_live_ready", False)
+    workspace, patient, conversation, inbound = _channel_turn()
+
+    result = run_agent_for_existing_inbound(
+        db=object(),
+        workspace=workspace,
+        patient=patient,
+        conversation=conversation,
+        inbound=inbound,
+    )
+    assert result.agent_paused is True
+    assert result.reply is None
+    assert result.outbound_message_id is None
 def test_v3_mode_still_fails_closed_until_v3_readiness_is_explicit(monkeypatch) -> None:
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
     workspace, patient, conversation, inbound = _channel_turn()
