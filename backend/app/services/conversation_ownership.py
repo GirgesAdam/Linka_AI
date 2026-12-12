@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
+from app.core.config import settings
 from app.models.channel_inbound_event import ChannelInboundEvent
 from app.models.conversation import Conversation
 from app.models.handoff_request import HandoffRequest
@@ -90,6 +91,27 @@ def ai_dispatch_is_sendable(
         return True
 
     metadata = message.metadata_json or {}
+    # Legacy V1/V2 conversational replies and handoff acknowledgements must not
+    # escape through the independent transport worker while the approved runtime
+    # is disabled. Non-conversational automations remain governed by their own
+    # dispatch policy.
+    has_inbound_reply_reference = bool(
+        getattr(message, "in_reply_to_message_id", None)
+        or metadata.get("in_reply_to_message_id")
+    )
+    is_conversational_reply = bool(
+        has_inbound_reply_reference
+        or metadata.get("handoff_ack") is True
+        or metadata.get("handoff_continuation") is True
+    )
+    if is_conversational_reply and not (
+        settings.agent_runtime_mode == "v3"
+        and settings.agent_v3_live_ready
+        and metadata.get("agent_runtime_version") == "v3"
+    ):
+        # Never send a legacy V1/V2 reply, even after V3 is later enabled.
+        return False
+
     if metadata.get("handoff_continuation") is True:
         expected_handoff_id = str(metadata.get("handoff_id") or "")
         return (
@@ -117,7 +139,7 @@ def ai_dispatch_is_sendable(
     # created. A queued reply from before a takeover/hand-back must never become
     # sendable again. Templates and independent automations do not carry this
     # in-reply-to marker and are intentionally unaffected.
-    if metadata.get("in_reply_to_message_id"):
+    if has_inbound_reply_reference:
         created_at = getattr(message, "created_at", None)
         ownership_changed_at = getattr(conversation, "ownership_changed_at", None)
         if isinstance(created_at, datetime) and isinstance(ownership_changed_at, datetime):
