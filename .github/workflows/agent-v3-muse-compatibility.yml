@@ -44,9 +44,6 @@ jobs:
           MUSE_API_BASE_URL: "https://api.meta.ai/v1"
           MUSE_MODEL: "muse-ember-1.1"
           MUSE_REASONING_EFFORT: "low"
-          MUSE_INPUT_USD_PER_MILLION: "0.07"
-          MUSE_CACHED_INPUT_USD_PER_MILLION: "0.002"
-          MUSE_OUTPUT_USD_PER_MILLION: "0.35"
           MUSE_REPORT_PATH: "artifacts/muse_compatibility_${GITHUB_RUN_ID}.json"
         shell: bash
         run: |
