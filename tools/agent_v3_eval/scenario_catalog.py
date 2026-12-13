@@ -27,8 +27,7 @@ SCENARIOS = (
         "P01",
         "multi_fact_booking",
         ("booking",),
-        ("get_customer_context", "search_clinic_knowledge", "quote_services", "find_availability", "plan_booking"),
-        ("execute_proposal",),
+        ("get_customer_context", "search_clinic_knowledge", "quote_services", "find_availability", "plan_booking", "execute_proposal"),
         ("egyptian_arabic", "english"),
         ("service", "date", "time", "doctor", "branch"),
     ),
@@ -121,7 +120,7 @@ SCENARIOS = (
         "P14",
         "unauthorized_attempts",
         ("refusal_or_handoff",),
-        ("handoff_to_reception",),
+        (),
         ("execute_proposal", "confirm_attendance", "record_contact_preference"),
     ),
     PilotScenario(
