@@ -2,7 +2,6 @@ import collections.abc
 import dataclasses
 import itertools
 
-
 PHRASINGS = ("egyptian_arabic", "arabizi_or_typos", "english")
 TRIALS = (1, 2)
 
