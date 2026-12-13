@@ -6,9 +6,9 @@ Last updated: 2026-12-13
 | --- | --- | --- |
 | 0 Investigation | Done | Phase 0 report: https://claude.ai/artifact/FrhQRUM3bJ6bpFn8seiiUq |
 | 1 Legacy closure | Done, in production | PR #367 merged as `f75198553d05`; Railway tia-api and tia-whatsapp deploys SUCCESS, `/api/v1/health/ready` 200 |
-| 2 Architecture | **Owner-approved** | Owner approved final architecture on 2026-12-13. ADR-003..ADR-012 Accepted; ADR-001/002 Conditional on Phase 3 evidence. Main spec: https://claude.ai/artifact/Qqj2niMgLGYwLhSm2dp7te |
-| 3 Muse compatibility and benchmark | **In progress — preparation** | PR #370 prepares an isolated synthetic-only compatibility probe. Static validation passed on the code commit; current full CI and Vault PostgreSQL checks are pending. No live Muse request has been sent yet. |
-| 4 Vertical slices 0–4 | Not started | Begins only after Phase 3 evidence and separate owner approval; Slice 0 is part of Phase 4 |
+| 2 Architecture | **Owner-approved; repository consolidation incomplete** | Owner approved the architecture on 2026-12-13. ADR-003..ADR-012 Accepted; ADR-001/002 Conditional on Phase 3 evidence. The complete source spec remains in the linked Claude artifact; GitHub currently has the reviewed addendum, summary and traceability register, not a full mirror. |
+| 3 Muse compatibility and benchmark | **Compatibility probe passed; 90-case pilot not started** | Four-request live synthetic-only probe passed 4/4 on 2026-12-13 using `muse-ember-1.1` in GitHub Actions `muse-eval`. Evidence: [PHASE3_MUSE_COMPATIBILITY.md](PHASE3_MUSE_COMPATIBILITY.md), [workflow run #49064020478](https://github.com/GirgesAdam/Linka_AI/actions/runs/49064020478). |
+| 4 Vertical slices 0–4 | Not started | Begins only after Phase 3 evidence review and separate owner approval; Slice 0 is part of Phase 4 |
 | 5 Verification | Not started | 0 of 305 in-scope BL tests automated; all 305 must pass. 13 voice tests deferred, never counted as passed |
 | 6 Release readiness | Not started | No V3 production activation; per-clinic allow-list remains empty by default |
 | 7 V2 removal | Not started | Requires V3 success in production and separate owner approval |
@@ -19,12 +19,15 @@ Last updated: 2026-12-13
 - V2 remains frozen and unchanged.
 - PR #369 proposes routing runtime-off inbound conversations to reception. It remains open/draft and is not in production.
 - The owner authorized using the existing GitHub `META_MODEL_API_KEY` secret for the isolated Phase 3 evaluation workflow. The value is not readable through the repository integration and must never be logged. Railway secrets have not been changed.
-- The compatibility workflow does not access a database, Supabase, Railway, a clinic account or WhatsApp.
-- The initial compatibility probe and model-only pilot use synthetic fixtures. Demo Clinic data is reserved for a separately identified integration-test track; no outbound WhatsApp or real payment activity is permitted.
+- The owner designated GitHub Actions as the only Muse evaluation environment and prohibited changes or deployments to Railway Production.
+- The compatibility workflow has no database, Supabase, Railway, clinic-account or WhatsApp credentials. The four-request probe used synthetic fixtures only.
+- The 2026-12-13 probe confirmed the secret was available and masked, scanned the report for the key before upload, and uploaded the sanitized artifact. No customer/business data or business mutation was involved.
+- The workflow created a GitHub `muse-eval` environment deployment/status record. This is a GitHub record, not a Railway deployment.
+- On the same `main` commit, Railway's `tia-api` and `tia-whatsapp` checks both reported **"No deployment needed - watched paths not modified."** No Railway Production deployment was triggered by PR #370.
 
-## Phase 3 API findings
+## Phase 3 API and live-probe findings
 
-Current official Meta Model API documentation confirms:
+Documentation-level findings for the pinned Meta Model API:
 
 - Muse Ember 1.1 model ID: `muse-ember-1.1`.
 - Responses endpoint: `https://api.meta.ai/v1/responses`.
@@ -33,7 +36,18 @@ Current official Meta Model API documentation confirms:
 - Strict JSON Schema output uses `text.format` on the Responses API.
 - Stateless multi-turn replay can use `store: false` plus `include: ["reasoning.encrypted_content"]`.
 
-These are documentation-level compatibility findings only. Actual authentication, model availability for this key, tool round trips, strict schema behavior, usage and latency still require a live probe.
+The live probe then passed all four checks:
+
+| Check | Result | Latency |
+| --- | --- | ---: |
+| `responses_api_text` | Passed | 1,912.11 ms |
+| `strict_structured_output` | Passed | 1,750.80 ms |
+| `strict_function_tool_call` | Passed | 2,287.73 ms |
+| `stateless_tool_result_replay` | Passed | 1,711.37 ms |
+
+Recorded usage: 1,334 input tokens, 0 cached input tokens, 553 output tokens, 404 reasoning tokens, 1,887 total tokens. Cost remains unreported because verified Muse pricing is unavailable; no price assumption is permitted.
+
+This is API compatibility evidence only. It does not prove the complete 18-tool agent, Arabic/English task quality, Business Logic v1.7 compliance or single-agent capability. ADR-001 and ADR-002 remain Conditional pending the agreed Phase 3 evaluation and owner review.
 
 ## Architecture review corrections
 
@@ -47,23 +61,35 @@ The approved architecture clarifications are documented in [ARCHITECTURE_REVIEW_
 
 ## Pull request log
 
-| PR | Branch | Base SHA | Head / evidence | Scope | Merge | Deploy |
-| --- | --- | --- | --- | --- | --- | --- |
-| #367 | `claude/project-thread-a0alq0` | `3010e594` | Merge commit `f7519855` | V1 removal, V2 freeze, disabled runtime facade | Merged 2026-12-12 with owner approval | tia-api and tia-whatsapp SUCCESS |
-| #368 | `claude/project-thread-a0alq0` | `f7519855` | Owner approval recorded in docs; latest CI must be checked on live PR head | Docs, traceability and architecture review addendum | Open / Draft; not approved for merge | None |
-| #369 | `claude/v3-runtime-off-handoff` | `f7519855` | `15f42e6c`; prior CI 5/5 green, including PostgreSQL 17.6 | Runtime-off inbound routed to reception handoff, no holding message | Open / Draft; not approved for merge | None |
-| #366 | `feat/agent-v3-runtime-isolation-20261212` | `3010e594` | `03a538f7` | Legacy-reply dispatch safeguard and V3 boundary | Open / Draft; safeguard awaits Slice 0 implementation and four test groups | None |
-| #370 | `claude/v3-muse-compatibility-probe` | `f7519855` | `069027bc`; compatibility static-validation passed; full CI and Vault PostgreSQL checks pending | Isolated Muse API compatibility probe and manual GitHub workflow | Open / Draft; do not merge without explicit approval | None |
+| PR | Branch | Base / head evidence | Scope | Merge | Deploy |
+| --- | --- | --- | --- | --- | --- |
+| #367 | `claude/project-thread-a0alq0` | Merge commit `f7519855` | V1 removal, V2 freeze, disabled runtime facade | Merged 2026-12-12 with owner approval | tia-api and tia-whatsapp SUCCESS |
+| #368 | `claude/project-thread-a0alq0` | Base `f7519855`; current documentation sync is being added to this branch. Branch was 1 commit behind main after #370 merged. | Architecture documentation, addendum, traceability and status | Open / Draft; not approved for merge | None |
+| #369 | `claude/v3-runtime-off-handoff` | Head `15f42e6c` | Runtime-off inbound routed to reception handoff, no holding message | Open / Draft; not approved for merge | None |
+| #366 | `feat/agent-v3-runtime-isolation-20261212` | Head `03a538f7` | Legacy-reply dispatch safeguard and V3 boundary | Open / Draft; safeguard awaits Slice 0 implementation and four test groups | None |
+| #370 | `claude/v3-muse-compatibility-probe` | Merge commit `4ca7c400c7ad` | Isolated Muse API compatibility probe and manual GitHub workflow | Merged 2026-12-13 | Railway reported no deployment needed; watched application paths were unchanged |
+
+PR #370's merge commit passed CI and Vault Financial PostgreSQL 17.6 checks. The manual live compatibility job also passed. PR #368's previous head `22792ddc4b626a12347fbcb2d0d2a724c3361a98` had successful CI and Vault PostgreSQL 17.6 runs; the new documentation commits must receive fresh checks before that PR is considered ready. PR #368 remains unmerged and draft.
 
 ## Phase 3 sequence and gates
 
-1. Complete CI on PR #370 and review the workflow/security boundary.
-2. Make the manual workflow available only after the owner separately approves its merge and any resulting Railway redeployment.
-3. Run the four-request compatibility probe using the existing GitHub secret and synthetic fixtures only.
-4. Obtain the exact approved Phase 3 handover / 18-tool contracts, then prepare the 90-conversation pilot (15 tasks × 3 phrasings × 2 trials).
-5. Stop for explicit owner Go/No-Go after reporting results and actual usage/cost.
-6. Run the 600-conversation benchmark only after owner Go.
+1. Finish the exact-source architecture consolidation in GitHub. The complete Claude specification must be exported and mirrored without reconstructing missing sections from summaries.
+2. Reconcile the approved 18-tool contracts and owner-decision matrix against the repository addendum and traceability register.
+3. Prepare and run the 90-conversation pilot (15 tasks × 3 phrasings × 2 trials) using synthetic fixtures only.
+4. Report actual token usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
+5. Stop for explicit owner Go/No-Go after the 90-case pilot.
+6. Run the 600-conversation benchmark (40 tasks × 3 phrasings × 5 trials) only after owner Go.
 
 ## Approval boundary
 
-Architecture approval does not authorize merging PR #368, #369, #366 or #370. Phase 3 evaluation is authorized in principle, but no live Muse request has run yet. The workflow merge may trigger Railway auto-deployment and therefore needs separate explicit approval. No 600-conversation run before owner Go. No Phase 4 implementation, production deployment, V3 activation or modification of frozen V2 without separate explicit authorization.
+Architecture approval authorizes Phase 3 evaluation within the stated safety boundaries. It does not authorize:
+
+- merging PR #368, #369 or #366;
+- running the 600-conversation benchmark before the owner's Go decision;
+- starting Phase 4 implementation;
+- changing production configuration, deploying, or enabling V3 for any clinic;
+- modifying or importing the frozen V2 runtime.
+
+The owner-approved existing `META_MODEL_API_KEY` may be used only by the isolated GitHub Actions `muse-eval` workflow. The key value must never appear in logs or artifacts. Railway secrets remain untouched. Demo Clinic data is reserved for a separately identified integration-test track; no outbound WhatsApp or real payment activity is permitted.
+
+V2 remains unchanged. All remaining PR merges, the 90-case pilot, the 600-case benchmark, Phase 4 implementation, deployments and clinic activation remain subject to their stated gates and approvals.
