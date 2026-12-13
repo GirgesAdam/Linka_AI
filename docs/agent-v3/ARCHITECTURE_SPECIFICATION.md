@@ -22,6 +22,12 @@ The design covers all 28 owner decisions (OD-01..OD-27 and OD-08a) and all 318 d
 
 This decision authorizes the approved architecture and Phase 3 evaluation only. It does **not** authorize merging PR #372, #368, #369 or #366; starting Phase 4/Slice 0; modifying frozen V2; Production deployment; or enabling V3 for any clinic.
 
+### Delivery sequencing and language clarification (2026-12-13)
+
+The owner delegated the test/build order to engineering for planning. After review of the 90 and a decision to proceed, Slice 0 and then Slice 1 may be separately authorized in isolation while Phase 3 remains open. Both remain in Phase 4. Require the separately approved 600 and owner acceptance of ADR-001 and ADR-002 before Slice 2. This scheduling change grants no authority to build, spend, merge or activate. See the [delivery review](DELIVERY_PLAN_AR.md).
+
+The owner clarified UX-01 for Arabizi messages. Reply in natural Egyptian Arabic using Arabic script by default. Use Arabizi on explicit request. Evaluate both behaviors and changes of preference within a conversation.
+
 ## Sources, authority order and research findings
 
 When sources disagree, the higher one wins: Business Logic v1.7, then owner decisions, then approved ADRs, then Engineering Plan v1.0, then existing code, then external references. External research shapes *how* V3 is built. It never changes *what* Linka does.
@@ -261,7 +267,7 @@ The remaining Phase 3 evaluation has two steps, with an explicit owner gate betw
 
 1. Run a pilot of 90 conversations (15 tasks × 3 phrasings × 2 trials). The current 15-task matrix is the proposed coverage set and must be reconciled with the owner's authoritative 15-category list before the live run. At least one task must use synthetic voice-note audio through the path selected after the paired bakeoff; report transcript/critical-entity accuracy against ground truth separately from Muse intent/tool accuracy. Use synthetic data and the scripted backend. Report actual token/audio usage, actual cost at verified published rates, tool-call and argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
 2. Stop and present the complete pilot evidence for an explicit owner Go/No-Go decision. Do **not** automatically start the full benchmark.
-3. Only after explicit owner Go, run the full evaluation of 600 conversations (40 tasks × 3 phrasings × 5 trials).
+3. Only after explicit owner Go and an approved budget, run the full evaluation of 600 conversations (40 tasks × 3 phrasings × 5 trials). The owner may separately authorize isolated S0 and then S1 after pilot review. S2 waits for benchmark review and acceptance of both conditional ADRs.
 
 Both runs expose all 18 tools to Muse Ember 1.1 and use synthetic data with a scripted backend. The owner must approve the workflow and non-production secret setup before any provider call. No other model may be substituted silently and requirements must not be weakened. The results decide whether the single-agent design and its tool boundaries (ADR-001) hold, or whether the evidence must be returned to the owner for an explicit architecture decision.
 
@@ -270,7 +276,7 @@ Both runs expose all 18 tools to Muse Ember 1.1 and use synthetic data with a sc
 The owner reviewed all twelve ADRs in principle on 2026-12-12 and explicitly approved this corrected specification on 2026-12-13. ADR-003..ADR-012 are **Accepted**. ADR-001 and ADR-002 remain **Conditional** until their Phase 3 evidence is reviewed and accepted by the owner.
 
 | ADR | Decision (approved) | Owner clarifications built in | Trade-off accepted | Current status |
-| --- | --- | --- | --- |
+| --- | --- | --- | --- | --- |
 | 001 Single agent | One Muse agent loop with all 18 tools; no router or sub-agents | Phase 3 measures tool selection, argument accuracy, overlapping descriptions, schema complexity and the effect of tool count, with all 18 tools available. If evidence shows a reliability problem, tool boundaries or the tool set change. Sub-agents are not added just to lower the tool count | One prompt covers the whole lifecycle  | Conditional |
 | 002 Model gateway | One gateway interface, one implementation: Meta Responses API, `muse-ember-1.1` | Model code is kept apart from business logic. No silent fallback to another model. If Muse is unavailable: no write, no claimed success, reception handoff | A Muse outage means no AI replies  | Conditional |
 | 003 Context | Context is rebuilt each turn from trusted persisted data, independently of V2 | Only relevant context is retrieved: recent turns within a token budget, the open tasks, linked entities and outbound messages awaiting a reply, never the whole history by default | More database reads per turn  | Accepted |
@@ -310,7 +316,7 @@ Phases 0 and 1 are done and in production. Phase 2 was completed when the owner 
 2. **Phase 1, legacy closure.** Done: PR #367 merged as `f7519855` and deployed to tia-api and tia-whatsapp on 2026-12-12. V1 removed, V2 frozen, no AI replies in production.
 3. **Phase 2, architecture.** **Complete and owner-approved on 2026-12-13.** ADR-003..ADR-012 Accepted; ADR-001 and ADR-002 Conditional pending Phase 3 evidence.
 4. **Phase 3, Muse compatibility and benchmark.** The four-request API compatibility probe passed 4/4 on 2026-12-13, with the `tool_choice: auto` limitation recorded. The owner reviews the workflow and secret setup before the 90-conversation pilot (15 × 3 × 2). Report actual usage, verified cost, results, critical failures and transcripts. Stop for explicit owner Go/No-Go before the full 600-conversation run (40 × 3 × 5). ADR-001 and ADR-002 remain Conditional until the owner accepts the relevant evidence.
-5. **Phase 4, vertical slices**, each its own PR and each requiring separate owner authorization:
+5. **Phase 4, vertical slices**, each its own PR and each requiring separate owner authorization. Isolated S0 and S1 may overlap the remaining Phase 3 work after review of the 90. S2 requires S1 completion, the 600 review and owner acceptance of ADR-001 and ADR-002.
    1. Slice 0, foundations: `agent_v3` package, model gateway, tool registry, context builder, additive task and run tables, fake-model harness, runtime mode `v3` with a per-workspace allow-list (empty), a channel-level audio-ingress adapter interface with fake direct-audio and transcription-provider test seams (no live provider activation in Slice 0), the permanent legacy-reply dispatch safeguard from PR #366 with four test groups (legacy V1/V2 replies always blocked; valid V3 replies allowed; staff replies unaffected; other legitimate non-agent paths, such as automation templates and the attendance-confirmation reply, not blocked), and the CI checks for import boundaries and BL traceability. Slice 0 is part of Phase 4, not Phase 3. PR #366 remains open until this safeguard is implemented and all four test groups pass.
    2. Slice 1, read-only business-data scope: knowledge, quotes, customer context, appointments, availability with `branch_selection`, `device_resolution` and `availability_windows`, plus `get_request_status`. `handoff_to_reception` is available as a bounded safety/ownership-transfer operation, not a transactional business mutation. `create_support_request` is excluded because it creates a CRM task and moves to Slice 4. Slice 1 has no booking, appointment, package-usage, Pulse, payment/refund or CRM-task writes.
    3. Slice 2, booking: `doctor_selection`, `visit_planning`, `plan_booking`, `execute_proposal`, package coverage, booking notifications, campaign attribution.
@@ -320,7 +326,7 @@ Phases 0 and 1 are done and in production. Phase 2 was completed when the owner 
 7. **Phase 6, release readiness.** Production Muse key deployed and one pilot clinic allow-listed, each only with owner approval.
 8. **Phase 7, V2 removal.** Only after V3 succeeds in production and the owner approves.
 
-The live status page is maintained at `docs/agent-v3/STATUS.md` and updated with every PR (number, branch, base and final SHA, files, BL impact, tests run, results, open issues, merge and deploy state). Current PR state and CI are deliberately not duplicated here because they change independently of the architecture; use the live PR pages and `STATUS.md` for the current verification snapshot. PR #368, #369 and #366 must remain open and unmerged until their separate approval and verification gates are met.
+The live status page is maintained at `docs/agent-v3/STATUS.md` and updated with every PR (number, branch, base and final SHA, files, BL impact, tests run, results, open issues, merge and deploy state). Current PR state and CI are deliberately not duplicated here because they change independently of the architecture; use the live PR pages and `STATUS.md` for the current verification snapshot. PRs #368 and #369 were subsequently merged under separate approvals. Keep #366 open until its Slice 0 safeguard is verified.
 
 ## Owner decisions (2026-12-12)
 

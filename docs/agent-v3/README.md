@@ -2,6 +2,10 @@
 
 **Architecture status:** owner-approved 2026-12-13. ADR-003..ADR-012 Accepted; ADR-001 and ADR-002 Conditional pending Phase 3 evidence.
 
+## Delivery review in Arabic
+
+Start with [the delivery plan and decision log](DELIVERY_PLAN_AR.md), [slice work packages](BUILD_WORK_PACKAGES_AR.md) and [acceptance and conversation quality](ACCEPTANCE_PLAN_AR.md). See [current evidence](STATUS.md) for the completed ten-conversation smoke and remaining gates.
+
 ## Canonical source of truth
 
 The source documents under [`source/`](source/) define the authoritative product and engineering inputs:
@@ -51,7 +55,8 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 4. Approve the isolated GitHub Actions `muse-eval` workflow, environment protection and owner-approved spend guard using Meta's published standard rates.
 5. Only after those gates, run the 90-conversation Muse pilot (15 tasks × 3 phrasings × 2 trials) against Muse using synthetic conversations and the scripted backend for all domain tools; no clinic database, real patient data or WhatsApp sends. Include synthetic voice-note cases through the audio path selected by the paired bakeoff.
 6. Report actual usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts. Stop for an explicit owner Go/No-Go; do not automatically begin the 600-conversation benchmark.
-7. Run the 600-conversation evaluation (40 tasks × 3 phrasings × 5 trials) only after separate owner Go.
-8. Phase 4 vertical slices 0–4 require separate authorization. Slice 0 belongs to Phase 4, not Phase 3.
+7. Following pilot review and a decision to proceed, isolated Phase 4 Slice 0 and then Slice 1 may each be authorized independently. Both can overlap remaining Phase 3 work.
+8. Run the scripted 600-conversation evaluation (40 tasks × 3 phrasings × 5 trials) only after a separate owner Go and budget. Require review and owner acceptance of ADR-001 and ADR-002 before Slice 2. Each slice requires separate authorization.
+9. Verify the integrated candidate against all 318 criteria, the architecture probes and the agreed consistency bar before release review.
 
 No PR merge, production deployment, V3 clinic activation, Phase 4 implementation or modification/import of frozen V2 is authorized by the compatibility probe or documentation updates.
