@@ -9,9 +9,9 @@ Last verified: 2026-12-13 (UTC+02:00)
 | 0 Investigation | Done | Phase 0 report: https://claude.ai/artifact/FrhQRUM3bJ6bpFn8seiiUq |
 | 1 Legacy closure | Done, in Production | PR #367 merged as `f75198553d05`; V1 removed, V2 frozen, customer-facing AI-agent replies disabled. |
 | 2 Architecture | **Pending final owner approval** | The complete corrected specification is mirrored at [ARCHITECTURE_SPECIFICATION.md](ARCHITECTURE_SPECIFICATION.md). The repository still records final owner approval as pending; all ADRs remain Proposed until explicit approval. |
-| 3 Muse compatibility and benchmark | **API compatibility probe passed; 90-case pilot not started** | Four-request synthetic-only probe passed 4/4. The 90-case pilot matrix is being prepared in [PR #372](https://github.com/GirgesAdam/Linka_AI/pull/372); no pilot API calls have been made. |
+| 3 Muse compatibility and benchmark | **API compatibility probe passed; 90-case pilot not started** | Four-request synthetic-only probe passed 4/4. PR #372 remains preparation-only; source review is recorded in [SOURCE_DOCUMENT_REVIEW.md](SOURCE_DOCUMENT_REVIEW.md). Complete 18-tool JSON schemas are still missing, and the OD-13 voice-scope conflict is unresolved; no pilot API calls have been made. |
 | 4 Vertical slices 0–4 | Not started | Begins only after Phase 3 evidence review and separate owner authorization. Slice 0 is part of Phase 4. |
-| 5 Verification | Not started | 0 of 305 in-scope BL tests implemented/verified for V3; all 305 must pass. The 13 voice tests remain deferred and are never counted as passed. |
+| 5 Verification | Not started | The architecture currently records 305 in-scope tests and 13 deferred voice tests, but the latter classification conflicts with OD-13 in Business Logic v1.7. Resolve the voice scope before fixing the final acceptance denominator; no test is counted as passed without evidence. |
 | 6 Release readiness | Not started | No V3 Production activation; per-clinic allow-list remains empty by default. |
 | 7 V2 removal | Not started | Requires V3 success in Production and separate owner approval. |
 
@@ -21,6 +21,7 @@ Last verified: 2026-12-13 (UTC+02:00)
 - [Traceability register](traceability.csv) — 318 test rows, 305 in scope and 13 deferred voice tests.
 - [Muse compatibility evidence](PHASE3_MUSE_COMPATIBILITY.md) — four-request synthetic API probe.
 - [Phase 3 pilot matrix](PHASE3_PILOT_MATRIX.md) — preparation-only mapping of 15 pilot categories to traceability evidence and readiness gates; it does not authorize a live pilot.
+- [Source document review](SOURCE_DOCUMENT_REVIEW.md) — review of owner-supplied Business Logic v1.7 and Engineering Plan v1.0, including OD-13 and schema blockers.
 - [Documentation index](../README.md).
 
 There is no separate architecture addendum. The corrections are integrated into the canonical specification.
@@ -63,7 +64,7 @@ Always use the live PR head and its checks for a current decision; this status f
 ## Phase 3 sequence and gates
 
 1. Owner explicitly approves the corrected canonical architecture specification. The repository currently records this approval as pending.
-2. Obtain the authoritative Business Logic v1.7 and Engineering Plan v1.0 sources and lock the complete 18 tool input schemas. Do not invent schemas for a benchmark measuring argument accuracy.
+2. Publish the received Business Logic v1.7 and Engineering Plan v1.0 originals, resolve the OD-13 voice-scope conflict, and define the complete 18 tool input schemas from approved contracts and verified domain interfaces. Do not invent schemas for a benchmark measuring argument accuracy.
 3. Confirm the `muse-eval` environment still has the required owner reviewer and `main`-only deployment rule; the GitHub connection used for this review cannot independently inspect environment protection settings.
 4. Build and review the separate V3-only pilot harness and workflow: 15 tasks × 3 phrasings × 2 trials, all 18 tools exposed, synthetic fixtures and scripted backend only.
 5. Establish an owner-approved maximum spend or provider-side spending cap. If Muse rates remain unverified, report cost as unavailable rather than estimating it.
