@@ -85,7 +85,7 @@ Do not edit the approved source document silently. Apply these as an owner-revie
 
 1. Keep both original source documents under `docs/agent-v3/source/` unchanged; their SHA-256 values are recorded above.
 2. Keep the corrected architecture and traceability aligned with OD-13 and the 318-test acceptance denominator.
-3. Run a paired synthetic-audio bakeoff: (A) native `muse-ember-1.1` audio input with auditable text transcript/evidence, and (B) `muse-voice-transcribe-1.0` → `muse-ember-1.1`. The owner approved evaluating both; neither is selected. No live call until the workflow environment and spend guard are verified.
+3. Run a paired synthetic-audio bakeoff on 24 recordings (12 Egyptian Arabic, 6 English, 6 code-switched): (A) native `muse-ember-1.1` audio input with auditable text transcript/evidence, and (B) `muse-voice-transcribe-1.0` → `muse-ember-1.1`. The owner approved evaluating both; neither is selected. No live call until the workflow environment and spend guard are verified.
 4. Produce a separate versioned `V3_TOOL_CONTRACTS.md` plus machine-readable schemas for all 18 tools; derive and verify them against domain interfaces rather than guessing. Keep final contracts behind explicit architecture approval.
 5. Reconcile the proposed 15 pilot tasks against the owner's authoritative 15 categories and map them to the 18 benchmark dimensions in Engineering Plan v1.0.
 6. Verify the `muse-eval` environment protection and establish an owner-approved spend cap using published standard rates; then prepare the separate pilot workflow PR.
@@ -101,7 +101,7 @@ Even green repository checks verify repository tests and migration/financial reg
 
 Meta's current public Model API documentation now lists two relevant capabilities:
 
-- Muse Ember 1.1's model page lists text, image, video, audio and PDF as input modalities. The four-request Linka compatibility probe tested text, structured output, function calling and stateless replay only; it did **not** test audio input or Egyptian-Arabic transcription quality.
+- Muse Ember 1.1's model page lists text, image, video, audio and PDF as input modalities. The four-request Linka compatibility probe tested text, structured output, function calling and stateless replay only; it did **not** test audio input or Egyptian-Arabic transcription quality. Meta's generic media-understanding audio examples are explicitly described as Muse Spark 1.2 examples, so the exact Responses API audio payload and output behavior for Ember must be proven rather than inferred from Spark examples.
 - Meta offers a dedicated speech-to-text model, `muse-voice-transcribe-1.0`, with file and realtime endpoints. Its documentation lists Arabic among 25 supported languages, code-switching and vocabulary biasing. Published pricing is **$0.18 per hour of audio processed**. This makes it a practical candidate to evaluate, but Arabic language support does not prove Egyptian-dialect, doctor/service-name, device-name, date/time or number accuracy.
 
 Meta's published Standard-mode rates for Muse Ember 1.1 are **$0.07 per 1M input tokens, $0.35 per 1M output tokens and $0.002 per 1M cached input tokens**. Use these standard rates for conservative spend planning; do not assume a temporary introductory offer. Actual account billing and access to the transcription endpoint have not been verified.
@@ -110,6 +110,7 @@ No API request was made for this research. Before evaluating either native audio
 
 Official references:
 - [Muse Ember 1.1 model and supported input modalities](https://dev.meta.ai/docs/muse-ember)
+- [Meta media understanding: audio content format and model-specific examples](https://dev.meta.ai/docs/media-understanding)
 - [Muse Voice Transcribe: endpoints, Arabic language support and constraints](https://dev.meta.ai/docs/speech-to-text)
 - [Meta Model API pricing and rate limits](https://dev.meta.ai/docs/pricing-rate-limits)
 
