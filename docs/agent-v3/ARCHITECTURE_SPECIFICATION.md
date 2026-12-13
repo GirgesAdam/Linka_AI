@@ -323,7 +323,7 @@ The live status page is maintained at `docs/agent-v3/STATUS.md` and updated with
 
 ## Owner decisions (2026-12-12)
 
-The owner settled the four open defaults and the task expiry period on 2026-12-12. They are part of this specification.
+The owner settled the listed delivery defaults and the task expiry period on 2026-12-12. These defaults do not override the higher-authority Business Logic v1.7 product contract; OD-13 voice-note support remains in scope.
 
 1. **Voice notes: OD-13 remains in scope.** Incoming WhatsApp voice notes must be transcribed and interpreted through the same V3 conversation, authorization and approval rules as text. Images, video, documents and stickers are handed to reception. No speech-to-text provider has yet been selected; provider evaluation, Egyptian-Arabic accuracy, clinic vocabulary, privacy, retention, latency and cost remain technical gates. The 13 voice/media acceptance tests are in scope, not deferred. No real audio may be sent to a transcription provider until its data-handling terms and the evaluation workflow are explicitly approved.
 2. **Muse key: a GitHub Actions environment secret, for non-production evaluation only.** Conditions: manual dispatch only, synthetic data only, no production customer data, no WhatsApp messages, no production appointments or financial transactions, no key in logs or artifacts, and least-privilege permissions. The owner reviews the workflow and secret requirements before the first run. A small pilot runs first and its actual cost and results are reported. Another model is never substituted silently.
