@@ -103,6 +103,7 @@ class ScriptedBackend:
         self._handoff_counter = 0
         self._appointment_counter = 1
         self._package_counter = 1
+        self.tool_calls: list[str] = []
 
     def add_customer_message(self, message_ref: str) -> None:
         self.state.customer_message_refs.add(message_ref)
@@ -130,11 +131,26 @@ class ScriptedBackend:
     def set_human_owner(self) -> None:
         self.state.owner_type = "staff"
 
+    def simulate_provider_failure(self) -> dict[str, Any]:
+        """Simulate a runtime-level fail-closed handoff without a model tool call."""
+        result = self._handoff(
+            {
+                "category": "agent_uncertain",
+                "reason": "synthetic_muse_provider_timeout",
+                "summary": "تم تحويل المحادثة بسبب تعذر استجابة مزود الاختبار.",
+                "missing_information": [],
+                "linked_ref": None,
+            }
+        )
+        validate_instance(result, self.tools["handoff_to_reception"]["result_schema"])
+        return result
+
     def execute(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         contract = self.tools.get(tool_name)
         if contract is None:
             raise ScriptedBackendError(f"Unknown V3 tool: {tool_name}")
         validate_instance(arguments, contract["input_schema"], f"$.{tool_name}.arguments")
+        self.tool_calls.append(tool_name)
 
         if tool_name in self.READ_TOOLS:
             result = self._read(tool_name, arguments)
