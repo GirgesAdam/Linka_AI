@@ -27,6 +27,7 @@ class FixtureState:
     approved_messages: dict[str, dict[str, Any]] = field(default_factory=dict)
     appointments: dict[str, dict[str, Any]] = field(default_factory=dict)
     packages: dict[str, dict[str, Any]] = field(default_factory=dict)
+    pulse_packs: dict[str, dict[str, Any]] = field(default_factory=dict)
     proposals: dict[str, dict[str, Any]] = field(default_factory=dict)
     support_requests: dict[str, dict[str, Any]] = field(default_factory=dict)
     follow_ups: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -179,6 +180,7 @@ class ScriptedBackend:
         return {
             "appointments": deepcopy(self.state.appointments),
             "packages": deepcopy(self.state.packages),
+            "pulse_packs": deepcopy(self.state.pulse_packs),
             "marketing_consent": self.state.marketing_consent,
             "whatsapp_opt_in": self.state.whatsapp_opt_in,
         }
@@ -483,17 +485,28 @@ class ScriptedBackend:
             self.state.appointments[appointment_ref]["status"] = "cancelled"
             affected_refs.append(appointment_ref)
         elif proposal_type == "package_purchase":
-            self._package_counter += 1
-            package_ref = f"pkg_{self._package_counter}"
-            self.state.packages[package_ref] = {
-                "package_ref": package_ref,
-                "name": "باقة تجريبية مشتراة",
-                "service_name": "إزالة الشعر بالليزر",
-                "sessions_remaining": 6,
-                "status": "active",
-                "expires_on": "2027-06-30",
-            }
-            affected_refs.append(package_ref)
+            if payload["purchase_kind"] == "pulse_pack":
+                self._pulse_pack_counter += 1
+                pulse_pack_ref = f"pulse_pack_{self._pulse_pack_counter}"
+                self.state.pulse_packs[pulse_pack_ref] = {
+                    "pulse_pack_ref": pulse_pack_ref,
+                    "device_ref": "device_1",
+                    "pulses_remaining": 500,
+                    "status": "active",
+                }
+                affected_refs.append(pulse_pack_ref)
+            else:
+                self._package_counter += 1
+                package_ref = f"pkg_{self._package_counter}"
+                self.state.packages[package_ref] = {
+                    "package_ref": package_ref,
+                    "name": "باقة تجريبية مشتراة",
+                    "service_name": "إزالة الشعر بالليزر",
+                    "sessions_remaining": 6,
+                    "status": "active",
+                    "expires_on": "2027-06-30",
+                }
+                affected_refs.append(package_ref)
 
         proposal_record["executed"] = True
         self.state.business_write_events.append(
