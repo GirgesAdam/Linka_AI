@@ -24,6 +24,9 @@ EMBER_CACHED_INPUT_USD_PER_MILLION = 0.002
 VOICE_TRANSCRIBE_USD_PER_AUDIO_HOUR = 0.18
 
 
+ACTIVE_AUDIO_IDS = ("AUD-01", "AUD-06", "AUD-09", "AUD-13", "AUD-21", "AUD-22")
+
+
 class AudioBakeoffError(ValueError):
     """Raised when paired synthetic audio evaluation evidence is incomplete or invalid."""
 
@@ -33,11 +36,11 @@ def load_audio_manifest(path: Path = DEFAULT_MANIFEST) -> dict[str, Any]:
     recordings = manifest.get("recordings")
     if manifest.get("synthetic_only") is not True or not isinstance(recordings, list):
         raise AudioBakeoffError("Audio manifest must be marked synthetic_only and contain recordings.")
-    if len(recordings) != 24:
-        raise AudioBakeoffError("The paired audio bakeoff requires exactly 24 ground-truth recordings.")
+    if len(recordings) != len(ACTIVE_AUDIO_IDS):
+        raise AudioBakeoffError("The paired audio bakeoff requires exactly six ground-truth recordings.")
     ids = {row.get("id") for row in recordings}
-    if ids != {f"AUD-{i:02d}" for i in range(1, 25)}:
-        raise AudioBakeoffError("Expected unique recording IDs AUD-01 through AUD-24.")
+    if ids != set(ACTIVE_AUDIO_IDS):
+        raise AudioBakeoffError("Expected the six distinct active audio IDs.")
     return manifest
 
 

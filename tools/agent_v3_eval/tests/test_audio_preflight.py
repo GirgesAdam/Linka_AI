@@ -4,6 +4,7 @@ import wave
 from pathlib import Path
 
 from tools.agent_v3_eval.audio_bakeoff import (
+    ACTIVE_AUDIO_IDS,
     AudioBakeoffError,
     _standard_cost,
     inspect_audio_assets,
@@ -19,14 +20,14 @@ class AudioPreflightTests(unittest.TestCase):
             with self.assertRaises(AudioBakeoffError):
                 inspect_audio_assets(root)
             # Format fixtures only. Never used as speech quality evidence.
-            for i in range(1, 25):
-                with wave.open(str(root / f"AUD-{i:02d}.wav"), "wb") as wav:
+            for i, key in enumerate(ACTIVE_AUDIO_IDS, 1):
+                with wave.open(str(root / f"{key}.wav"), "wb") as wav:
                     wav.setparams((1, 2, 16000, 0, "NONE", "PCM"))
                     wav.writeframes(bytes([i, 0]) * 1600)
             report = inspect_audio_assets(root)
-            self.assertEqual(len(report), 24)
+            self.assertEqual(len(report), 6)
             self.assertAlmostEqual(report["AUD-01"]["duration_seconds"], 0.1)
-            target = root / "AUD-24.wav"
+            target = root / "AUD-22.wav"
             for data in ((root / "AUD-01.wav").read_bytes(), target.read_bytes()[:-4]):
                 target.write_bytes(data)
                 with self.assertRaises(AudioBakeoffError):

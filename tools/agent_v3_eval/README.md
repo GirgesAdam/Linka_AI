@@ -24,13 +24,13 @@ The report contains response model identity, request IDs where supplied, per-cal
 - Every successful `execute_proposal` result explicitly reports `payment_status=not_collected`; package and Pulse-pack registrations are unpaid until reception collects payment.
 - schema_validation.py validates the deliberately limited JSON Schema keyword set used by the contract file. It is a test helper, not a general JSON Schema implementation.
 - scenario_catalog.py defines the proposed 15 × 3 × 2 = 90 case matrix, including four synthetic audio cases. The proposed 15 categories still need reconciliation with the owner's authoritative category list.
-- fixtures/audio_bakeoff_manifest.json contains 24 synthetic ground-truth utterances (12 Egyptian Arabic, 6 English, 6 code-switched). It is a transcript manifest only; WAV assets have not yet been generated.
+- fixtures/audio_bakeoff_manifest.json contains 6 synthetic ground-truth utterances (3 Egyptian Arabic, 1 English, 2 code-switched). It is a transcript manifest only; WAV assets have not yet been generated.
 - scripted_backend.py is an in-memory synthetic backend. It never imports Linka domain services or connects to a database, clinic account, Supabase, Railway or WhatsApp.
 - graders.py provides code graders for tool selection, arguments, write boundaries, transcript WER/CER and critical entities.
-- audio_bakeoff.py scores the paired 24-recording results, reports critical-entity and intent/tool accuracy, p50/p95 latency and standard-rate cost equivalents. It treats cached input tokens as a subset of total input tokens (not an extra charge), adds Voice Transcribe's per-hour charge only for Path B, never auto-selects a model path, and never reports an estimate as an invoice.
+- audio_bakeoff.py scores the paired 6-recording results, reports critical-entity and intent/tool accuracy, p50/p95 latency and standard-rate cost equivalents. It treats cached input tokens as a subset of total input tokens (not an extra charge), adds Voice Transcribe's per-hour charge only for Path B, never auto-selects a model path, and never reports an estimate as an invoice.
 - Normalize each Responses usage object as `ember_input_tokens = usage.input_tokens` (total, including cached), `ember_cached_input_tokens = usage.input_tokens_details.cached_tokens`, and `ember_output_tokens = usage.output_tokens`. Supply actual WAV duration as `transcription_audio_seconds` for Path B only.
 - model_grader.py defines a blinded quality rubric and strict output schema. It does not call Muse.
-- The paired pre-pilot audio bakeoff compares native Muse Ember 1.1 audio input with Muse Voice Transcribe → Muse Ember on the same 24 synthetic recordings. Neither path is selected.
+- The paired pre-pilot audio bakeoff compares native Muse Ember 1.1 audio input with Muse Voice Transcribe → Muse Ember on the same 6 synthetic recordings. Neither path is selected.
 
 All of the above is offline-only. The four-request compatibility probe does not establish Ember audio compatibility. Do not send audio or run the 90-case pilot until the exact Ember audio payload, GitHub Environment protection and a hard spend guard are verified and separately approved.
 

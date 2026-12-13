@@ -222,12 +222,22 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             {("P01", "egyptian_arabic"), ("P01", "english")},
         )
 
-    def test_paired_audio_bakeoff_manifest_has_24_synthetic_ground_truth_cases(self):
+    def test_pilot_reuses_two_existing_recordings_across_trials(self):
+        clips = {row["id"]: row["ground_truth"] for row in load_audio_manifest()["recordings"]}
+        path = Path(__file__).resolve().parents[1] / "fixtures" / "pilot_prompts.json"
+        prompts = {(p["scenario_id"], p["phrasing"]): p["customer_turns"][0]
+                   for p in json.loads(path.read_text(encoding="utf-8"))["scenarios"]}
+        audio = [case for case in build_pilot_cases() if case.modality == "audio"]
+        self.assertEqual({case.audio_fixture_id for case in audio}, {"AUD-01", "AUD-13"})
+        for case in audio:
+            self.assertEqual(clips[case.audio_fixture_id], prompts[case.scenario.scenario_id, case.phrasing])
+
+    def test_paired_audio_bakeoff_manifest_has_six_synthetic_ground_truth_cases(self):
         manifest_path = Path(__file__).resolve().parents[1] / "fixtures" / "audio_bakeoff_manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertTrue(manifest["synthetic_only"])
         self.assertEqual(manifest["status"], "ground_truth_manifest_only_audio_assets_not_generated")
-        self.assertEqual(len(manifest["recordings"]), 24)
+        self.assertEqual(len(manifest["recordings"]), 6)
         language_counts = {}
         for recording in manifest["recordings"]:
             language = recording["language"]
@@ -236,7 +246,7 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             self.assertTrue(recording["ground_truth"])
         self.assertEqual(
             language_counts,
-            {"egyptian_arabic": 12, "english": 6, "code_switched": 6},
+            {"egyptian_arabic": 3, "english": 1, "code_switched": 2},
         )
 
     def test_audio_bakeoff_scorer_compares_paired_paths_without_auto_selection(self):
@@ -262,7 +272,7 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             direct[recording["id"]] = common
             transcribed[recording["id"]] = common
         report = compare_audio_paths(manifest, direct, transcribed)
-        self.assertEqual(report["paired_path_evaluations"], 48)
+        self.assertEqual(report["paired_path_evaluations"], 12)
         self.assertEqual(report["selection"], "owner_review_required")
         self.assertEqual(report["paths"][0]["average_word_error_rate"], 0)
         self.assertEqual(

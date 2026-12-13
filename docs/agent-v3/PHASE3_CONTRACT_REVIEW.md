@@ -57,4 +57,4 @@ Before live evaluation, decide on required versus optional tools per task. The g
 
 ## Audio evidence
 
-inspect_audio_assets expects AUD-01.wav through AUD-24.wav and checks mono PCM16, 16/24 kHz, length, zero samples and duplicate PCM. Use its hashes to bind both paths to identical inputs. Unit-test waveforms are format fixtures only. Human dialect and transcript review, actual synthetic speech, environment protection, hard budget enforcement and explicit paid-run approval remain outstanding. The cost scorer rejects incomplete usage and nonfinite duration. It cannot cap provider spend.
+inspect_audio_assets expects the six WAV IDs in the active manifest and checks mono PCM16, 16/24 kHz, length, zero samples and duplicate PCM. Use its hashes to bind both paths to identical inputs. Unit-test waveforms are format fixtures only. Human dialect and transcript review, actual synthetic speech, environment protection, hard budget enforcement and explicit paid-run approval remain outstanding. The cost scorer rejects incomplete usage and nonfinite duration. It cannot cap provider spend.

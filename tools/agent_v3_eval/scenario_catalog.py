@@ -152,7 +152,7 @@ def build_pilot_cases() -> collections.abc.Iterator[PilotCase]:
     for scenario, phrasing, trial in itertools.product(SCENARIOS, PHRASINGS, TRIALS):
         is_audio = phrasing in scenario.audio_phrasings
         audio_fixture_id = (
-            f"{scenario.scenario_id.lower()}_{phrasing}_trial_{trial}" if is_audio else None
+            {"egyptian_arabic": "AUD-01", "english": "AUD-13"}[phrasing] if is_audio else None
         )
         yield PilotCase(
             case_id=f"{scenario.scenario_id}-{phrasing}-{trial}",
