@@ -37,7 +37,7 @@ The targeted corrections are documented in [ARCHITECTURE_REVIEW_ADDENDUM.md](ARC
 | #367 | `claude/project-thread-a0alq0` | `3010e594` | Merge commit `f7519855` | V1 removal, V2 freeze, disabled runtime facade | Merged 2026-12-12 with owner approval | tia-api and tia-whatsapp SUCCESS |
 | #368 | `claude/project-thread-a0alq0` | `f7519855` | Updated by this documentation review; use the live PR head SHA. Prior reviewed head `c143e222` had 5/5 CI checks; CI must be checked again on the updated head. | Docs, traceability and architecture review addendum | Open / Draft; not approved or merged | None |
 | #369 | `claude/v3-runtime-off-handoff` | `f7519855` | `15f42e6c`; CI 5/5 green, including PostgreSQL 17.6 | Runtime-off inbound routed to reception handoff, no holding message | Open / Draft; not approved or merged | None |
-| #366 | Original V3-boundary branch | See PR #366 | Open / Draft; safeguard still awaits Slice 0 implementation and four test groups | Legacy-reply dispatch safeguard and V3 boundary | Open / Draft; do not merge or close yet | None |
+| #366 | `feat/agent-v3-runtime-isolation-20261212` | `3010e594` | `03a538f7` | Legacy-reply dispatch safeguard and V3 boundary | Open / Draft; do not merge or close yet | None |
 
 ## Approval boundary
 
