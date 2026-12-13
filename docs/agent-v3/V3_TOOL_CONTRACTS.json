@@ -2298,7 +2298,7 @@
         "OD-15",
         "OD-17"
       ],
-      "description": "Build/update a booking proposal for one or more services. Proposal only; no reservation, appointment, payment or entitlement mutation.",
+      "description": "Build/update a booking proposal for one or more services. Resolve package coverage independently per service under OD-04. Pulse billing/balance use is never selected by the agent (PU-04). Proposal only; no reservation, appointment, payment or entitlement mutation.",
       "authorization": "Verified patient/workspace/conversation; backend resolves branch/doctor/device/coverage and validates all facts.",
       "side_effects": "Proposal row and lifecycle metadata only.",
       "input_schema": {
@@ -2340,12 +2340,37 @@
                       "type": "null"
                     }
                   ]
+                },
+                "coverage_choice": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "cash",
+                    "existing_package"
+                  ],
+                  "description": "Coverage is resolved independently for this service under OD-04. Use auto unless the customer explicitly chooses cash or an existing package. Agent booking must never select Pulse billing or consume Pulse balance (PU-04)."
+                },
+                "package_ref": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional opaque reference when the customer explicitly selects an existing service package; backend revalidates patient, service, device, status, date and remaining sessions."
                 }
               },
               "required": [
                 "service_ref",
                 "device_ref",
-                "doctor_preference_ref"
+                "doctor_preference_ref",
+                "coverage_choice",
+                "package_ref"
               ],
               "additionalProperties": false
             },
@@ -2387,29 +2412,6 @@
               }
             ]
           },
-          "coverage_choice": {
-            "type": "string",
-            "enum": [
-              "cash",
-              "existing_package",
-              "pulse_balance",
-              "undecided"
-            ],
-            "description": "Entitlement preference only; cash means no existing package/Pulse coverage is requested. No payment is collected by this tool. Use undecided unless the customer explicitly states a preference."
-          },
-          "package_ref": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "customer_note": {
             "anyOf": [
               {
@@ -2428,8 +2430,6 @@
           "branch_ref",
           "requested_date",
           "requested_time",
-          "coverage_choice",
-          "package_ref",
           "customer_note"
         ],
         "additionalProperties": false
@@ -2918,7 +2918,7 @@
         "OD-21",
         "OD-22"
       ],
-      "description": "Build add/remove service proposal. Additional services inherit the primary appointment device; no separate device argument is accepted.",
+      "description": "Build add/remove service proposal with per-service package coverage. Additional services do not accept a device argument; resolve device compatibility deterministically under OD-08/OD-08a. A different required doctor follows OD-22. Pulse billing/balance use is never selected by the agent (PU-04).",
       "authorization": "Verified patient/workspace/appointment; backend checks service compatibility, fixed duration, package/Pulse eligibility and human-only cases.",
       "side_effects": "Proposal row and lifecycle metadata only.",
       "input_schema": {
@@ -2947,61 +2947,75 @@
                   "minLength": 3,
                   "maxLength": 64,
                   "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                },
+                "coverage_choice": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "standard",
+                    "existing_package",
+                    "package_offer",
+                    "not_applicable"
+                  ],
+                  "description": "Per-service coverage. Use auto by default under OD-04; standard only for an explicit cash preference; existing_package or package_offer only when explicitly selected; not_applicable for remove. Pulse billing and balance consumption are never AI-selected (PU-04)."
+                },
+                "package_ref": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "offer_ref": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "doctor_preference_ref": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
                 "action",
-                "service_ref"
+                "service_ref",
+                "coverage_choice",
+                "package_ref",
+                "offer_ref",
+                "doctor_preference_ref"
               ],
               "additionalProperties": false
             },
             "minItems": 1,
             "maxItems": 5
-          },
-          "coverage_choice": {
-            "type": "string",
-            "enum": [
-              "standard",
-              "existing_package",
-              "pulse_balance",
-              "package_offer",
-              "undecided"
-            ],
-            "description": "Coverage preference only; no payment or entitlement is consumed during planning. Use undecided unless the customer explicitly states a preference."
-          },
-          "package_ref": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "offer_ref": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
           "appointment_ref",
-          "changes",
-          "coverage_choice",
-          "package_ref",
-          "offer_ref"
+          "changes"
         ],
         "additionalProperties": false
       },
@@ -3448,7 +3462,7 @@
         "OD-04",
         "OD-17"
       ],
-      "description": "Build package-offer proposal with current price/coverage. Planning collects zero payment and creates no package.",
+      "description": "Build a proposal for an explicitly requested service-package or Pulse-pack purchase. No payment is collected during planning. A Pulse-pack purchase creates no appointment Pulse usage and never selects a Pulse billing mode.",
       "authorization": "Verified patient/workspace; active offer and branch refs resolved by backend.",
       "side_effects": "Proposal row and lifecycle metadata only; no payment/package creation.",
       "input_schema": {
@@ -3472,11 +3486,20 @@
                 "type": "null"
               }
             ]
+          },
+          "purchase_kind": {
+            "type": "string",
+            "enum": [
+              "service_package",
+              "pulse_pack"
+            ],
+            "description": "Use service_package for a session package or pulse_pack only for an explicit customer request to buy a documented Pulse pack offer. This proposal does not collect payment, apply Pulse billing or consume Pulse balance."
           }
         },
         "required": [
           "offer_ref",
-          "branch_ref"
+          "branch_ref",
+          "purchase_kind"
         ],
         "additionalProperties": false
       },
