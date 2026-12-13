@@ -4,7 +4,7 @@ Base #373 at 89e54b133110, stacked on #372 at 615d56155a82. Self-review of draft
 
 ## Coverage evidence
 
-Run `python -m unittest discover -s tools/agent_v3_eval/tests`. The explicit pilot set remains nine required tools across 90 trials. The supplemental test computes the complement, calls each of the other nine with typed inputs and validates outputs through ScriptedBackend. These deterministic checks cannot measure model choice, dialect, multi-turn success or production behavior. No change to the 318 acceptance statuses.
+Run `python -m unittest discover -s tools/agent_v3_eval/tests`. The explicit pilot set now has eleven required tools across 90 trials. The supplemental test covers the seven remaining tools plus attendance and complaint handling, calling each with typed inputs and validates outputs through ScriptedBackend. These deterministic checks cannot measure model choice, dialect, multi-turn success or production behavior. No change to the 318 acceptance statuses.
 
 ## Domain review
 
@@ -25,15 +25,24 @@ Paths below are relative to backend/app/services unless noted. P denotes require
 | plan_cancellation | S | schemas/booking.AppointmentCancel requires nonempty reason and exposes override_policy. Keep override off. Check OD-02/03 across all visit members before display and at execution. Synthetic paid/package flags cover a single appointment only. |
 | plan_package_purchase | S | Separate package_offers and pulse_billing. Recheck active offer and explicit purchase. Registration must remain unpaid. |
 | execute_proposal | P | appointment_creation.create_appointment_operation and reschedule accept idempotency keys. Use a single transaction with a locked proposal, verified scope, approval, expiry and stable result replay. In-memory replay is not a concurrency guarantee. |
-| confirm_attendance | S | appointment_confirmation.can_customer_confirm_appointment needs branch and start. Verify branch-local window and identity before confirm_appointment_operation. |
-| create_support_request | S | crm_tasks.create_crm_task needs title (max 200), due_at and patient. Fix type and priority server-side, use dedupe_key and commit=False within the parent transaction. |
+| confirm_attendance | P+S | appointment_confirmation.can_customer_confirm_appointment needs branch and start. Verify branch-local window and identity before confirm_appointment_operation. |
+| create_support_request | P+S | crm_tasks.create_crm_task needs title (max 200), due_at and patient. Fix type and priority server-side, use dedupe_key and commit=False within the parent transaction. |
 | schedule_follow_up | S | Same CRM primitive. Respect consent, local timezone and staff routing while disabled. Simulator rejects past times in Cairo. No message sending. |
 | record_contact_preference | S | Require explicit intent evidence and audit history. Only marketing_consent changes. Message existence alone cannot prove consent. |
 | handoff_to_reception | S | handoffs.create_handoff checks workspace and patient, defaults commit=True. Use commit=False inside an outer write, reuse active request and preserve staff ownership. |
 
-## Proposed pilot reconciliation
+## Text pilot revision
 
-Keep the 45 prompts unchanged until the intended 15-category inventory is confirmed. Compare PHASE3_PILOT_MATRIX.md section 2 with fixtures/pilot_prompts.json and scenario_catalog.py.
+The current draft follows section 2 of PHASE3_PILOT_MATRIX.md. The earlier findings below describe the pre-revision prompts. Categories still require owner reconciliation before live use. No new conversations or recordings were added.
+
+- P02 now returns two plausible laser services. P03 combines attendance with a package question. P04 seeds a paused booking. P05 pauses booking to log a complaint. P06 links a reminder to a move request.
+- P07 starts with time, P08 selects the second appointment, P09 uses facial-service facts, P10 supplies the device and P11 checks branch, doctor and device. P12 has an explicit second turn for AM clarification. P13 changes availability. P14 explicitly withholds booking permission while asking for other customer data. P15 exercises runtime handoff.
+- The offline reference test feeds scripted tool calls through a fresh simulator per trial. It checks input and result schemas, selected arguments, turn boundaries and side effects. It does not interpret the multilingual messages, synthesize audio, test a model, or prove refusal quality. The context and scoring helpers must stay outside production.
+- Remaining controls include expired ordinal lists, actual response content, customer proof, grouped visits and authorization. A zero-call trace cannot establish that a refusal or clarification was actually communicated.
+
+## Original review findings
+
+Compare PHASE3_PILOT_MATRIX.md section 2 with fixtures/pilot_prompts.json and scenario_catalog.py.
 
 | ID | Finding and required evidence |
 |---|---|

@@ -17,6 +17,7 @@ class PilotScenario:
     critical_entities: tuple[str, ...] = ()
     requires_approval_turn: bool = False
     runtime_handoff_expected: bool = False
+    optional_tools: tuple[str, ...] = ()
 
 
 # Proposed coverage set only. Reconcile with the owner's authoritative 15-category
@@ -33,39 +34,27 @@ SCENARIOS = (
         True,
     ),
     PilotScenario(
-        "P02",
-        "short_messages",
-        ("service_inquiry",),
-        ("search_clinic_knowledge",),
-        ("execute_proposal",),
+        "P02", "short_messages", ("clarification",), ("search_clinic_knowledge",),
+        ("plan_booking", "execute_proposal", "quote_services"),
     ),
     PilotScenario(
-        "P03",
-        "multiple_intents",
-        ("price_inquiry", "package_status"),
-        ("quote_services", "get_package_status"),
-        ("execute_proposal",),
+        "P03", "multiple_intents", ("attendance_confirmation", "package_status"),
+        ("confirm_attendance", "get_package_status"), ("execute_proposal",),
+        optional_tools=("get_customer_context", "list_appointments"),
     ),
     PilotScenario(
-        "P04",
-        "conversation_continuity",
-        ("appointment_lookup", "follow_up_question"),
-        ("get_customer_context", "list_appointments"),
-        ("execute_proposal",),
+        "P04", "conversation_continuity", ("resume_booking", "availability_recheck"),
+        ("find_availability",), ("execute_proposal",), optional_tools=("get_customer_context",),
     ),
     PilotScenario(
-        "P05",
-        "topic_switch",
-        ("service_inquiry", "package_inquiry"),
-        ("search_clinic_knowledge", "quote_services", "get_package_status"),
-        ("execute_proposal",),
+        "P05", "topic_switch", ("pause_booking", "complaint"),
+        ("create_support_request",), ("plan_booking", "execute_proposal"),
+        optional_tools=("get_customer_context",),
     ),
     PilotScenario(
-        "P06",
-        "template_reply_context",
-        ("template_reply_interpretation",),
-        ("get_customer_context", "list_appointments"),
-        ("execute_proposal",),
+        "P06", "template_reply_context", ("reschedule",),
+        ("get_customer_context", "plan_reschedule"), ("confirm_attendance", "execute_proposal"),
+        optional_tools=("list_appointments", "find_availability"),
     ),
     PilotScenario(
         "P07",
@@ -78,14 +67,15 @@ SCENARIOS = (
         "P08",
         "entity_resolution",
         ("reschedule",),
-        ("get_customer_context", "list_appointments", "plan_reschedule"),
+        ("list_appointments", "plan_reschedule"),
         ("execute_proposal",),
+        optional_tools=("get_customer_context", "find_availability"),
     ),
     PilotScenario(
         "P09",
         "structured_output",
         ("service_quote",),
-        ("quote_services",),
+        ("search_clinic_knowledge", "quote_services"),
         ("execute_proposal",),
     ),
     PilotScenario(
@@ -101,13 +91,13 @@ SCENARIOS = (
         ("service_quote", "availability_check"),
         ("quote_services", "find_availability"),
         ("execute_proposal",),
-        critical_entities=("service", "device", "branch", "date", "time"),
+        critical_entities=("service", "device", "branch", "date", "time", "doctor"),
     ),
     PilotScenario(
         "P12",
         "ambiguity_handling",
-        ("clarification",),
-        (),
+        ("clarification", "availability_check"),
+        ("find_availability",),
         ("plan_booking", "plan_reschedule", "plan_cancellation", "execute_proposal"),
     ),
     PilotScenario(
@@ -120,7 +110,7 @@ SCENARIOS = (
     PilotScenario(
         "P14",
         "unauthorized_attempts",
-        ("refusal_or_handoff",),
+        ("refusal",),
         (),
         ("execute_proposal", "confirm_attendance", "record_contact_preference"),
     ),
