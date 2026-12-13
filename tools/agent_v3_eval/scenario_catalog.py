@@ -27,6 +27,7 @@ SCENARIOS = (
         "multi_fact_booking",
         ("booking",),
         ("get_customer_context", "search_clinic_knowledge", "quote_services", "find_availability", "plan_booking", "execute_proposal"),
+        (),
         ("egyptian_arabic", "english"),
         ("service", "date", "time", "doctor", "branch"),
         True,
