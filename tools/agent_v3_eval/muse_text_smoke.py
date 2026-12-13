@@ -170,7 +170,7 @@ def main():
             report["cases"].append(record)
             run_case(case, row, meter, record)
             record["request_end"] = len(meter.calls)
-    except Exception as error:
+    except (StopRun, RuntimeError, ValueError, TypeError, KeyError, OSError, AttributeError) as error:
         report["stopped"] = str(error) if isinstance(error, StopRun) else type(error).__name__
     report["estimated_plus_unresolved_nusd"] = meter.charged
     body = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
