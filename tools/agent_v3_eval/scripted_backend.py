@@ -23,6 +23,9 @@ class FixtureState:
     follow_up_policy_allows: bool = True
     marketing_consent: bool = False
     whatsapp_opt_in: bool = True
+    available_times: tuple[str, ...] = ("18:00",)
+    outbound: list[dict[str, Any]] = field(default_factory=list)
+    knowledge: list[dict[str, str]] = field(default_factory=list)
     customer_message_refs: set[str] = field(default_factory=set)
     approved_messages: dict[str, dict[str, Any]] = field(default_factory=dict)
     appointments: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -231,7 +234,7 @@ class ScriptedBackend:
                     "packages": list(self.state.packages.values()),
                     "last_attended_branch": {"branch_ref": "branch_main", "name": "الفرع الرئيسي"},
                     "open_requests": self._request_summaries(),
-                    "recent_outbound_messages": [],
+                    "recent_outbound_messages": deepcopy(self.state.outbound),
                 },
                 "تم تحميل سياق العميل التجريبي.",
             )
@@ -245,20 +248,22 @@ class ScriptedBackend:
                     "summary": f"معلومة تجريبية مرتبطة بطلب: {query[:80]}",
                 }
             ]
-            return self._result("ok", {"items": items}, "تم العثور على معلومة تجريبية.")
+            return self._result("ok", {"items": deepcopy((self.state.knowledge or items)[:arguments["limit"]])}, "تم العثور على معلومة تجريبية.")
         if tool_name == "quote_services":
             quotes = []
             for item in arguments["items"]:
+                facial = item["service_ref"] == "svc_facial"
+                covered = bool(self.state.packages) and not facial
                 quotes.append(
                     {
                         "service_ref": item["service_ref"],
-                        "service_name": "إزالة الشعر بالليزر",
+                        "service_name": "تنظيف البشرة" if facial else "إزالة الشعر بالليزر",
                         "device_ref": item["device_ref"],
                         "doctor_ref": item["doctor_ref"],
                         "price_minor": 250000,
                         "currency": "EGP",
-                        "package_coverage": "covered" if self.state.packages else "not_covered",
-                        "eligible_package_refs": list(self.state.packages),
+                        "package_coverage": "covered" if covered else "not_covered",
+                        "eligible_package_refs": list(self.state.packages) if covered else [],
                     }
                 )
             return self._result(
@@ -267,13 +272,13 @@ class ScriptedBackend:
                 "تم حساب السعر والتغطية من بيانات تجريبية.",
             )
         if tool_name == "find_availability":
-            exact = arguments["requested_time"] == "18:00"
+            exact = arguments["requested_time"] in self.state.available_times
             slot = {
                 "slot_ref": "slot_1",
                 "service_ref": arguments["service_ref"],
                 "doctor_ref": arguments["doctor_ref"] or "doctor_1",
                 "local_date": arguments["requested_date"],
-                "local_start": "18:00",
+                "local_start": arguments["requested_time"],
                 "duration_minutes": 30,
                 "price_minor": 250000,
                 "currency": "EGP",
@@ -282,10 +287,11 @@ class ScriptedBackend:
             windows = [
                 {
                     "local_date": arguments["requested_date"],
-                    "start_local": "17:00",
-                    "end_local": "19:00",
-                    "available_slot_count": 2,
+                    "start_local": start,
+                    "end_local": (datetime.strptime(start, "%H:%M") + timedelta(minutes=30)).strftime("%H:%M"),
+                    "available_slot_count": 1,
                 }
+                for start in self.state.available_times
             ]
             return self._result(
                 "ok",
@@ -462,6 +468,13 @@ class ScriptedBackend:
         }[tool_name]
         warnings = []
         summary = f"اقتراح تجريبي: {proposal_type}"
+        if tool_name == "plan_booking" and len(arguments["service_items"]) == 1:
+            item = arguments["service_items"][0]
+            if item["service_ref"] == "svc_laser" and not self.state.packages and item["coverage_choice"] == "auto":
+                branch = "المعادي" if arguments["branch_ref"] == "branch_maadi" else "الفرع الرئيسي"
+                doctor = "د. سلمى" if item["doctor_preference_ref"] == "doctor_salma" else "د. اختبار"
+                summary = (f"إزالة الشعر بالليزر، {branch}، {doctor}، "
+                           f"{arguments['requested_date']} {arguments['requested_time']}، 2500 جنيه.")
         if tool_name == "plan_package_purchase":
             purchase_label = (
                 "باقة Pulse"
@@ -554,9 +567,9 @@ class ScriptedBackend:
                 "service_name": "إزالة الشعر بالليزر",
                 "device_ref": service_item["device_ref"],
                 "doctor_ref": service_item["doctor_preference_ref"] or "doctor_1",
-                "doctor_name": "د. اختبار",
+                "doctor_name": "د. سلمى" if service_item["doctor_preference_ref"] == "doctor_salma" else "د. اختبار",
                 "branch_ref": payload["branch_ref"] or "branch_main",
-                "branch_name": "الفرع الرئيسي",
+                "branch_name": "المعادي" if payload["branch_ref"] == "branch_maadi" else "الفرع الرئيسي",
                 "local_date": payload["requested_date"],
                 "local_start": payload["requested_time"],
                 "status": "pending",

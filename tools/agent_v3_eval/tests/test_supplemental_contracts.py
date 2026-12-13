@@ -39,7 +39,8 @@ class SupplementalTests(unittest.TestCase):
 
     def test_complement_of_pilot_runs_against_draft_input_and_result_schemas(self):
         pilot = {tool for case in SCENARIOS for tool in case.required_tools}
-        self.assertEqual(set(self.sim.tools) - pilot, set(CASES))
+        self.assertEqual(pilot & set(CASES), {"confirm_attendance", "create_support_request"})
+        self.assertEqual(pilot | set(CASES), set(self.sim.tools))
         self.assertEqual(len(pilot | set(CASES)), 18)
         for tool, args in CASES.items():
             with self.subTest(tool=tool):
