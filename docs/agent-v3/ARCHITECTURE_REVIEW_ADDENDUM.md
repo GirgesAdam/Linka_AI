@@ -1,6 +1,6 @@
 # Linka Agent V3 — architecture review addendum
 
-**Status:** proposed clarification; this document does not itself approve the architecture or authorize implementation.
+**Status:** owner-approved architecture clarification (2026-12-13). ADR-003..ADR-012 are Accepted; ADR-001 and ADR-002 remain conditional on Phase 3 evidence. This approval authorizes Phase 3 evaluation only, not Phase 4 implementation, PR merges, or deployment.
 
 **Applies to:** [Linka Agent V3 – Architecture specification and ADRs](https://claude.ai/artifact/Qqj2niMgLGYwLhSm2dp7te), Business Logic v1.7 and the V3 delivery plan.
 
@@ -86,9 +86,9 @@ The pilot establishes the measured baseline. Numeric quality thresholds remain p
 
 ### 4.3 ADR status
 
-- **ADR-001 remains Proposed/conditional** until the single-agent/tool-boundary evaluation is complete and the owner accepts its evidence. If tool selection, argument accuracy, overlapping descriptions or schema complexity fail the agreed bar, return with evidence and a proposed correction; do not silently add sub-agents or weaken the contract.
-- **ADR-002 remains Proposed/conditional** until actual API compatibility and the approved benchmark evidence support the pinned Muse implementation.
-- **ADR-003..ADR-012 remain Proposed** until the owner approves the corrected architecture. This addendum does not accept any ADR on the owner's behalf.
+- **ADR-001 remains Conditional** until the single-agent/tool-boundary evaluation is complete and the owner accepts its evidence. If tool selection, argument accuracy, overlapping descriptions or schema complexity fail the agreed bar, return with evidence and a proposed correction; do not silently add sub-agents or weaken the contract.
+- **ADR-002 remains Conditional** until actual API compatibility and the approved benchmark evidence support the pinned Muse implementation.
+- **ADR-003..ADR-012 are Accepted** by the owner's explicit architecture approval on 2026-12-13.
 
 ## 5. Corrected phase and PR boundaries
 
@@ -109,13 +109,15 @@ PR #366 remains open and unmerged until that safeguard is implemented in Slice 0
 
 ## 6. Approval and change boundary
 
-This addendum is documentation only. It does not authorize:
+This addendum records the owner's explicit architecture approval on 2026-12-13 and authorizes Phase 3 evaluation within the stated safety boundaries. It does not authorize:
 
-- merging PR #368, #369 or #366;
-- running the Muse pilot or full benchmark;
-- adding or deploying secrets;
+- merging PR #368, #369, #366 or #370;
+- running a live Muse request until the dedicated workflow is available and its merge/deployment side effect is separately approved;
+- running the 600-conversation benchmark before the owner's Go decision after reviewing the 90-conversation pilot;
 - starting Phase 4 implementation;
 - changing production configuration, deploying, or enabling V3 for any clinic;
 - modifying or importing the frozen V2 runtime.
 
-V2 remains unchanged. All merges, benchmark execution, implementation phases, deployments and clinic activation remain subject to the owner's separate explicit approval.
+The owner approved use of the existing `META_MODEL_API_KEY` for the isolated GitHub evaluation workflow; the key value must never be exposed in logs or artifacts. Railway secrets remain untouched. The initial compatibility probe and 90-conversation model benchmark use synthetic fixtures only, with no database, WhatsApp or external business operations. Demo Clinic data may be used only in a separately identified integration-test track, with no outbound WhatsApp or real payment activity.
+
+V2 remains unchanged. All PR merges, workflow availability changes that trigger Railway deployment, the 600-conversation benchmark, Phase 4 implementation, deployments and clinic activation remain subject to the owner's separate explicit approval.
