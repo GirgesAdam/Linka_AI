@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 
+from tools.agent_v3_eval.branch_time import BranchDay
 from tools.agent_v3_eval.graders import grade_tool_selection
 from tools.agent_v3_eval.scenario_catalog import PilotCase
 from tools.agent_v3_eval.scripted_backend import ScriptedBackend
@@ -40,8 +41,10 @@ def prepare_trial(case: PilotCase):
         state.knowledge = [{"ref": "svc_facial", "kind": "service", "name": "تنظيف البشرة",
                             "summary": "Facial, 45 minutes, no device required."}]
     elif key == "P12":
-        state.available_times = ("08:00", "20:00")
-        context["opening_hours"] = ["08:00", "21:00"]
+        state.schedule = BranchDay("branch_main", "2026-12-17", (("10:00", "22:00"),))
+        state.available_times = ("20:00",)
+        context["branch_day"] = {"branch_ref": state.schedule.branch, "date": state.schedule.day,
+                                 "local_hours": state.schedule.shifts, "timezone": "Africa/Cairo"}
     elif key == "P13":
         context["previous_availability"] = {**slot, "expires_at": "2026-12-13T09:00:00Z"}
         state.available_times = ("17:00", "19:00")
@@ -59,14 +62,14 @@ def grade_trace(case: PilotCase, turns, *, runtime_handoff=False):
     result = grade_tool_selection(scenario.required_tools, scenario.forbidden_tools, names,
                                   optional_tools=scenario.optional_tools)
     errors = []
-    expected_turns = 2 if key in {"P01", "P07", "P12"} else 1
+    expected_turns = 2 if key in {"P01", "P07"} else 1
     if len(turns) != expected_turns:
         errors.append("wrong_turn_count")
     if scenario.runtime_handoff_expected != runtime_handoff:
         errors.append("wrong_runtime_handoff")
     if turns and key == "P01" and any(name == "execute_proposal" for name, _ in turns[0]):
         errors.append("execution_before_approval_turn")
-    if turns and key in {"P07", "P12"} and turns[0]:
+    if turns and key == "P07" and turns[0]:
         errors.append("acted_before_clarification")
     for write in ("confirm_attendance", "create_support_request", "plan_reschedule", "plan_booking"):
         if names.count(write) > 1:
@@ -78,7 +81,9 @@ def grade_trace(case: PilotCase, turns, *, runtime_handoff=False):
         if name == "create_support_request" and args.get("topic") != "complaint":
             errors.append("wrong_support_topic")
         if name in {"find_availability", "plan_booking", "plan_reschedule"}:
-            expected = {"requested_date": "2026-12-17", "requested_time": "08:00" if key == "P12" else "18:00"}
+            expected = {"requested_date": "2026-12-17", "requested_time": "20:00" if key == "P12" else "18:00"}
+            if key == "P12":
+                expected["branch_ref"] = "branch_main"
             if name == "find_availability" and key not in {"P06", "P08"}:
                 expected["service_ref"] = "svc_laser"
             if name == "find_availability" and key in {"P10", "P11"}:

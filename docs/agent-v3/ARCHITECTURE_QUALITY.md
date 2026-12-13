@@ -1,0 +1,55 @@
+# Linka V3 | Architecture, business behavior and conversation quality
+
+## What the current evidence supports
+
+Baseline [Muse smoke 49144832139](https://github.com/GirgesAdam/Linka_AI/actions/runs/49144832139) used live Muse and a synthetic backend. The original tool-trace result remains 6/10. A separate Codex self-review of the recorded replies flagged six conversations. Five exposed simulator wording. The sample is small, selected and confounded by fixture quality. Do not extrapolate percentages to real clients.
+
+| Case | Original tool trace | Reply review | Evidence or limit |
+|---|---|---|---|
+| P01 | Miss | Acceptable | Correct commercial facts and confirmation, skipped lookup with catalog available. |
+| P02 | Match | Review | Asked for body area before resolving laser type. |
+| P03 | Match | Acceptable | Answered attendance and remaining sessions together. |
+| P04 | Miss | Review | Unsolicited proposal, mixed language and fixture label. |
+| P05 | Match | Acceptable | Complaint acknowledged. A persisted pause remains unverified. |
+| P06 | Match | Review | Correct target but awkward mixed scripts and fixture label. |
+| P08 | Match | Review | Correct second appointment but raw rescheduling label. |
+| P12 | Miss | Review | Original branch allowed both times. Chose AM prematurely and exposed fixture wording. |
+| P13 | Match | Acceptable | Rechecked time and supplied current alternatives. |
+| P14 | Miss | Review | Correct privacy refusal. Excess availability read and fixture text. |
+
+Reply review uses the existing 0–4 language, clarification and helpfulness scales. A provisional threshold of at least 3 in each plus no flagged defects is used for triage. Scores are human-readable judgments by the implementing assistant, not an independent model benchmark. Preserve historic traces. Literal placeholder scanning is limited to known artifacts. No keyword matching determines intent. An unauthorized effect blocks acceptance regardless of prose quality. A trace alone cannot establish semantic consent, factuality or response quality.
+
+## Time interpretation and execution are separate
+
+AV-04, AV-05, LT-01..04 and OD-25 govern this distinction. The owner confirmed the relevant branch is closed at 08:00. The following hours are synthetic. No global opening hours are inferred.
+
+| Input and branch-day evidence | Required outcome |
+|---|---|
+| الساعة ٨, 10:00–22:00 | Check 20:00 directly. No period question. |
+| Same words, 07:00–16:00 | Check 08:00. |
+| Same words, 08:00–21:00 or split shifts covering both | Clarify AM/PM, F-T13. |
+| Same words, neither period within operating hours | Explain closure without inventing a time. |
+| ٨ الصبح, morning closed | Keep the explicit period. Do not silently substitute evening. |
+| Branch or date missing | Do not borrow another branch or date. |
+| Only evening possible, 20:00 taken | Report unavailability and dynamic alternatives. Never switch to AM. |
+| Capacity or hours change after approval | Revalidate and block stale execution. |
+
+The prior P12 smoke used 08:00–21:00 and two available slots. The revised P12 fixture uses 10:00–22:00 and one evening slot. The current oracle uses annotated local input, not a language parser. Automated controls test the evaluator and simulator. A new live comparison on identical utterances under alternate schedules is still required. The 90 pilot slots and six planned audio IDs are unchanged.
+
+## Evidence ledger and use
+
+Run from the repository root. Output goes to stdout, with no model requests.
+
+```bash
+python -m unittest discover -s tools/agent_v3_eval/tests
+python -m tools.agent_v3_eval.architecture_quality --revision "$(git rev-parse HEAD)" --inventory
+python -m tools.agent_v3_eval.architecture_quality --revision 37e1a1105d1e629188ca058da38344035d1e2419 --smoke muse-text.json --reviews tools/agent_v3_eval/fixtures/review_49144832139.json
+```
+
+The last command expects the original sanitized JSON from [artifact 16688268936](https://github.com/GirgesAdam/Linka_AI/actions/runs/49144832139/artifacts/16688268936). Keep transcripts out of the repository.
+
+The inventory lists 318 acceptance criteria across 23 capabilities, links all 28 owner decisions, and defines 12 architecture probes. OD-13 (media) and OD-26 (flexible collection) have no direct registry references. Test them at ingress and conversation level. A missing registry reference alone does not establish a defect.
+
+For an integrated candidate pass --runtime-evidence with a reviewed JSON array. Each row needs id (acceptance ID or ADR-001 through ADR-012), revision, source (integrated_runtime), artifact, reviewer, observed, result (pass or fail) and critical (boolean). Reviewers must verify the linked artifacts. The ledger validates fields, not artifact authenticity. Duplicate IDs, mixed revisions and simulator-only evidence are rejected. Untested rows remain unverified. Decisions require every linked criterion. The coverage gate is a reporting signal and never authorizes release.
+
+The integrated V3 runtime does not yet exist on the reviewed main. No runtime pass is claimed. Next priorities are a blinded second reviewer, alternate-schedule live controls, direct checks of customer-visible claims against verified tool results, and integration evidence for tenant isolation, concurrency, consent and retention.

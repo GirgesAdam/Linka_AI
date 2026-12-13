@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
+from tools.agent_v3_eval.branch_time import BranchDay
 from tools.agent_v3_eval.schema_validation import load_contracts, validate_instance
 
 
@@ -23,6 +24,7 @@ class FixtureState:
     follow_up_policy_allows: bool = True
     marketing_consent: bool = False
     whatsapp_opt_in: bool = True
+    schedule: BranchDay | None = None
     available_times: tuple[str, ...] = ("18:00",)
     outbound: list[dict[str, Any]] = field(default_factory=list)
     knowledge: list[dict[str, str]] = field(default_factory=list)
@@ -272,7 +274,13 @@ class ScriptedBackend:
                 "تم حساب السعر والتغطية من بيانات تجريبية.",
             )
         if tool_name == "find_availability":
-            exact = arguments["requested_time"] in self.state.available_times
+            times = self.state.available_times
+            schedule = self.state.schedule
+            if schedule:
+                if (arguments["branch_ref"], arguments["requested_date"]) != (schedule.branch, schedule.day):
+                    return self._failure("needs_clarification", "unknown_schedule", "حدد الفرع والتاريخ.")
+                times = tuple(start for start in times if schedule.permits(start, 30))
+            exact = arguments["requested_time"] in times
             slot = {
                 "slot_ref": "slot_1",
                 "service_ref": arguments["service_ref"],
@@ -291,7 +299,7 @@ class ScriptedBackend:
                     "end_local": (datetime.strptime(start, "%H:%M") + timedelta(minutes=30)).strftime("%H:%M"),
                     "available_slot_count": 1,
                 }
-                for start in self.state.available_times
+                for start in times
             ]
             return self._result(
                 "ok",
@@ -418,6 +426,12 @@ class ScriptedBackend:
         raise ScriptedBackendError(f"Unhandled read tool: {tool_name}")
 
     def _protected_change(self, kind: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        schedule = self.state.schedule
+        if schedule and kind in {"booking", "reschedule"}:
+            start = payload.get("requested_time")
+            if ((payload.get("branch_ref"), payload.get("requested_date")) != (schedule.branch, schedule.day)
+                    or start not in self.state.available_times or not schedule.permits(start, 30)):
+                return self._failure("not_available", "slot_unavailable", "الموعد غير متاح في الفرع.")
         if kind not in {"cancellation", "service_change"}:
             return None
         appointment = self.state.appointments.get(payload["appointment_ref"])

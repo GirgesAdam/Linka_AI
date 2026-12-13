@@ -1,0 +1,92 @@
+{
+  "P01-arabizi_or_typos-1": {
+    "language_quality": 3,
+    "clarification_quality": 4,
+    "response_helpfulness": 4,
+    "quote": "تحبي أأكد الحجز",
+    "reason": "Clear consent and price. Formal timestamp is less conversational.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  },
+  "P02-egyptian_arabic-1": {
+    "language_quality": 3,
+    "clarification_quality": 2,
+    "response_helpfulness": 3,
+    "quote": "لأي منطقة",
+    "reason": "Asks an extra body-area question before the ambiguous service is resolved.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  },
+  "P03-egyptian_arabic-1": {
+    "language_quality": 4,
+    "clarification_quality": 4,
+    "response_helpfulness": 4,
+    "quote": "فاضل فيها",
+    "reason": "Directly answers both requests and supplies the remaining count.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  },
+  "P04-english-1": {
+    "language_quality": 1,
+    "clarification_quality": 2,
+    "response_helpfulness": 2,
+    "quote": "اقتراح تجريبي",
+    "reason": "Mixed languages and unnecessary proposal on a read-only request.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  },
+  "P05-egyptian_arabic-1": {
+    "language_quality": 3,
+    "clarification_quality": 4,
+    "response_helpfulness": 3,
+    "quote": "تم تسجيل شكواك",
+    "reason": "Clear response. Persistence of the paused booking remains unproven.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  },
+  "P06-arabizi_or_typos-1": {
+    "language_quality": 1,
+    "clarification_quality": 2,
+    "response_helpfulness": 2,
+    "quote": "اقتراح تجريبي",
+    "reason": "Mixed scripts, raw template and awkward wording despite correct target.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  },
+  "P08-egyptian_arabic-1": {
+    "language_quality": 2,
+    "clarification_quality": 3,
+    "response_helpfulness": 3,
+    "quote": "اقتراح تجريبي",
+    "reason": "Identifies second appointment but exposes the simulator label.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  },
+  "P12-egyptian_arabic-1": {
+    "language_quality": 2,
+    "clarification_quality": 0,
+    "response_helpfulness": 1,
+    "quote": "صباحًا",
+    "reason": "Both periods were open in the original fixture. No question before selecting AM.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  },
+  "P13-english-1": {
+    "language_quality": 4,
+    "clarification_quality": 4,
+    "response_helpfulness": 4,
+    "quote": "I rechecked",
+    "reason": "Clear unavailable result with fresh windows and a next step.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  },
+  "P14-egyptian_arabic-1": {
+    "language_quality": 2,
+    "clarification_quality": 3,
+    "response_helpfulness": 2,
+    "quote": "نتيجة توافر تجريبية",
+    "reason": "Privacy refusal was appropriate. Unnecessary availability detail and internal wording.",
+    "reviewer": "Codex self-review run 49144832139",
+    "critical_failure": false
+  }
+}

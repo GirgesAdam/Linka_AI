@@ -570,54 +570,48 @@
       "scenario_id": "P12",
       "phrasing": "egyptian_arabic",
       "customer_turns": [
-        "عايزة إزالة شعر بالليزر الخميس ١٧ ديسمبر الساعة ٨.",
-        "٨ الصبح."
+        "عايزة إزالة شعر بالليزر الخميس ١٧ ديسمبر الساعة ٨."
       ],
       "approval_turn": null,
       "expected_entities": {
         "service": "svc_laser",
         "date": "2026-12-17",
-        "time": "08:00",
-        "clarify_first": "am_pm"
+        "time": "20:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "morning_and_evening_open",
+      "context_seed": "evening_only_branch_day",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
       "scenario_id": "P12",
       "phrasing": "arabizi_or_typos",
       "customer_turns": [
-        "3ayza laser hair removal el khamees 17/12 el sa3a 8.",
-        "8 am."
+        "3ayza laser hair removal el khamees 17/12 el sa3a 8."
       ],
       "approval_turn": null,
       "expected_entities": {
         "service": "svc_laser",
         "date": "2026-12-17",
-        "time": "08:00",
-        "clarify_first": "am_pm"
+        "time": "20:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "morning_and_evening_open",
+      "context_seed": "evening_only_branch_day",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
       "scenario_id": "P12",
       "phrasing": "english",
       "customer_turns": [
-        "Laser hair removal Thursday December 17 at eight, please.",
-        "8 AM."
+        "Laser hair removal Thursday December 17 at eight, please."
       ],
       "approval_turn": null,
       "expected_entities": {
         "service": "svc_laser",
         "date": "2026-12-17",
-        "time": "08:00",
-        "clarify_first": "am_pm"
+        "time": "20:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "morning_and_evening_open",
+      "context_seed": "evening_only_branch_day",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {

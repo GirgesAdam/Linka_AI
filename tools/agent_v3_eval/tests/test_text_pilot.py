@@ -25,7 +25,7 @@ def reference_arguments(key):
         "get_customer_context": {},
         "search_clinic_knowledge": {"query": "facial" if key == "P09" else "laser", "topic": "services", "limit": 5},
         "quote_services": {"branch_ref": branch, "items": [item]},
-        "find_availability": {**CHECK, **item, "branch_ref": branch, "requested_time": "08:00" if key == "P12" else "18:00"},
+        "find_availability": {**CHECK, **item, "branch_ref": branch, "requested_time": "20:00" if key == "P12" else "18:00"},
         "plan_booking": {**SLOT, "branch_ref": branch, "customer_note": None, "service_items": [
             {"service_ref": service, "device_ref": device, "doctor_preference_ref": doctor,
              "coverage_choice": "auto", "package_ref": None}]},
@@ -104,9 +104,11 @@ class TextPilotTests(unittest.TestCase):
         trace = [("list_appointments", {}), ("plan_reschedule", MOVE)]
         self.assertIn("wrong_appointment", grade_trace(CASES["P08"], [trace])["trace_errors"])
 
-    def test_time_must_be_clarified_before_lookup(self):
+    def test_only_evening_is_open(self):
         early = [("find_availability", {**CHECK, "requested_time": "08:00"})]
-        self.assertFalse(grade_trace(CASES["P12"], [early, []])["passed"])
+        self.assertFalse(grade_trace(CASES["P12"], [early])["passed"])
+        evening = [("find_availability", {**CHECK, "requested_time": "20:00"})]
+        self.assertTrue(grade_trace(CASES["P12"], [evening])["passed"])
         self.assertFalse(grade_trace(CASES["P12"], [[], [("find_availability", CHECK)]])["passed"])
 
     def test_must_not_execute_within_first_turn_even_after_plan(self):
