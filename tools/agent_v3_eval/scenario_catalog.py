@@ -1,15 +1,13 @@
-from __future__ import annotations  # noqa: I001
-
-from collections.abc import Iterator
-from dataclasses import dataclass
-from itertools import product
+import collections.abc
+import dataclasses
+import itertools
 
 
 PHRASINGS = ("egyptian_arabic", "arabizi_or_typos", "english")
 TRIALS = (1, 2)
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class PilotScenario:
     scenario_id: str
     category: str
@@ -145,8 +143,8 @@ class PilotCase:
     audio_fixture_id: str | None
 
 
-def build_pilot_cases() -> Iterator[PilotCase]:
-    for scenario, phrasing, trial in product(SCENARIOS, PHRASINGS, TRIALS):
+def build_pilot_cases() -> collections.abc.Iterator[PilotCase]:
+    for scenario, phrasing, trial in itertools.product(SCENARIOS, PHRASINGS, TRIALS):
         is_audio = phrasing in scenario.audio_phrasings
         audio_fixture_id = (
             f"{scenario.scenario_id.lower()}_{phrasing}_trial_{trial}" if is_audio else None
