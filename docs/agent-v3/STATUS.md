@@ -64,12 +64,12 @@ The approved architecture clarifications are documented in [ARCHITECTURE_REVIEW_
 | PR | Branch | Base / head evidence | Scope | Merge | Deploy |
 | --- | --- | --- | --- | --- | --- |
 | #367 | `claude/project-thread-a0alq0` | Merge commit `f7519855` | V1 removal, V2 freeze, disabled runtime facade | Merged 2026-12-12 with owner approval | tia-api and tia-whatsapp SUCCESS |
-| #368 | `claude/project-thread-a0alq0` | Base `4ca7c400c7ad`; head `18725bc66974`. Synchronized with `main` by two-parent merge commit `18725bc66974e10fc7cadbf0fb3d1c7b67fbf3b3`; `behind_by = 0`. | Architecture documentation, addendum, traceability and status | Open / Draft; not approved for merge | None |
+| #368 | `claude/project-thread-a0alq0` | Base `4ca7c400c7ad`; branch synchronized with current `main` (`behind_by = 0`); see live PR head/checks. | Architecture documentation, traceability, current-doc index and repository hygiene | Open / Draft; not approved for merge | None |
 | #369 | `claude/v3-runtime-off-handoff` | Head `15f42e6c` | Runtime-off inbound routed to reception handoff, no holding message | Open / Draft; not approved for merge | None |
 | #366 | `feat/agent-v3-runtime-isolation-20261212` | Head `03a538f7` | Legacy-reply dispatch safeguard and V3 boundary | Open / Draft; safeguard awaits Slice 0 implementation and four test groups | None |
 | #370 | `claude/v3-muse-compatibility-probe` | Merge commit `4ca7c400c7ad` | Isolated Muse API compatibility probe and manual GitHub workflow | Merged 2026-12-13 | Railway reported no deployment needed; watched application paths were unchanged |
 
-PR #370's merge commit passed CI and Vault Financial PostgreSQL 17.6 checks. The manual live compatibility job also passed. PR #368's previous head `22792ddc4b626a12347fbcb2d0d2a724c3361a98` had successful CI and Vault PostgreSQL 17.6 runs; the new documentation commits must receive fresh checks before that PR is considered ready. PR #368 remains unmerged and draft.
+PR #370's merge commit passed CI and Vault Financial PostgreSQL 17.6 checks. The manual live compatibility job also passed. PR #368 has since been synchronized with `main` and cleaned up: active documentation is indexed in `docs/README.md`, historical V2/provider/UI/operations reports are grouped under `docs/archive/`, and obsolete raw evaluation outputs, patch artifacts and generated test results were removed. Root and frontend READMEs now state the current runtime boundary. These are documentation/repository-hygiene changes only; no runtime source or business logic changed. Always review the checks attached to the live PR head before considering it ready. PR #368 remains unmerged and draft.
 
 ## Phase 3 sequence and gates
 
