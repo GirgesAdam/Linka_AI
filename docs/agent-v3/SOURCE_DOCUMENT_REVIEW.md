@@ -2,7 +2,7 @@
 
 **Review date:** 2026-12-13  
 **Scope:** Review of the owner-supplied Business Logic v1.7 and Engineering Plan v1.0 against the canonical V3 architecture and the current Phase 3 pilot preparation.  
-**Status:** Review completed; source-file publication to this repository remains pending. No product, runtime, V2, database, secret, or deployment changes were made.
+**Status:** Review completed; both original source files are committed byte-for-byte under `docs/agent-v3/source/` on PR #372's branch. No product, runtime, V2, database, secret, or deployment changes were made.
 
 ## 1. Source documents reviewed
 
@@ -11,7 +11,7 @@
 | `Linka_V3_Product_Business_Logic_v1.7_FINAL_HANDOVER_AR.md` | 1.7 | 6,617 | 480,503 | `61a1c61e2ab0b2b98491e3dad2345f2bf52e6b218fee4a3155e58c98b4d3bc3e` |
 | `Linka_Agent_V3_Complete_Engineering_Execution_Plan_AR_v1.0.md` | 1.0 | 1,894 | 74,613 | `739deadad72da88a9ae39bf41f40daa69b0271d125ed7e1b7e1ea1cb2619d196` |
 
-The source files were reviewed as supplied in the task. They are not yet committed as repository files; do not treat this report as a substitute for publishing the originals.
+Both original files are committed in this PR under `docs/agent-v3/source/`. Their GitHub copies were read back and matched the source SHA-256 values shown above.
 
 ## 2. Verified contents
 
@@ -77,7 +77,7 @@ Do not edit the approved source document silently. Apply these as an owner-revie
 
 ## 8. Recommended next actions
 
-1. Publish both original source documents under `docs/agent-v3/source/` without modifying their contents.
+1. Keep both original source documents under `docs/agent-v3/source/` unchanged; their SHA-256 values are recorded above.
 2. Resolve the OD-13 voice-scope conflict in the authoritative Business Logic source and align the architecture/traceability register.
 3. Produce a separate versioned `V3_TOOL_CONTRACTS.md` plus machine-readable schemas for all 18 tools; derive and verify them against domain interfaces rather than guessing.
 4. Add the phase-numbering crosswalk to the live documentation index/status.
