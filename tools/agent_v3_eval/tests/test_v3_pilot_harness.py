@@ -630,6 +630,8 @@ class V3ScriptedBackendTests(unittest.TestCase):
             {"purchase_kind": "service_package", "offer_ref": "offer_1", "branch_ref": "branch_main"},
         )
         self.assertEqual(len(self.state.packages), before)
+        self.assertIn("payment_not_collected", planned["data"]["proposal"]["warnings"])
+        self.assertIn("لم يتم تحصيل أي مبلغ", planned["data"]["proposal"]["customer_visible_summary"])
         proposal_ref = planned["data"]["proposal"]["proposal_ref"]
         self.backend.display_proposal(proposal_ref)
         self.backend.add_customer_message("msg_package_1")
@@ -655,6 +657,8 @@ class V3ScriptedBackendTests(unittest.TestCase):
             },
         )
         self.assertEqual(planned["outcome"], "ok")
+        self.assertIn("payment_not_collected", planned["data"]["proposal"]["warnings"])
+        self.assertIn("لم يتم تحصيل أي مبلغ", planned["data"]["proposal"]["customer_visible_summary"])
         self.assertEqual(self.state.packages, packages_before)
         self.assertEqual(len(self.state.pulse_packs), pulse_packs_before)
         self.assertEqual(self.state.appointments, appointments_before)
