@@ -27,10 +27,13 @@ META_MODEL_API_KEY=... python tools/agent_v3_eval/compatibility_probe.py
 
 `.github/workflows/agent-v3-muse-compatibility.yml`:
 
-- Pull requests run static compilation and unit tests only; they do not receive or use the Muse key.
-- The live job is manual-only and requires both explicit boolean confirmations.
-- The live job scopes `META_MODEL_API_KEY` to the API-call step only.
-- It has no database, Supabase, Railway or WhatsApp credentials.
+- The Muse workflow itself is `workflow_dispatch` only: no pull-request, push, or scheduled trigger.
+- The ordinary repository CI runs offline compilation, lint and unit tests for this package; it never receives the Muse key.
+- The live job targets the protected GitHub Environment `muse-eval` and requires both explicit boolean confirmations.
+- Before any live run, configure `muse-eval` with the owner as a required reviewer and a deployment branch rule limited to `main`.
+- Store a dedicated **non-production** Meta key as the `muse-eval` environment secret `META_MODEL_API_KEY`; use a separate Meta project with a spending cap. Do not use the Railway staged key or a production key.
+- Scope `META_MODEL_API_KEY` to the single API-call step only. If a repository-level secret with the same name exists, remove it after the environment secret is created and verified.
+- The live job has no database, Supabase, Railway or WhatsApp credentials.
 
 The workflow file must be available on the default branch before GitHub exposes it for manual dispatch. Merging this PR may trigger the repository's existing Railway auto-deployment behavior; owner approval is required before merging.
 
