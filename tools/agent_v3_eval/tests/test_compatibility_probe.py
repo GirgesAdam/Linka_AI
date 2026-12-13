@@ -4,6 +4,7 @@ from tools.agent_v3_eval.compatibility_probe import (
     DEFAULT_CACHED_INPUT_PRICE,
     DEFAULT_INPUT_PRICE,
     DEFAULT_OUTPUT_PRICE,
+    build_stateless_replay_input,
     estimate_standard_cost,
     extract_function_calls,
     extract_output_text,
@@ -76,6 +77,41 @@ class CompatibilityProbeUnitTests(unittest.TestCase):
             + 100_000 * DEFAULT_OUTPUT_PRICE
         ) / 1_000_000
         self.assertAlmostEqual(estimate_standard_cost(usage), expected)
+
+    def test_builds_stateless_replay_without_server_response_storage(self):
+        output = [
+            {
+                "type": "reasoning",
+                "id": "rs_test",
+                "summary": [],
+                "encrypted_content": "opaque-replay-token",
+                "status": "completed",
+            },
+            {
+                "type": "function_call",
+                "id": "fc_test",
+                "call_id": "call_test",
+                "name": "lookup_demo_service_price",
+                "arguments": "{\"service_name\":\"laser hair removal\"}",
+                "status": "completed",
+            },
+            {"type": "message", "role": "assistant", "content": []},
+        ]
+        replay = build_stateless_replay_input(
+            "lookup the price",
+            output,
+            "call_test",
+            {"price": 2500, "currency": "EGP"},
+        )
+        self.assertEqual(replay[0]["role"], "user")
+        self.assertEqual(replay[1]["type"], "reasoning")
+        self.assertEqual(replay[1]["encrypted_content"], "opaque-replay-token")
+        self.assertEqual(replay[2]["type"], "function_call")
+        self.assertEqual(replay[2]["call_id"], "call_test")
+        self.assertEqual(replay[3]["type"], "function_call_output")
+        self.assertEqual(replay[3]["call_id"], "call_test")
+        self.assertNotIn("status", replay[1])
+        self.assertNotIn("id", replay[2])
 
     def test_cost_handles_cached_tokens_greater_than_input(self):
         usage = {
