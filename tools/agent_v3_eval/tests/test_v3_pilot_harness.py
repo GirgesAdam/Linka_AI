@@ -121,6 +121,12 @@ class V3ContractTests(unittest.TestCase):
         self.assertEqual(schema["properties"]["preference"]["enum"], ["marketing_consent"])
         self.assertNotIn("whatsapp_opt_in", schema["properties"])
 
+    def test_medical_concerns_are_handoff_not_support_task(self):
+        support_topics = self.tools["create_support_request"]["input_schema"]["properties"]["topic"]["enum"]
+        handoff_categories = self.tools["handoff_to_reception"]["input_schema"]["properties"]["category"]["enum"]
+        self.assertNotIn("medical", support_topics)
+        self.assertIn("medical", handoff_categories)
+
     def test_extra_fields_and_raw_uuid_references_are_rejected(self):
         with self.assertRaises(SchemaValidationError):
             validate_instance({"patient_id": "not-allowed"}, self.tools["get_customer_context"]["input_schema"])
