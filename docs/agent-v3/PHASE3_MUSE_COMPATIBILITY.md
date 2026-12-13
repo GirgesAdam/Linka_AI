@@ -31,7 +31,7 @@ The function-tool test uses the documented `tool_choice: "auto"` behavior. It do
 | Output tokens | 553 |
 | Reasoning tokens | 404 |
 | Total tokens | 1,887 |
-| Estimated standard list cost | Not calculated |
+| Verified cost | Not available; no cost estimate is asserted |
 
 Cost is intentionally unreported because verified Muse pricing was not available in the approved Phase 3 handover. No price assumption has been introduced.
 
@@ -56,14 +56,20 @@ It does **not** establish:
 - compliance with every Business Logic v1.7 rule;
 - single-agent architecture acceptance under ADR-001;
 - verified monetary cost;
-- readiness for Phase 4 implementation, production deployment or clinic activation.
+- readiness for Phase 4 implementation, Production deployment or clinic activation.
 
 ## 5. Next gate
 
-1. The owner-supplied full specification has been inspected; the repository mirror and inline correction pass are the remaining documentation tasks. The corrected 18-tool contracts and decision records must be committed before constructing the pilot.
-2. Prepare and run the 90-conversation pilot: 15 tasks × 3 phrasings × 2 trials, using synthetic fixtures and the corrected contracts. This pilot requires the owner's explicit approval of its workflow and non-production secret setup.
-3. Report actual token usage and actual cost using verified pricing (or explicitly state that cost cannot be verified), tool-call and argument accuracy, Arabic/English performance, critical failures and reviewed transcripts.
-4. Stop for an explicit owner Go/No-Go decision after the pilot.
+1. The full corrected architecture is mirrored in [`ARCHITECTURE_SPECIFICATION.md`](ARCHITECTURE_SPECIFICATION.md). The architecture is still pending explicit owner approval.
+2. Only after that approval, prepare and run the 90-conversation pilot: 15 tasks × 3 phrasings × 2 trials, using synthetic fixtures and the approved contracts.
+3. Report actual usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
+4. Stop for explicit owner Go/No-Go.
 5. Do not run the 600-conversation benchmark (40 tasks × 3 phrasings × 5 trials) without that separate Go decision.
 
-**ADR status:** ADR-001 and ADR-002 remain Conditional pending owner review of the full Phase 3 evidence. ADR-003..ADR-012 remain Proposed until explicit owner approval of the corrected architecture.
+## 6. ADR status
+
+- Before explicit approval of the canonical architecture, **ADR-001..ADR-012 remain Proposed**.
+- If the owner approves the architecture, **ADR-003..ADR-012 become Accepted**.
+- **ADR-001 and ADR-002 remain Conditional** until the Phase 3 evidence is reviewed and accepted by the owner.
+
+The successful four-request compatibility probe is evidence only. It is not architecture approval, a pilot result, a Go decision for the full benchmark or permission to start Phase 4.
