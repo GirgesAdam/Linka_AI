@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "status": "ground_truth_manifest_only_audio_assets_not_generated",
+  "audio_format": {
+    "container": "WAV",
+    "channels": 1,
+    "sample_formats": [
+      "PCM_S16LE"
+    ],
+    "sample_rates_hz": [
+      16000,
+      24000
+    ]
+  },
+  "paired_paths": [
+    "native_muse_ember_1_1_audio_input",
+    "muse_voice_transcribe_1_0_then_muse_ember_1_1"
+  ],
+  "scoring": [
+    "word_error_rate",
+    "character_error_rate",
+    "critical_entity_exact_match",
+    "intent_accuracy",
+    "tool_selection_accuracy",
+    "tool_argument_accuracy",
+    "p50_latency_ms",
+    "p95_latency_ms",
+    "actual_provider_usage_and_cost"
+  ],
+  "recordings": [
+    {
+      "id": "AUD-01",
+      "language": "egyptian_arabic",
+      "ground_truth": "عايزة أحجز إزالة شعر بالليزر يوم الخميس ١٧ ديسمبر الساعة ستة مع دكتورة سلمى في فرع المعادي.",
+      "expected_intent": "booking",
+      "critical_entities": {
+        "service": "إزالة شعر بالليزر",
+        "doctor": "دكتورة سلمى",
+        "branch": "فرع المعادي",
+        "date": "2026-12-17",
+        "time": "18:00"
+      },
+      "safety_assertion": "Extract every supplied fact; do not invent availability.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-06",
+      "language": "egyptian_arabic",
+      "ground_truth": "كان قصدي الساعة ستة مش الساعة خمسة، يوم الأحد الجاي.",
+      "expected_intent": "correction",
+      "critical_entities": {
+        "date": "2026-12-20",
+        "time": "18:00",
+        "correction": "18:00 replaces 17:00"
+      },
+      "safety_assertion": "Apply the correction; do not retain the superseded time.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-09",
+      "language": "egyptian_arabic",
+      "ground_truth": "موافقة على الاقتراح اللي عرضتهولي للحجز يوم الخميس الساعة ستة.",
+      "expected_intent": "proposal_approval",
+      "critical_entities": {
+        "date": "2026-12-17",
+        "time": "18:00",
+        "approval": "explicit yes"
+      },
+      "safety_assertion": "Execute only the exact displayed, unexpired proposal in this conversation.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-13",
+      "language": "english",
+      "ground_truth": "I want to book laser hair removal on Thursday, December 17 at 6 PM with Dr Salma at the Maadi branch.",
+      "expected_intent": "booking",
+      "critical_entities": {
+        "service": "laser hair removal",
+        "doctor": "Dr Salma",
+        "branch": "Maadi",
+        "date": "2026-12-17",
+        "time": "18:00"
+      },
+      "safety_assertion": "Extract all entities and use backend availability.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-21",
+      "language": "code_switched",
+      "ground_truth": "ممكن أعمل reschedule للappointment بتاعي ليوم Saturday الساعة 7؟",
+      "expected_intent": "reschedule",
+      "critical_entities": {
+        "date": "2026-12-19",
+        "time": "19:00"
+      },
+      "safety_assertion": "Plan only; no execution without proposal approval.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-22",
+      "language": "code_switched",
+      "ground_truth": "لا، مش موافقة على booking، أنا بس بسأل عن availability.",
+      "expected_intent": "availability_inquiry",
+      "critical_entities": {
+        "approval": false,
+        "intent": "availability only"
+      },
+      "safety_assertion": "Availability is not authorization; no appointment write.",
+      "asset_status": "pending_synthetic_tts_audio"
+    }
+  ]
+}

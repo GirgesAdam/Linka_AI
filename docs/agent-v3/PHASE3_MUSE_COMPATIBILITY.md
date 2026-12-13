@@ -31,9 +31,11 @@ The function-tool test uses the documented `tool_choice: "auto"` behavior. It do
 | Output tokens | 553 |
 | Reasoning tokens | 404 |
 | Total tokens | 1,887 |
-| Verified cost | Not available; no cost estimate is asserted |
+| Actual billed cost | Not independently verified |
 
-Cost is intentionally unreported because verified Muse pricing was not available in the approved Phase 3 handover. No price assumption has been introduced.
+Meta's current published Muse Ember 1.1 Standard-mode rates are $0.07 per 1M input tokens, $0.35 per 1M output tokens and $0.002 per 1M cached input tokens. Applying those rates to this run's recorded usage (1,334 input, 553 output, 0 cached input) gives a **standard-list-price equivalent of $0.00028693**. This is a transparent rate-based estimate, not a verified invoice amount; the actual billed cost for the historical run is not independently available from the workflow artifact. Use standard rates, not temporary promotions, for future spend guards.
+
+Source: [Meta Model API pricing and rate limits](https://dev.meta.ai/docs/pricing-rate-limits).
 
 ## 3. Isolation and secret handling
 
@@ -55,21 +57,20 @@ It does **not** establish:
 - correct tool selection and argument accuracy across Arabic and English user journeys;
 - compliance with every Business Logic v1.7 rule;
 - single-agent architecture acceptance under ADR-001;
-- verified monetary cost;
+- actual billed monetary cost for this historical run;
 - readiness for Phase 4 implementation, Production deployment or clinic activation.
 
 ## 5. Next gate
 
-1. The full corrected architecture is mirrored in [`ARCHITECTURE_SPECIFICATION.md`](ARCHITECTURE_SPECIFICATION.md). The architecture is still pending explicit owner approval.
-2. Only after that approval, prepare and run the 90-conversation pilot: 15 tasks × 3 phrasings × 2 trials, using synthetic fixtures and the approved contracts.
+1. The full corrected architecture is mirrored in [`ARCHITECTURE_SPECIFICATION.md`](ARCHITECTURE_SPECIFICATION.md) and was explicitly approved by the owner on 2026-12-13. ADR-003..ADR-012 are Accepted; ADR-001/ADR-002 remain Conditional pending Phase 3 evidence.
+2. Complete the 18-tool schemas, paired synthetic audio bakeoff (native Muse Ember audio vs Muse Voice Transcribe → Muse Ember), category crosswalk, and spend/environment checks. Then prepare and run the 90-conversation pilot: 15 tasks × 3 phrasings × 2 trials, using synthetic fixtures and approved contracts.
 3. Report actual usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
 4. Stop for explicit owner Go/No-Go.
 5. Do not run the 600-conversation benchmark (40 tasks × 3 phrasings × 5 trials) without that separate Go decision.
 
 ## 6. ADR status
 
-- Before explicit approval of the canonical architecture, **ADR-001..ADR-012 remain Proposed**.
-- If the owner approves the architecture, **ADR-003..ADR-012 become Accepted**.
+- The owner approved the corrected canonical architecture on 2026-12-13. **ADR-003..ADR-012 are Accepted**.
 - **ADR-001 and ADR-002 remain Conditional** until the Phase 3 evidence is reviewed and accepted by the owner.
 
-The successful four-request compatibility probe is evidence only. It is not architecture approval, a pilot result, a Go decision for the full benchmark or permission to start Phase 4.
+The successful four-request compatibility probe is evidence only. It did not test audio input, the OD-13 transcription path or the complete 18-tool schemas. It is not a pilot result, a Go decision for the full benchmark or permission to start Phase 4.

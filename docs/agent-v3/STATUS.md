@@ -8,18 +8,21 @@ Last verified: 2026-12-13 (UTC+02:00)
 | --- | --- | --- |
 | 0 Investigation | Done | Phase 0 report: https://claude.ai/artifact/FrhQRUM3bJ6bpFn8seiiUq |
 | 1 Legacy closure | Done, in Production | PR #367 merged as `f75198553d05`; V1 removed, V2 frozen, customer-facing AI-agent replies disabled. |
-| 2 Architecture | **Pending final owner approval** | The complete corrected specification is now mirrored at [ARCHITECTURE_SPECIFICATION.md](ARCHITECTURE_SPECIFICATION.md). All ADRs remain Proposed until explicit approval. |
-| 3 Muse compatibility and benchmark | **API compatibility probe passed; 90-case pilot not started** | Four-request synthetic-only probe passed 4/4 on 2026-12-13. Evidence: [PHASE3_MUSE_COMPATIBILITY.md](PHASE3_MUSE_COMPATIBILITY.md), [workflow run #49064020478](https://github.com/GirgesAdam/Linka_AI/actions/runs/49064020478). The pilot requires architecture approval and the approved workflow/secret boundary. |
+| 2 Architecture | **Approved 2026-12-13** | Owner approved the corrected canonical specification. ADR-003..ADR-012 Accepted; ADR-001 (single-agent/tool-set reliability) and ADR-002 (Muse model gateway) remain Conditional pending Phase 3 evidence and owner acceptance. |
+| 3 Muse compatibility and benchmark | **API compatibility probe passed; 90-case pilot not started** | Four-request synthetic-only probe passed 4/4. PR #372 remains preparation-only; source review is recorded in [SOURCE_DOCUMENT_REVIEW.md](SOURCE_DOCUMENT_REVIEW.md). Draft strict input/result JSON schemas for all 18 tools are now present in V3_TOOL_CONTRACTS.json; exact domain-adapter review and contract tests remain outstanding. OD-13 is confirmed in scope by Business Logic v1.7; the corrected architecture/traceability now put all 318 tests in scope. Owner approved evaluating both native Muse Ember 1.1 audio input and Muse Voice Transcribe → Muse Ember. Neither path has been tested or selected; no new pilot/audio API calls have been made. |
 | 4 Vertical slices 0–4 | Not started | Begins only after Phase 3 evidence review and separate owner authorization. Slice 0 is part of Phase 4. |
-| 5 Verification | Not started | 0 of 305 in-scope BL tests implemented/verified for V3; all 305 must pass. The 13 voice tests remain deferred and are never counted as passed. |
+| 5 Verification | Not started | All 318 Business Logic v1.7 tests are in scope, including the 13 voice/media cases. None is counted as passed without automated or recorded evidence; the OD-13 audio path is not yet implemented or evaluated. |
 | 6 Release readiness | Not started | No V3 Production activation; per-clinic allow-list remains empty by default. |
 | 7 V2 removal | Not started | Requires V3 success in Production and separate owner approval. |
 
 ## Canonical documents
 
-- [Full architecture specification](ARCHITECTURE_SPECIFICATION.md) — sole V3 architecture source of truth; approval pending.
-- [Traceability register](traceability.csv) — 318 test rows, 305 in scope and 13 deferred voice tests.
+- [Full architecture specification](ARCHITECTURE_SPECIFICATION.md) — sole V3 architecture source of truth; owner-approved 2026-12-13.
+- [Traceability register](traceability.csv) — 318 test rows; all 318 in scope, including 13 voice/media cases, all currently `not_implemented`.
 - [Muse compatibility evidence](PHASE3_MUSE_COMPATIBILITY.md) — four-request synthetic API probe.
+- [Phase 3 pilot matrix](PHASE3_PILOT_MATRIX.md) — preparation-only mapping of 15 pilot categories to traceability evidence and readiness gates; it does not authorize a live pilot.
+- [Source document review](SOURCE_DOCUMENT_REVIEW.md) — review of owner-supplied Business Logic v1.7 and Engineering Plan v1.0, including OD-13 correction, audio-provider research and domain-interface inventory.
+- [18 tool contracts](V3_TOOL_CONTRACTS.md) and [machine-readable schemas](V3_TOOL_CONTRACTS.json) — strict draft input/result schemas for all 18 tools, pending exact adapter review.
 - [Documentation index](../README.md).
 
 There is no separate architecture addendum. The corrections are integrated into the canonical specification.
@@ -28,54 +31,58 @@ There is no separate architecture addendum. The corrections are integrated into 
 
 - The deployed Phase 1 runtime is disabled for customer-agent replies; no V1/V2 conversational fallback is allowed.
 - V2 remains frozen and unchanged.
-- PR #369 proposes routing runtime-off inbound conversations to reception. It remains open/draft and is not in Production.
-- The existing `META_MODEL_API_KEY` is authorized only for the isolated GitHub Actions `muse-eval` evaluation workflow. Its value must never be logged or included in artifacts. Railway secrets remain untouched.
-- GitHub Actions is the only Muse evaluation environment. Do not change or deploy Railway Production for this work.
+- PR #369 was merged on 2026-12-13 as `39515de1cd20012696eb053e15290b154d3087b6`. Its scope is runtime-off inbound routing to reception with no customer holding message. The merge commit has successful GitHub status checks for the Railway `tia-api` and `tia-whatsapp` production URLs. Those statuses are service-check evidence; consult Railway's deployment history for a definitive rollout record. This was separate from Phase 3 Muse evaluation.
+- The existing owner-authorized `META_MODEL_API_KEY` is used only by the isolated GitHub Actions `muse-eval` workflow for evaluation. Its value must never be logged or included in artifacts. Phase 3 work does not read, copy, change or deploy Railway secrets.
+- GitHub Actions is the only Muse evaluation environment. Do not change or deploy Railway Production for Phase 3.
 - The compatibility workflow has no database, Supabase, Railway, clinic-account or WhatsApp credentials. The four-request probe used synthetic fixtures only.
-- The run created a GitHub `muse-eval` environment deployment/status record. This is a GitHub record, not a Railway deployment.
-- Railway's `tia-api` and `tia-whatsapp` checks on the probe commit both reported **"No deployment needed - watched paths not modified."** No Railway Production deployment was triggered by PR #370.
+- The compatibility run created a GitHub `muse-eval` environment deployment/status record. This is a GitHub record, not a Railway deployment.
+- Railway's `tia-api` and `tia-whatsapp` checks on the compatibility-probe commit both reported **"No deployment needed - watched paths not modified."** No Railway Production deployment was triggered by PR #370.
 
 ## Phase 3 API and live-probe findings
 
 - Muse Ember 1.1 model ID: `muse-ember-1.1`.
 - Responses endpoint: `https://api.meta.ai/v1/responses`.
-- The four-request probe passed text response, strict structured output, strict function-tool call and stateless tool-result replay.
+- The four-request probe passed text Responses API, strict structured output, strict function-tool call and stateless tool-result replay.
 - The provider supports `tool_choice: auto` only; forced/named tool selection was not established.
 - Recorded usage: 1,334 input tokens, 0 cached input tokens, 553 output tokens, 404 reasoning tokens, 1,887 total tokens.
-- Cost remains unreported because verified Muse pricing is unavailable; do not assume a price.
+- Published Muse Ember 1.1 Standard rates: $0.07/1M input tokens, $0.35/1M output tokens, $0.002/1M cached input tokens. Actual billed cost for the historical probe is not independently verified; use standard rates for planning and do not assume a temporary promotion.
+- Meta's dedicated `muse-voice-transcribe-1.0` supports Arabic among 25 languages and is listed at $0.18/audio hour. Native Muse Ember audio input is also listed in Meta docs. The owner approved evaluating both paths, but neither has been tested or selected by Linka.
+- Offline V3 preparation now includes the 18-tool strict schema draft, a proposed 90-case scenario catalog (15 × 3 × 2, four audio cases), an in-memory scripted backend, code graders and a blinded model-grader rubric. These components are offline-only and are covered by the repository CI suite. The current draft scenarios directly require 11/18 tools; the remaining 7 stay exposed but are not directly exercised by this representative pilot and need separate acceptance evidence.
+- Corrected the draft tool schemas against Business Logic v1.7: package coverage is per service (OD-04); Agent booking/service changes cannot select Pulse billing or consume Pulse balance (PU-04); an explicitly requested Pulse-pack purchase is proposal-gated under PU-03 and does not apply usage. `get_package_status` now exposes read-only patient Pulse packs/balances, active offers and device overage prices; `execute_proposal` always returns `payment_status=not_collected`.
+- A separate 6-recording matched-pair audio bakeoff is specified for direct Ember audio input versus Voice Transcribe → Ember. The 6-case ground-truth transcript manifest and offline paired-path scorer are prepared; WAV audio assets and the live API runner are not yet built or run.
 
-This proves the tested API operations only. It does not prove complete 18-tool agent quality, Arabic/English task performance, Business Logic v1.7 compliance or single-agent architecture acceptance.
+This proves the tested API operations only. It does not prove complete 18-tool agent quality, Arabic/English task performance, Business Logic v1.7 compliance, or ADR-001/ADR-002 acceptance.
 
 ## Pull request status
 
 | PR | Scope | Current state | Boundary |
 | --- | --- | --- | --- |
-| [#368](https://github.com/GirgesAdam/Linka_AI/pull/368) | Canonical architecture, traceability, documentation index and repository hygiene | Open / Draft; current CI must be checked on the live head | Do not merge without separate owner approval. |
-| [#369](https://github.com/GirgesAdam/Linka_AI/pull/369) | Runtime-off inbound reception handoff, no holding message | Open / Draft; latest verified CI and Vault Financial checks passed 5/5 | Not in Production; do not merge without separate owner approval. |
-| [#366](https://github.com/GirgesAdam/Linka_AI/pull/366) | Permanent legacy-reply dispatch safeguard | Open / Draft; backend CI failure remains; Vault Financial PostgreSQL 17.6 passed | Keep open until Slice 0 implements the safeguard and all four required test groups pass. |
+| [#368](https://github.com/GirgesAdam/Linka_AI/pull/368) | Canonical architecture, traceability, documentation index and repository hygiene | Merged 2026-12-13 as documentation-only change (`915722c782afb4b232e58d16ba1870a52b84a1fb`) | Documentation-only; the corrected architecture was separately approved by the owner on 2026-12-13. |
+| [#369](https://github.com/GirgesAdam/Linka_AI/pull/369) | Runtime-off inbound reception handoff, no holding message | Merged 2026-12-13 (`39515de1cd20012696eb053e15290b154d3087b6`) | Separate runtime-off change; production service checks are successful. |
+| [#370](https://github.com/GirgesAdam/Linka_AI/pull/370) | Isolated Muse Ember 1.1 compatibility probe | Merged 2026-12-13 | Four-request API compatibility proof only; not the 90-case pilot. |
+| [#366](https://github.com/GirgesAdam/Linka_AI/pull/366) | Permanent legacy-reply dispatch safeguard | Open / Draft; stale branch, backend CI failure on its current head | Keep open until Slice 0 implements the safeguard and all four required test groups pass. |
+| [#371](https://github.com/GirgesAdam/Linka_AI/pull/371) | Documentation follow-up recording PR #368 merge | Open | Documentation-only; no architecture approval or pilot authorization. |
+| [#372](https://github.com/GirgesAdam/Linka_AI/pull/372) | Phase 3 pilot preparation matrix and readiness gates | Open / Draft | Preparation only; no 90-case pilot or new audio API calls, no merge or deployment. |
 
-Always use the live PR head and its checks for a current decision; this status file intentionally avoids duplicating commit SHAs that become stale as documentation commits land.
+Always use the live PR head and its checks for a current decision; this status file is a snapshot and must be refreshed when PR or workflow states change.
 
 ## Phase 3 sequence and gates
 
-1. Owner reviews and explicitly approves the corrected canonical architecture specification.
-2. Confirm the isolated workflow/secret boundary is still intact before the pilot; do not expose the key.
-3. Run the 90-conversation pilot (15 tasks × 3 phrasings × 2 trials) with synthetic fixtures only.
-4. Report usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
-5. Stop for explicit owner Go/No-Go after the pilot.
-6. Run the 600-conversation benchmark (40 tasks × 3 phrasings × 5 trials) only after owner Go.
+1. **Architecture approval is complete** (2026-12-13). ADR-003..ADR-012 are Accepted; ADR-001/ADR-002 remain Conditional pending Phase 3 evidence.
+2. Keep the byte-verified Business Logic v1.7 and Engineering Plan v1.0 originals committed under `source/`; OD-13 remains in scope. Evaluate native Muse Ember audio input and Muse Voice Transcribe → Muse Ember with synthetic Arabic/English audio. Review the draft 18-tool input/result schemas against verified domain interfaces; do not freeze or benchmark them until that review and contract tests are complete.
+3. Confirm the `muse-eval` environment still has the required owner reviewer and `main`-only deployment rule; the GitHub connection used for this review cannot independently inspect environment protection settings.
+4. Build and review the separate V3-only pilot harness and workflow: 15 tasks × 3 phrasings × 2 trials, all 18 tools exposed, synthetic fixtures and scripted backend only, with synthetic voice-note cases through the audio path selected by the paired bakeoff (direct Ember or Voice Transcribe → Ember).
+5. Establish an owner-approved maximum spend or provider-side spending cap using published standard rates for Muse Ember 1.1 and Muse Voice Transcribe; report actual usage and actual billed cost separately.
+6. Obtain separate owner approval of the pilot workflow and live 90-case run. Report usage, cost status, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
+7. Stop for explicit owner Go/No-Go after the pilot. Run the 600-conversation benchmark (40 × 3 × 5) only after that separate Go.
 
 ## Approval boundary
 
-The corrected specification is presented for final owner approval; approval has not yet been recorded. Until then:
-
-- All ADRs remain Proposed.
-- No PR #368, #369 or #366 merge is authorized.
-- No 90-case pilot or 600-case benchmark is authorized by this documentation update alone.
-- No Phase 4 implementation is authorized.
-- No Production configuration change, deployment or V3 clinic activation is authorized.
+- PR #368, #369 and #370 have been merged as recorded above; those merges do not constitute final architecture approval.
+- The corrected architecture was explicitly approved on 2026-12-13. ADR-003..ADR-012 are Accepted; ADR-001 and ADR-002 remain Conditional pending Phase 3 evidence and owner acceptance.
+- No 90-case pilot or 600-case benchmark has been run. PR #372 is preparation-only and does not authorize either run. The owner approved including native Ember audio input in the pre-pilot paired evaluation alongside Voice Transcribe → Ember.
+- No Phase 4 implementation, including Slice 0, is authorized.
+- No Phase 3 work may change Railway Production, Production secrets, clinic configuration or V3 activation.
 - Frozen V2 must not be modified or imported by V3.
-
-If the owner approves the architecture, ADR-003..ADR-012 become Accepted; ADR-001 and ADR-002 remain Conditional pending Phase 3 evidence and explicit owner acceptance. PR merges, the pilot, the 600-case benchmark, Phase 4 implementation, deployments and clinic activation retain their separate gates.
 
 V2 remains unchanged.

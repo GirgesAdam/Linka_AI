@@ -15,7 +15,24 @@ The tool function is a local synthetic fixture. It does not call Linka domain se
 
 Meta's current tool-calling contract supports only `tool_choice: "auto"`; `required`, `none`, and named-tool selection are rejected. The probe therefore measures whether Muse selects the requested tool from its description and the prompt rather than relying on forced tool selection.
 
-The report contains response model identity, request IDs where supplied, per-call latency, and input/output/cached/reasoning token usage. It never contains the API key. Muse pricing is not yet confirmed in the Phase 3 handover, so the report deliberately records token usage without estimating cost until verified rates and a pilot budget are approved.
+The report contains response model identity, request IDs where supplied, per-call latency, and input/output/cached/reasoning token usage. It never contains the API key. Published Muse Ember 1.1 Standard rates are $0.07/1M input tokens, $0.35/1M output tokens and $0.002/1M cached input tokens. The historical probe's standard-rate equivalent is recorded in the compatibility report; actual billed cost is not independently verified.
+
+## Offline V3 preparation
+
+- V3_TOOL_CONTRACTS.json contains draft strict input/result schemas for all 18 tools; V3_TOOL_CONTRACTS.md documents risk tiers, side effects and the remaining domain-adapter review.
+- Booking package coverage is represented per service under OD-04. Agent booking/service changes cannot select Pulse billing or consume Pulse balance (PU-04); only an explicit Pulse-pack purchase proposal is allowed under PU-03.
+- Every successful `execute_proposal` result explicitly reports `payment_status=not_collected`; package and Pulse-pack registrations are unpaid until reception collects payment.
+- schema_validation.py validates the deliberately limited JSON Schema keyword set used by the contract file. It is a test helper, not a general JSON Schema implementation.
+- scenario_catalog.py defines the proposed 15 × 3 × 2 = 90 case matrix, including four synthetic audio cases. The proposed 15 categories still need reconciliation with the owner's authoritative category list.
+- fixtures/audio_bakeoff_manifest.json contains 6 synthetic ground-truth utterances (3 Egyptian Arabic, 1 English, 2 code-switched). It is a transcript manifest only; WAV assets have not yet been generated.
+- scripted_backend.py is an in-memory synthetic backend. It never imports Linka domain services or connects to a database, clinic account, Supabase, Railway or WhatsApp.
+- graders.py provides code graders for tool selection, arguments, write boundaries, transcript WER/CER and critical entities.
+- audio_bakeoff.py scores the paired 6-recording results, reports critical-entity and intent/tool accuracy, p50/p95 latency and standard-rate cost equivalents. It treats cached input tokens as a subset of total input tokens (not an extra charge), adds Voice Transcribe's per-hour charge only for Path B, never auto-selects a model path, and never reports an estimate as an invoice.
+- Normalize each Responses usage object as `ember_input_tokens = usage.input_tokens` (total, including cached), `ember_cached_input_tokens = usage.input_tokens_details.cached_tokens`, and `ember_output_tokens = usage.output_tokens`. Supply actual WAV duration as `transcription_audio_seconds` for Path B only.
+- model_grader.py defines a blinded quality rubric and strict output schema. It does not call Muse.
+- The paired pre-pilot audio bakeoff compares native Muse Ember 1.1 audio input with Muse Voice Transcribe → Muse Ember on the same 6 synthetic recordings. Neither path is selected.
+
+All of the above is offline-only. The four-request compatibility probe does not establish Ember audio compatibility. Do not send audio or run the 90-case pilot until the exact Ember audio payload, GitHub Environment protection and a hard spend guard are verified and separately approved.
 
 ## Running locally
 
