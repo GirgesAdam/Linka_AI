@@ -29,13 +29,14 @@ META_MODEL_API_KEY=... python tools/agent_v3_eval/compatibility_probe.py
 
 - The Muse workflow itself is `workflow_dispatch` only: no pull-request, push, or scheduled trigger.
 - The ordinary repository CI runs offline compilation, lint and unit tests for this package; it never receives the Muse key.
-- The live job targets the protected GitHub Environment `muse-eval` and requires both explicit boolean confirmations.
-- Before any live run, configure `muse-eval` with the owner as a required reviewer and a deployment branch rule limited to `main`.
-- Store a dedicated **non-production** Meta key as the `muse-eval` environment secret `META_MODEL_API_KEY`; use a separate Meta project with a spending cap. Do not use the Railway staged key or a production key.
-- Scope `META_MODEL_API_KEY` to the single API-call step only. If a repository-level secret with the same name exists, remove it after the environment secret is created and verified.
+- The live job targets the GitHub Environment `muse-eval`, with deployment creation disabled because this is an API test, not a software deployment.
+- Before any live run, create/configure `muse-eval`: add the repository owner `GirgesAdam` as a required reviewer and restrict deployment branches to `main`. Do not enable "Prevent self-review" if the owner is the only reviewer and will approve runs they initiate.
+- Use the existing owner-authorized GitHub Actions secret named `META_MODEL_API_KEY`; no new Meta key or separate Meta project is required for this approved test. Prefer storing it as an environment secret on `muse-eval` so it is only available to this gated job. If it currently exists only as a repository secret, the owner may add the same existing key value to the environment secret without changing or copying anything to Railway.
+- The workflow passes `META_MODEL_API_KEY` only to the single API-call step. It never prints the key, and the report is scanned for it before artifact upload.
+- Railway is not used by this workflow. Do not read, copy, update, or deploy any Railway variables or services.
 - The live job has no database, Supabase, Railway or WhatsApp credentials.
 
-The workflow file must be available on the default branch before GitHub exposes it for manual dispatch. Merging this PR may trigger the repository's existing Railway auto-deployment behavior; owner approval is required before merging.
+The workflow file must be available on the default branch before GitHub exposes it for manual dispatch. The PR remains unmerged until the owner approves the merge separately. No Railway configuration or deployment is part of this phase.
 
 ## Not reused
 
