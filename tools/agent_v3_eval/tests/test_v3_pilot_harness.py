@@ -381,6 +381,7 @@ class V3ScriptedBackendTests(unittest.TestCase):
             },
         )
         self.assertEqual(result["outcome"], "ok")
+        validate_instance(result, self.backend.tools["get_package_status"]["result_schema"])
         data = result["data"]
         self.assertEqual(data["pulse_packs"][0]["pulses_remaining"], 400)
         self.assertEqual(data["pulse_pack_offers"][0]["offer_ref"], "pulse_offer_1")
