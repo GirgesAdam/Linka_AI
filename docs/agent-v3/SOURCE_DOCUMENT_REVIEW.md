@@ -85,4 +85,4 @@ Do not edit the approved source document silently. Apply these as an owner-revie
 
 ## 9. Verification boundary
 
-The PR #372 head was checked: CI and Vault Financial PostgreSQL 17.6 both completed successfully. This verifies the existing documentation-preparation branch only; it does not validate the missing tool schemas, resolve OD-13, authorize the Muse pilot, or authorize any deployment.
+The original pilot-matrix head passed CI and Vault Financial PostgreSQL 17.6. Subsequent source-document, status, matrix and index commits triggered fresh checks on the latest PR head; those checks must finish successfully before review. Even a green result verifies documentation and repository checks only; it does not validate the missing tool schemas, resolve OD-13, authorize the Muse pilot, or authorize any deployment.
