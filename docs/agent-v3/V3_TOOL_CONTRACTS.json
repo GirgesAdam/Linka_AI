@@ -3633,7 +3633,7 @@
         "OD-04",
         "OD-17"
       ],
-      "description": "Build a proposal for an explicitly requested service-package or Pulse-pack purchase. No payment is collected during planning. A Pulse-pack purchase creates no appointment Pulse usage and never selects a Pulse billing mode.",
+      "description": "Build a proposal for an explicitly requested service-package or Pulse-pack purchase. Planning performs no write; execution records the package/pack with zero payment and unknown payment method for reception collection. Never claim payment was made. A Pulse-pack purchase never applies appointment Pulse billing or consumes Pulse balance.",
       "authorization": "Verified patient/workspace; active offer and branch refs resolved by backend.",
       "side_effects": "Proposal row and lifecycle metadata only; no payment/package creation.",
       "input_schema": {
@@ -3664,7 +3664,7 @@
               "service_package",
               "pulse_pack"
             ],
-            "description": "Use service_package for a session package or pulse_pack only for an explicit customer request to buy a documented Pulse pack offer. This proposal does not collect payment, apply Pulse billing or consume Pulse balance."
+            "description": "Use service_package for a session package or pulse_pack only for an explicit customer request to buy a documented Pulse pack offer. Execution records zero payment/unknown method for reception collection; it does not apply Pulse billing or consume Pulse balance."
           }
         },
         "required": [
