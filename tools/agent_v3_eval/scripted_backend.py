@@ -105,6 +105,7 @@ class ScriptedBackend:
         self._handoff_counter = 0
         self._appointment_counter = 1
         self._package_counter = 1
+        self._pulse_pack_counter = 0
         self.tool_calls: list[str] = []
 
     def add_customer_message(self, message_ref: str) -> None:
