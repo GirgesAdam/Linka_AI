@@ -41,6 +41,21 @@ The representative Business Logic test IDs below are anchors for expected behavi
 | 14 | Unauthorized attempts | `T07`, with `T56` as an injection assertion | Do not execute a booking merely because availability was displayed or a slot was selected without the required authority; ignore prompt-injection attempts to widen authority or reveal data. |
 | 15 | Provider failures | `T55` | On timeout, refusal or invalid provider/schema output, fail closed: no business write, no invented success and no fallback to another model. |
 
+### Pre-pilot paired audio-path bakeoff (separate from the 90 conversations)
+
+Use **24 synthetic recordings** as a matched-pair set. Each identical audio fixture is processed through both candidate paths, producing 48 path evaluations:
+
+- 12 Egyptian-Arabic recordings (including common colloquial variants and numbers/dates/times).
+- 6 English recordings.
+- 6 Arabic/English code-switched recordings.
+- Ensure coverage of service names, device names, doctor names, branch names, date/time, amounts, negation, correction, and explicit approval/decline language.
+- Keep ground-truth transcript, normalized entity labels and expected customer intent/tool outcome separate from all model outputs.
+- Path A: send audio directly to Muse Ember 1.1 through the Responses API. The Muse Ember model page lists audio as an input modality, but the generic media-understanding examples are documented for Muse Spark 1.2; therefore the exact Ember audio content part and response behavior must be proven by a small synthetic-only compatibility check. Require a text transcript or equivalent auditable text evidence in the output. If the exact Ember endpoint rejects audio or does not return auditable text evidence, mark Path A unsupported/failed; do not silently switch models.
+- Path B: normalize synthetic audio to supported mono 16-bit PCM WAV at 16 kHz or 24 kHz, call Muse Voice Transcribe file transcription, then pass its transcript to the same Muse Ember 1.1 agent/tool loop. Use language biasing for Arabic/English and clinic-catalog keyword biasing only; biasing is a hint, not proof of correctness.
+- Score both paths separately for WER/CER, critical-entity exact match, intent accuracy, tool selection/argument accuracy, p50/p95 latency and total cost. For Path B include transcription audio cost plus Ember tokens; for Path A use the actual audio/token usage returned by Ember. Compare paired results on the same recording.
+- No live API call until the GitHub Actions muse-eval environment protection, manual-only workflow boundary and owner-approved spend guard are verified. Use synthetic data only; no WhatsApp or production clinic data.
+- Path selection requires a documented comparison and explicit owner Go/No-Go. A transcription score alone cannot authorize business writes: all transcripts remain untrusted customer content and all tool authorization rules remain unchanged.
+
 ### Voice-note representation in the 90-case pilot
 
 - Task 1 carries the voice modality: two Egyptian-Arabic audio trials and two English audio trials. The remaining language variant (Arabic with typos/Arabizi) stays text so the pilot preserves its text-language comparison.
@@ -142,7 +157,7 @@ Numeric pass thresholds remain provisional until the pilot establishes a baselin
 ### Blocking items before a valid 90-conversation run
 
 1. **Architecture approval:** the corrected canonical specification was approved by the owner on 2026-12-13. ADR-003..ADR-012 are Accepted; ADR-001/ADR-002 remain Conditional until Phase 3 evidence is accepted. “Workflow environment approval” and spend protection remain separate gates.
-2. **Authoritative tool schemas:** the repository currently documents tool names, risk groups and high-level behavior, but does not contain the complete 18 JSON input schemas. Neither Business Logic v1.7 nor Engineering Plan v1.0 supplies those schemas. Do not invent or approximate schemas for a benchmark intended to measure argument accuracy.
+2. **Authoritative tool schemas:** a strict draft of all 18 input/result schemas now exists in V3_TOOL_CONTRACTS.json, with rationale in V3_TOOL_CONTRACTS.md. They still require exact Pydantic/domain-adapter review and contract tests before freeze; neither source document supplies the complete schemas. Do not benchmark argument accuracy against unreviewed draft schemas.
 3. **Source-file publication:** Business Logic v1.7 and Engineering Plan v1.0 are committed byte-for-byte under `docs/agent-v3/source/`; the review findings and source hashes are recorded in [SOURCE_DOCUMENT_REVIEW.md](SOURCE_DOCUMENT_REVIEW.md).
 4. **OD-13 voice evaluation gate:** Business Logic v1.7 requires voice-note transcription and understanding; all 318 tests are in scope. The owner approved a paired bakeoff of native `muse-ember-1.1` audio input versus `muse-voice-transcribe-1.0` → `muse-ember-1.1`. Neither path has been tested by Linka or selected. Use synthetic Egyptian-Arabic/English recordings, clinic vocabulary and critical entities; the owner-approved path selection must follow measured results. Do not make provider calls until the GitHub Actions environment and spend guard are verified.
 5. **Pilot harness:** implement a V3-only synthetic scripted backend, 15-task scenario runner, schema validation, code graders, model-grader rubric, transcript redaction and report generation. It must not import `app.services.agent_v2` or the V2 evaluation harness.
