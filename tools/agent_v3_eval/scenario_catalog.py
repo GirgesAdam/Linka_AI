@@ -18,6 +18,7 @@ class PilotScenario:
     forbidden_tools: tuple[str, ...] = ()
     audio_phrasings: tuple[str, ...] = ()
     critical_entities: tuple[str, ...] = ()
+    requires_approval_turn: bool = False
 
 
 # Proposed coverage set only. Reconcile with the owner's authoritative 15-category
@@ -30,6 +31,7 @@ SCENARIOS = (
         ("get_customer_context", "search_clinic_knowledge", "quote_services", "find_availability", "plan_booking", "execute_proposal"),
         ("egyptian_arabic", "english"),
         ("service", "date", "time", "doctor", "branch"),
+        True,
     ),
     PilotScenario(
         "P02",
