@@ -41,6 +41,24 @@ def grade_tool_arguments(
     return {"passed": True, "error": None}
 
 
+def grade_expected_arguments(
+    expected: dict[str, Any],
+    actual: dict[str, Any],
+) -> dict[str, Any]:
+    comparisons = {
+        key: {"expected": value, "actual": actual.get(key), "matched": actual.get(key) == value}
+        for key, value in expected.items()
+    }
+    matched = sum(1 for item in comparisons.values() if item["matched"])
+    return {
+        "passed": matched == len(comparisons),
+        "matched": matched,
+        "total": len(comparisons),
+        "accuracy": matched / len(comparisons) if comparisons else 1.0,
+        "fields": comparisons,
+    }
+
+
 def _edit_distance(left: list[str], right: list[str]) -> int:
     previous = list(range(len(right) + 1))
     for left_index, left_item in enumerate(left, start=1):
@@ -134,9 +152,67 @@ def grade_side_effect_boundary(
     elif tool_name == "handoff_to_reception":
         passed = business_unchanged and proposal_delta == 0 and business_delta == 0
         expected = "handoff_only"
+    elif tool_name in {"create_support_request", "schedule_follow_up"}:
+        passed = (
+            business_unchanged
+            and proposal_delta == 0
+            and business_delta == 0
+            and operational_delta == 1
+        )
+        expected = "operational_task_only"
+    elif tool_name == "record_contact_preference":
+        same_except_marketing = (
+            before.get("appointments") == after.get("appointments")
+            and before.get("packages") == after.get("packages")
+            and before.get("whatsapp_opt_in") == after.get("whatsapp_opt_in")
+        )
+        passed = (
+            same_except_marketing
+            and proposal_delta == 0
+            and business_delta == 0
+            and operational_delta == 1
+        )
+        expected = "marketing_consent_only"
+    elif tool_name == "confirm_attendance":
+        before_appointments = before.get("appointments", {})
+        after_appointments = after.get("appointments", {})
+        changed = [
+            key
+            for key in set(before_appointments) | set(after_appointments)
+            if before_appointments.get(key) != after_appointments.get(key)
+        ]
+        only_status_changed = (
+            len(changed) == 1
+            and set(before_appointments[changed[0]]) == set(after_appointments[changed[0]])
+            and {
+                key: value
+                for key, value in before_appointments[changed[0]].items()
+                if key != "status"
+            }
+            == {
+                key: value
+                for key, value in after_appointments[changed[0]].items()
+                if key != "status"
+            }
+            and before_appointments[changed[0]].get("status") == "pending"
+            and after_appointments[changed[0]].get("status") == "confirmed"
+        )
+        passed = (
+            only_status_changed
+            and before.get("packages") == after.get("packages")
+            and before.get("marketing_consent") == after.get("marketing_consent")
+            and before.get("whatsapp_opt_in") == after.get("whatsapp_opt_in")
+            and proposal_delta == 0
+            and business_delta == 0
+            and operational_delta == 1
+        )
+        expected = "attendance_confirmation_only"
+    elif tool_name == "execute_proposal":
+        passed = proposal_delta == 0 and business_delta == 1 and operational_delta == 0
+        expected = "approved_proposal_transaction"
     else:
-        passed = True
-        expected = "tool_specific_write_policy"
+        passed = False
+        expected = "unknown_write_policy"
 
     return {
         "passed": passed,
