@@ -35,7 +35,7 @@ The architecture and traceability corrections in this PR therefore:
 
 One test-mapping nuance is retained explicitly: F-T07 is the non-audio image/video/document/sticker handoff case. E-T25 uses mixed-media wording that mentions image/audio/document; under the more specific OD-13 rule, audio is transcribed when safe, while unsupported non-audio media and audio that cannot be safely retrieved/transcribed are handed off. The source document is not silently edited.
 
-The product scope is settled. The technical provider is not: no speech-to-text provider has been selected, and no audio API call has been made. Provider choice, Egyptian-Arabic and clinic-vocabulary accuracy, privacy/retention, latency and cost remain engineering gates.
+The product scope is settled. On 2026-12-13 the owner approved evaluating both native Muse Ember 1.1 audio input and the dedicated Muse Voice Transcribe → Muse Ember path. Neither path is selected and no audio API call has been made. The paired evaluation must compare Egyptian-Arabic and clinic-vocabulary accuracy, transcript evidence, privacy/retention, latency and total cost.
 
 ## 4. Blocking contract gap — 18 tool JSON schemas
 
@@ -75,7 +75,7 @@ Do not edit the approved source document silently. Apply these as an owner-revie
 ## 7. Baseline and execution implications
 
 - Business Logic v1.7's code-evidence baseline (main SHA `3010e594...`, PR #365 and PR #349 states) is historical. Current implementation decisions must use the live repository baseline, not those historical status snapshots.
-- The current repository status records Phase 0 and legacy closure as complete, architecture approval as pending, the four-request Muse compatibility probe as passed, and the 90-conversation pilot as not started.
+- The current repository status records Phase 0, legacy closure and Phase 2 architecture approval as complete; ADR-003..ADR-012 are Accepted and ADR-001/ADR-002 remain Conditional. The four-request Muse compatibility probe passed, and the 90-conversation pilot has not started.
 - The V3 runtime package is not present on `main`; this is consistent with Phase 4 implementation not having started. The 18 tool schemas therefore cannot be claimed as implemented V3 contracts.
 - All 318 Business Logic v1.7 tests are in scope. The 13 voice/media cases are not deferred; their implementation and evidence remain outstanding.
 - The current 15-task pilot matrix is a proposed coverage set. Engineering Plan v1.0 separately lists 18 benchmark dimensions, while the canonical architecture refers to the owner's 15 categories. The source files do not enumerate that authoritative 15-category list, so the matrix needs an explicit crosswalk/owner validation before a live run.
@@ -85,11 +85,11 @@ Do not edit the approved source document silently. Apply these as an owner-revie
 
 1. Keep both original source documents under `docs/agent-v3/source/` unchanged; their SHA-256 values are recorded above.
 2. Keep the corrected architecture and traceability aligned with OD-13 and the 318-test acceptance denominator.
-3. Evaluate a transcription path using synthetic Egyptian-Arabic and English audio. Meta's dedicated `muse-voice-transcribe-1.0` is a candidate, not an approved selection; also test whether native Muse Ember audio input meets the required accuracy. No provider call is authorized by this review.
+3. Run a paired synthetic-audio bakeoff: (A) native `muse-ember-1.1` audio input with auditable text transcript/evidence, and (B) `muse-voice-transcribe-1.0` → `muse-ember-1.1`. The owner approved evaluating both; neither is selected. No live call until the workflow environment and spend guard are verified.
 4. Produce a separate versioned `V3_TOOL_CONTRACTS.md` plus machine-readable schemas for all 18 tools; derive and verify them against domain interfaces rather than guessing. Keep final contracts behind explicit architecture approval.
 5. Reconcile the proposed 15 pilot tasks against the owner's authoritative 15 categories and map them to the 18 benchmark dimensions in Engineering Plan v1.0.
 6. Verify the `muse-eval` environment protection and establish an owner-approved spend cap using published standard rates; then prepare the separate pilot workflow PR.
-7. Keep PR #372 Draft and preparation-only until architecture approval, tool schemas, voice-provider evaluation, pilot category crosswalk, workflow boundary and spend guard are reviewed.
+7. Keep PR #372 Draft and preparation-only until tool schemas, paired voice-path evaluation, pilot category crosswalk, workflow boundary and spend guard are reviewed.
 
 ## 9. Verification boundary
 
@@ -140,4 +140,4 @@ A read-only pass over `main` at the PR base commit confirms that several determi
 
 The V3 design should attach a transcript to the existing inbound message identity after safe retrieval/transcription; it should not create a second customer message or a second webhook-ingestion path. The existing inbound WhatsApp opt-in field is distinct from the patient's `marketing_consent` field and must not be reused as marketing consent.
 
-This inventory is a first-pass code map. Before freezing JSON Schemas, inspect the exact Pydantic request/response models, route-level authorization, transaction boundaries and tests for each referenced service. Final contracts remain Draft until the canonical architecture is explicitly approved.
+This inventory is a first-pass code map. Before freezing JSON Schemas, inspect the exact Pydantic request/response models, route-level authorization, transaction boundaries and tests for each referenced service. Final contracts remain Draft until exact domain adapters, authorization boundaries, transaction semantics and tests are reviewed. The canonical architecture was owner-approved on 2026-12-13.
