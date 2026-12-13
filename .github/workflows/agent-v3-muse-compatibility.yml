@@ -30,10 +30,13 @@ jobs:
       inputs.confirm_synthetic_only == true
     environment:
       name: muse-eval
+      deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -54,10 +57,15 @@ jobs:
           fi
           echo "Muse API credential is available; value remains masked."
           python tools/agent_v3_eval/compatibility_probe.py --output "$MUSE_REPORT_PATH"
-          if grep -Fq -- "$META_MODEL_API_KEY" "$MUSE_REPORT_PATH"; then
-            echo "::error::Compatibility report contains the API key; refusing artifact upload."
-            exit 1
-          fi
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          api_key = os.environ["META_MODEL_API_KEY"]
+          report = Path(os.environ["MUSE_REPORT_PATH"]).read_text(encoding="utf-8")
+          if api_key in report:
+              raise SystemExit("Compatibility report contains the API key; refusing artifact upload.")
+          PY
           echo "artifact_sanitized=true" >> "$GITHUB_OUTPUT"
       - name: Upload sanitized compatibility report
         if: steps.muse-probe.outputs.artifact_sanitized == 'true'
