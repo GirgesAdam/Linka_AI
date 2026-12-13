@@ -1,0 +1,69 @@
+# Linka Agent V3 — Phase 3 Muse compatibility evidence
+
+**Result:** 4/4 checks passed  
+**Run date:** 2026-12-13 (UTC)  
+**Model:** `muse-ember-1.1`  
+**Environment:** GitHub Actions `muse-eval`  
+**Workflow run:** [49064020478](https://github.com/GirgesAdam/Linka_AI/actions/runs/49064020478)  
+**Commit:** [`4ca7c400c7ad3a19210b40a680a5e13c89003424`](https://github.com/GirgesAdam/Linka_AI/commit/4ca7c400c7ad3a19210b40a680a5e13c89003424)  
+**Job:** `150922012253`  
+**Artifact:** [`muse-compatibility-49064020478-1`](https://github.com/GirgesAdam/Linka_AI/actions/runs/49064020478/artifacts/16655340831) (artifact ID `16655340831`; expires 2026-12-27)
+
+## 1. Executed checks
+
+| Check | Result | Latency |
+| --- | --- | ---: |
+| `responses_api_text` | Passed | 1,912.11 ms |
+| `strict_structured_output` | Passed | 1,750.80 ms |
+| `strict_function_tool_call` | Passed | 2,287.73 ms |
+| `stateless_tool_result_replay` | Passed | 1,711.37 ms |
+
+The run report returned `result: passed`, model identity `muse-ember-1.1`, and `error: null`.
+
+The function-tool test uses the documented `tool_choice: "auto"` behavior. It does not establish support for forced or named tool selection; the current provider contract remains auto-only.
+
+## 2. Usage recorded
+
+| Metric | Value |
+| --- | ---: |
+| Input tokens | 1,334 |
+| Cached input tokens | 0 |
+| Output tokens | 553 |
+| Reasoning tokens | 404 |
+| Total tokens | 1,887 |
+| Estimated standard list cost | Not calculated |
+
+Cost is intentionally unreported because verified Muse pricing was not available in the approved Phase 3 handover. No price assumption has been introduced.
+
+## 3. Isolation and secret handling
+
+- The workflow used the existing owner-authorized GitHub Actions secret `META_MODEL_API_KEY`; logs confirmed availability while masking its value.
+- The report was scanned for the API-key value before artifact upload. The sanitized artifact upload completed successfully.
+- The workflow uses synthetic fixtures only.
+- The workflow has no database, Supabase, Railway, clinic-account or WhatsApp credentials and does not call Linka business services.
+- No appointment, package, Pulse, payment, refund, CRM or customer-message operation was executed.
+- The run created a GitHub `muse-eval` environment deployment/status record. This is a GitHub record, not a Railway deployment.
+- Railway's `tia-api` and `tia-whatsapp` checks on the same commit both reported: **"No deployment needed - watched paths not modified."** No Railway Production deployment was triggered by this change.
+
+## 4. What this evidence proves — and does not prove
+
+This successful probe demonstrates that the configured key and pinned Muse model completed the four tested Responses API operations: text response, strict structured output, function-tool call and stateless tool-result replay.
+
+It does **not** establish:
+
+- the quality or reliability of the complete 18-tool agent across real conversation tasks;
+- correct tool selection and argument accuracy across Arabic and English user journeys;
+- compliance with every Business Logic v1.7 rule;
+- single-agent architecture acceptance under ADR-001;
+- verified monetary cost;
+- readiness for Phase 4 implementation, production deployment or clinic activation.
+
+## 5. Next gate
+
+1. Complete the repository's full architecture-source consolidation from the exact Claude specification export. The approved 18-tool contracts and decision records must be available in GitHub before constructing the pilot.
+2. Prepare the 90-conversation pilot: 15 tasks × 3 phrasings × 2 trials, using synthetic fixtures and the approved contracts.
+3. Review transcripts, tool selection, argument validity, Arabic/English performance, critical failures, token usage and verified cost.
+4. Stop for explicit owner Go/No-Go.
+5. Do not run the 600-conversation benchmark (40 tasks × 3 phrasings × 5 trials) without that separate Go decision.
+
+**ADR status remains unchanged:** ADR-001 and ADR-002 are Conditional pending owner review of the full Phase 3 evidence. ADR-003..ADR-012 remain Accepted.
