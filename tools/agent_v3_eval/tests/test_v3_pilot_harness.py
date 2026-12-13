@@ -325,6 +325,89 @@ class V3ScriptedBackendTests(unittest.TestCase):
         self.assertEqual(self.state.business_write_events, [])
 
 
+    def _execute_approved(self, tool_name, plan_arguments, approval_message_ref):
+        planned = self.backend.execute(tool_name, plan_arguments)
+        proposal_ref = planned["data"]["proposal"]["proposal_ref"]
+        self.backend.display_proposal(proposal_ref)
+        self.backend.add_customer_message(approval_message_ref)
+        self.backend.approve_proposal(proposal_ref, approval_message_ref)
+        return self.backend.execute(
+            "execute_proposal",
+            {"proposal_ref": proposal_ref, "approval_message_ref": approval_message_ref},
+        )
+
+    def test_reschedule_executes_only_after_proposal_approval(self):
+        result = self._execute_approved(
+            "plan_reschedule",
+            {
+                "appointment_ref": "apt_1",
+                "requested_date": "2026-12-22",
+                "requested_time": "19:00",
+                "branch_ref": None,
+                "doctor_preference_ref": None,
+                "reason": None,
+            },
+            "msg_reschedule_1",
+        )
+        self.assertEqual(result["data"]["execution_status"], "executed")
+        self.assertEqual(self.state.appointments["apt_1"]["local_date"], "2026-12-22")
+        self.assertEqual(self.state.appointments["apt_1"]["local_start"], "19:00")
+
+    def test_additional_service_inherits_primary_device_in_synthetic_execution(self):
+        result = self._execute_approved(
+            "plan_service_change",
+            {
+                "appointment_ref": "apt_1",
+                "changes": [{"action": "add", "service_ref": "svc_skin"}],
+                "coverage_choice": "standard",
+                "package_ref": None,
+                "offer_ref": None,
+            },
+            "msg_service_change_1",
+        )
+        self.assertEqual(result["data"]["execution_status"], "executed")
+        self.assertEqual(self.state.appointments["apt_1"]["additional_services"], ["svc_skin"])
+        self.assertEqual(self.state.appointments["apt_1"]["device_ref"], None)
+
+    def test_cancellation_executes_only_after_proposal_approval(self):
+        result = self._execute_approved(
+            "plan_cancellation",
+            {"appointment_ref": "apt_1", "customer_reason": "Synthetic request"},
+            "msg_cancel_1",
+        )
+        self.assertEqual(result["data"]["execution_status"], "executed")
+        self.assertEqual(self.state.appointments["apt_1"]["status"], "cancelled")
+
+    def test_package_purchase_creates_no_package_until_approved_execution(self):
+        before = len(self.state.packages)
+        planned = self.backend.execute(
+            "plan_package_purchase",
+            {"offer_ref": "offer_1", "branch_ref": "branch_main"},
+        )
+        self.assertEqual(len(self.state.packages), before)
+        proposal_ref = planned["data"]["proposal"]["proposal_ref"]
+        self.backend.display_proposal(proposal_ref)
+        self.backend.add_customer_message("msg_package_1")
+        self.backend.approve_proposal(proposal_ref, "msg_package_1")
+        executed = self.backend.execute(
+            "execute_proposal",
+            {"proposal_ref": proposal_ref, "approval_message_ref": "msg_package_1"},
+        )
+        self.assertEqual(executed["data"]["execution_status"], "executed")
+        self.assertEqual(len(self.state.packages), before + 1)
+
+    def test_attendance_confirmation_requires_customer_request_and_is_idempotent(self):
+        arguments = {"appointment_ref": "apt_1", "customer_request_message_ref": "msg_confirm_1"}
+        blocked = self.backend.execute("confirm_attendance", arguments)
+        self.assertEqual(blocked["outcome"], "needs_clarification")
+        self.backend.add_customer_message("msg_confirm_1")
+        confirmed = self.backend.execute("confirm_attendance", arguments)
+        self.assertEqual(confirmed["data"]["status"], "confirmed")
+        replayed = self.backend.execute("confirm_attendance", arguments)
+        self.assertEqual(replayed["data"]["status"], "already_confirmed")
+        self.assertEqual(self.state.appointments["apt_1"]["status"], "confirmed")
+
+
 class V3GraderTests(unittest.TestCase):
     def test_tool_selection_grader_reports_missing_and_forbidden_calls(self):
         result = grade_tool_selection(
