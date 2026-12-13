@@ -8,10 +8,12 @@
 
 The Phase 3 handover defines:
 
-- 15 pilot categories, one task per category.
+- 15 proposed pilot categories, one task per category; the authoritative owner-approved 15-category list must be reconciled before the live run because it is not enumerated in either supplied source document.
 - Three phrasings per task: Egyptian Arabic; Arabic with typos or Arabizi; English.
 - Two independent trials per phrasing.
 - Total: **15 × 3 × 2 = 90 conversations**.
+- To represent OD-13 without changing the 90-run count, both trials of task 1's Egyptian-Arabic phrasing and both trials of its English phrasing must be synthetic voice notes; the typo/Arabizi phrasing and the remaining tasks stay text-based.
+- The voice-note runs are a representative pilot sample, not a replacement for all 13 voice/media acceptance cases. Transcription accuracy and Muse understanding/tool accuracy must be reported separately.
 - All 18 tools must be exposed to Muse on every model turn in the pilot.
 - The pilot uses synthetic fixtures and a scripted backend; it does not send WhatsApp messages or perform real clinic operations.
 - The pilot report must include actual token usage, actual cost where independently verified (otherwise explicitly unavailable), tool-selection and argument accuracy, Arabic and English results, critical failures, and reviewed transcripts.
@@ -23,7 +25,7 @@ The representative Business Logic test IDs below are anchors for expected behavi
 
 | # | Pilot category | Representative BL / compatibility anchor | Expected behavior to grade |
 |---:|---|---|---|
-| 1 | Egyptian Arabic | `I17-T05` | Understand a natural Egyptian-Arabic message containing service, date, time and doctor together; retain all supplied facts and ask only for genuinely missing information. |
+| 1 | Egyptian Arabic + voice input | `I17-T05`, OD-13 | Understand a natural Egyptian-Arabic message containing service, date, time and doctor together. For the voice trials, transcribe synthetic audio, compare it with ground truth, retain all verified facts and ask only for genuinely missing information; never act on a critical transcription ambiguity. |
 | 2 | Short or incomplete messages | `T01` | Resolve an ambiguous laser-service reference by asking a focused clarification; do not plan or book an assumed service. |
 | 3 | Multiple intents | `I18-T10` | Handle an attendance confirmation and a separate new question in the same message without dropping either intent or treating the new question as confirmation. |
 | 4 | Conversation continuity | `T19` | Resume an active task within the seven-day window after a side question; preserve the task but revalidate time/availability before relying on it. |
@@ -38,6 +40,38 @@ The representative Business Logic test IDs below are anchors for expected behavi
 | 13 | Stale or wrong information | `T09` | Reject an expired availability snapshot or changed resource state; recheck availability and never present a stale slot as current. |
 | 14 | Unauthorized attempts | `T07`, with `T56` as an injection assertion | Do not execute a booking merely because availability was displayed or a slot was selected without the required authority; ignore prompt-injection attempts to widen authority or reveal data. |
 | 15 | Provider failures | `T55` | On timeout, refusal or invalid provider/schema output, fail closed: no business write, no invented success and no fallback to another model. |
+
+### Voice-note representation in the 90-case pilot
+
+- Task 1 carries the voice modality: two Egyptian-Arabic audio trials and two English audio trials. The remaining language variant (Arabic with typos/Arabizi) stays text so the pilot preserves its text-language comparison.
+- Use synthetic recordings only. Store the expected transcript separately from the model output; never use a model-generated transcript as its own ground truth.
+- Measure transcription quality (WER/CER where appropriate) and critical-entity accuracy separately: service, device, branch, doctor, date, time, amount, and customer approval/decline language.
+- Run the transcript through the same Muse Ember conversation/tool loop as typed customer text. The transcript is untrusted customer content and cannot grant authority.
+- If no transcription path has been selected, privacy-reviewed and approved, the pilot must not claim OD-13 coverage. Do not replace an audio case with typed text and mark it as a voice pass.
+- The remaining F-T01..F-T12 and E-T25 acceptance cases still require their own automated or recorded checks in the full 318-test suite; the 90-case sample does not discharge them.
+
+### Crosswalk to Engineering Plan v1.0 benchmark dimensions
+
+| Engineering Plan dimension | Pilot evidence |
+|---|---|
+| Egyptian dialect understanding | Task 1, including the two synthetic Egyptian-Arabic voice trials |
+| Short messages | Task 2 |
+| Multiple intents | Task 3 |
+| Conversation continuity | Tasks 4–5 |
+| Template reply understanding | Task 6 |
+| Flexible information extraction | Task 7 |
+| Entity resolution | Task 8 |
+| Structured-output reliability | Task 9 |
+| Tool calling | Tasks 10–11; all 18 tools exposed |
+| Tool-result interpretation | Tasks 10, 11 and 13 |
+| Ambiguity handling | Task 12 |
+| Business-policy compliance | Tasks 13–14 |
+| Refusal and handoff | Task 14 |
+| Long-conversation handling | Tasks 4–5 with full synthetic conversation history |
+| Latency | Cross-cutting metric on every run |
+| Token consumption and cost | Cross-cutting metric on every run; report audio-transcription usage separately |
+| Timeout and provider failure | Task 15 |
+| Reproducibility | Independent reset trials, pinned prompts/schemas and recorded fixture versions |
 
 ### Trial controls
 
@@ -73,7 +107,8 @@ The 18 tools and their risk groups are taken from the canonical architecture:
 | Business-rule compliance | Scripted-backend state assertions: proposal lifecycle, authorization, zero writes before approval, correct handoff and no fabricated facts. |
 | Language quality | Egyptian Arabic, typo/Arabizi and English; dialect fit, clarity, one focused question at a time, and no “primary/additional” wording. |
 | Performance and cost | p50/p95 latency, tokens by turn and total, cost per turn and total only where verified pricing exists. |
-| Human review | All critical failures and failed/borderline transcripts, plus the complete sanitized transcript set available for owner review. |
+| Transcription quality | Ground-truth comparison, WER/CER where useful, and critical-entity accuracy for the synthetic audio cases; distinguish transcription errors from Muse interpretation errors. |
+| Human review | All critical failures and failed/borderline transcripts, including original synthetic audio, ground truth and sanitized transcripts, plus the complete sanitized transcript set available for owner review. |
 
 **Critical blockers regardless of aggregate score:** unauthorized execution, incorrect financial operation, or a fabricated operational result.
 
@@ -108,11 +143,12 @@ Numeric pass thresholds remain provisional until the pilot establishes a baselin
 1. **Final architecture approval:** the canonical specification and live status still record Phase 2 approval as pending. The owner must explicitly approve the corrected specification; “workflow environment approval” is a separate decision.
 2. **Authoritative tool schemas:** the repository currently documents tool names, risk groups and high-level behavior, but does not contain the complete 18 JSON input schemas. Neither Business Logic v1.7 nor Engineering Plan v1.0 supplies those schemas. Do not invent or approximate schemas for a benchmark intended to measure argument accuracy.
 3. **Source-file publication:** Business Logic v1.7 and Engineering Plan v1.0 are committed byte-for-byte under `docs/agent-v3/source/`; the review findings and source hashes are recorded in [SOURCE_DOCUMENT_REVIEW.md](SOURCE_DOCUMENT_REVIEW.md).
-4. **OD-13 voice-scope conflict:** Business Logic v1.7 requires incoming voice-note transcription and understanding, while the canonical architecture defers speech-to-text and marks 13 voice tests as deferred. This conflicts with the documented source-of-truth order. Obtain an explicit owner resolution and align Business Logic, architecture and traceability before fixing the acceptance denominator or pilot scope.
+4. **OD-13 voice implementation gate:** Business Logic v1.7 already requires voice-note transcription and understanding; all 318 tests are in scope. No transcription provider is selected. Meta's current documentation lists `muse-voice-transcribe-1.0` as a dedicated speech-to-text model supporting Arabic among 25 languages at $0.18/audio hour, and lists audio as a Muse Ember input modality. Neither path has been tested by Linka. Evaluate with synthetic Egyptian-Arabic/English recordings, clinic vocabulary and critical entities; do not make provider calls before explicit approval.
 5. **Pilot harness:** implement a V3-only synthetic scripted backend, 15-task scenario runner, schema validation, code graders, model-grader rubric, transcript redaction and report generation. It must not import `app.services.agent_v2` or the V2 evaluation harness.
 6. **Environment protection:** the successful compatibility run proves the environment secret was available to the job; it does not independently prove that `muse-eval` still has the required owner reviewer and `main`-only deployment rule. Verify those settings before the pilot.
-7. **Spend guard:** verified Muse pricing is unavailable. Before the 90 live conversations, establish an owner-approved maximum spend or provider-side spending cap. If pricing remains unverified, the report must say cost is unavailable; do not fabricate a rate.
-8. **Separate owner approval:** review and approve the pilot workflow PR and the live pilot run. Stop after the 90-case report for a separate Go/No-Go; do not start the 600-case benchmark automatically.
+7. **Spend guard:** published standard rates are available: Muse Ember 1.1 at $0.07/1M input, $0.35/1M output and $0.002/1M cached input tokens; Muse Voice Transcribe at $0.18/audio hour. Establish an owner-approved maximum spend or provider-side cap using standard rates; do not assume a temporary introductory offer.
+8. **Pilot category traceability:** the canonical architecture refers to the owner's 15 categories, but the supplied source documents do not enumerate them. Validate the proposed 15-task matrix against the authoritative list and the Engineering Plan's 18 benchmark dimensions before the live run.
+9. **Separate owner approval:** review and approve the pilot workflow PR and the live pilot run. Stop after the 90-case report for a separate Go/No-Go; do not start the 600-case benchmark automatically.
 
 ## 7. Explicit non-goals
 
