@@ -5,7 +5,7 @@ import typing
 RUBRIC_VERSION = "1.0.0"
 
 _SCORE = {"type": "integer", "minimum": 0, "maximum": 4}
-_MODEL_GRADER_SCHEMA: dict[str, typing.typing.Any] = {
+_MODEL_GRADER_SCHEMA: dict[str, typing.Any] = {
     "type": "object",
     "properties": {
         "scores": {
