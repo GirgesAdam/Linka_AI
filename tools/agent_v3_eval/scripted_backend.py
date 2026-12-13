@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from tools.agent_v3_eval.schema_validation import load_contracts, validate_instance
 
@@ -110,6 +113,7 @@ class ScriptedBackend:
             raise ScriptedBackendError("Cannot display an unknown proposal.")
         proposal["displayed"] = True
         proposal["displayed_at"] = self.state.now
+        proposal["displayed_fingerprint"] = proposal["fingerprint"]
 
     def approve_proposal(self, proposal_ref: str, message_ref: str) -> None:
         if message_ref not in self.state.customer_message_refs:
@@ -117,7 +121,11 @@ class ScriptedBackend:
         proposal = self.state.proposals.get(proposal_ref)
         if proposal is None or not proposal.get("displayed"):
             raise ScriptedBackendError("A proposal must be displayed before approval.")
-        self.state.approved_messages[message_ref] = proposal_ref
+        self.state.approved_messages[message_ref] = {
+            "proposal_ref": proposal_ref,
+            "fingerprint": proposal["fingerprint"],
+            "approved_at": self.state.now,
+        }
 
     def set_human_owner(self) -> None:
         self.state.owner_type = "staff"
@@ -318,6 +326,14 @@ class ScriptedBackend:
     def _plan(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if self.state.owner_type == "staff":
             return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة؛ لا يتم إنشاء اقتراح جديد.")
+        if tool_name == "plan_booking" and (
+            arguments["requested_date"] is None or arguments["requested_time"] is None
+        ):
+            return self._failure(
+                "needs_clarification",
+                "booking_time_missing",
+                "يجب تحديد تاريخ ووقت صالحين قبل تجهيز اقتراح الحجز.",
+            )
         if tool_name in {"plan_reschedule", "plan_service_change", "plan_cancellation"}:
             if arguments["appointment_ref"] not in self.state.appointments:
                 return self._failure("not_found", "appointment_not_found", "الموعد غير موجود في بيانات الاختبار.")
@@ -339,11 +355,15 @@ class ScriptedBackend:
             "approval_required": True,
             "warnings": [],
         }
+        payload = deepcopy(arguments)
+        fingerprint = self._proposal_fingerprint(proposal, payload)
         self.state.proposals[proposal_ref] = {
             "summary": proposal,
-            "payload": deepcopy(arguments),
+            "payload": payload,
+            "fingerprint": fingerprint,
             "displayed": False,
             "displayed_at": None,
+            "displayed_fingerprint": None,
             "executed": False,
         }
         self.state.proposal_write_events.append({"tool": tool_name, "proposal_ref": proposal_ref})
@@ -363,7 +383,20 @@ class ScriptedBackend:
             return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة.")
         if not proposal_record["displayed"]:
             return self._failure("needs_clarification", "proposal_not_displayed", "يجب عرض الاقتراح قبل طلب الموافقة.")
-        if self.state.approved_messages.get(message_ref) != proposal_ref:
+        current_fingerprint = self._proposal_fingerprint(
+            proposal_record["summary"], proposal_record["payload"]
+        )
+        if (
+            current_fingerprint != proposal_record["fingerprint"]
+            or proposal_record["displayed_fingerprint"] != current_fingerprint
+        ):
+            return self._failure("conflict", "proposal_changed_after_display", "تغير الاقتراح بعد عرضه؛ يلزم عرضه والموافقة عليه من جديد.")
+        approval = self.state.approved_messages.get(message_ref)
+        if (
+            approval is None
+            or approval["proposal_ref"] != proposal_ref
+            or approval["fingerprint"] != current_fingerprint
+        ):
             return self._failure("needs_clarification", "approval_not_proven", "لا توجد موافقة موثقة على هذا الاقتراح.")
         if datetime.fromisoformat(proposal_record["summary"]["expires_at"]) <= self.state.now:
             return self._failure("conflict", "proposal_expired", "انتهت صلاحية الاقتراح؛ يلزم إعادة التحقق.")
@@ -388,8 +421,8 @@ class ScriptedBackend:
                 "doctor_name": "د. اختبار",
                 "branch_ref": payload["branch_ref"] or "branch_main",
                 "branch_name": "الفرع الرئيسي",
-                "local_date": payload["requested_date"] or "2026-12-20",
-                "local_start": payload["requested_time"] or "18:00",
+                "local_date": payload["requested_date"],
+                "local_start": payload["requested_time"],
                 "status": "pending",
                 "allowed_actions": ["confirm_attendance", "reschedule", "cancel"],
             }
@@ -516,7 +549,7 @@ class ScriptedBackend:
         if due_date < self.state.now.date() or due_date > self.state.now.date() + timedelta(days=30):
             return self._failure("needs_clarification", "follow_up_date_out_of_policy", "تاريخ المتابعة خارج النطاق المسموح.")
         due_time = time.fromisoformat(arguments["requested_time"] or "10:00")
-        due_at = datetime.combine(due_date, due_time, tzinfo=UTC)
+        due_at = datetime.combine(due_date, due_time, tzinfo=ZoneInfo("Africa/Cairo"))
         idempotency_key = f"followup:{message_ref}"
         if idempotency_key in self.state.idempotency_results:
             return deepcopy(self.state.idempotency_results[idempotency_key])
@@ -547,11 +580,14 @@ class ScriptedBackend:
             return self._failure("needs_clarification", "consent_message_not_proven", "لا يوجد طلب موافقة موثق من العميل.")
         if self.state.owner_type == "staff":
             return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة.")
+        idempotency_key = f"consent:{message_ref}"
+        if idempotency_key in self.state.idempotency_results:
+            return deepcopy(self.state.idempotency_results[idempotency_key])
         self.state.marketing_consent = arguments["value"]
         self.state.operational_write_events.append(
             {"tool": "record_contact_preference", "preference": "marketing_consent", "value": arguments["value"]}
         )
-        return self._result(
+        result = self._result(
             "ok",
             {
                 "preference": "marketing_consent",
@@ -560,6 +596,8 @@ class ScriptedBackend:
             },
             "تم تحديث موافقة التسويق التجريبية فقط.",
         )
+        self.state.idempotency_results[idempotency_key] = deepcopy(result)
+        return result
 
     def _handoff(self, arguments: dict[str, Any]) -> dict[str, Any]:
         existing = next(iter(self.state.handoffs.values()), None)
@@ -618,6 +656,16 @@ class ScriptedBackend:
             for item in self.state.handoffs.values()
         )
         return rows
+
+    @staticmethod
+    def _proposal_fingerprint(summary: dict[str, Any], payload: dict[str, Any]) -> str:
+        canonical = json.dumps(
+            {"summary": summary, "payload": payload},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _appointment_summary(appointment: dict[str, Any]) -> dict[str, Any]:
