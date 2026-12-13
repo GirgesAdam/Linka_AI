@@ -110,3 +110,32 @@ Official references:
 - [Muse Ember 1.1 model and supported input modalities](https://dev.meta.ai/docs/muse-ember)
 - [Muse Voice Transcribe: endpoints, Arabic language support and constraints](https://dev.meta.ai/docs/speech-to-text)
 - [Meta Model API pricing and rate limits](https://dev.meta.ai/docs/pricing-rate-limits)
+
+## 11. Read-only domain-interface inventory (main baseline)
+
+A read-only pass over `main` at the PR base commit confirms that several deterministic services already exist, but there is no V3 tool registry, proposal store or V3 tool-contract package. The following are implementation evidence, not permission to import frozen V2 runtime code.
+
+| V3 tool / capability | Existing domain evidence on `main` | Contract implication |
+| --- | --- | --- |
+| `get_customer_context` | `patient_history.build_patient_history_context`; `patient_timeline.build_patient_profile` | Compose a patient-scoped read model; do not expose patient/workspace IDs as model arguments. |
+| `search_clinic_knowledge` | `clinic_knowledge_base.relevant_knowledge_context`; `agent_knowledge.build_agent_knowledge_snapshot` | Read only approved active knowledge; return source-backed snippets/refs, not arbitrary database content. |
+| `quote_services` | No single customer-facing quote service was identified in this pass. `appointment_checkout.checkout_appointment` is a payment operation, not a quote API. | Build a new deterministic read-only quote service; never call checkout while quoting. |
+| `find_availability` | `booking.calculate_availability`; `booking.find_exact_slot` | Reuse deterministic booking logic behind a patient/workspace-scoped adapter; keep branch timezone and local wall-clock semantics backend-owned. |
+| `list_appointments` | `api/routes/booking.py::list_appointments` | Route-level query exists; extract/reuse a scoped domain read function rather than invoking an API route from the agent. |
+| `get_package_status` | `patient_packages.list_patient_packages` / `package_read`; `pulse_billing.list_patient_pulse_balances`; `package_offers.list_package_offers`; `package_refund_quotes.list_patient_package_refund_quotes` | Compose read-only package, Pulse, offer and refund-quote data; never mutate balances during reads. |
+| `get_request_status` | `handoffs.get_active_handoff`; CRM task list/read paths in `api/routes/crm.py` | Add a scoped consolidated read adapter for handoffs and support tasks. |
+| `plan_booking`, `plan_reschedule`, `plan_service_change`, `plan_cancellation`, `plan_package_purchase` | No V3 proposal service/store exists. Relevant domain validators and operations exist in `booking.py`, `appointment_operations.py`, `appointment_commerce.py`, `patient_packages.py` and `package_offers.py`. | New proposal persistence, fingerprint, expiry, idempotency and customer-display lifecycle are required. Planning must not invoke the underlying write functions. |
+| `execute_proposal` | Existing transactional primitives include `appointment_creation.create_appointment_operation`, `appointment_operations.reschedule_appointment_operation` / `cancel_appointment_operation`, `appointment_commerce`, `appointment_checkout.checkout_appointment`, `patient_packages` and `pulse_billing`. | New V3 executor must revalidate the displayed proposal and invoke only the exact authorized domain operation inside the appropriate transaction. No model-supplied price or raw database ID. |
+| `confirm_attendance` | `appointment_confirmation.can_customer_confirm_appointment`; `appointment_operations.confirm_appointment_operation` | Reuse the customer confirmation window and operation-specific authorization; keep this separate from proposal approval. |
+| `create_support_request` | `crm_tasks.create_crm_task` | Use a bounded support-task adapter with fixed task type/priority policy and stable idempotency. |
+| `schedule_follow_up` | `crm_tasks.create_crm_task`; follow-up scheduling/reconciliation in `automations.py` | Define a narrow AI follow-up policy; do not expose generic automation-job creation or template sending. |
+| `record_contact_preference` | `Patient` has separate `marketing_consent` and `whatsapp_opt_in` fields; no dedicated customer-facing consent service was identified. | Add a dedicated consent service. Do not treat an inbound WhatsApp message or channel opt-in as marketing consent; require explicit customer intent and audit evidence. |
+| `handoff_to_reception` | `handoffs.get_active_handoff`; `handoffs.create_handoff` | Reuse active handoff and staff-ownership protections; preserve staff ownership and quiesce AI before yielding. |
+
+### Existing WhatsApp media ingestion relevant to OD-13
+
+`backend/app/services/meta_whatsapp_media.py` already normalizes inbound media, preserves the external message ID and WhatsApp media ID/type (including the `voice` flag), stores the original inbound `Message` and metadata, and deduplicates through `ChannelInboundEvent`. It also contains the Meta media download-stream abstraction. This is useful channel infrastructure, but it does **not** transcribe voice notes or prove the audio download/transcription path is integrated.
+
+The V3 design should attach a transcript to the existing inbound message identity after safe retrieval/transcription; it should not create a second customer message or a second webhook-ingestion path. The existing inbound WhatsApp opt-in field is distinct from the patient's `marketing_consent` field and must not be reused as marketing consent.
+
+This inventory is a first-pass code map. Before freezing JSON Schemas, inspect the exact Pydantic request/response models, route-level authorization, transaction boundaries and tests for each referenced service. Final contracts remain Draft until the canonical architecture is explicitly approved.
