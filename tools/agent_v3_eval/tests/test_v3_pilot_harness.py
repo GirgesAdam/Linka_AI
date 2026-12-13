@@ -179,6 +179,7 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             "trials": 2,
             "cases": 90,
             "audio_cases": 4,
+            "required_tool_count": 9,
         })
         self.assertEqual(len(SCENARIOS), 15)
         self.assertEqual(len(list(build_pilot_cases())), 90)
