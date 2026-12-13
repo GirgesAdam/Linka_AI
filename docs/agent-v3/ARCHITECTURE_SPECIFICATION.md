@@ -19,7 +19,7 @@ The design covers all 28 owner decisions (OD-01..OD-27 and OD-08a) and the 318 d
 3. Authorize Phase 3 only: the already-completed four-request API compatibility probe is evidence, not acceptance of the full model/agent design. The 90-conversation pilot must report its results and actual cost before a separate owner Go/No-Go decision on the 600-conversation benchmark.
 4. Confirm the owner decisions recorded in *Owner decisions (2026-12-12)*.
 
-If approved, this decision authorizes architecture and Phase 3 evaluation only. It does **not** authorize merging PR #368, #369 or #366; starting Phase 4/Slice 0; modifying frozen V2; Production deployment; or enabling V3 for any clinic.
+PR #368 was separately approved and merged on 2026-12-13 as a documentation-only change (merge commit `915722c782afb4b232e58d16ba1870a52b84a1fb`). That merge does **not** constitute final architecture approval or authorize the Phase 3 pilot. If the architecture is approved, that decision authorizes Phase 3 evaluation only. It does **not** authorize merging PR #369 or #366; starting Phase 4/Slice 0; modifying frozen V2; Production deployment; or enabling V3 for any clinic.
 
 ## Sources, authority order and research findings
 
@@ -310,7 +310,7 @@ Phases 0 and 1 are done and in production. Phase 2 ends only when the owner expl
 7. **Phase 6, release readiness.** Production Muse key deployed and one pilot clinic allow-listed, each only with owner approval.
 8. **Phase 7, V2 removal.** Only after V3 succeeds in production and the owner approves.
 
-The live status page is maintained at `docs/agent-v3/STATUS.md` and updated with every PR (number, branch, base and final SHA, files, BL impact, tests run, results, open issues, merge and deploy state). Current PR state and CI are deliberately not duplicated here because they change independently of the architecture; use the live PR pages and `STATUS.md` for the current verification snapshot. PR #368, #369 and #366 must remain open and unmerged until their separate approval and verification gates are met.
+The live status page is maintained at `docs/agent-v3/STATUS.md` and updated with every PR (number, branch, base and final SHA, files, BL impact, tests run, results, open issues, merge and deploy state). Current PR state and CI are deliberately not duplicated here because they change independently of the architecture; use the live PR pages and `STATUS.md` for the current verification snapshot. PR #368 was merged on 2026-12-13 as a documentation-only change after separate owner approval. PR #369 and #366 remain open and unmerged until their separate approval and verification gates are met.
 
 ## Owner decisions (2026-12-12)
 

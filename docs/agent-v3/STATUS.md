@@ -50,7 +50,7 @@ This proves the tested API operations only. It does not prove complete 18-tool a
 
 | PR | Scope | Current state | Boundary |
 | --- | --- | --- | --- |
-| [#368](https://github.com/GirgesAdam/Linka_AI/pull/368) | Canonical architecture, traceability, documentation index and repository hygiene | Open / Draft; current CI must be checked on the live head | Do not merge without separate owner approval. |
+| [#368](https://github.com/GirgesAdam/Linka_AI/pull/368) | Canonical architecture, traceability, documentation index and repository hygiene | Merged 2026-12-13; merge commit `915722c782afb4b232e58d16ba1870a52b84a1fb`; pre-merge checks 5/5 passed | Documentation-only merge; does not constitute final architecture approval or authorize Phase 3 pilot / Phase 4. |
 | [#369](https://github.com/GirgesAdam/Linka_AI/pull/369) | Runtime-off inbound reception handoff, no holding message | Open / Draft; latest verified CI and Vault Financial checks passed 5/5 | Not in Production; do not merge without separate owner approval. |
 | [#366](https://github.com/GirgesAdam/Linka_AI/pull/366) | Permanent legacy-reply dispatch safeguard | Open / Draft; backend CI failure remains; Vault Financial PostgreSQL 17.6 passed | Keep open until Slice 0 implements the safeguard and all four required test groups pass. |
 
@@ -70,7 +70,7 @@ Always use the live PR head and its checks for a current decision; this status f
 The corrected specification is presented for final owner approval; approval has not yet been recorded. Until then:
 
 - All ADRs remain Proposed.
-- No PR #368, #369 or #366 merge is authorized.
+- PR #368 was separately approved and merged as a documentation-only change (merge commit `915722c782afb4b232e58d16ba1870a52b84a1fb`); this does not constitute architecture approval. No merge of PR #369 or #366 is authorized.
 - No 90-case pilot or 600-case benchmark is authorized by this documentation update alone.
 - No Phase 4 implementation is authorized.
 - No Production configuration change, deployment or V3 clinic activation is authorized.
