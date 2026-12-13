@@ -76,7 +76,7 @@ Do not edit the approved source document silently. Apply these as an owner-revie
 
 - Business Logic v1.7's code-evidence baseline (main SHA `3010e594...`, PR #365 and PR #349 states) is historical. Current implementation decisions must use the live repository baseline, not those historical status snapshots.
 - The current repository status records Phase 0, legacy closure and Phase 2 architecture approval as complete; ADR-003..ADR-012 are Accepted and ADR-001/ADR-002 remain Conditional. The four-request Muse compatibility probe passed, and the 90-conversation pilot has not started.
-- The V3 runtime package is not present on `main`; this is consistent with Phase 4 implementation not having started. The 18 tool schemas therefore cannot be claimed as implemented V3 contracts.
+- The V3 runtime package is not present on `main`; this is consistent with Phase 4 implementation not having started. Draft strict input/result schemas now exist for all 18 tools, but they are not implemented V3 contracts and still need exact domain-adapter, authorization, transaction and test review.
 - All 318 Business Logic v1.7 tests are in scope. The 13 voice/media cases are not deferred; their implementation and evidence remain outstanding.
 - The current 15-task pilot matrix is a proposed coverage set. Engineering Plan v1.0 separately lists 18 benchmark dimensions, while the canonical architecture refers to the owner's 15 categories. The source files do not enumerate that authoritative 15-category list, so the matrix needs an explicit crosswalk/owner validation before a live run.
 - Keep the 90-case pilot, 600-case benchmark, Phase 4/Slice 0, merge, production deployment, and clinic activation behind their existing separate owner gates.
@@ -86,16 +86,16 @@ Do not edit the approved source document silently. Apply these as an owner-revie
 1. Keep both original source documents under `docs/agent-v3/source/` unchanged; their SHA-256 values are recorded above.
 2. Keep the corrected architecture and traceability aligned with OD-13 and the 318-test acceptance denominator.
 3. Run a paired synthetic-audio bakeoff on 24 recordings (12 Egyptian Arabic, 6 English, 6 code-switched): (A) native `muse-ember-1.1` audio input with auditable text transcript/evidence, and (B) `muse-voice-transcribe-1.0` → `muse-ember-1.1`. The owner approved evaluating both; neither is selected. No live call until the workflow environment and spend guard are verified.
-4. Produce a separate versioned `V3_TOOL_CONTRACTS.md` plus machine-readable schemas for all 18 tools; derive and verify them against domain interfaces rather than guessing. Keep final contracts behind explicit architecture approval.
+4. Review and refine the existing versioned `V3_TOOL_CONTRACTS.md` and `V3_TOOL_CONTRACTS.json` against exact Pydantic/domain interfaces, authorization boundaries, transaction semantics and tests. Do not freeze draft contracts or expose them to Muse until those checks pass.
 5. Reconcile the proposed 15 pilot tasks against the owner's authoritative 15 categories and map them to the 18 benchmark dimensions in Engineering Plan v1.0.
 6. Verify the `muse-eval` environment protection and establish an owner-approved spend cap using published standard rates; then prepare the separate pilot workflow PR.
-7. Keep PR #372 Draft and preparation-only until tool schemas, paired voice-path evaluation, pilot category crosswalk, workflow boundary and spend guard are reviewed.
+7. Keep PR #372 Draft and preparation-only until tool-schema review, paired voice-path evaluation, pilot category crosswalk, workflow boundary and spend guard are reviewed.
 
 ## 9. Verification boundary
 
 The original pilot-matrix head passed CI and Vault Financial PostgreSQL 17.6. Subsequent documentation commits trigger new checks; a prior green run must never be carried forward to a later head. Read the live PR #372 head SHA and its own workflow runs before any merge decision, and wait for both CI and Vault Financial PostgreSQL 17.6 to complete successfully.
 
-Even green repository checks verify repository tests and migration/financial regressions only. They do not validate the missing 18 tool schemas, live voice transcription quality, the 90-case pilot, architecture approval, the 600-case benchmark, or any deployment authorization.
+Even green repository checks verify repository tests and migration/financial regressions only. They do not validate or freeze the 18 draft tool schemas, live voice-path quality, the 90-case pilot, the 600-case benchmark, or any deployment authorization.
 
 ## 10. Current Meta audio and pricing research (documentation only)
 
