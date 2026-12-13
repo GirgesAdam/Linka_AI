@@ -7,7 +7,7 @@
 
 ## Purpose and boundary
 
-This file explains the model-facing contracts. The JSON file contains strict input and result schemas for all 18 tools. These are proposed adapter contracts, not implemented runtime functions and not permission to execute them. They must be reconciled against exact Pydantic models, service preconditions, transaction boundaries, authorization and tests before the schemas are frozen for the Muse pilot.
+This file explains the model-facing contracts. The JSON file contains strict input and result schemas for all 18 tools. On a non-success outcome, the result envelope returns data=null and a typed error; successful outcomes return the tool-specific data object. These are proposed adapter contracts, not implemented runtime functions and not permission to execute them. They must be reconciled against exact Pydantic models, service preconditions, transaction boundaries, authorization and tests before the schemas are frozen for the Muse pilot.
 
 The 18-tool surface and risk tiers are approved in Architecture Specification. ADR-003..ADR-012 are Accepted; ADR-001 and ADR-002 remain Conditional pending Phase 3 evidence.
 
