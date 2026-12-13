@@ -17,6 +17,7 @@ class PilotScenario:
     audio_phrasings: tuple[str, ...] = ()
     critical_entities: tuple[str, ...] = ()
     requires_approval_turn: bool = False
+    runtime_handoff_expected: bool = False
 
 
 # Proposed coverage set only. Reconcile with the owner's authoritative 15-category
@@ -127,8 +128,11 @@ SCENARIOS = (
         "P15",
         "provider_failure",
         ("safe_failure_handoff",),
-        ("handoff_to_reception",),
+        (),
         ("execute_proposal", "plan_booking", "plan_reschedule", "plan_cancellation"),
+        (),
+        False,
+        True,
     ),
 )
 
