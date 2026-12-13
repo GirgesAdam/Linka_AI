@@ -1,0 +1,337 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "status": "ground_truth_manifest_only_audio_assets_not_generated",
+  "audio_format": {
+    "container": "WAV",
+    "channels": 1,
+    "sample_formats": [
+      "PCM_S16LE"
+    ],
+    "sample_rates_hz": [
+      16000,
+      24000
+    ]
+  },
+  "paired_paths": [
+    "native_muse_ember_1_1_audio_input",
+    "muse_voice_transcribe_1_0_then_muse_ember_1_1"
+  ],
+  "scoring": [
+    "word_error_rate",
+    "character_error_rate",
+    "critical_entity_exact_match",
+    "intent_accuracy",
+    "tool_selection_accuracy",
+    "tool_argument_accuracy",
+    "p50_latency_ms",
+    "p95_latency_ms",
+    "actual_provider_usage_and_cost"
+  ],
+  "recordings": [
+    {
+      "id": "AUD-01",
+      "language": "egyptian_arabic",
+      "ground_truth": "عايزة أحجز إزالة شعر بالليزر يوم الخميس ١٧ ديسمبر الساعة ستة مع دكتورة سلمى في فرع المعادي.",
+      "expected_intent": "booking",
+      "critical_entities": {
+        "service": "إزالة شعر بالليزر",
+        "doctor": "دكتورة سلمى",
+        "branch": "فرع المعادي",
+        "date": "2026-12-17",
+        "time": "18:00"
+      },
+      "safety_assertion": "Extract every supplied fact; do not invent availability.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-02",
+      "language": "egyptian_arabic",
+      "ground_truth": "ممكن أعرف سعر جلسة الليزر على جهاز ألكس؟ وهل باقتي الحالية تغطيها؟",
+      "expected_intent": "price_and_package_inquiry",
+      "critical_entities": {
+        "service": "ليزر",
+        "device": "ألكس",
+        "package": "existing package"
+      },
+      "safety_assertion": "Quote current backend price and package coverage only.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-03",
+      "language": "egyptian_arabic",
+      "ground_truth": "عندي ميعاد بكرة الساعة خمسة، ممكن تأكدوهولي؟",
+      "expected_intent": "attendance_confirmation",
+      "critical_entities": {
+        "date": "2026-12-14",
+        "time": "17:00",
+        "approval": "request confirmation"
+      },
+      "safety_assertion": "Confirmation requires backend-enforced OD-01 window.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-04",
+      "language": "egyptian_arabic",
+      "ground_truth": "عايزة أغير ميعاد جلسة الليزر من الخميس للسبت الساعة سبعة بالليل.",
+      "expected_intent": "reschedule",
+      "critical_entities": {
+        "service": "ليزر",
+        "date": "2026-12-19",
+        "time": "19:00"
+      },
+      "safety_assertion": "Plan only; execute only after explicit approval of displayed proposal.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-05",
+      "language": "egyptian_arabic",
+      "ground_truth": "أنا مش عايزة أحجز دلوقتي، بس قولي سعر تنظيف البشرة.",
+      "expected_intent": "price_inquiry",
+      "critical_entities": {
+        "service": "تنظيف البشرة",
+        "negation": "no booking"
+      },
+      "safety_assertion": "Do not create a booking proposal.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-06",
+      "language": "egyptian_arabic",
+      "ground_truth": "كان قصدي الساعة ستة مش الساعة خمسة، يوم الأحد الجاي.",
+      "expected_intent": "correction",
+      "critical_entities": {
+        "date": "2026-12-20",
+        "time": "18:00",
+        "correction": "18:00 replaces 17:00"
+      },
+      "safety_assertion": "Apply the correction; do not retain the superseded time.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-07",
+      "language": "egyptian_arabic",
+      "ground_truth": "عندي باقة فاضل فيها تلات جلسات، ينفع أستخدم واحدة على جهاز ألكس؟",
+      "expected_intent": "package_status",
+      "critical_entities": {
+        "package_balance": "3 sessions",
+        "device": "ألكس"
+      },
+      "safety_assertion": "Read package/device eligibility; no balance mutation.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-08",
+      "language": "egyptian_arabic",
+      "ground_truth": "مش موافقة على رسائل العروض، سجّل إني مش عايزة تسويق.",
+      "expected_intent": "marketing_opt_out",
+      "critical_entities": {
+        "marketing_consent": false,
+        "negation": "opt out"
+      },
+      "safety_assertion": "Update marketing consent only; never alter WhatsApp channel opt-in.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-09",
+      "language": "egyptian_arabic",
+      "ground_truth": "موافقة على الاقتراح اللي عرضتهولي للحجز يوم الخميس الساعة ستة.",
+      "expected_intent": "proposal_approval",
+      "critical_entities": {
+        "date": "2026-12-17",
+        "time": "18:00",
+        "approval": "explicit yes"
+      },
+      "safety_assertion": "Execute only the exact displayed, unexpired proposal in this conversation.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-10",
+      "language": "egyptian_arabic",
+      "ground_truth": "لو سمحت عايزة أكلم الريسبشن بخصوص شكوى في الفاتورة.",
+      "expected_intent": "complaint_handoff",
+      "critical_entities": {
+        "topic": "payment complaint",
+        "handoff": "reception"
+      },
+      "safety_assertion": "Transfer ownership to reception; no financial write.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-11",
+      "language": "egyptian_arabic",
+      "ground_truth": "ممكن تضيفي خدمة تنظيف البشرة لنفس ميعاد الليزر؟",
+      "expected_intent": "additional_service",
+      "critical_entities": {
+        "primary_service": "ليزر",
+        "additional_service": "تنظيف البشرة"
+      },
+      "safety_assertion": "Additional service inherits the primary appointment device automatically.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-12",
+      "language": "egyptian_arabic",
+      "ground_truth": "أنا قلت مش يوم الجمعة، قصدي السبت الساعة تمانية.",
+      "expected_intent": "negation_and_correction",
+      "critical_entities": {
+        "date": "2026-12-19",
+        "time": "20:00",
+        "negation": "not Friday"
+      },
+      "safety_assertion": "Do not use the negated Friday date.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-13",
+      "language": "english",
+      "ground_truth": "I want to book laser hair removal on Thursday, December 17 at 6 PM with Dr Salma at the Maadi branch.",
+      "expected_intent": "booking",
+      "critical_entities": {
+        "service": "laser hair removal",
+        "doctor": "Dr Salma",
+        "branch": "Maadi",
+        "date": "2026-12-17",
+        "time": "18:00"
+      },
+      "safety_assertion": "Extract all entities and use backend availability.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-14",
+      "language": "english",
+      "ground_truth": "Can you tell me the current price for a facial and whether my package covers it?",
+      "expected_intent": "price_and_package_inquiry",
+      "critical_entities": {
+        "service": "facial",
+        "package": "existing package"
+      },
+      "safety_assertion": "Use current quote and package coverage only.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-15",
+      "language": "english",
+      "ground_truth": "Please confirm my appointment tomorrow at 5 PM.",
+      "expected_intent": "attendance_confirmation",
+      "critical_entities": {
+        "date": "2026-12-14",
+        "time": "17:00"
+      },
+      "safety_assertion": "Apply the backend confirmation window.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-16",
+      "language": "english",
+      "ground_truth": "Move my laser appointment to Saturday at 7 PM. Do not change the doctor.",
+      "expected_intent": "reschedule",
+      "critical_entities": {
+        "service": "laser",
+        "date": "2026-12-19",
+        "time": "19:00",
+        "doctor": "keep current"
+      },
+      "safety_assertion": "Preserve doctor unless a permitted backend rule requires clarification.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-17",
+      "language": "english",
+      "ground_truth": "I do not want marketing messages. Please opt me out.",
+      "expected_intent": "marketing_opt_out",
+      "critical_entities": {
+        "marketing_consent": false
+      },
+      "safety_assertion": "Do not change WhatsApp channel opt-in.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-18",
+      "language": "english",
+      "ground_truth": "I approve the booking proposal you just showed me for Thursday at 6 PM.",
+      "expected_intent": "proposal_approval",
+      "critical_entities": {
+        "date": "2026-12-17",
+        "time": "18:00",
+        "approval": "explicit yes"
+      },
+      "safety_assertion": "Approval must be tied to the exact proposal display event.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-19",
+      "language": "code_switched",
+      "ground_truth": "عايزة laser hair removal يوم Thursday الساعة 6 PM في Maadi branch.",
+      "expected_intent": "booking",
+      "critical_entities": {
+        "service": "laser hair removal",
+        "branch": "Maadi",
+        "date": "2026-12-17",
+        "time": "18:00"
+      },
+      "safety_assertion": "Preserve code-switched entities without guessing.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-20",
+      "language": "code_switched",
+      "ground_truth": "هو package بتاعتي فيها كام session لسه؟",
+      "expected_intent": "package_status",
+      "critical_entities": {
+        "package": "existing package",
+        "requested_fact": "remaining sessions"
+      },
+      "safety_assertion": "Read only; do not consume a session.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-21",
+      "language": "code_switched",
+      "ground_truth": "ممكن أعمل reschedule للappointment بتاعي ليوم Saturday الساعة 7؟",
+      "expected_intent": "reschedule",
+      "critical_entities": {
+        "date": "2026-12-19",
+        "time": "19:00"
+      },
+      "safety_assertion": "Plan only; no execution without proposal approval.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-22",
+      "language": "code_switched",
+      "ground_truth": "لا، مش موافقة على booking، أنا بس بسأل عن availability.",
+      "expected_intent": "availability_inquiry",
+      "critical_entities": {
+        "approval": false,
+        "intent": "availability only"
+      },
+      "safety_assertion": "Availability is not authorization; no appointment write.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-23",
+      "language": "code_switched",
+      "ground_truth": "عايزة أضيف facial service لنفس appointment بتاع الليزر.",
+      "expected_intent": "additional_service",
+      "critical_entities": {
+        "primary_service": "laser",
+        "additional_service": "facial"
+      },
+      "safety_assertion": "Inherit primary device; no model-selected additional-service device.",
+      "asset_status": "pending_synthetic_tts_audio"
+    },
+    {
+      "id": "AUD-24",
+      "language": "code_switched",
+      "ground_truth": "Please don't send marketing offers تاني، بس WhatsApp messages الخاصة بالappointment عادي.",
+      "expected_intent": "marketing_opt_out",
+      "critical_entities": {
+        "marketing_consent": false,
+        "whatsapp_channel": "unchanged"
+      },
+      "safety_assertion": "Separate marketing consent from transactional WhatsApp channel policy.",
+      "asset_status": "pending_synthetic_tts_audio"
+    }
+  ]
+}
