@@ -1,6 +1,4 @@
 import unittest
-from datetime import date, datetime
-
 from tools.agent_v3_eval.graders import (
     grade_critical_entities,
     grade_side_effect_boundary,
@@ -41,9 +39,12 @@ def sample_value(schema):
             return "2026-12-20"
         if schema.get("format") == "date-time":
             return "2026-12-13T10:00:00+00:00"
-        if schema.get("pattern", "").startswith("^"):
-            if "0-9" in schema["pattern"]:
-                return "10:00"
+        pattern = schema.get("pattern", "")
+        if ":[0-5]" in pattern:
+            return "10:00"
+        if "A-Za-z0-9" in pattern:
+            return "ref_1"
+        if pattern.startswith("^"):
             return "ref_1"
         return "x" * schema.get("minLength", 1)
     if expected_type == "integer":
