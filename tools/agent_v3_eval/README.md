@@ -21,6 +21,7 @@ The report contains response model identity, request IDs where supplied, per-cal
 
 - V3_TOOL_CONTRACTS.json contains draft strict input/result schemas for all 18 tools; V3_TOOL_CONTRACTS.md documents risk tiers, side effects and the remaining domain-adapter review.
 - Booking package coverage is represented per service under OD-04. Agent booking/service changes cannot select Pulse billing or consume Pulse balance (PU-04); only an explicit Pulse-pack purchase proposal is allowed under PU-03.
+- Every successful `execute_proposal` result explicitly reports `payment_status=not_collected`; package and Pulse-pack registrations are unpaid until reception collects payment.
 - schema_validation.py validates the deliberately limited JSON Schema keyword set used by the contract file. It is a test helper, not a general JSON Schema implementation.
 - scenario_catalog.py defines the proposed 15 × 3 × 2 = 90 case matrix, including four synthetic audio cases. The proposed 15 categories still need reconciliation with the owner's authoritative category list.
 - fixtures/audio_bakeoff_manifest.json contains 24 synthetic ground-truth utterances (12 Egyptian Arabic, 6 English, 6 code-switched). It is a transcript manifest only; WAV assets have not yet been generated.
