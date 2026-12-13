@@ -15,8 +15,10 @@ Codex leads engineering and review. GitHub is the shared record. The owner retai
 
 - Draft #376 at f6f474a57a6566fe233c20317b67e15158b53ac1 targets #375. Updated multilingual text scenarios to match PHASE3_PILOT_MATRIX section 2. The pilot now directly requires 11 tools, with seven additional tools tested separately. Local self-review: 73/73 offline tests, compileall and whitespace checks passed. Scripted tool traces cover all 90 slots without calling a model. Six audio IDs remain unchanged. GitHub Validate agent eval tooling passed after simplifying the appointment target condition. Check full CI status separately.
 
-## Next authorized work
+## Muse spending authorization and next gate
 
-1. Recheck open PR heads and CI. Review #376 against the proposed task matrix. Add stale ordinal controls, response-level checks and evidence for consent before any model run. Resolve the owner category inventory before freezing scenarios. Grouped visits and OD-21 remain integration gaps.
-2. Prioritize text and tool evaluation. When audio work resumes, prepare only the six active synthetic speech fixtures and binding hashes, validate dialect and transcripts, verify protected environment and implement a hard spend guard. Audio format fixtures are not speech.
-3. Keep the paired comparison, 90-case pilot and 600-case benchmark separate. Obtain approvals before paid work, and an explicit Go after the pilot. No Phase 4, merge, deployment, activation or V2 removal authorized.
+On 2026-12-13 the owner explicitly approved a single USD 5 total for the first ten text conversations and the subsequent 90-case pilot combined. No merge approval. The engineering allocation is at most USD 0.50 for the ten, reserving USD 4.50 for the pilot. No approved spend for the 600-case benchmark. No new live requests sent as of this checkpoint.
+
+Draft #377 at edf5cc6ef676b49814adb9eaa8e3027918d5a748 targets #376, which passed both GitHub checks. Local smoke harness tests passed (79 total offline). The manual workflow requires protected muse-eval on main and only accepts the first run and first attempt. Review #377 → #376 → #375 → #373 → #372 before requesting explicit owner merge approval. Do not merge #374 into the evaluation chain. Verify the current main SHA, environment protections, rates and dispatch permission before running. Inspect all prior runs and remaining spend before any attempt. A failed dispatch is not authorization for another one.
+
+Review actual text transcripts, tool traces and costs before proceeding to the 90. Keep the six audio IDs and defer audio work. Confirm the category inventory before freezing the pilot. No Phase 4, deployment, activation, or V2 deletion authorized.
