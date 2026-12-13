@@ -1,6 +1,6 @@
 # Linka Agent V3 — documentation hub
 
-**Architecture status:** final owner approval pending. No ADR has been accepted yet.
+**Architecture status:** owner-approved 2026-12-13. ADR-003..ADR-012 Accepted; ADR-001 and ADR-002 Conditional pending Phase 3 evidence.
 
 ## Canonical source of truth
 
@@ -27,7 +27,7 @@ All requested architecture review corrections are integrated inline in that file
 - One Muse Ember 1.1 agent loop (`muse-ember-1.1`, Meta Responses API, no vendor fallback), subject to Phase 3 evaluation and owner approval.
 - 18 typed tools. Read operations do not persist state; planning tools persist proposal records only; `execute_proposal` is the only proposal-gated tool for core transactional business mutations. Independently authorized operational writes and the bounded reception handoff have their own contracts and do not require a booking proposal.
 - The model interprets intent; deterministic domain services own availability, pricing, authorization, tenant scope, package/Pulse accounting and transactions.
-- OD-13 voice-note transcription is in scope; the transcription provider is not selected. Unsupported non-audio media goes to reception.
+- OD-13 voice-note transcription is in scope. The owner approved evaluating native Muse Ember 1.1 audio input alongside Muse Voice Transcribe → Muse Ember; neither path is selected yet. Unsupported non-audio media goes to reception.
 - Code is planned for `backend/app/agent_v3/` and must not import `app.services.agent_v2` or `app.services.agent_v2.runtime_helpers`.
 - V3 remains disabled. V2 remains frozen and unchanged.
 
@@ -37,15 +37,15 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 
 ## Approval status
 
-- Phase 2 architecture approval: **Pending owner decision**.
-- ADR-001..ADR-012: **Proposed** pending explicit approval of the canonical specification.
-- If the owner approves the architecture, ADR-003..ADR-012 become Accepted; ADR-001 (single-agent/tool boundary) and ADR-002 (Muse provider) remain Conditional until the applicable Phase 3 evidence is reviewed and accepted.
+- Phase 2 architecture approval: **Approved 2026-12-13**.
+- ADR-003..ADR-012: **Accepted**.
+- ADR-001 (single-agent/tool boundary) and ADR-002 (Muse provider): **Conditional** until the applicable Phase 3 evidence is reviewed and accepted.
 - The successful four-request API compatibility probe is evidence only. It does not itself approve the architecture, ADRs, pilot, full benchmark or Phase 4.
 
 ## Delivery gates
 
-1. Review and explicitly approve the corrected canonical architecture specification.
-2. Preserve OD-13 as approved in Business Logic v1.7 and keep the architecture/traceability aligned: all 318 tests are in scope. Evaluate a transcription provider using synthetic audio; do not make provider calls before approval.
+1. Architecture approval is complete; preserve the corrected canonical specification as the build reference.
+2. Preserve OD-13 as approved in Business Logic v1.7 and keep all 318 tests in scope. Compare native Muse Ember audio input with Muse Voice Transcribe → Muse Ember using synthetic audio and ground truth; no provider call until the GitHub Actions workflow and spend guard are verified.
 3. Define, review and version the complete JSON input/result contracts for all 18 tools; neither Business Logic v1.7 nor Engineering Plan v1.0 contains those complete schemas.
 4. Approve the isolated GitHub Actions `muse-eval` workflow, environment protection and owner-approved spend guard using Meta's published standard rates.
 5. Only after those gates, run the 90-conversation Muse pilot (15 tasks × 3 phrasings × 2 trials) using synthetic fixtures and a scripted backend only; include a synthetic voice-note case through the approved transcription path.
