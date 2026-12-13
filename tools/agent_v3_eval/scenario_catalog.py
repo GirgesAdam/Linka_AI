@@ -170,6 +170,11 @@ def validate_pilot_matrix() -> dict[str, int]:
     phrasing_count = len({case.phrasing for case in cases})
     trial_count = len({case.trial for case in cases})
     audio_count = sum(case.modality == "audio" for case in cases)
+    required_tools = {
+        tool_name
+        for scenario in SCENARIOS
+        for tool_name in scenario.required_tools
+    }
     if (scenario_count, phrasing_count, trial_count, len(cases), audio_count) != (15, 3, 2, 90, 4):
         raise ValueError("Pilot matrix must remain 15 × 3 × 2 = 90, with exactly four audio cases.")
     return {
@@ -178,4 +183,5 @@ def validate_pilot_matrix() -> dict[str, int]:
         "trials": trial_count,
         "cases": len(cases),
         "audio_cases": audio_count,
+        "required_tool_count": len(required_tools),
     }
