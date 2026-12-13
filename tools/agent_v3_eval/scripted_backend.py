@@ -191,7 +191,7 @@ class ScriptedBackend:
                     "upcoming_appointments": appointments,
                     "packages": list(self.state.packages.values()),
                     "last_attended_branch": {"branch_ref": "branch_main", "name": "الفرع الرئيسي"},
-                    "open_requests": list(self.state.support_requests.values()),
+                    "open_requests": self._request_summaries(),
                     "recent_outbound_messages": [],
                 },
                 "تم تحميل سياق العميل التجريبي.",
@@ -260,7 +260,7 @@ class ScriptedBackend:
                 "نتيجة توافر تجريبية؛ لا يوجد حجز أو تثبيت للموعد.",
             )
         if tool_name == "list_appointments":
-            appointments = list(self.state.appointments.values())
+            appointments = [self._appointment_summary(item) for item in self.state.appointments.values()]
             return self._result(
                 "ok",
                 {"appointments": appointments[: arguments["max_results"]], "timezone": "Africa/Cairo"},
@@ -306,7 +306,7 @@ class ScriptedBackend:
                 "ملخص الباقات والرصيد التجريبي.",
             )
         if tool_name == "get_request_status":
-            requests = list(self.state.support_requests.values()) + list(self.state.handoffs.values())
+            requests = self._request_summaries()
             if arguments["request_ref"]:
                 requests = [item for item in requests if item.get("request_ref") == arguments["request_ref"]]
             return self._result("ok", {"requests": requests}, "حالة الطلبات التجريبية.")
@@ -581,6 +581,31 @@ class ScriptedBackend:
             },
             "تم تحويل المحادثة للريسبشن في بيئة الاختبار.",
         )
+
+    def _request_summaries(self) -> list[dict[str, Any]]:
+        rows = [
+            {
+                "request_ref": item["request_ref"],
+                "kind": "support_task",
+                "status": item["status"],
+                "created_at": item["created_at"],
+                "updated_at": item["updated_at"],
+                "summary": item["summary"],
+            }
+            for item in self.state.support_requests.values()
+        ]
+        rows.extend(
+            {
+                "request_ref": item["handoff_ref"],
+                "kind": "handoff",
+                "status": item["status"],
+                "created_at": self.state.now.isoformat(),
+                "updated_at": self.state.now.isoformat(),
+                "summary": item["category"],
+            }
+            for item in self.state.handoffs.values()
+        )
+        return rows
 
     @staticmethod
     def _appointment_summary(appointment: dict[str, Any]) -> dict[str, Any]:
