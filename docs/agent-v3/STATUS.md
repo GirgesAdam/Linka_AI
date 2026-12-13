@@ -47,8 +47,10 @@ There is no separate architecture addendum. The corrections are integrated into 
 - Recorded usage: 1,334 input tokens, 0 cached input tokens, 553 output tokens, 404 reasoning tokens, 1,887 total tokens.
 - Published Muse Ember 1.1 Standard rates: $0.07/1M input tokens, $0.35/1M output tokens, $0.002/1M cached input tokens. Actual billed cost for the historical probe is not independently verified; use standard rates for planning and do not assume a temporary promotion.
 - Meta's dedicated `muse-voice-transcribe-1.0` supports Arabic among 25 languages and is listed at $0.18/audio hour. Native Muse Ember audio input is also listed in Meta docs. The owner approved evaluating both paths, but neither has been tested or selected by Linka.
+- Offline V3 preparation now includes the 18-tool strict schema draft, a proposed 90-case scenario catalog (15 × 3 × 2, four audio cases), an in-memory scripted backend, code graders and a blinded model-grader rubric. These components are offline-only and are covered by the repository CI suite.
+- A separate 24-recording matched-pair audio bakeoff is specified for direct Ember audio input versus Voice Transcribe → Ember. The actual synthetic audio fixtures and live API runner are not yet built or run.
 
-This proves the tested API operations only. It does not prove complete 18-tool agent quality, Arabic/English task performance, Business Logic v1.7 compliance or single-agent architecture acceptance.
+This proves the tested API operations only. It does not prove complete 18-tool agent quality, Arabic/English task performance, Business Logic v1.7 compliance, or ADR-001/ADR-002 acceptance.
 
 ## Pull request status
 
