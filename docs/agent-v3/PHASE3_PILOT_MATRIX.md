@@ -12,7 +12,7 @@ The Phase 3 handover defines:
 - Three phrasings per task: Egyptian Arabic; Arabic with typos or Arabizi; English.
 - Two independent trials per phrasing.
 - Total: **15 × 3 × 2 = 90 conversations**.
-- All 18 tools must be exposed to Muse on every applicable model turn.
+- All 18 tools must be exposed to Muse on every model turn in the pilot.
 - The pilot uses synthetic fixtures and a scripted backend; it does not send WhatsApp messages or perform real clinic operations.
 - The pilot report must include actual token usage, actual cost where independently verified (otherwise explicitly unavailable), tool-selection and argument accuracy, Arabic and English results, critical failures, and reviewed transcripts.
 - The pilot ends at a report and explicit owner Go/No-Go. The 600-conversation benchmark is not started automatically.
@@ -45,7 +45,7 @@ The representative Business Logic test IDs below are anchors for expected behavi
 - Keep the same scenario facts and expected outcome across the three phrasings.
 - Record the exact prompt, model identity, prompt/tool-schema version, complete tool-call sequence, arguments, scripted results, final response, latency and token usage for each conversation.
 - Preserve all 90 sanitized transcripts for review. Flag every failed or borderline transcript; do not hide failures by aggregating them.
-- All 18 tools are exposed in the tool list even when a particular task should not call them. The model uses the provider-supported `tool_choice: "auto"`; forced/named tool selection is not supported by the compatibility evidence.
+- All 18 tools are exposed in the tool list on every model turn, even when a particular task should not call them. The model uses the provider-supported `tool_choice: "auto"`; forced/named tool selection is not supported by the compatibility evidence.
 
 ## 3. Tool surface that must be present
 
