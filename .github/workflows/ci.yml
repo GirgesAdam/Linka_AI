@@ -85,6 +85,9 @@ jobs:
           ruff check tools/agent_eval
           python -m compileall -q tools/agent_eval
           pytest -q tools/agent_eval/tests
+          ruff check tools/agent_v3_eval
+          python -m compileall -q tools/agent_v3_eval
+          python -m unittest discover -s tools/agent_v3_eval/tests -v
       - run: ruff check app tests alembic
       - run: python -m compileall -q app alembic tests
       - name: Run production database read-only attestation tests
