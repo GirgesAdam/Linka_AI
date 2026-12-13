@@ -64,6 +64,10 @@ def estimate_standard_cost(
     ) / 1_000_000
 
 
+def _redact_secret(value: str, api_key: str) -> str:
+    return value.replace(api_key, "[REDACTED]") if api_key else value
+
+
 def _safe_error_message(raw: bytes, api_key: str) -> str:
     try:
         payload = json.loads(raw.decode("utf-8", errors="replace"))
@@ -71,10 +75,7 @@ def _safe_error_message(raw: bytes, api_key: str) -> str:
         message = error.get("message") or error.get("code") or "Provider request failed"
     except (json.JSONDecodeError, AttributeError, TypeError):
         message = "Provider returned a non-JSON error response"
-    text = str(message)
-    if api_key:
-        text = text.replace(api_key, "[REDACTED]")
-    return text[:500]
+    return _redact_secret(str(message), api_key)[:500]
 
 
 def post_response(
@@ -372,9 +373,11 @@ def run_probe(output_path: Path) -> dict[str, Any]:
 
         report["result"] = "passed"
     except ProbeError as exc:
-        report["error"] = str(exc)
+        report["error"] = _redact_secret(str(exc), api_key)
     except (ValueError, TypeError, KeyError) as exc:
         report["error"] = f"Invalid provider response or configuration: {type(exc).__name__}"
+    except Exception as exc:  # noqa: BLE001 - never expose an unexpected exception payload in the report
+        report["error"] = f"Unexpected probe error: {type(exc).__name__}"
 
     report["completed_at"] = datetime.now(UTC).isoformat()
     report["totals"] = totals
