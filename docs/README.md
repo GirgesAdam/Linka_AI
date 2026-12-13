@@ -7,7 +7,7 @@ This folder has one active entry point for each subject. Start here instead of b
 ### Linka Agent V3
 - [Agent V3 documentation hub](agent-v3/README.md) — current architecture overview and document map.
 - [Live V3 status and approval gates](agent-v3/STATUS.md) — current phase, PRs, evidence and explicit owner boundaries.
-- [Architecture specification](agent-v3/ARCHITECTURE_SPECIFICATION.md) — target canonical full specification; repository mirror is pending.
+- [Architecture source export](https://claude.ai/artifact/Qqj2niMgLGYwLhSm2dp7te) — owner-supplied full specification; its repository mirror is pending.
 - [Architecture review addendum](agent-v3/ARCHITECTURE_REVIEW_ADDENDUM.md) — requested final-review corrections to write authority, slices, decision traceability and Phase 3; not an approval record.
 - [Muse compatibility evidence](agent-v3/PHASE3_MUSE_COMPATIBILITY.md) — the isolated 4/4 synthetic API probe.
 - [Business Logic v1.7 traceability register](agent-v3/traceability.csv) — canonical acceptance-test mapping.
