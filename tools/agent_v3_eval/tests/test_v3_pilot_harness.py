@@ -451,6 +451,8 @@ class V3ScriptedBackendTests(unittest.TestCase):
         self.backend.approve_proposal(proposal_ref, "msg_approval_1")
         executed = self.backend.execute("execute_proposal", arguments)
         self.assertEqual(executed["data"]["execution_status"], "executed")
+        validate_instance(executed, self.backend.tools["execute_proposal"]["result_schema"])
+        self.assertEqual(executed["data"]["payment_status"], "not_collected")
         self.assertEqual(len(self.state.business_write_events), 1)
         replayed = self.backend.execute("execute_proposal", arguments)
         self.assertEqual(replayed["data"]["execution_status"], "already_executed")
@@ -637,6 +639,7 @@ class V3ScriptedBackendTests(unittest.TestCase):
             {"proposal_ref": proposal_ref, "approval_message_ref": "msg_package_1"},
         )
         self.assertEqual(executed["data"]["execution_status"], "executed")
+        self.assertEqual(executed["data"]["payment_status"], "not_collected")
         self.assertEqual(len(self.state.packages), before + 1)
 
     def test_explicit_pulse_pack_purchase_is_proposal_gated_and_does_not_apply_usage(self):
@@ -664,6 +667,7 @@ class V3ScriptedBackendTests(unittest.TestCase):
             {"proposal_ref": proposal_ref, "approval_message_ref": "msg_pulse_pack_1"},
         )
         self.assertEqual(executed["data"]["execution_status"], "executed")
+        self.assertEqual(executed["data"]["payment_status"], "not_collected")
         self.assertEqual(self.state.packages, packages_before)
         self.assertEqual(len(self.state.pulse_packs), pulse_packs_before + 1)
         self.assertEqual(self.state.appointments, appointments_before)
