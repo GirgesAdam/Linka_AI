@@ -6,7 +6,7 @@
 
 Patient conversations, booking, clinic operations, CRM, payments, packages, inventory, automation, data migration, and analytics in one system.
 
-[![CI](https://github.com/GirgesAdam/Tia_AI/actions/workflows/ci.yml/badge.svg)](https://github.com/GirgesAdam/Tia_AI/actions/workflows/ci.yml)
+[![CI](https://github.com/GirgesAdam/Linka_AI/actions/workflows/ci.yml/badge.svg)](https://github.com/GirgesAdam/Linka_AI/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.139-009688?logo=fastapi&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
@@ -56,9 +56,11 @@ Linka does **not** use keyword/regex routing as a substitute for semantic unders
 
 # Product capabilities
 
-## AI clinic agent
+## AI clinic agent — V3 in development
 
-The patient-facing agent works against real clinic capabilities instead of generating plausible but unverified answers. It supports workflows such as:
+**Current runtime state (2026-12-13):** V1 is retired; V2 is frozen and unchanged; customer-facing AI-agent replies are disabled. Agent V3 has passed the isolated four-request Muse API compatibility probe (4/4) using synthetic fixtures, but the 90-conversation pilot has not started. V3 is not active in Production. The current architecture, acceptance register and approval gates are indexed in [the Agent V3 documentation](docs/agent-v3/README.md) and [live status](docs/agent-v3/STATUS.md).
+
+The intended agent experience is designed to use verified clinic capabilities instead of generating plausible but unverified answers. Its target workflows include:
 
 - service, price and clinic-information questions;
 - doctor discovery and real availability;
@@ -68,9 +70,7 @@ The patient-facing agent works against real clinic capabilities instead of gener
 - customer requests and human handoff;
 - grounded follow-ups across multi-turn conversations.
 
-Recent conversational hardening includes contextual time interpretation, verified option references across harmless side questions, reschedule semantics, and ambiguity preservation when more than one doctor matches the same time.
-
-Structured model output is validated against a strict JSON schema before deterministic execution.
+These are target product capabilities, not a claim that customer-facing AI replies are currently enabled. V3 structured output will be validated against strict contracts before deterministic execution.
 
 ## Deterministic booking engine
 
@@ -196,7 +196,7 @@ flowchart TB
     IMP --> SOURCES[Legacy Clinic Files / Systems]
 ```
 
-For a deeper architectural overview, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+For the platform architecture, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). For the active AI-agent source of truth, start at [`docs/agent-v3/README.md`](docs/agent-v3/README.md).
 
 ---
 
@@ -216,7 +216,7 @@ For a deeper architectural overview, see [`docs/ARCHITECTURE.md`](docs/ARCHITECT
 # Repository structure
 
 ```text
-tia-ai/
+Linka_AI/
 ├── backend/
 │   ├── alembic/                 # Database migrations
 │   ├── app/
@@ -231,7 +231,7 @@ tia-ai/
 ├── frontend/                    # Next.js 16 application
 ├── n8n/                         # External orchestration assets
 ├── deploy/                      # Deployment configuration
-├── docs/                        # Architecture and operational docs
+├── docs/                        # Active docs; see docs/README.md (legacy history is archived)
 ├── tools/                       # Development utilities
 └── .github/workflows/           # CI and controlled operations
 ```
@@ -276,8 +276,8 @@ tia-ai/
 Detailed setup lives in [`docs/LOCAL_DEVELOPMENT.md`](docs/LOCAL_DEVELOPMENT.md).
 
 ```bash
-git clone https://github.com/GirgesAdam/Tia_AI.git
-cd Tia_AI
+git clone https://github.com/GirgesAdam/Linka_AI.git
+cd Linka_AI
 ```
 
 Copy `.env.example` and provide local database, Supabase and model-provider credentials. Never commit secrets.

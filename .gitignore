@@ -57,3 +57,4 @@ AGENT_SETUP.md
 
 *.before_*
 backend/artifacts/*.json
+backend/eval_results/
