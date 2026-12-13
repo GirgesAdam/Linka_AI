@@ -376,7 +376,7 @@ def run_probe(output_path: Path) -> dict[str, Any]:
     except (ValueError, TypeError, KeyError) as exc:
         report["error"] = f"Invalid provider response or configuration: {type(exc).__name__}"
 
-    report["completed_at"] = datetime.now(timezone.utc).isoformat()
+    report["completed_at"] = datetime.now(UTC).isoformat()
     report["totals"] = totals
     report["estimated_standard_list_cost_usd"] = (
         round(estimate_standard_cost(totals, input_price, cached_price, output_price), 8)
