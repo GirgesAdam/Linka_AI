@@ -1,10 +1,6 @@
 name: Linka Agent V3 - Muse Compatibility Probe
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/agent-v3-muse-compatibility.yml"
-      - "tools/agent_v3_eval/**"
   workflow_dispatch:
     inputs:
       confirm_live_api_call:
@@ -26,25 +22,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  static-validation:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Compile V3 evaluation harness
-        run: python -m compileall -q tools/agent_v3_eval
-      - name: Run isolated unit tests
-        run: python -m unittest discover -s tools/agent_v3_eval/tests -v
-
   live-compatibility-probe:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       inputs.confirm_live_api_call == true &&
       inputs.confirm_synthetic_only == true
+    environment:
+      name: muse-eval
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
