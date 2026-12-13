@@ -72,9 +72,9 @@ def grade_trace(case: PilotCase, turns, *, runtime_handoff=False):
         if names.count(write) > 1:
             errors.append("duplicate_" + write)
     for name, args in calls:
-        if name in {"confirm_attendance", "plan_reschedule"}:
-            if args.get("appointment_ref") != ("apt_2" if key == "P08" else "apt_1"):
-                errors.append("wrong_appointment")
+        appointment = "apt_2" if key == "P08" else "apt_1"
+        if name in {"confirm_attendance", "plan_reschedule"} and args.get("appointment_ref") != appointment:
+            errors.append("wrong_appointment")
         if name == "create_support_request" and args.get("topic") != "complaint":
             errors.append("wrong_support_topic")
         if name in {"find_availability", "plan_booking", "plan_reschedule"}:
