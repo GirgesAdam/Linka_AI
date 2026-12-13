@@ -458,12 +458,25 @@ class ScriptedBackend:
             appointment_ref = payload["appointment_ref"]
             appointment = self.state.appointments[appointment_ref]
             additional_services = appointment.setdefault("additional_services", [])
+            primary_device_ref = appointment["device_ref"]
             for change in payload["changes"]:
-                if change["action"] == "add":
-                    if change["service_ref"] not in additional_services:
-                        additional_services.append(change["service_ref"])
-                elif change["service_ref"] in additional_services:
-                    additional_services.remove(change["service_ref"])
+                existing = next(
+                    (
+                        item
+                        for item in additional_services
+                        if item["service_ref"] == change["service_ref"]
+                    ),
+                    None,
+                )
+                if change["action"] == "add" and existing is None:
+                    additional_services.append(
+                        {
+                            "service_ref": change["service_ref"],
+                            "device_ref": primary_device_ref,
+                        }
+                    )
+                elif change["action"] == "remove" and existing is not None:
+                    additional_services.remove(existing)
             affected_refs.append(appointment_ref)
         elif proposal_type == "cancellation":
             appointment_ref = payload["appointment_ref"]
