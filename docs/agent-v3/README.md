@@ -1,4 +1,4 @@
-# Linka Agent V3 — architecture (proposed, awaiting owner approval)
+# Linka Agent V3 — architecture (owner-approved; ADR-001/002 conditional on Phase 3)
 
 The full specification, with the capability catalog, decision traceability, tool
 contracts, security mapping, evaluation strategy and ADR-001..ADR-012, is the
@@ -8,7 +8,7 @@ https://claude.ai/artifact/Qqj2niMgLGYwLhSm2dp7te
 The repo's targeted corrections to write authority, Slice 1, decision traceability,
 the Muse gate and phase boundaries are recorded in
 [`ARCHITECTURE_REVIEW_ADDENDUM.md`](ARCHITECTURE_REVIEW_ADDENDUM.md).
-The addendum is proposed documentation, not owner approval.
+The owner approved the architecture on 2026-12-13. ADR-003..ADR-012 are Accepted; ADR-001 and ADR-002 remain conditional on Phase 3 evidence.
 
 This folder holds the parts that tooling and CI need:
 
@@ -61,6 +61,12 @@ where one exists; not every decision requires a dedicated tool. In particular,
 OD-11 is enforced by the response contract (MD-T08), and OD-26 by the V3 task
 store/turn interpretation (I17-T01–I17-T20). The decision-level matrix and
 write/authorization details are in the addendum.
+
+## Approval status
+
+- Architecture approved by the owner on 2026-12-13.
+- ADR-003..ADR-012: Accepted.
+- ADR-001 (Single Agent / 18 tools) and ADR-002 (Muse provider): Conditional until Phase 3 evidence is reviewed and accepted.
 
 ## Delivery gates
 
