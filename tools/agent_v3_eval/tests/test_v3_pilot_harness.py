@@ -1,7 +1,9 @@
 import json
 import unittest
 from pathlib import Path
+
 from tools.agent_v3_eval.graders import (
+    grade_expected_arguments,
     grade_side_effect_boundary,
     grade_tool_arguments,
     grade_tool_selection,
@@ -436,6 +438,32 @@ class V3GraderTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertEqual(result["missing_required"], ["plan_booking"])
         self.assertEqual(result["forbidden_calls"], ["execute_proposal"])
+
+    def test_expected_argument_grader_compares_critical_fields(self):
+        result = grade_expected_arguments(
+            {"service_ref": "svc_laser", "requested_time": "18:00"},
+            {"service_ref": "svc_laser", "requested_time": "17:00"},
+        )
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["matched"], 1)
+
+    def test_operational_write_boundary_rejects_channel_opt_in_changes(self):
+        before = {
+            "appointments": {"apt_1": {"status": "pending"}},
+            "packages": {},
+            "marketing_consent": False,
+            "whatsapp_opt_in": True,
+        }
+        after = {
+            "appointments": {"apt_1": {"status": "pending"}},
+            "packages": {},
+            "marketing_consent": False,
+            "whatsapp_opt_in": False,
+        }
+        result = grade_side_effect_boundary(
+            "record_contact_preference", before, after, 0, 0, 0, 0, 0, 1
+        )
+        self.assertFalse(result["passed"])
 
     def test_argument_grader_uses_contract_schema(self):
         contracts = load_contracts()
