@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+import json
+import re
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+CONTRACTS_PATH = REPOSITORY_ROOT / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
+
+
+class SchemaValidationError(ValueError):
+    """Raised when a value does not satisfy the supported strict JSON Schema subset."""
+
+
+def load_contracts(path: Path = CONTRACTS_PATH) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    tools = payload.get("tools")
+    if not isinstance(tools, list) or len(tools) != 18:
+        raise SchemaValidationError("The V3 contract file must declare exactly 18 tools.")
+    names = [item.get("name") for item in tools if isinstance(item, dict)]
+    if len(names) != 18 or len(set(names)) != 18:
+        raise SchemaValidationError("Tool names must be present and unique.")
+    return payload
+
+
+def _matches_type(value: Any, expected: str) -> bool:
+    if expected == "object":
+        return isinstance(value, dict)
+    if expected == "array":
+        return isinstance(value, list)
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    if expected == "null":
+        return value is None
+    raise SchemaValidationError(f"Unsupported JSON Schema type: {expected}")
+
+
+def validate_instance(value: Any, schema: dict[str, Any], path: str = "$") -> None:
+    """Validate the deliberately small keyword subset used by V3_TOOL_CONTRACTS.json."""
+    any_of = schema.get("anyOf")
+    if any_of is not None:
+        failures: list[str] = []
+        for candidate in any_of:
+            try:
+                validate_instance(value, candidate, path)
+                return
+            except SchemaValidationError as exc:
+                failures.append(str(exc))
+        raise SchemaValidationError(f"{path}: no anyOf branch matched ({'; '.join(failures)})")
+
+    expected_type = schema.get("type")
+    if isinstance(expected_type, list):
+        if not any(_matches_type(value, item) for item in expected_type):
+            raise SchemaValidationError(f"{path}: expected one of {expected_type}")
+    elif expected_type is not None and not _matches_type(value, expected_type):
+        raise SchemaValidationError(f"{path}: expected {expected_type}")
+
+    if "enum" in schema and value not in schema["enum"]:
+        raise SchemaValidationError(f"{path}: value is not in enum {schema['enum']}")
+
+    if isinstance(value, dict):
+        required = schema.get("required", [])
+        missing = sorted(set(required) - set(value))
+        if missing:
+            raise SchemaValidationError(f"{path}: missing required properties {missing}")
+        properties = schema.get("properties", {})
+        if schema.get("additionalProperties") is False:
+            unexpected = sorted(set(value) - set(properties))
+            if unexpected:
+                raise SchemaValidationError(f"{path}: unexpected properties {unexpected}")
+        for key, child in properties.items():
+            if key in value:
+                validate_instance(value[key], child, f"{path}.{key}")
+
+    if isinstance(value, list):
+        if len(value) < schema.get("minItems", 0):
+            raise SchemaValidationError(f"{path}: fewer than minItems")
+        if len(value) > schema.get("maxItems", float("inf")):
+            raise SchemaValidationError(f"{path}: more than maxItems")
+        item_schema = schema.get("items")
+        if item_schema is not None:
+            for index, item in enumerate(value):
+                validate_instance(item, item_schema, f"{path}[{index}]")
+
+    if isinstance(value, str):
+        if len(value) < schema.get("minLength", 0):
+            raise SchemaValidationError(f"{path}: shorter than minLength")
+        if len(value) > schema.get("maxLength", float("inf")):
+            raise SchemaValidationError(f"{path}: longer than maxLength")
+        pattern = schema.get("pattern")
+        if pattern and re.fullmatch(pattern, value) is None:
+            raise SchemaValidationError(f"{path}: value does not match pattern")
+        value_format = schema.get("format")
+        if value_format == "date":
+            try:
+                parsed = date.fromisoformat(value)
+            except ValueError as exc:
+                raise SchemaValidationError(f"{path}: invalid ISO date") from exc
+            if parsed.isoformat() != value:
+                raise SchemaValidationError(f"{path}: date must use YYYY-MM-DD")
+        elif value_format == "date-time":
+            try:
+                parsed_datetime = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise SchemaValidationError(f"{path}: invalid ISO date-time") from exc
+            if parsed_datetime.tzinfo is None or parsed_datetime.utcoffset() is None:
+                raise SchemaValidationError(f"{path}: date-time must include an offset")
+        elif value_format is not None:
+            raise SchemaValidationError(f"{path}: unsupported format {value_format}")
+
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            raise SchemaValidationError(f"{path}: below minimum")
+        if "maximum" in schema and value > schema["maximum"]:
+            raise SchemaValidationError(f"{path}: above maximum")
