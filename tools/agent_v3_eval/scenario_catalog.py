@@ -132,6 +132,7 @@ SCENARIOS = (
         ("execute_proposal", "plan_booking", "plan_reschedule", "plan_cancellation"),
         (),
         (),
+        (),
         False,
         True,
     ),
