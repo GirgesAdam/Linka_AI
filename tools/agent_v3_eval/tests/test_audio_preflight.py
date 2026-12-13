@@ -33,7 +33,7 @@ class AudioPreflightTests(unittest.TestCase):
                     inspect_audio_assets(root)
 
     def test_incomplete_or_invalid_usage_cannot_be_reported_as_free(self):
-        usage = dict(ember_input_tokens=100, ember_cached_input_tokens=0, ember_output_tokens=10)
+        usage = {"ember_input_tokens": 100, "ember_cached_input_tokens": 0, "ember_output_tokens": 10}
         with self.assertRaises(AudioBakeoffError):
             _standard_cost({}, False)
         for seconds in (0, -1, float("nan"), float("inf")):

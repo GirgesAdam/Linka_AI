@@ -8,22 +8,22 @@ from tools.agent_v3_eval.scenario_catalog import SCENARIOS
 from tools.agent_v3_eval.scripted_backend import ScriptedBackend
 
 REQUEST = {"customer_request_message_ref": "msg_1"}
-SUPPORT = dict(topic="complaint", summary="Synthetic complaint", details=None,
-               related_ref=None, customer_message_ref="msg_1")
+SUPPORT = {"topic": "complaint", "summary": "Synthetic complaint", "details": None,
+               "related_ref": None, "customer_message_ref": "msg_1"}
 FOLLOW = dict(REQUEST, reason="Requested contact", requested_date="2026-12-15",
               requested_time="11:00", related_ref=None)
-HANDOFF = dict(category="customer_request", reason="Reception requested", summary="Synthetic",
-               missing_information=[], linked_ref=None)
-CANCEL = dict(appointment_ref="apt_1", customer_reason="Customer request")
-CHANGE = dict(appointment_ref="apt_1", changes=[
-    dict(action="add", service_ref="svc_skin", coverage_choice="standard",
-         package_ref=None, offer_ref=None, doctor_preference_ref=None)
-])
+HANDOFF = {"category": "customer_request", "reason": "Reception requested", "summary": "Synthetic",
+               "missing_information": [], "linked_ref": None}
+CANCEL = {"appointment_ref": "apt_1", "customer_reason": "Customer request"}
+CHANGE = {"appointment_ref": "apt_1", "changes": [
+    {"action": "add", "service_ref": "svc_skin", "coverage_choice": "standard",
+         "package_ref": None, "offer_ref": None, "doctor_preference_ref": None}
+]}
 CASES = {
-    "get_request_status": dict(request_ref=None, request_kind="all"),
+    "get_request_status": {"request_ref": None, "request_kind": "all"},
     "plan_service_change": CHANGE,
     "plan_cancellation": CANCEL,
-    "plan_package_purchase": dict(offer_ref="offer_1", branch_ref="branch_main", purchase_kind="service_package"),
+    "plan_package_purchase": {"offer_ref": "offer_1", "branch_ref": "branch_main", "purchase_kind": "service_package"},
     "confirm_attendance": dict(REQUEST, appointment_ref="apt_1"),
     "create_support_request": SUPPORT,
     "schedule_follow_up": FOLLOW,
@@ -75,7 +75,7 @@ class SupplementalTests(unittest.TestCase):
         self.sim.execute("handoff_to_reception", HANDOFF)
         before = deepcopy(self.sim.state)
         for kind, expected in (("support_task", [ref]), ("handoff", [])):
-            rows = self.sim.execute("get_request_status", dict(request_ref=ref, request_kind=kind))
+            rows = self.sim.execute("get_request_status", {"request_ref": ref, "request_kind": kind})
             self.assertEqual([row["request_ref"] for row in rows["data"]["requests"]], expected)
         self.assertEqual(before, self.sim.state)
 
@@ -98,7 +98,7 @@ class SupplementalTests(unittest.TestCase):
                 sim.add_customer_message("msg_1")
                 sim.approve_proposal(ref, "msg_1")
                 sim.state.appointments["apt_1"][field] = True
-                args = dict(proposal_ref=ref, approval_message_ref="msg_1")
+                args = {"proposal_ref": ref, "approval_message_ref": "msg_1"}
                 self.assertEqual(sim.execute("execute_proposal", args)["outcome"], "handoff_required")
                 self.assertEqual(sim.execute("plan_cancellation", CANCEL)["outcome"], "handoff_required")
                 self.assertFalse(sim.state.business_write_events)
