@@ -5,7 +5,7 @@ import typing
 RUBRIC_VERSION = "1.0.0"
 
 _SCORE = {"type": "integer", "minimum": 0, "maximum": 4}
-_MODEL_GRADER_SCHEMA: dict[str, typing.Any] = {
+_MODEL_GRADER_SCHEMA: dict[str, typing.typing.Any] = {
     "type": "object",
     "properties": {
         "scores": {
@@ -101,11 +101,11 @@ do not reproduce sensitive data.
 """.strip()
 
 
-def model_grader_schema() -> dict[str, Any]:
+def model_grader_schema() -> dict[str, typing.Any]:
     return json.loads(json.dumps(_MODEL_GRADER_SCHEMA))
 
 
-def build_model_grader_prompt(evidence: dict[str, Any]) -> str:
+def build_model_grader_prompt(evidence: dict[str, typing.Any]) -> str:
     payload = json.dumps(evidence, ensure_ascii=False, sort_keys=True)
     return (
         f"Rubric version: {RUBRIC_VERSION}\n"
