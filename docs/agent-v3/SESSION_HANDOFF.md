@@ -4,7 +4,7 @@
 
 Codex leads engineering and review. GitHub is the shared record. The owner retains product decisions, spending, merges and deployment. Changes below are proposals until merged. No live evaluation approval was granted by the operating agreement.
 
-## Verified baseline
+## Historical baseline before consolidation
 
 - Main 39515de1cd20012696eb053e15290b154d3087b6. PRs #367, #368, #369, #370 merged. Production rollout not independently checked here.
 - Phase 3 preparation. Read #372 at 615d56155a8257139440ec75a64d85504f24abe3 alongside main. Its status records corrected architecture approval, ADR-003 through ADR-012 accepted and ADR-001/002 conditional. Main still lists approval pending. #371 predates the merge of #369. Reconcile these differences before merging documentation. Do not revive stale #344 team instructions or #366 code wholesale.
@@ -15,10 +15,8 @@ Codex leads engineering and review. GitHub is the shared record. The owner retai
 
 - Draft #376 at f6f474a57a6566fe233c20317b67e15158b53ac1 targets #375. Updated multilingual text scenarios to match PHASE3_PILOT_MATRIX section 2. The pilot now directly requires 11 tools, with seven additional tools tested separately. Local self-review: 73/73 offline tests, compileall and whitespace checks passed. Scripted tool traces cover all 90 slots without calling a model. Six audio IDs remain unchanged. GitHub Validate agent eval tooling passed after simplifying the appointment target condition. Check full CI status separately.
 
-## Muse spending authorization and next gate
+## Active checkpoint | 13 December 2026
 
-On 2026-12-13 the owner explicitly approved a single USD 5 total for the first ten text conversations and the subsequent 90-case pilot combined. No merge approval. The engineering allocation is at most USD 0.50 for the ten, reserving USD 4.50 for the pilot. No approved spend for the 600-case benchmark. No new live requests sent as of this checkpoint.
+Owner approved USD 5 combined for first 10 and subsequent 90, and explicitly approved merging #377, #376, #375, #373 and #372 after checks. First smoke up to USD 0.50 at standard rates. No production rollout, activation, Phase 4 or benchmark authorization. #374 remains independent.
 
-Draft #377 at 66b65f032f5daebdc922e170365aee91d938c140 targets #376, which passed both GitHub checks. Local smoke harness tests passed (79 total offline). GitHub evaluation tooling and Vault PostgreSQL checks passed on the updated head. Check the complete CI result before merge. Separate merge approval requested for the five evaluation PRs. The manual workflow requires protected muse-eval on main and only accepts the first run and first attempt. Review #377 → #376 → #375 → #373 → #372 before requesting explicit owner merge approval. Do not merge #374 into the evaluation chain. Verify the current main SHA, environment protections, rates and dispatch permission before running. Inspect all prior runs and remaining spend before any attempt. A failed dispatch is not authorization for another one.
-
-Review actual text transcripts, tool traces and costs before proceeding to the 90. Keep the six audio IDs and defer audio work. Confirm the category inventory before freezing the pilot. No Phase 4, deployment, activation, or V2 deletion authorized.
+All five initial heads passed CI and Vault checks. #377, #376, #375 and #373 merged into their respective bases. #372 now contains the reviewed aggregate at f21c7364f2a875eabd20de003dfc42a2a529585c. Verify final CI and main before merging #372. No live smoke dispatched as of this checkpoint. The muse-eval environment is main-only, with no GitHub required reviewer. Direct approval covers the ten only for now. Resolve owner reviewer protection before the 90. Check GitHub Actions for any prior smoke dispatch before attempting it. Never repeat the one-shot dispatch.
