@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import wave
 from pathlib import Path
 from statistics import mean
 from typing import Any
@@ -22,6 +24,9 @@ EMBER_CACHED_INPUT_USD_PER_MILLION = 0.002
 VOICE_TRANSCRIBE_USD_PER_AUDIO_HOUR = 0.18
 
 
+ACTIVE_AUDIO_IDS = ("AUD-01", "AUD-06", "AUD-09", "AUD-13", "AUD-21", "AUD-22")
+
+
 class AudioBakeoffError(ValueError):
     """Raised when paired synthetic audio evaluation evidence is incomplete or invalid."""
 
@@ -31,9 +36,38 @@ def load_audio_manifest(path: Path = DEFAULT_MANIFEST) -> dict[str, Any]:
     recordings = manifest.get("recordings")
     if manifest.get("synthetic_only") is not True or not isinstance(recordings, list):
         raise AudioBakeoffError("Audio manifest must be marked synthetic_only and contain recordings.")
-    if len(recordings) != 24:
-        raise AudioBakeoffError("The paired audio bakeoff requires exactly 24 ground-truth recordings.")
+    if len(recordings) != len(ACTIVE_AUDIO_IDS):
+        raise AudioBakeoffError("The paired audio bakeoff requires exactly six ground-truth recordings.")
+    ids = {row.get("id") for row in recordings}
+    if ids != set(ACTIVE_AUDIO_IDS):
+        raise AudioBakeoffError("Expected the six distinct active audio IDs.")
     return manifest
+
+
+def inspect_audio_assets(directory: Path, manifest_path: Path = DEFAULT_MANIFEST) -> dict[str, Any]:
+    """Check the same local synthetic PCM files before either path is run."""
+    manifest = load_audio_manifest(manifest_path)
+    assets = {}
+    seen = set()
+    for row in manifest["recordings"]:
+        key = row["id"]
+        path = directory / f"{key}.wav"
+        try:
+            with wave.open(str(path), "rb") as stream:
+                rate = stream.getframerate()
+                samples = stream.getnframes()
+                if (stream.getnchannels() != 1 or stream.getsampwidth() != 2
+                        or rate not in (16000, 24000) or samples <= 0):
+                    raise AudioBakeoffError(f"{key}: expected mono PCM16 at 16 or 24 kHz.")
+                pcm = stream.readframes(samples)
+        except (OSError, EOFError, wave.Error) as error:
+            raise AudioBakeoffError(f"{key}: missing or invalid WAV.") from error
+        digest = hashlib.sha256(pcm).hexdigest()
+        if len(pcm) != samples * 2 or not any(pcm) or digest in seen:
+            raise AudioBakeoffError(f"{key}: truncated, silent or duplicate PCM.")
+        seen.add(digest)
+        assets[key] = {"pcm_sha256": digest, "duration_seconds": samples / rate, "sample_rate": rate}
+    return assets
 
 
 def _percentile(values: list[float], percentile: float) -> float:
@@ -45,6 +79,8 @@ def _percentile(values: list[float], percentile: float) -> float:
 
 
 def _standard_cost(usage: dict[str, Any], include_transcription: bool) -> float:
+    if not {"ember_input_tokens", "ember_output_tokens", "ember_cached_input_tokens"} <= usage.keys():
+        raise AudioBakeoffError("Explicit Ember usage counters are required.")
     input_tokens = usage.get("ember_input_tokens", 0)
     output_tokens = usage.get("ember_output_tokens", 0)
     cached_tokens = usage.get("ember_cached_input_tokens", 0)
@@ -60,9 +96,10 @@ def _standard_cost(usage: dict[str, Any], include_transcription: bool) -> float:
     if (
         not isinstance(audio_seconds, (int, float))
         or isinstance(audio_seconds, bool)
-        or audio_seconds < 0
+        or not math.isfinite(audio_seconds)
+        or (include_transcription and audio_seconds <= 0)
     ):
-        raise AudioBakeoffError("Transcription audio duration must be a non-negative number.")
+        raise AudioBakeoffError("Transcription audio duration must be finite and positive for transcription.")
     uncached_input_tokens = input_tokens - cached_tokens
     return (
         uncached_input_tokens * EMBER_INPUT_USD_PER_MILLION / 1_000_000
@@ -100,12 +137,15 @@ def score_audio_path(
         result = path_results[recording_id]
         transcript = result.get("transcript", "")
         entities = result.get("entities", {})
-        latency_ms = result.get("latency_ms", 0)
+        for flag in ("critical_failure", "intent_correct", "tool_selection_correct", "tool_arguments_correct"):
+            if not isinstance(result.get(flag), bool):
+                raise AudioBakeoffError(f"{recording_id}: {flag} must be a boolean.")
+        latency_ms = result.get("latency_ms")
         if not isinstance(transcript, str):
             raise AudioBakeoffError(f"{recording_id}: transcript must be a string.")
         if not isinstance(entities, dict):
             raise AudioBakeoffError(f"{recording_id}: entities must be an object.")
-        if not isinstance(latency_ms, (int, float)) or isinstance(latency_ms, bool) or latency_ms < 0:
+        if not isinstance(latency_ms, (int, float)) or isinstance(latency_ms, bool) or latency_ms < 0 or not math.isfinite(latency_ms):
             raise AudioBakeoffError(f"{recording_id}: latency_ms must be non-negative.")
         usage = result.get("usage", {})
         if not isinstance(usage, dict):

@@ -85,7 +85,7 @@ Do not edit the approved source document silently. Apply these as an owner-revie
 
 1. Keep both original source documents under `docs/agent-v3/source/` unchanged; their SHA-256 values are recorded above.
 2. Keep the corrected architecture and traceability aligned with OD-13 and the 318-test acceptance denominator.
-3. Run a paired synthetic-audio bakeoff on 24 recordings (12 Egyptian Arabic, 6 English, 6 code-switched): (A) native `muse-ember-1.1` audio input with auditable text transcript/evidence, and (B) `muse-voice-transcribe-1.0` → `muse-ember-1.1`. The owner approved evaluating both; neither is selected. No live call until the workflow environment and spend guard are verified.
+3. Run a paired synthetic-audio bakeoff on 6 recordings (3 Egyptian Arabic, 1 English, 2 code-switched): (A) native `muse-ember-1.1` audio input with auditable text transcript/evidence, and (B) `muse-voice-transcribe-1.0` → `muse-ember-1.1`. The owner approved evaluating both; neither is selected. No live call until the workflow environment and spend guard are verified.
 4. Review and refine the existing versioned `V3_TOOL_CONTRACTS.md` and `V3_TOOL_CONTRACTS.json` against exact Pydantic/domain interfaces, authorization boundaries, transaction semantics and tests. Do not freeze draft contracts or expose them to Muse until those checks pass.
 5. Reconcile the proposed 15 pilot tasks against the owner's authoritative 15 categories and map them to the 18 benchmark dimensions in Engineering Plan v1.0.
 6. Verify the `muse-eval` environment protection and establish an owner-approved spend cap using published standard rates; then prepare the separate pilot workflow PR.

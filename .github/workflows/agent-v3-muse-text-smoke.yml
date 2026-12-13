@@ -1,0 +1,47 @@
+name: Linka V3 Muse text smoke
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Run ten synthetic text conversations once, after verifying muse-eval protection and standard pricing (USD 0.50 of USD 5)."
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: linka-v3-muse-text-smoke
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: >-
+      github.repository == 'GirgesAdam/Linka_AI' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.run_number == '1' && github.run_attempt == '1' && inputs.confirm
+    runs-on: ubuntu-latest
+    environment: muse-eval
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Offline regression checks
+        run: python -m unittest discover -s tools/agent_v3_eval/tests
+      - name: Run bounded text smoke
+        id: smoke
+        env:
+          META_MODEL_API_KEY: ${{ secrets.META_MODEL_API_KEY }}
+        run: python -m tools.agent_v3_eval.muse_text_smoke
+      - name: Preserve sanitized evidence including interrupted runs
+        if: always() && steps.smoke.outputs.sanitized == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: muse-text-smoke-${{ github.run_id }}
+          path: artifacts/muse-text.json
+          retention-days: 14
+          if-no-files-found: error
