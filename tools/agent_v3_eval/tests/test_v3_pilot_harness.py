@@ -1,4 +1,6 @@
+import json
 import unittest
+from pathlib import Path
 from tools.agent_v3_eval.graders import (
     grade_side_effect_boundary,
     grade_tool_arguments,
@@ -145,6 +147,23 @@ class V3ScenarioCatalogTests(unittest.TestCase):
         self.assertEqual(
             {(case.phrasing, case.trial) for case in audio_cases},
             {("egyptian_arabic", 1), ("egyptian_arabic", 2), ("english", 1), ("english", 2)},
+        )
+
+    def test_paired_audio_bakeoff_manifest_has_24_synthetic_ground_truth_cases(self):
+        manifest_path = Path(__file__).resolve().parents[1] / "fixtures" / "audio_bakeoff_manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertTrue(manifest["synthetic_only"])
+        self.assertEqual(manifest["status"], "ground_truth_manifest_only_audio_assets_not_generated")
+        self.assertEqual(len(manifest["recordings"]), 24)
+        language_counts = {}
+        for recording in manifest["recordings"]:
+            language = recording["language"]
+            language_counts[language] = language_counts.get(language, 0) + 1
+            self.assertEqual(recording["asset_status"], "pending_synthetic_tts_audio")
+            self.assertTrue(recording["ground_truth"])
+        self.assertEqual(
+            language_counts,
+            {"egyptian_arabic": 12, "english": 6, "code_switched": 6},
         )
 
 
