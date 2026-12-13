@@ -45,7 +45,8 @@ The 18-tool surface and risk tiers are approved in Architecture Specification. A
 7. Independent operational writes have their own authorization and idempotency rules; they do not inherit booking-proposal approval.
 8. Additional services inherit the primary appointment device automatically. plan_service_change deliberately has no device field.
 9. record_contact_preference changes marketing consent only. WhatsApp channel opt-in is separate.
-10. Handoff is the safety/ownership-transfer path. Existing staff ownership always wins.
+10. Medical questions/concerns must use handoff_to_reception, not create_support_request.
+11. Handoff is the safety/ownership-transfer path. Existing staff ownership always wins.
 
 ## Voice evaluation interaction
 
