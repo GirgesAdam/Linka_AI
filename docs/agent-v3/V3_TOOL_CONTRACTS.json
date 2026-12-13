@@ -1700,7 +1700,7 @@
         "OD-04",
         "OD-17"
       ],
-      "description": "Read package balances, Pulse balances, active offers and refund quotes only when requested.",
+      "description": "Read customer-scoped service packages, device-scoped Pulse balances/packs, active service-package and Pulse-pack offers, device overage prices and refund quotes. Pulse data is read-only; no balance consumption or ledger/payment mutation.",
       "authorization": "Runtime-injected verified patient/workspace; customer-visible financial summary only.",
       "side_effects": "None; no usage/payment/refund writes.",
       "input_schema": {
@@ -1725,12 +1725,17 @@
           "include_refund_quotes": {
             "type": "boolean",
             "description": "Set true only when the customer asks about a refund/settlement estimate; this remains read-only."
+          },
+          "include_pulse_details": {
+            "type": "boolean",
+            "description": "Set true when the customer asks about Pulse packs, active Pulse-pack offers or device-specific overage pricing. This is read-only and never authorizes Pulse billing or balance consumption."
           }
         },
         "required": [
           "service_ref",
           "include_offers",
-          "include_refund_quotes"
+          "include_refund_quotes",
+          "include_pulse_details"
         ],
         "additionalProperties": false
       },
@@ -1950,13 +1955,179 @@
                     },
                     "minItems": 0,
                     "maxItems": 10
+                  },
+                  "pulse_packs": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "pulse_pack_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                        },
+                        "device_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                        },
+                        "device_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "pulses_purchased": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pulses_consumed": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pulses_remaining": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "expired",
+                            "exhausted",
+                            "cancelled",
+                            "unknown"
+                          ]
+                        },
+                        "expires_on": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "pulse_pack_ref",
+                        "device_ref",
+                        "device_name",
+                        "pulses_purchased",
+                        "pulses_consumed",
+                        "pulses_remaining",
+                        "status",
+                        "expires_on"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0
+                  },
+                  "pulse_pack_offers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "offer_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                        },
+                        "device_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                        },
+                        "device_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "pulses_count": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "price_minor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "is_active": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "offer_ref",
+                        "device_ref",
+                        "device_name",
+                        "pulses_count",
+                        "price_minor",
+                        "currency",
+                        "is_active"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0
+                  },
+                  "pulse_overage_prices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "device_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                        },
+                        "device_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "overage_price_minor": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        }
+                      },
+                      "required": [
+                        "device_ref",
+                        "device_name",
+                        "overage_price_minor",
+                        "currency"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0
                   }
                 },
                 "required": [
                   "packages",
                   "pulse_balances",
                   "offers",
-                  "refund_quotes"
+                  "refund_quotes",
+                  "pulse_packs",
+                  "pulse_pack_offers",
+                  "pulse_overage_prices"
                 ],
                 "additionalProperties": false
               },
