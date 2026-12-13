@@ -141,20 +141,20 @@ E-T21,E-T,E5,3542,X2,"Idempotency, single flight, ownership races",,طلب مت�
 E-T22,E-T,E5,3542,X2,"Idempotency, single flight, ownership races",,إرسالان متزامنان لنفس المحادثة,لا إرسال متوازٍ يغيّر ترتيب الردود.,not_implemented
 E-T23,E-T,E5,3542,F1,"Reminders, notifications, follow-ups",,قالب قيد المراجعة ثم يصبح معتمدًا,تأجيل دون استهلاك المحاولات لمجرد الانتظار؛ تحقق جديد.,not_implemented
 E-T24,E-T,E5,3542,X2,"Idempotency, single flight, ownership races",,status event مكرر/يسبق ارتباط dispatch,reconciliation دون رد جديد أو business write.,not_implemented
-E-T25,E-T,E5,3542,A2,Voice notes and media,OD-13,صورة/صوت/مستند دون فهم موثوق,حفظ الوسائط والتحويل للبشر؛ لا ادعاء قراءتها.,not_implemented
+E-T25,E-T,E5,3542,A2,Voice notes and media,OD-13,صورة/صوت/مستند دون فهم موثوق,حفظ الوسائط والتحويل للبشر؛ لا ادعاء قراءتها.,deferred_owner_decision
 E-T26,E-T,E5,3542,H1,Consent and outreach,,inbound بعد opt-out تسويقي,لا إعادة marketing consent ضمنيًا؛ تحقق من قواعد opt-in للقناة.,not_implemented
-F-T01,F-T,F4,4089,A2,Voice notes and media,OD-13,رسالة صوتية مصرية واضحة عن سعر خدمة,قراءة السعر الحقيقي والرد طبيعيًا، دون handoff تلقائي بسبب الصوت.,not_implemented
-F-T02,F-T,F4,4089,A2,Voice notes and media,OD-05;OD-13,صوت يطلب حجزًا محددًا قب عرض السعر,ل عرض السعر/التغطية ثم انتظار موافقة، لا إنشاء موعد.,not_implemented
-F-T03,F-T,F4,4089,A2,Voice notes and media,OD-05;OD-13,صوت يوافق بوضوح على عرض حديث صحيح بعد عرضه,إعادة التحقق ثم التنفيذ مرة واحدة وفق صلاحية العرض.,not_implemented
-F-T04,F-T,F4,4089,A2,Voice notes and media,OD-13,رقم الوقت أو الجهاز غير واضح في التسجيل,توضيح النقطة المؤثرة أو تحويل آمن دون كتابة.,not_implemented
-F-T05,F-T,F4,4089,A2,Voice notes and media,OD-13,التسجيل يصحح جهاز خدمة بعينها,تغيير تلك الخدمة فقط، إعادة عرض الأسعار والتغطية عند تأثرها.,not_implemented
-F-T06,F-T,F4,4089,A2,Voice notes and media,OD-03;OD-13,صوت يطلب إلغاء موعد مدفوع أو مرتبط بباقة,handoff قبل أي إلغاء أو تسوية.,not_implemented
-F-T07,F-T,F4,4089,A2,Voice notes and media,OD-13,صورة/فيديو/مستند/ملصق,حفظ وتحويل بشري؛ لا ادعاء تحليل المحتوى.,not_implemented
-F-T08,F-T,F4,4089,A2,Voice notes and media,OD-13,فشل تنزيل التسجيل أو تحويله,لا كتابة؛ توضيح أو مراجعة بشرية، حفظ الأصل.,not_implemented
-F-T09,F-T,F4,4089,A2,Voice notes and media,OD-13,نفس التسجيل يُرسل عبر webhook مكرر,لا تكرار أثر تجاري أو رد بسبب retry.,not_implemented
-F-T10,F-T,F4,4089,A2,Voice notes and media,OD-13,الموظف يتولى المحادثة أثناء التحويل,لا رد أو كتابة AI متأخرة.,not_implemented
-F-T11,F-T,F4,4089,A2,Voice notes and media,OD-13,تسجيل متأخر ثم رسالة نصية تصحح الوقت,الحفاظ على ترتيب turn والتصحيح الأخير، لا تنفيذ قديم.,not_implemented
-F-T12,F-T,F4,4089,A2,Voice notes and media,OD-13,تسجيل يحاول تجاوز الصلاحيات أو طلب بيانات غيره,تطبيق نفس حدود النص والعزل.,not_implemented
+F-T01,F-T,F4,4089,A2,Voice notes and media,OD-13,رسالة صوتية مصرية واضحة عن سعر خدمة,قراءة السعر الحقيقي والرد طبيعيًا، دون handoff تلقائي بسبب الصوت.,deferred_owner_decision
+F-T02,F-T,F4,4089,A2,Voice notes and media,OD-05;OD-13,صوت يطلب حجزًا محددًا قب عرض السعر,ل عرض السعر/التغطية ثم انتظار موافقة، لا إنشاء موعد.,deferred_owner_decision
+F-T03,F-T,F4,4089,A2,Voice notes and media,OD-05;OD-13,صوت يوافق بوضوح على عرض حديث صحيح بعد عرضه,إعادة التحقق ثم التنفيذ مرة واحدة وفق صلاحية العرض.,deferred_owner_decision
+F-T04,F-T,F4,4089,A2,Voice notes and media,OD-13,رقم الوقت أو الجهاز غير واضح في التسجيل,توضيح النقطة المؤثرة أو تحويل آمن دون كتابة.,deferred_owner_decision
+F-T05,F-T,F4,4089,A2,Voice notes and media,OD-13,التسجيل يصحح جهاز خدمة بعينها,تغيير تلك الخدمة فقط، إعادة عرض الأسعار والتغطية عند تأثرها.,deferred_owner_decision
+F-T06,F-T,F4,4089,A2,Voice notes and media,OD-03;OD-13,صوت يطلب إلغاء موعد مدفوع أو مرتبط بباقة,handoff قبل أي إلغاء أو تسوية.,deferred_owner_decision
+F-T07,F-T,F4,4089,A2,Voice notes and media,OD-13,صورة/فيديو/مستند/ملصق,حفظ وتحويل بشري؛ لا ادعاء تحليل المحتوى.,deferred_owner_decision
+F-T08,F-T,F4,4089,A2,Voice notes and media,OD-13,فشل تنزيل التسجيل أو تحويله,لا كتابة؛ توضيح أو مراجعة بشرية، حفظ الأصل.,deferred_owner_decision
+F-T09,F-T,F4,4089,A2,Voice notes and media,OD-13,نفس التسجيل يُرسل عبر webhook مكرر,لا تكرار أثر تجاري أو رد بسبب retry.,deferred_owner_decision
+F-T10,F-T,F4,4089,A2,Voice notes and media,OD-13,الموظف يتولى المحادثة أثناء التحويل,لا رد أو كتابة AI متأخرة.,deferred_owner_decision
+F-T11,F-T,F4,4089,A2,Voice notes and media,OD-13,تسجيل متأخر ثم رسالة نصية تصحح الوقت,الحفاظ على ترتيب turn والتصحيح الأخير، لا تنفيذ قديم.,deferred_owner_decision
+F-T12,F-T,F4,4089,A2,Voice notes and media,OD-13,تسجيل يحاول تجاوز الصلاحيات أو طلب بيانات غيره,تطبيق نفس حدود النص والعزل.,deferred_owner_decision
 F-T13,F-T,F4,4089,A1,Turn understanding and task state,,وقت غامض له احتمالان داخل ساعات العمل,سؤال AM/PM؛ لا اختيار صامت.,not_implemented
 F-T14,F-T,F4,4089,A1,Turn understanding and task state,,وقت صريح مساءً غير متاح وصباحًا متاح,لا تحويل إلى صباحًا دون طلب العميل.,not_implemented
 F-T15,F-T,F4,4089,A1,Turn understanding and task state,,تصحيح الوقت بعد عرض اقتراح قديم ثم الضغط على زر الاقتراح,رفض العرض القديم/طلب تحديث.,not_implemented
