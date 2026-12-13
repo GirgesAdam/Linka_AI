@@ -3973,13 +3973,21 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 1200
+                  },
+                  "payment_status": {
+                    "type": "string",
+                    "enum": [
+                      "not_collected"
+                    ],
+                    "description": "V3 does not collect payments. The customer must never be told that a payment was made; reception handles collection."
                   }
                 },
                 "required": [
                   "execution_status",
                   "affected_refs",
                   "completed_at",
-                  "summary"
+                  "summary",
+                  "payment_status"
                 ],
                 "additionalProperties": false
               },
