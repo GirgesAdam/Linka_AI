@@ -163,6 +163,44 @@ def _record(
     }
 
 
+def build_stateless_replay_input(
+    user_text: str,
+    response_output: list[dict[str, Any]],
+    call_id: str,
+    tool_output: dict[str, Any],
+) -> list[dict[str, Any]]:
+    replay_items: list[dict[str, Any]] = [
+        {"role": "user", "content": [{"type": "input_text", "text": user_text}]}
+    ]
+    for item in response_output:
+        item_type = item.get("type")
+        if item_type == "reasoning":
+            encrypted_content = item.get("encrypted_content")
+            if not encrypted_content:
+                continue
+            reasoning_item: dict[str, Any] = {
+                "type": "reasoning",
+                "summary": item.get("summary") or [],
+                "encrypted_content": encrypted_content,
+            }
+            if item.get("id"):
+                reasoning_item["id"] = item["id"]
+            replay_items.append(reasoning_item)
+        elif item_type == "function_call":
+            replay_items.append({
+                "type": "function_call",
+                "call_id": item.get("call_id"),
+                "name": item.get("name"),
+                "arguments": item.get("arguments"),
+            })
+    replay_items.append({
+        "type": "function_call_output",
+        "call_id": call_id,
+        "output": json.dumps(tool_output, ensure_ascii=False),
+    })
+    return replay_items
+
+
 def run_probe(output_path: Path) -> dict[str, Any]:
     api_key = os.getenv("META_MODEL_API_KEY", "").strip()
     if not api_key:
@@ -308,15 +346,12 @@ def run_probe(output_path: Path) -> dict[str, Any]:
             "currency": "EGP",
             "source": "synthetic_fixture",
         }
-        replay_input = [
-            {"role": "user", "content": [{"type": "input_text", "text": tool_prompt}]},
-            *tool_response.get("output", []),
-            {
-                "type": "function_call_output",
-                "call_id": call_id,
-                "output": json.dumps(fixture_result, ensure_ascii=False),
-            },
-        ]
+        replay_input = build_stateless_replay_input(
+            tool_prompt,
+            tool_response.get("output", []),
+            call_id,
+            fixture_result,
+        )
         followup_payload = _base_payload(replay_input)
         followup_payload.update({
             "tools": [tool_definition],
