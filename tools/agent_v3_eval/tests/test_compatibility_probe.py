@@ -1,9 +1,6 @@
 import unittest
 
 from tools.agent_v3_eval.compatibility_probe import (
-    DEFAULT_CACHED_INPUT_PRICE,
-    DEFAULT_INPUT_PRICE,
-    DEFAULT_OUTPUT_PRICE,
     build_stateless_replay_input,
     estimate_standard_cost,
     extract_function_calls,
@@ -71,12 +68,18 @@ class CompatibilityProbeUnitTests(unittest.TestCase):
             "cached_input_tokens": 200_000,
             "output_tokens": 100_000,
         }
+        input_price = 0.07
+        cached_input_price = 0.002
+        output_price = 0.35
         expected = (
-            800_000 * DEFAULT_INPUT_PRICE
-            + 200_000 * DEFAULT_CACHED_INPUT_PRICE
-            + 100_000 * DEFAULT_OUTPUT_PRICE
+            800_000 * input_price
+            + 200_000 * cached_input_price
+            + 100_000 * output_price
         ) / 1_000_000
-        self.assertAlmostEqual(estimate_standard_cost(usage), expected)
+        self.assertAlmostEqual(
+            estimate_standard_cost(usage, input_price, cached_input_price, output_price),
+            expected,
+        )
 
     def test_builds_stateless_replay_without_server_response_storage(self):
         output = [
@@ -119,8 +122,8 @@ class CompatibilityProbeUnitTests(unittest.TestCase):
             "cached_input_tokens": 500,
             "output_tokens": 10,
         }
-        expected = (100 * DEFAULT_CACHED_INPUT_PRICE + 10 * DEFAULT_OUTPUT_PRICE) / 1_000_000
-        self.assertAlmostEqual(estimate_standard_cost(usage), expected)
+        expected = (100 * 0.002 + 10 * 0.35) / 1_000_000
+        self.assertAlmostEqual(estimate_standard_cost(usage, 0.07, 0.002, 0.35), expected)
 
 
 if __name__ == "__main__":
