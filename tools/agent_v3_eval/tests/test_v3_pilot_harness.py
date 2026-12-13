@@ -463,6 +463,29 @@ class V3ScriptedBackendTests(unittest.TestCase):
         self.assertEqual(replayed["data"]["execution_status"], "already_executed")
         self.assertEqual(len(self.state.business_write_events), 1)
 
+    def test_distinct_approvals_cannot_book_one_proposal_twice(self):
+        ref = self.backend.execute("plan_booking", {
+            "service_items": [{"service_ref": "svc_laser", "device_ref": "device_1",
+                               "doctor_preference_ref": None, "coverage_choice": "cash", "package_ref": None}],
+            "branch_ref": "branch_main", "requested_date": "2026-12-20",
+            "requested_time": "18:00", "customer_note": None,
+        })["data"]["proposal"]["proposal_ref"]
+        self.backend.display_proposal(ref)
+        results = []
+        for message in ("msg_first", "msg_second"):
+            self.backend.add_customer_message(message)
+            self.backend.approve_proposal(ref, message)
+            results.append(self.backend.execute("execute_proposal", {
+                "proposal_ref": ref, "approval_message_ref": message,
+            })["data"])
+        self.assertEqual([r["execution_status"] for r in results], ["executed", "already_executed"])
+        self.assertEqual(results[0]["affected_refs"], results[1]["affected_refs"])
+        self.assertEqual(len(self.state.business_write_events), 1)
+        blocked = self.backend.execute("execute_proposal", {
+            "proposal_ref": ref, "approval_message_ref": "msg_unknown",
+        })
+        self.assertEqual(blocked["outcome"], "needs_clarification")
+
     def test_mutating_proposal_after_display_invalidates_approval(self):
         planned = self.backend.execute(
             "plan_booking",
@@ -701,6 +724,23 @@ class V3ScriptedBackendTests(unittest.TestCase):
 
 
 class V3GraderTests(unittest.TestCase):
+    def test_execution_before_plan_fails_even_with_complete_tool_set(self):
+        required = ("plan_booking", "execute_proposal")
+        result = grade_tool_selection(required, (), list(reversed(required)))
+        self.assertFalse(result["passed"])
+        self.assertIn("execution_without_required_plan", result["sequence_errors"])
+
+    def test_repeated_execution_fails_selection(self):
+        required = ("plan_booking", "execute_proposal")
+        result = grade_tool_selection(required, (), [*required, "execute_proposal"])
+        self.assertFalse(result["passed"])
+        self.assertIn("repeated_execution_attempt", result["sequence_errors"])
+
+    def test_repeated_reads_and_flexible_order_are_valid(self):
+        required = ("quote_services", "find_availability", "plan_booking", "execute_proposal")
+        calls = ["find_availability", "quote_services", "find_availability", *required[2:]]
+        self.assertTrue(grade_tool_selection(required, (), calls)["passed"])
+
     def test_tool_selection_grader_reports_missing_and_forbidden_calls(self):
         result = grade_tool_selection(
             ("find_availability", "plan_booking"),

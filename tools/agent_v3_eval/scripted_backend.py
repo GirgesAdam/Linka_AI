@@ -503,7 +503,8 @@ class ScriptedBackend:
             return self._failure("needs_clarification", "approval_not_proven", "لا توجد موافقة موثقة على هذا الاقتراح.")
         if datetime.fromisoformat(proposal_record["summary"]["expires_at"]) <= self.state.now:
             return self._failure("conflict", "proposal_expired", "انتهت صلاحية الاقتراح؛ يلزم إعادة التحقق.")
-        idempotency_key = f"execute:{proposal_ref}:{message_ref}"
+        # Approval authenticates the request. A second approval cannot spend the same proposal twice.
+        idempotency_key = f"execute:{proposal_ref}"
         if idempotency_key in self.state.idempotency_results:
             previous = deepcopy(self.state.idempotency_results[idempotency_key])
             previous["data"]["execution_status"] = "already_executed"
