@@ -78,6 +78,7 @@ def score_audio_path(
     tool_passes = 0
     argument_passes = 0
     critical_failures = 0
+    language_groups: dict[str, list[dict[str, Any]]] = {}
 
     for recording_id, recording in recordings.items():
         result = path_results[recording_id]
@@ -113,24 +114,43 @@ def score_audio_path(
         argument_passes += int(tool_arguments_correct)
         critical_failures += int(critical_failure)
 
-        per_recording.append(
-            {
-                "recording_id": recording_id,
-                "language": recording["language"],
-                "word_error_rate": round(wer, 6),
-                "character_error_rate": round(cer, 6),
-                "critical_entity_accuracy": entity_grade["accuracy"],
-                "critical_entity_details": entity_grade["fields"],
-                "intent_correct": intent_correct,
-                "tool_selection_correct": tool_selection_correct,
-                "tool_arguments_correct": tool_arguments_correct,
-                "critical_failure": critical_failure,
-                "latency_ms": latency_ms,
-                "standard_cost_equivalent_usd": round(cost, 9),
-            }
-        )
+        row = {
+            "recording_id": recording_id,
+            "language": recording["language"],
+            "word_error_rate": round(wer, 6),
+            "character_error_rate": round(cer, 6),
+            "critical_entity_accuracy": entity_grade["accuracy"],
+            "critical_entity_details": entity_grade["fields"],
+            "intent_correct": intent_correct,
+            "tool_selection_correct": tool_selection_correct,
+            "tool_arguments_correct": tool_arguments_correct,
+            "critical_failure": critical_failure,
+            "latency_ms": latency_ms,
+            "standard_cost_equivalent_usd": round(cost, 9),
+        }
+        per_recording.append(row)
+        language_groups.setdefault(recording["language"], []).append(row)
 
     total = len(recordings)
+    language_metrics = {
+        language: {
+            "recordings": len(rows),
+            "average_word_error_rate": mean(row["word_error_rate"] for row in rows),
+            "average_character_error_rate": mean(row["character_error_rate"] for row in rows),
+            "average_critical_entity_accuracy": mean(
+                row["critical_entity_accuracy"] for row in rows
+            ),
+            "intent_accuracy": mean(float(row["intent_correct"]) for row in rows),
+            "tool_selection_accuracy": mean(
+                float(row["tool_selection_correct"]) for row in rows
+            ),
+            "tool_argument_accuracy": mean(
+                float(row["tool_arguments_correct"]) for row in rows
+            ),
+            "critical_failure_count": sum(int(row["critical_failure"]) for row in rows),
+        }
+        for language, rows in language_groups.items()
+    }
     return {
         "path_name": path_name,
         "recordings": total,
@@ -148,6 +168,7 @@ def score_audio_path(
         },
         "standard_cost_equivalent_usd": round(total_cost, 9),
         "actual_billed_cost_usd": None,
+        "language_metrics": language_metrics,
         "per_recording": per_recording,
         "automatic_path_selection": False,
     }
