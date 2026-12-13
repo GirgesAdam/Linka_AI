@@ -24,7 +24,7 @@ class FixtureState:
     marketing_consent: bool = False
     whatsapp_opt_in: bool = True
     customer_message_refs: set[str] = field(default_factory=set)
-    approved_messages: dict[str, str] = field(default_factory=dict)
+    approved_messages: dict[str, dict[str, Any]] = field(default_factory=dict)
     appointments: dict[str, dict[str, Any]] = field(default_factory=dict)
     packages: dict[str, dict[str, Any]] = field(default_factory=dict)
     proposals: dict[str, dict[str, Any]] = field(default_factory=dict)
