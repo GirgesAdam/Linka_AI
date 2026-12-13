@@ -1990,16 +1990,6 @@
                           "type": "integer",
                           "minimum": 0
                         },
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "active",
-                            "expired",
-                            "exhausted",
-                            "cancelled",
-                            "unknown"
-                          ]
-                        },
                         "expires_on": {
                           "anyOf": [
                             {
@@ -2010,6 +2000,16 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "effective_status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "exhausted",
+                            "expired",
+                            "cancelled",
+                            "unknown"
+                          ]
                         }
                       },
                       "required": [
@@ -2019,8 +2019,8 @@
                         "pulses_purchased",
                         "pulses_consumed",
                         "pulses_remaining",
-                        "status",
-                        "expires_on"
+                        "expires_on",
+                        "effective_status"
                       ],
                       "additionalProperties": false
                     },
