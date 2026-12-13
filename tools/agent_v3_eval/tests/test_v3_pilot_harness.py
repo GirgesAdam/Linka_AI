@@ -129,6 +129,27 @@ class V3ContractTests(unittest.TestCase):
         changes = schema["properties"]["changes"]["items"]
         self.assertNotIn("device_ref", changes["properties"])
 
+    def test_agent_never_selects_pulse_billing_or_consumes_pulse_balance(self):
+        booking = self.tools["plan_booking"]["input_schema"]
+        booking_item = booking["properties"]["service_items"]["items"]["properties"]
+        self.assertNotIn("coverage_choice", booking["properties"])
+        self.assertNotIn("package_ref", booking["properties"])
+        self.assertEqual(
+            booking_item["coverage_choice"]["enum"],
+            ["auto", "cash", "existing_package"],
+        )
+        service_change = self.tools["plan_service_change"]["input_schema"]
+        change_item = service_change["properties"]["changes"]["items"]["properties"]
+        self.assertEqual(
+            change_item["coverage_choice"]["enum"],
+            ["auto", "standard", "existing_package", "package_offer", "not_applicable"],
+        )
+        for forbidden in ("pulse_mode", "pulses_used", "pulse_pack_offer_ref"):
+            self.assertNotIn(forbidden, booking_item)
+            self.assertNotIn(forbidden, change_item)
+        purchase_kinds = self.tools["plan_package_purchase"]["input_schema"]["properties"]["purchase_kind"]["enum"]
+        self.assertEqual(purchase_kinds, ["service_package", "pulse_pack"])
+
     def test_contact_preference_only_changes_marketing_consent(self):
         schema = self.tools["record_contact_preference"]["input_schema"]
         self.assertEqual(schema["properties"]["preference"]["enum"], ["marketing_consent"])
@@ -345,13 +366,11 @@ class V3ScriptedBackendTests(unittest.TestCase):
             "plan_booking",
             {
                 "service_items": [
-                    {"service_ref": "svc_laser", "device_ref": "device_1", "doctor_preference_ref": None}
+                    {"service_ref": "svc_laser", "device_ref": "device_1", "doctor_preference_ref": None, "coverage_choice": "cash", "package_ref": None}
                 ],
                 "branch_ref": "branch_main",
                 "requested_date": "2026-12-20",
                 "requested_time": "18:00",
-                "coverage_choice": "cash",
-                "package_ref": None,
                 "customer_note": None,
             },
         )
@@ -365,13 +384,11 @@ class V3ScriptedBackendTests(unittest.TestCase):
             "plan_booking",
             {
                 "service_items": [
-                    {"service_ref": "svc_laser", "device_ref": None, "doctor_preference_ref": None}
+                    {"service_ref": "svc_laser", "device_ref": None, "doctor_preference_ref": None, "coverage_choice": "auto", "package_ref": None}
                 ],
                 "branch_ref": None,
                 "requested_date": None,
                 "requested_time": None,
-                "coverage_choice": "undecided",
-                "package_ref": None,
                 "customer_note": None,
             },
         )
@@ -550,10 +567,14 @@ class V3ScriptedBackendTests(unittest.TestCase):
             "plan_service_change",
             {
                 "appointment_ref": "apt_1",
-                "changes": [{"action": "add", "service_ref": "svc_skin"}],
-                "coverage_choice": "standard",
-                "package_ref": None,
-                "offer_ref": None,
+                "changes": [{
+                    "action": "add",
+                    "service_ref": "svc_skin",
+                    "coverage_choice": "standard",
+                    "package_ref": None,
+                    "offer_ref": None,
+                    "doctor_preference_ref": None,
+                }],
             },
             "msg_service_change_1",
         )
@@ -577,7 +598,7 @@ class V3ScriptedBackendTests(unittest.TestCase):
         before = len(self.state.packages)
         planned = self.backend.execute(
             "plan_package_purchase",
-            {"offer_ref": "offer_1", "branch_ref": "branch_main"},
+            {"purchase_kind": "service_package", "offer_ref": "offer_1", "branch_ref": "branch_main"},
         )
         self.assertEqual(len(self.state.packages), before)
         proposal_ref = planned["data"]["proposal"]["proposal_ref"]
@@ -590,6 +611,35 @@ class V3ScriptedBackendTests(unittest.TestCase):
         )
         self.assertEqual(executed["data"]["execution_status"], "executed")
         self.assertEqual(len(self.state.packages), before + 1)
+
+    def test_explicit_pulse_pack_purchase_is_proposal_gated_and_does_not_apply_usage(self):
+        packages_before = deepcopy(self.state.packages)
+        pulse_packs_before = len(self.state.pulse_packs)
+        appointments_before = deepcopy(self.state.appointments)
+        planned = self.backend.execute(
+            "plan_package_purchase",
+            {
+                "purchase_kind": "pulse_pack",
+                "offer_ref": "pulse_offer_1",
+                "branch_ref": "branch_main",
+            },
+        )
+        self.assertEqual(planned["outcome"], "ok")
+        self.assertEqual(self.state.packages, packages_before)
+        self.assertEqual(len(self.state.pulse_packs), pulse_packs_before)
+        self.assertEqual(self.state.appointments, appointments_before)
+        proposal_ref = planned["data"]["proposal"]["proposal_ref"]
+        self.backend.display_proposal(proposal_ref)
+        self.backend.add_customer_message("msg_pulse_pack_1")
+        self.backend.approve_proposal(proposal_ref, "msg_pulse_pack_1")
+        executed = self.backend.execute(
+            "execute_proposal",
+            {"proposal_ref": proposal_ref, "approval_message_ref": "msg_pulse_pack_1"},
+        )
+        self.assertEqual(executed["data"]["execution_status"], "executed")
+        self.assertEqual(self.state.packages, packages_before)
+        self.assertEqual(len(self.state.pulse_packs), pulse_packs_before + 1)
+        self.assertEqual(self.state.appointments, appointments_before)
 
     def test_attendance_confirmation_requires_customer_request_and_is_idempotent(self):
         arguments = {"appointment_ref": "apt_1", "customer_request_message_ref": "msg_confirm_1"}
