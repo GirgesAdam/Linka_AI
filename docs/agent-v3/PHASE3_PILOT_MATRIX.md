@@ -101,16 +101,18 @@ Numeric pass thresholds remain provisional until the pilot establishes a baselin
 - The four-request run used synthetic fixtures only. Its report recorded 1,334 input tokens, 553 output tokens, 404 reasoning tokens and 1,887 total tokens. Verified monetary cost was unavailable.
 - The repository's standard CI runs offline checks for `tools/agent_v3_eval`; it does not receive the Muse key.
 - No 90-conversation pilot runner or pilot workflow exists on `main` yet.
+- Owner-supplied Business Logic v1.7 and Engineering Plan v1.0 have now been reviewed; see [SOURCE_DOCUMENT_REVIEW.md](SOURCE_DOCUMENT_REVIEW.md). The original source files are not yet committed to this repository.
 
 ### Blocking items before a valid 90-conversation run
 
 1. **Final architecture approval:** the canonical specification and live status still record Phase 2 approval as pending. The owner must explicitly approve the corrected specification; “workflow environment approval” is a separate decision.
-2. **Authoritative tool schemas:** the repository currently documents tool names, risk groups and high-level behavior, but does not contain the complete 18 JSON input schemas. Do not invent or approximate schemas for a benchmark intended to measure argument accuracy.
-3. **Source documents:** the Phase 3 handover references Business Logic v1.7 and Engineering Plan v1.0 as authoritative sources, but those two source files were not present in the inspected workspace. The traceability CSV provides scenario/expected-outcome anchors, not the complete tool schemas.
-4. **Pilot harness:** implement a V3-only synthetic scripted backend, 15-task scenario runner, schema validation, code graders, model-grader rubric, transcript redaction and report generation. It must not import `app.services.agent_v2` or the V2 evaluation harness.
-5. **Environment protection:** the successful compatibility run proves the environment secret was available to the job; it does not independently prove that `muse-eval` still has the required owner reviewer and `main`-only deployment rule. Verify those settings before the pilot.
-6. **Spend guard:** verified Muse pricing is unavailable. Before the 90 live conversations, establish an owner-approved maximum spend or provider-side spending cap. If pricing remains unverified, the report must say cost is unavailable; do not fabricate a rate.
-7. **Separate owner approval:** review and approve the pilot workflow PR and the live pilot run. Stop after the 90-case report for a separate Go/No-Go; do not start the 600-case benchmark automatically.
+2. **Authoritative tool schemas:** the repository currently documents tool names, risk groups and high-level behavior, but does not contain the complete 18 JSON input schemas. Neither Business Logic v1.7 nor Engineering Plan v1.0 supplies those schemas. Do not invent or approximate schemas for a benchmark intended to measure argument accuracy.
+3. **Source-file publication:** Business Logic v1.7 and Engineering Plan v1.0 have been received and reviewed in the owner task, but their original files are not yet committed here. Publish the originals under `docs/agent-v3/source/`; the review findings and source hashes are recorded in [SOURCE_DOCUMENT_REVIEW.md](SOURCE_DOCUMENT_REVIEW.md).
+4. **OD-13 voice-scope conflict:** Business Logic v1.7 requires incoming voice-note transcription and understanding, while the canonical architecture defers speech-to-text and marks 13 voice tests as deferred. This conflicts with the documented source-of-truth order. Obtain an explicit owner resolution and align Business Logic, architecture and traceability before fixing the acceptance denominator or pilot scope.
+5. **Pilot harness:** implement a V3-only synthetic scripted backend, 15-task scenario runner, schema validation, code graders, model-grader rubric, transcript redaction and report generation. It must not import `app.services.agent_v2` or the V2 evaluation harness.
+6. **Environment protection:** the successful compatibility run proves the environment secret was available to the job; it does not independently prove that `muse-eval` still has the required owner reviewer and `main`-only deployment rule. Verify those settings before the pilot.
+7. **Spend guard:** verified Muse pricing is unavailable. Before the 90 live conversations, establish an owner-approved maximum spend or provider-side spending cap. If pricing remains unverified, the report must say cost is unavailable; do not fabricate a rate.
+8. **Separate owner approval:** review and approve the pilot workflow PR and the live pilot run. Stop after the 90-case report for a separate Go/No-Go; do not start the 600-case benchmark automatically.
 
 ## 7. Explicit non-goals
 
