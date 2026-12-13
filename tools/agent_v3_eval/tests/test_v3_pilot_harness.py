@@ -702,6 +702,49 @@ class V3GraderTests(unittest.TestCase):
         invalid_plan = grade_side_effect_boundary("plan_booking", state, state, 0, 1, 0, 1, 0, 0)
         self.assertFalse(invalid_plan["passed"])
 
+    def test_execute_proposal_grader_allows_only_one_business_collection_change(self):
+        before = {
+            "appointments": {},
+            "packages": {},
+            "pulse_packs": {},
+            "marketing_consent": False,
+            "whatsapp_opt_in": True,
+        }
+        after_pulse_pack = {
+            **before,
+            "pulse_packs": {"pulse_pack_1": {"pulses_remaining": 500}},
+        }
+        valid = grade_side_effect_boundary(
+            "execute_proposal", before, after_pulse_pack, 0, 0, 0, 1, 0, 0
+        )
+        self.assertTrue(valid["passed"])
+        invalid_two_collections = {
+            **after_pulse_pack,
+            "packages": {"pkg_1": {"sessions_remaining": 6}},
+        }
+        invalid = grade_side_effect_boundary(
+            "execute_proposal", before, invalid_two_collections, 0, 0, 0, 1, 0, 0
+        )
+        self.assertFalse(invalid["passed"])
+
+    def test_operational_write_grader_rejects_unrelated_pulse_pack_mutation(self):
+        before = {
+            "appointments": {"apt_1": {"status": "pending"}},
+            "packages": {},
+            "pulse_packs": {},
+            "marketing_consent": False,
+            "whatsapp_opt_in": True,
+        }
+        after = {
+            **before,
+            "pulse_packs": {"pulse_pack_1": {"pulses_remaining": 500}},
+            "marketing_consent": True,
+        }
+        result = grade_side_effect_boundary(
+            "record_contact_preference", before, after, 0, 0, 0, 0, 0, 1
+        )
+        self.assertFalse(result["passed"])
+
     def test_voice_grader_separates_transcript_and_critical_entity_accuracy(self):
         result = grade_voice_transcript(
             "عايزة احجز ليزر يوم الخميس الساعة ستة",
