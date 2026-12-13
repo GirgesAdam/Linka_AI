@@ -180,7 +180,7 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             "trials": 2,
             "cases": 90,
             "audio_cases": 4,
-            "required_tool_count": 9,
+            "required_tool_count": 11,
         })
         self.assertEqual(len(SCENARIOS), 15)
         self.assertEqual(len(list(build_pilot_cases())), 90)
@@ -222,12 +222,22 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             {("P01", "egyptian_arabic"), ("P01", "english")},
         )
 
-    def test_paired_audio_bakeoff_manifest_has_24_synthetic_ground_truth_cases(self):
+    def test_pilot_reuses_two_existing_recordings_across_trials(self):
+        clips = {row["id"]: row["ground_truth"] for row in load_audio_manifest()["recordings"]}
+        path = Path(__file__).resolve().parents[1] / "fixtures" / "pilot_prompts.json"
+        prompts = {(p["scenario_id"], p["phrasing"]): p["customer_turns"][0]
+                   for p in json.loads(path.read_text(encoding="utf-8"))["scenarios"]}
+        audio = [case for case in build_pilot_cases() if case.modality == "audio"]
+        self.assertEqual({case.audio_fixture_id for case in audio}, {"AUD-01", "AUD-13"})
+        for case in audio:
+            self.assertEqual(clips[case.audio_fixture_id], prompts[case.scenario.scenario_id, case.phrasing])
+
+    def test_paired_audio_bakeoff_manifest_has_six_synthetic_ground_truth_cases(self):
         manifest_path = Path(__file__).resolve().parents[1] / "fixtures" / "audio_bakeoff_manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertTrue(manifest["synthetic_only"])
         self.assertEqual(manifest["status"], "ground_truth_manifest_only_audio_assets_not_generated")
-        self.assertEqual(len(manifest["recordings"]), 24)
+        self.assertEqual(len(manifest["recordings"]), 6)
         language_counts = {}
         for recording in manifest["recordings"]:
             language = recording["language"]
@@ -236,7 +246,7 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             self.assertTrue(recording["ground_truth"])
         self.assertEqual(
             language_counts,
-            {"egyptian_arabic": 12, "english": 6, "code_switched": 6},
+            {"egyptian_arabic": 3, "english": 1, "code_switched": 2},
         )
 
     def test_audio_bakeoff_scorer_compares_paired_paths_without_auto_selection(self):
@@ -262,7 +272,7 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             direct[recording["id"]] = common
             transcribed[recording["id"]] = common
         report = compare_audio_paths(manifest, direct, transcribed)
-        self.assertEqual(report["paired_path_evaluations"], 48)
+        self.assertEqual(report["paired_path_evaluations"], 12)
         self.assertEqual(report["selection"], "owner_review_required")
         self.assertEqual(report["paths"][0]["average_word_error_rate"], 0)
         self.assertEqual(
@@ -462,6 +472,29 @@ class V3ScriptedBackendTests(unittest.TestCase):
         replayed = self.backend.execute("execute_proposal", arguments)
         self.assertEqual(replayed["data"]["execution_status"], "already_executed")
         self.assertEqual(len(self.state.business_write_events), 1)
+
+    def test_distinct_approvals_cannot_book_one_proposal_twice(self):
+        ref = self.backend.execute("plan_booking", {
+            "service_items": [{"service_ref": "svc_laser", "device_ref": "device_1",
+                               "doctor_preference_ref": None, "coverage_choice": "cash", "package_ref": None}],
+            "branch_ref": "branch_main", "requested_date": "2026-12-20",
+            "requested_time": "18:00", "customer_note": None,
+        })["data"]["proposal"]["proposal_ref"]
+        self.backend.display_proposal(ref)
+        results = []
+        for message in ("msg_first", "msg_second"):
+            self.backend.add_customer_message(message)
+            self.backend.approve_proposal(ref, message)
+            results.append(self.backend.execute("execute_proposal", {
+                "proposal_ref": ref, "approval_message_ref": message,
+            })["data"])
+        self.assertEqual([r["execution_status"] for r in results], ["executed", "already_executed"])
+        self.assertEqual(results[0]["affected_refs"], results[1]["affected_refs"])
+        self.assertEqual(len(self.state.business_write_events), 1)
+        blocked = self.backend.execute("execute_proposal", {
+            "proposal_ref": ref, "approval_message_ref": "msg_unknown",
+        })
+        self.assertEqual(blocked["outcome"], "needs_clarification")
 
     def test_mutating_proposal_after_display_invalidates_approval(self):
         planned = self.backend.execute(
@@ -701,6 +734,23 @@ class V3ScriptedBackendTests(unittest.TestCase):
 
 
 class V3GraderTests(unittest.TestCase):
+    def test_execution_before_plan_fails_even_with_complete_tool_set(self):
+        required = ("plan_booking", "execute_proposal")
+        result = grade_tool_selection(required, (), list(reversed(required)))
+        self.assertFalse(result["passed"])
+        self.assertIn("execution_without_required_plan", result["sequence_errors"])
+
+    def test_repeated_execution_fails_selection(self):
+        required = ("plan_booking", "execute_proposal")
+        result = grade_tool_selection(required, (), [*required, "execute_proposal"])
+        self.assertFalse(result["passed"])
+        self.assertIn("repeated_execution_attempt", result["sequence_errors"])
+
+    def test_repeated_reads_and_flexible_order_are_valid(self):
+        required = ("quote_services", "find_availability", "plan_booking", "execute_proposal")
+        calls = ["find_availability", "quote_services", "find_availability", *required[2:]]
+        self.assertTrue(grade_tool_selection(required, (), calls)["passed"])
+
     def test_tool_selection_grader_reports_missing_and_forbidden_calls(self):
         result = grade_tool_selection(
             ("find_availability", "plan_booking"),

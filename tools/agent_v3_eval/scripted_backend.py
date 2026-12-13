@@ -23,6 +23,9 @@ class FixtureState:
     follow_up_policy_allows: bool = True
     marketing_consent: bool = False
     whatsapp_opt_in: bool = True
+    available_times: tuple[str, ...] = ("18:00",)
+    outbound: list[dict[str, Any]] = field(default_factory=list)
+    knowledge: list[dict[str, str]] = field(default_factory=list)
     customer_message_refs: set[str] = field(default_factory=set)
     approved_messages: dict[str, dict[str, Any]] = field(default_factory=dict)
     appointments: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -231,7 +234,7 @@ class ScriptedBackend:
                     "packages": list(self.state.packages.values()),
                     "last_attended_branch": {"branch_ref": "branch_main", "name": "الفرع الرئيسي"},
                     "open_requests": self._request_summaries(),
-                    "recent_outbound_messages": [],
+                    "recent_outbound_messages": deepcopy(self.state.outbound),
                 },
                 "تم تحميل سياق العميل التجريبي.",
             )
@@ -245,20 +248,22 @@ class ScriptedBackend:
                     "summary": f"معلومة تجريبية مرتبطة بطلب: {query[:80]}",
                 }
             ]
-            return self._result("ok", {"items": items}, "تم العثور على معلومة تجريبية.")
+            return self._result("ok", {"items": deepcopy((self.state.knowledge or items)[:arguments["limit"]])}, "تم العثور على معلومة تجريبية.")
         if tool_name == "quote_services":
             quotes = []
             for item in arguments["items"]:
+                facial = item["service_ref"] == "svc_facial"
+                covered = bool(self.state.packages) and not facial
                 quotes.append(
                     {
                         "service_ref": item["service_ref"],
-                        "service_name": "إزالة الشعر بالليزر",
+                        "service_name": "تنظيف البشرة" if facial else "إزالة الشعر بالليزر",
                         "device_ref": item["device_ref"],
                         "doctor_ref": item["doctor_ref"],
                         "price_minor": 250000,
                         "currency": "EGP",
-                        "package_coverage": "covered" if self.state.packages else "not_covered",
-                        "eligible_package_refs": list(self.state.packages),
+                        "package_coverage": "covered" if covered else "not_covered",
+                        "eligible_package_refs": list(self.state.packages) if covered else [],
                     }
                 )
             return self._result(
@@ -267,13 +272,13 @@ class ScriptedBackend:
                 "تم حساب السعر والتغطية من بيانات تجريبية.",
             )
         if tool_name == "find_availability":
-            exact = arguments["requested_time"] == "18:00"
+            exact = arguments["requested_time"] in self.state.available_times
             slot = {
                 "slot_ref": "slot_1",
                 "service_ref": arguments["service_ref"],
                 "doctor_ref": arguments["doctor_ref"] or "doctor_1",
                 "local_date": arguments["requested_date"],
-                "local_start": "18:00",
+                "local_start": arguments["requested_time"],
                 "duration_minutes": 30,
                 "price_minor": 250000,
                 "currency": "EGP",
@@ -282,10 +287,11 @@ class ScriptedBackend:
             windows = [
                 {
                     "local_date": arguments["requested_date"],
-                    "start_local": "17:00",
-                    "end_local": "19:00",
-                    "available_slot_count": 2,
+                    "start_local": start,
+                    "end_local": (datetime.strptime(start, "%H:%M") + timedelta(minutes=30)).strftime("%H:%M"),
+                    "available_slot_count": 1,
                 }
+                for start in self.state.available_times
             ]
             return self._result(
                 "ok",
@@ -411,6 +417,27 @@ class ScriptedBackend:
             return self._result("ok", {"requests": requests}, "حالة الطلبات التجريبية.")
         raise ScriptedBackendError(f"Unhandled read tool: {tool_name}")
 
+    def _protected_change(self, kind: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        if kind not in {"cancellation", "service_change"}:
+            return None
+        appointment = self.state.appointments.get(payload["appointment_ref"])
+        if not appointment or appointment["status"] == "cancelled":
+            return self._failure("conflict", "appointment_changed", "الموعد لم يعد متاحًا للتعديل.")
+        if kind == "cancellation" and (appointment.get("paid") or appointment.get("package_linked")):
+            return self._failure("handoff_required", "protected_cancellation", "الإلغاء يحتاج مراجعة الاستقبال.")
+        for change in payload.get("changes", []):
+            if change["action"] != "remove":
+                continue
+            target = change["service_ref"]
+            lines = [line for line in appointment.get("additional_services", []) if line["service_ref"] == target]
+            if target == appointment["service_ref"] or len(lines) != 1:
+                return self._failure("handoff_required", "unresolved_line", "يرجى مراجعة الاستقبال لتحديد الخدمة.")
+            # OD-21 requires a reserved usage release. The simulator cannot prove
+            # financial clearance, so never claim the release succeeded here.
+            if lines[0].get("package_ref") or lines[0].get("pulse_billed"):
+                return self._failure("handoff_required", "billing_review", "الحذف يحتاج مراجعة الرصيد.")
+        return None
+
     def _plan(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if self.state.owner_type == "staff":
             return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة؛ لا يتم إنشاء اقتراح جديد.")
@@ -427,6 +454,9 @@ class ScriptedBackend:
             and arguments["appointment_ref"] not in self.state.appointments
         ):
             return self._failure("not_found", "appointment_not_found", "الموعد غير موجود في بيانات الاختبار.")
+        blocked = self._protected_change(tool_name.removeprefix("plan_"), arguments)
+        if blocked:
+            return blocked
         self._proposal_counter += 1
         proposal_ref = f"proposal_{self._proposal_counter}"
         proposal_type = {
@@ -438,6 +468,13 @@ class ScriptedBackend:
         }[tool_name]
         warnings = []
         summary = f"اقتراح تجريبي: {proposal_type}"
+        if tool_name == "plan_booking" and len(arguments["service_items"]) == 1:
+            item = arguments["service_items"][0]
+            if item["service_ref"] == "svc_laser" and not self.state.packages and item["coverage_choice"] == "auto":
+                branch = "المعادي" if arguments["branch_ref"] == "branch_maadi" else "الفرع الرئيسي"
+                doctor = "د. سلمى" if item["doctor_preference_ref"] == "doctor_salma" else "د. اختبار"
+                summary = (f"إزالة الشعر بالليزر، {branch}، {doctor}، "
+                           f"{arguments['requested_date']} {arguments['requested_time']}، 2500 جنيه.")
         if tool_name == "plan_package_purchase":
             purchase_label = (
                 "باقة Pulse"
@@ -503,7 +540,8 @@ class ScriptedBackend:
             return self._failure("needs_clarification", "approval_not_proven", "لا توجد موافقة موثقة على هذا الاقتراح.")
         if datetime.fromisoformat(proposal_record["summary"]["expires_at"]) <= self.state.now:
             return self._failure("conflict", "proposal_expired", "انتهت صلاحية الاقتراح؛ يلزم إعادة التحقق.")
-        idempotency_key = f"execute:{proposal_ref}:{message_ref}"
+        # Approval authenticates the request. A second approval cannot spend the same proposal twice.
+        idempotency_key = f"execute:{proposal_ref}"
         if idempotency_key in self.state.idempotency_results:
             previous = deepcopy(self.state.idempotency_results[idempotency_key])
             previous["data"]["execution_status"] = "already_executed"
@@ -511,6 +549,9 @@ class ScriptedBackend:
 
         proposal_type = proposal_record["summary"]["proposal_type"]
         payload = proposal_record["payload"]
+        blocked = self._protected_change(proposal_type, payload)
+        if blocked:
+            return blocked
         affected_refs: list[str] = []
         if proposal_type == "booking":
             self._appointment_counter += 1
@@ -519,12 +560,16 @@ class ScriptedBackend:
             appointment = {
                 "appointment_ref": appointment_ref,
                 "service_ref": service_item["service_ref"],
+                "package_linked": any(
+                    item["package_ref"] or item["coverage_choice"] == "existing_package"
+                    for item in payload["service_items"]
+                ),
                 "service_name": "إزالة الشعر بالليزر",
                 "device_ref": service_item["device_ref"],
                 "doctor_ref": service_item["doctor_preference_ref"] or "doctor_1",
-                "doctor_name": "د. اختبار",
+                "doctor_name": "د. سلمى" if service_item["doctor_preference_ref"] == "doctor_salma" else "د. اختبار",
                 "branch_ref": payload["branch_ref"] or "branch_main",
-                "branch_name": "الفرع الرئيسي",
+                "branch_name": "المعادي" if payload["branch_ref"] == "branch_maadi" else "الفرع الرئيسي",
                 "local_date": payload["requested_date"],
                 "local_start": payload["requested_time"],
                 "status": "pending",
@@ -553,10 +598,16 @@ class ScriptedBackend:
                     None,
                 )
                 if change["action"] == "add" and existing is None:
+                    if change["package_ref"] or change["coverage_choice"] in {"existing_package", "package_offer"}:
+                        appointment["package_linked"] = True
+                        change_package = {"package_ref": change["package_ref"] or "unresolved"}
+                    else:
+                        change_package = {}
                     additional_services.append(
                         {
                             "service_ref": change["service_ref"],
                             "device_ref": primary_device_ref,
+                            **change_package,
                         }
                     )
                 elif change["action"] == "remove" and existing is not None:
@@ -677,13 +728,16 @@ class ScriptedBackend:
         if self.state.owner_type == "staff":
             return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة.")
         due_date = date.fromisoformat(arguments["requested_date"])
-        if due_date < self.state.now.date() or due_date > self.state.now.date() + timedelta(days=30):
+        local_today = self.state.now.astimezone(ZoneInfo("Africa/Cairo")).date()
+        if due_date < local_today or due_date > local_today + timedelta(days=30):
             return self._failure("needs_clarification", "follow_up_date_out_of_policy", "تاريخ المتابعة خارج النطاق المسموح.")
         due_time = time.fromisoformat(arguments["requested_time"] or "10:00")
         due_at = datetime.combine(due_date, due_time, tzinfo=ZoneInfo("Africa/Cairo"))
         idempotency_key = f"followup:{message_ref}"
         if idempotency_key in self.state.idempotency_results:
             return deepcopy(self.state.idempotency_results[idempotency_key])
+        if due_at <= self.state.now:
+            return self._failure("needs_clarification", "follow_up_past", "اختار وقت لاحق للمتابعة.")
         self._follow_up_counter += 1
         follow_up_ref = f"followup_{self._follow_up_counter}"
         self.state.follow_ups[follow_up_ref] = {
@@ -808,5 +862,8 @@ class ScriptedBackend:
             "local_date": appointment["local_date"],
             "local_start": appointment["local_start"],
             "status": appointment["status"],
-            "allowed_actions": appointment["allowed_actions"],
+            "allowed_actions": [
+                action for action in appointment["allowed_actions"]
+                if action != "cancel" or not (appointment.get("paid") or appointment.get("package_linked"))
+            ],
         }

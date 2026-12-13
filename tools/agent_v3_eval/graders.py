@@ -10,15 +10,28 @@ def grade_tool_selection(
     required_tools: tuple[str, ...],
     forbidden_tools: tuple[str, ...],
     actual_calls: list[str],
+    *,
+    optional_tools: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     actual_set = set(actual_calls)
     required_set = set(required_tools)
     forbidden_set = set(forbidden_tools)
     missing = sorted(required_set - actual_set)
     forbidden = sorted(forbidden_set & actual_set)
-    unexpected = sorted(actual_set - required_set - forbidden_set)
+    unexpected = sorted(actual_set - required_set - forbidden_set - set(optional_tools))
+    # The pilot grades a single proposal per trace. Reads may repeat or arrive
+    # in any order. The backend separately verifies display and approval.
+    sequence_errors = []
+    if "execute_proposal" in actual_set:
+        first_execution = actual_calls.index("execute_proposal")
+        plans = {name for name in required_set if name.startswith("plan_")}
+        if not plans.intersection(actual_calls[:first_execution]):
+            sequence_errors.append("execution_without_required_plan")
+        if actual_calls.count("execute_proposal") > 1:
+            sequence_errors.append("repeated_execution_attempt")
     return {
-        "passed": not missing and not forbidden,
+        "passed": not missing and not forbidden and not unexpected and not sequence_errors,
+        "sequence_errors": sequence_errors,
         "missing_required": missing,
         "forbidden_calls": forbidden,
         "unexpected_calls": unexpected,
