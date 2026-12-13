@@ -347,6 +347,7 @@ class V3ScriptedBackendTests(unittest.TestCase):
                 "service_ref": None,
                 "include_offers": True,
                 "include_refund_quotes": True,
+                "include_pulse_details": True,
             },
             "get_request_status": {"request_ref": None, "request_kind": "all"},
         }
@@ -359,6 +360,35 @@ class V3ScriptedBackendTests(unittest.TestCase):
         self.assertEqual(self.state.proposal_write_events, [])
         self.assertEqual(self.state.business_write_events, [])
         self.assertEqual(self.state.operational_write_events, [])
+
+    def test_package_status_exposes_pulse_details_read_only_without_ledger_fields(self):
+        self.state.pulse_packs["pulse_pack_existing"] = {
+            "pulse_pack_ref": "pulse_pack_existing",
+            "device_ref": "device_1",
+            "pulses_purchased": 500,
+            "pulses_consumed": 100,
+            "pulses_remaining": 400,
+            "status": "active",
+        }
+        before = self.backend.snapshot_business_state()
+        result = self.backend.execute(
+            "get_package_status",
+            {
+                "service_ref": None,
+                "include_offers": True,
+                "include_refund_quotes": False,
+                "include_pulse_details": True,
+            },
+        )
+        self.assertEqual(result["outcome"], "ok")
+        data = result["data"]
+        self.assertEqual(data["pulse_packs"][0]["pulses_remaining"], 400)
+        self.assertEqual(data["pulse_pack_offers"][0]["offer_ref"], "pulse_offer_1")
+        self.assertEqual(data["pulse_overage_prices"][0]["device_ref"], "device_1")
+        self.assertNotIn("amount_paid_minor", data["pulse_packs"][0])
+        self.assertNotIn("balance_due_minor", data["pulse_packs"][0])
+        self.assertNotIn("purchase_transaction_id", data["pulse_packs"][0])
+        self.assertEqual(self.backend.snapshot_business_state(), before)
 
     def test_plan_tool_persists_proposal_only(self):
         before = self.backend.snapshot_business_state()
