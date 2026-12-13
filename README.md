@@ -277,7 +277,7 @@ Detailed setup lives in [`docs/LOCAL_DEVELOPMENT.md`](docs/LOCAL_DEVELOPMENT.md)
 
 ```bash
 git clone https://github.com/GirgesAdam/Linka_AI.git
-cd Tia_AI
+cd Linka_AI
 ```
 
 Copy `.env.example` and provide local database, Supabase and model-provider credentials. Never commit secrets.
