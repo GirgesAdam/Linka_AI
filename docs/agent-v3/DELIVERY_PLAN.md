@@ -1,0 +1,61 @@
+# Linka Agent V3 delivery plan review
+
+Draft for owner review · Decisions recorded 13 December 2026 · English edition 14 December 2026 · [Reviewed main revision 37e1a11](https://github.com/GirgesAdam/Linka_AI/tree/37e1a1105d1e629188ca058da38344035d1e2419)
+
+**Engineering recommendation.** Keep the approved architecture and deliver V3 in five vertical slices. In each slice, test the business rule, the system's response to a model error and the quality of the customer-facing reply. The immediate work is to correct the evaluation and prepare the 90-conversation pilot. The reviewed revision has no integrated V3 runtime. The Muse smoke test alone cannot establish its quality.
+
+- [Build work packages, dependencies and exit tests](BUILD_WORK_PACKAGES.md)
+- [Acceptance plan and expected outcomes](ACCEPTANCE_PLAN.md)
+- [Current status and pull requests](STATUS.md) and [acceptance register](traceability.csv)
+
+## Which documents govern delivery?
+
+1. [Business Logic v1.7](source/Linka_V3_Product_Business_Logic_v1.7_FINAL_HANDOVER_AR.md) governs product behavior. Apply all 28 decisions, including OD-08a and OD-27. Consult §0.1 and Appendix I when older wording conflicts. The 318 cases include voice and media tests.
+2. [Engineering Plan v1.0](source/Linka_Agent_V3_Complete_Engineering_Execution_Plan_AR_v1.0.md) defines delivery obligations. Its §16.3 PR numbers are provisional. The [approved specification](ARCHITECTURE_SPECIFICATION.md) defines the current phases and architecture decisions. ADR-001 and ADR-002 still require evidence and owner acceptance of the single agent with 18 tools and the Muse provider.
+3. This review records the delivery order and the owner's UX-01 clarification. The schedule in the specification, index and status page changes in the same draft. Both original source documents remain intact. Implementation, spending and merges each require separate authorization.
+
+## Findings and required evidence
+
+| Finding | Practical risk | Proposed change and proof |
+|---|---|---|
+| Model evaluation precedes integration. The simulator persists only the first service on execution. | A simulated success can hide a lost service or duplicate package deduction. | Separate Muse evaluation from isolated database tests. Fail the second visit component and inspect every row and balance. |
+| Exact availability and quotes depend on device and clinician facts before booking. | S1 could return the wrong price or a slot with no eligible clinician. | Define read contracts and test candidate eligibility in S1. Keep ranking and booking in S2. Report any unresolved dependency in the S1 results. |
+| A reminder reply can ask a question or request a change. | Unrequested attendance confirmation or a lost task. | Store the outbound message reference and template version early. Test interpretation before any effect. Complete the template lifecycle in S4. |
+| Some services commit internally. Current removal logic rejects every package-backed service. | Partial bookings or rejection of a valid OD-21 case. | Use one outer transaction and real concurrency tests. Add a guarded path for releasing an unused reservation in S3. |
+| The strict trace check passed 6/10. Simulator wording appeared in five replies. | Grading can confuse language problems, simulator defects and tool ordering. | Grade effects, factual support and language separately. Keep the historical score and run controlled comparisons. |
+| Security and observability appear late in the original schedule. | Isolation and duplication defects may survive until the final build. | Introduce isolation and tracing in S0, repeat checks with each new permission and verify the integrated candidate in Phase 5. |
+| Some PR states in the documentation were stale. | A new session might repeat completed work or treat drafts as shipped. | Check live GitHub state on resumption and bind evidence to a revision. Do not rerun the ten-conversation smoke workflow. |
+
+## Crosswalk from the original plan
+
+The middle column refers to §17 phases, followed in parentheses by the provisional PR-V3 numbers from §16.3. Use the current phase labels in new requests. Each work package belongs to its slice's dedicated PR. Agree on any further split separately.
+
+| Current phase | Original scope | Exit evidence |
+|---|---|---|
+| 0 and 1, inventory and legacy shutdown | 0, 1A and 1B (001–002) | Removal and shutdown complete. S0 still needs permanent legacy dispatch protection after V3 activation. |
+| 2, specification | 2 and 3 | Architecture approved. Tool implementation contracts stay in draft pending domain adapter tests. |
+| 3, model suitability | 4 | Compatibility 4/4 and ten-conversation smoke complete. Run 90, decide separately on 600, then review ADR-001 and ADR-002. |
+| 4 / S0, foundation | 5 and parts of 6 and 12 (003–010 and 016) | Disabled-by-default runtime with a fake model, isolation, tracing and dispatch protection. |
+| 4 / S1, reads | 7 and parts of 8 and 10 (011 and parts of 012 and 014) | Verified facts, availability, coverage and safe handoff without business mutations. |
+| 4 / S2, booking | 8 and 10 (012 and 014) | One proposal, valid approval and atomic execution even under repeated messages. |
+| 4 / S3, appointments | 9 and 10 (013 and 014) | Changes, cancellations and attendance respect visit groups and financial state. |
+| 4 / S4, customer lifecycle | Remaining 6, 10 and 11 (010, 014 and 015) | Templates, complaints, follow-ups, marketing consent and package purchases without payment collection. |
+| 5, integrated verification | 12 and 13 (016 and 017) | Evidence for every acceptance case, consistency and security checks, language evaluation and transcript review. |
+| 6, readiness and activation | 14 and 15 (017) | Readiness report followed by independent deployment, key and single-clinic activation decisions. |
+| 7, V2 removal | 16 | Documented production success and separate permission to remove V2. |
+
+## Decision log
+
+| Decision | Status | Delivery impact |
+|---|---|---|
+| D1 Build order | Engineering decision delegated by the owner on 13 December 2026. Review the 90 first. S0 and then S1 can each be authorized in isolation. The 600 requires its own authorization and budget. Its results and owner acceptance of ADR-001 and ADR-002 are prerequisites for S2. | Early model testing exposes limitations before integration investment. Early reads expose contract gaps before writes. Keep the scripted backend for the 600 and verify the integrated system separately. |
+| D2 Arabizi replies | Owner decision on 13 December 2026 under UX-01. Reply to “3ayza a7gez” in natural Egyptian Arabic using Arabic script. Use Arabizi on explicit request. | Test the default, explicit requests and mid-conversation switches. Language choice never changes authorization. |
+| D3 Numeric thresholds | Critical errors block progression. General numeric thresholds are provisional. | Define metrics before the 90. Use the baseline report to propose consistency, language and latency thresholds before the 600. Do not tune thresholds after seeing the 600 results. |
+
+## Working and resuming across sessions
+
+Codex leads implementation and review. When needed, divide engineering responsibilities among domain and transaction work, runtime and contracts, and an independent test and conversation reviewer. Label any review by the implementer as self-review. These are engineering roles. The product continues to use a single agent subject to evaluation.
+
+- Start each PR from an up-to-date dedicated branch. Document the problem, cause, scope, exclusions, files, input and output contracts, and implications for architecture, product decisions, security and migrations. Include added tests, commands, actual results, risks, rollback and deployment state.
+- Before moving on, record the verification date, branch, base and head revisions, CI results, evidence links and untested items. Check deployment history separately from CI. Each slice start, merge, expenditure, deployment and activation requires its own explicit authorization.
+- Update the [continuity PR #374](https://github.com/GirgesAdam/Linka_AI/pull/374) immediately after a material decision, test result or blocker while it remains open. After merge, use the repository handoff record. At the start of a new chat, compare that record with main and open PRs, then resume the first authorized unfinished task. Keep secrets and customer transcripts out of the record.

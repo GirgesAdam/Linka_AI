@@ -2,9 +2,9 @@
 
 **Architecture status:** owner-approved 2026-12-13. ADR-003..ADR-012 Accepted; ADR-001 and ADR-002 Conditional pending Phase 3 evidence.
 
-## Delivery review in Arabic
+## Delivery review in English
 
-Start with [the delivery plan and decision log](DELIVERY_PLAN_AR.md), [slice work packages](BUILD_WORK_PACKAGES_AR.md) and [acceptance and conversation quality](ACCEPTANCE_PLAN_AR.md). See [current evidence](STATUS.md) for the completed ten-conversation smoke and remaining gates.
+Start with [the delivery plan and decision log](DELIVERY_PLAN.md), [slice work packages](BUILD_WORK_PACKAGES.md) and [acceptance and conversation quality](ACCEPTANCE_PLAN.md). See [current evidence](STATUS.md) for the completed ten-conversation smoke and remaining gates.
 
 ## Canonical source of truth
 

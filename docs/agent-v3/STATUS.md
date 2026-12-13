@@ -1,6 +1,6 @@
 # Linka Agent V3 — live status
 
-Last verified: 2026-12-13 (UTC+02:00)
+Project evidence verified 13 December 2026 (UTC+02:00). English plan links updated 14 December 2026.
 
 ## Phase and approval status
 
@@ -68,15 +68,15 @@ This proves the tested API operations only. It does not prove complete 18-tool a
 
 ### Delivery documentation snapshot
 
-[Draft #379](https://github.com/GirgesAdam/Linka_AI/pull/379) on `docs/v3-delivery-plan-review` from `37e1a1105d1e629188ca058da38344035d1e2419`. Reviewed content at `f52446bb5b0653e14c870c23c62c75f2cbe9edea` before this status entry. See [live checks](https://github.com/GirgesAdam/Linka_AI/pull/379/checks) for current head and CI. No merge or deploy.
+[Draft #379](https://github.com/GirgesAdam/Linka_AI/pull/379) on `docs/v3-delivery-plan-review` from `37e1a1105d1e629188ca058da38344035d1e2419`. The owner requested the English edition on 14 December 2026. The original source documents and customer-language fixtures are preserved. See [live checks](https://github.com/GirgesAdam/Linka_AI/pull/379/checks) for current head and CI. No merge or deploy.
 
-Three Arabic delivery, work package and acceptance documents accompany README, architecture and status updates. The owner's UX-01 clarification and delegated test/build order are recorded. Source originals and acceptance statuses are unchanged. Local self-review passed 79/79 via `python -m unittest discover -s tools/agent_v3_eval/tests`, relative link and table checks, contract and coverage inventory checks, and whitespace validation. The pilot workflow, reviewer protection, audio selection, assessment thresholds and integrated evidence remain open.
+Three English documents covering delivery, build work packages and acceptance accompany README, architecture and status updates. The owner's UX-01 clarification and delegated test/build order are recorded. Source originals and acceptance statuses are unchanged. Local self-review passed 79/79 via `python -m unittest discover -s tools/agent_v3_eval/tests`, relative link and table checks, contract and coverage inventory checks, and whitespace validation. The pilot workflow, reviewer protection, audio selection, assessment thresholds and integrated evidence remain open.
 
 Always use the live PR head and its checks for a current decision; this status file is a snapshot and must be refreshed when PR or workflow states change.
 
 ## Phase 3 sequence and gates
 
-The [delivery review](DELIVERY_PLAN_AR.md) records the delegated sequencing decision and the owner’s Arabizi clarification. The [build packages](BUILD_WORK_PACKAGES_AR.md) and [acceptance plan](ACCEPTANCE_PLAN_AR.md) describe proposed work. The baseline at 37e1a11 passed 79 offline evaluation tests. No integrated V3 runtime exists at that revision.
+The [delivery review](DELIVERY_PLAN.md) records the delegated sequencing decision and the owner’s Arabizi clarification. The [build packages](BUILD_WORK_PACKAGES.md) and [acceptance plan](ACCEPTANCE_PLAN.md) describe proposed work. The baseline at 37e1a11 passed 79 offline evaluation tests. No integrated V3 runtime exists at that revision.
 
 1. The smoke used 39 Muse requests. USD 0.009160206 is a standard-rate estimate. Actual invoiced cost is unknown. The owner approved USD 5 combined for the ten and the pilot. Preserve a USD 4.50 ceiling for the 90. The 600 has no spending authorization.
 2. Review #378, separate fixture wording from verified facts, reconcile the 15 scenarios, review the [domain gaps](PHASE3_CONTRACT_REVIEW.md) and freeze the simulator contracts for evaluation. Runtime adapter verification remains a separate slice obligation.

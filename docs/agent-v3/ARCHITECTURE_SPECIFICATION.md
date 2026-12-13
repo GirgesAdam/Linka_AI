@@ -24,7 +24,7 @@ This decision authorizes the approved architecture and Phase 3 evaluation only. 
 
 ### Delivery sequencing and language clarification (2026-12-13)
 
-The owner delegated the test/build order to engineering for planning. After review of the 90 and a decision to proceed, Slice 0 and then Slice 1 may be separately authorized in isolation while Phase 3 remains open. Both remain in Phase 4. Require the separately approved 600 and owner acceptance of ADR-001 and ADR-002 before Slice 2. This scheduling change grants no authority to build, spend, merge or activate. See the [delivery review](DELIVERY_PLAN_AR.md).
+The owner delegated the test/build order to engineering for planning. After review of the 90 and a decision to proceed, Slice 0 and then Slice 1 may be separately authorized in isolation while Phase 3 remains open. Both remain in Phase 4. Require the separately approved 600 and owner acceptance of ADR-001 and ADR-002 before Slice 2. This scheduling change grants no authority to build, spend, merge or activate. See the [delivery review](DELIVERY_PLAN.md).
 
 The owner clarified UX-01 for Arabizi messages. Reply in natural Egyptian Arabic using Arabic script by default. Use Arabizi on explicit request. Evaluate both behaviors and changes of preference within a conversation.
 
