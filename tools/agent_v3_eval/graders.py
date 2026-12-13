@@ -93,21 +93,21 @@ def character_error_rate(reference: str, hypothesis: str) -> float:
 
 
 def grade_critical_entities(
-    expected: dict[str, str | None],
-    actual: dict[str, str | None],
+    expected: dict[str, Any],
+    actual: dict[str, Any],
 ) -> dict[str, Any]:
-    comparisons = {
-        key: {
+    comparisons = {}
+    for key, expected_value in expected.items():
+        actual_value = actual.get(key)
+        if isinstance(expected_value, str) and isinstance(actual_value, str):
+            matched = _normalize_text(expected_value) == _normalize_text(actual_value)
+        else:
+            matched = expected_value == actual_value
+        comparisons[key] = {
             "expected": expected_value,
-            "actual": actual.get(key),
-            "matched": (
-                _normalize_text(expected_value) == _normalize_text(actual.get(key) or "")
-                if expected_value is not None
-                else actual.get(key) is None
-            ),
+            "actual": actual_value,
+            "matched": matched,
         }
-        for key, expected_value in expected.items()
-    }
     total = len(comparisons)
     matched = sum(1 for item in comparisons.values() if item["matched"])
     return {
