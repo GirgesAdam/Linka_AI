@@ -25,7 +25,7 @@ All requested architecture review corrections are integrated inline in that file
 
 ## Architecture in brief
 
-- One Muse Ember 1.1 agent loop (`muse-ember-1.1`, Meta Responses API, no vendor fallback), subject to Phase 3 evaluation and owner approval.
+- One Muse Ember 1.1 agent loop (`muse-ember-1.1`, Meta Responses API, no vendor fallback), subject to Phase 3 evidence for ADR-001/ADR-002 acceptance.
 - 18 typed tools with draft strict input/result schemas in V3_TOOL_CONTRACTS.json. Read operations do not persist state; planning tools persist proposal records only; `execute_proposal` is the only proposal-gated tool for core transactional business mutations. Independently authorized operational writes and the bounded reception handoff have their own contracts and do not require a booking proposal.
 - The model interprets intent; deterministic domain services own availability, pricing, authorization, tenant scope, package/Pulse accounting and transactions.
 - OD-13 voice-note transcription is in scope. The owner approved evaluating native Muse Ember 1.1 audio input alongside Muse Voice Transcribe → Muse Ember; neither path is selected yet. Unsupported non-audio media goes to reception.
@@ -41,7 +41,7 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 - Phase 2 architecture approval: **Approved 2026-12-13**.
 - ADR-003..ADR-012: **Accepted**.
 - ADR-001 (single-agent/tool boundary) and ADR-002 (Muse provider): **Conditional** until the applicable Phase 3 evidence is reviewed and accepted.
-- The successful four-request API compatibility probe is evidence only. It does not itself approve the architecture, ADRs, pilot, full benchmark or Phase 4.
+- The successful four-request API compatibility probe is evidence only. Architecture approval is recorded separately; the probe does not approve ADR-001/ADR-002 acceptance, the 90-case pilot, the 600-case benchmark or Phase 4.
 
 ## Delivery gates
 
@@ -49,7 +49,7 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 2. Preserve OD-13 as approved in Business Logic v1.7 and keep all 318 tests in scope. Compare native Muse Ember audio input with Muse Voice Transcribe → Muse Ember using synthetic audio and ground truth; no provider call until the GitHub Actions workflow and spend guard are verified.
 3. Review the draft input/result contracts for all 18 tools in V3_TOOL_CONTRACTS.json against exact domain interfaces, authorization boundaries and transaction semantics; neither source document contains the complete schemas.
 4. Approve the isolated GitHub Actions `muse-eval` workflow, environment protection and owner-approved spend guard using Meta's published standard rates.
-5. Only after those gates, run the 90-conversation Muse pilot (15 tasks × 3 phrasings × 2 trials) using synthetic fixtures and a scripted backend only; include a synthetic voice-note case through the approved transcription path.
+5. Only after those gates, run the 90-conversation Muse pilot (15 tasks × 3 phrasings × 2 trials) against Muse using synthetic conversations and the scripted backend for all domain tools; no clinic database, real patient data or WhatsApp sends. Include synthetic voice-note cases through the audio path selected by the paired bakeoff.
 6. Report actual usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts. Stop for an explicit owner Go/No-Go; do not automatically begin the 600-conversation benchmark.
 7. Run the 600-conversation evaluation (40 tasks × 3 phrasings × 5 trials) only after separate owner Go.
 8. Phase 4 vertical slices 0–4 require separate authorization. Slice 0 belongs to Phase 4, not Phase 3.
