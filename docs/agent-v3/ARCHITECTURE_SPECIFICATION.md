@@ -151,7 +151,7 @@ A turn runs in this order:
 
 ### OD-13 voice-note processing contract
 
-- Voice notes are customer messages, not a separate task or a new inbound message. Keep the original provider message ID, conversation ordering, lease, idempotency and ownership epoch; attach the transcript and transcription metadata to that original inbound record.
+- Voice notes are customer messages, not a separate task or a new inbound message. Reuse the existing `meta_whatsapp_media` ingestion and `ChannelInboundEvent` idempotency path; do not create a second webhook path. Keep the original provider message ID, conversation ordering, lease and ownership epoch; attach the transcript and transcription metadata to that original inbound record.
 - The transcript is untrusted customer content. It receives no authority beyond the original message and is processed by the same context builder, intent interpretation, tool gate, authorization, approval and write-time revalidation as typed text.
 - Do not infer consent, booking approval, service/device choice, date/time or financial authorization from unclear audio. If a critical entity or approval phrase is uncertain, ask a focused clarification or hand off; never write based on a guessed transcript.
 - Preserve the original audio according to the approved retention policy, minimize provider payloads, and do not log raw audio or unnecessary transcript content. A transcription failure, unsafe/ambiguous result or provider timeout fails closed and hands off without a business write.
