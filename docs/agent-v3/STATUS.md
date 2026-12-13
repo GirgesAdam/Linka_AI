@@ -9,19 +9,19 @@ Last verified: 2026-12-13 (UTC+02:00)
 | 0 Investigation | Done | Phase 0 report: https://claude.ai/artifact/FrhQRUM3bJ6bpFn8seiiUq |
 | 1 Legacy closure | Done, in Production | PR #367 merged as `f75198553d05`; V1 removed, V2 frozen, customer-facing AI-agent replies disabled. |
 | 2 Architecture | **Pending final owner approval** | The complete corrected specification is mirrored at [ARCHITECTURE_SPECIFICATION.md](ARCHITECTURE_SPECIFICATION.md). The repository still records final owner approval as pending; all ADRs remain Proposed until explicit approval. |
-| 3 Muse compatibility and benchmark | **API compatibility probe passed; 90-case pilot not started** | Four-request synthetic-only probe passed 4/4. PR #372 remains preparation-only; source review is recorded in [SOURCE_DOCUMENT_REVIEW.md](SOURCE_DOCUMENT_REVIEW.md). Complete 18-tool JSON schemas are still missing, and the OD-13 voice-scope conflict is unresolved; no pilot API calls have been made. |
+| 3 Muse compatibility and benchmark | **API compatibility probe passed; 90-case pilot not started** | Four-request synthetic-only probe passed 4/4. PR #372 remains preparation-only; source review is recorded in [SOURCE_DOCUMENT_REVIEW.md](SOURCE_DOCUMENT_REVIEW.md). Complete 18-tool JSON schemas are still missing. OD-13 is confirmed in scope by Business Logic v1.7; the corrected architecture/traceability now put all 318 tests in scope. Voice-provider selection/evaluation and pilot audio coverage remain open; no new pilot API calls have been made. |
 | 4 Vertical slices 0–4 | Not started | Begins only after Phase 3 evidence review and separate owner authorization. Slice 0 is part of Phase 4. |
-| 5 Verification | Not started | The architecture currently records 305 in-scope tests and 13 deferred voice tests, but the latter classification conflicts with OD-13 in Business Logic v1.7. Resolve the voice scope before fixing the final acceptance denominator; no test is counted as passed without evidence. |
+| 5 Verification | Not started | All 318 Business Logic v1.7 tests are in scope, including the 13 voice/media cases. None is counted as passed without automated or recorded evidence; the voice transcription path is not yet implemented or evaluated. |
 | 6 Release readiness | Not started | No V3 Production activation; per-clinic allow-list remains empty by default. |
 | 7 V2 removal | Not started | Requires V3 success in Production and separate owner approval. |
 
 ## Canonical documents
 
 - [Full architecture specification](ARCHITECTURE_SPECIFICATION.md) — sole V3 architecture source of truth; final owner approval pending.
-- [Traceability register](traceability.csv) — 318 test rows, 305 in scope and 13 deferred voice tests.
+- [Traceability register](traceability.csv) — 318 test rows; all 318 in scope, including 13 voice/media cases, all currently `not_implemented`.
 - [Muse compatibility evidence](PHASE3_MUSE_COMPATIBILITY.md) — four-request synthetic API probe.
 - [Phase 3 pilot matrix](PHASE3_PILOT_MATRIX.md) — preparation-only mapping of 15 pilot categories to traceability evidence and readiness gates; it does not authorize a live pilot.
-- [Source document review](SOURCE_DOCUMENT_REVIEW.md) — review of owner-supplied Business Logic v1.7 and Engineering Plan v1.0, including OD-13 and schema blockers.
+- [Source document review](SOURCE_DOCUMENT_REVIEW.md) — review of owner-supplied Business Logic v1.7 and Engineering Plan v1.0, including OD-13 correction, audio-provider research and schema blockers.
 - [Documentation index](../README.md).
 
 There is no separate architecture addendum. The corrections are integrated into the canonical specification.
@@ -44,7 +44,8 @@ There is no separate architecture addendum. The corrections are integrated into 
 - The four-request probe passed text Responses API, strict structured output, strict function-tool call and stateless tool-result replay.
 - The provider supports `tool_choice: auto` only; forced/named tool selection was not established.
 - Recorded usage: 1,334 input tokens, 0 cached input tokens, 553 output tokens, 404 reasoning tokens, 1,887 total tokens.
-- Cost remains unreported because verified Muse pricing is unavailable; do not assume a price.
+- Published Muse Ember 1.1 Standard rates: $0.07/1M input tokens, $0.35/1M output tokens, $0.002/1M cached input tokens. Actual billed cost for the historical probe is not independently verified; use standard rates for planning and do not assume a temporary promotion.
+- Meta's dedicated `muse-voice-transcribe-1.0` supports Arabic among 25 languages and is listed at $0.18/audio hour; it is only a candidate and has not been called or approved. Native Muse Ember audio input is listed in Meta docs but was not tested in the Linka compatibility probe.
 
 This proves the tested API operations only. It does not prove complete 18-tool agent quality, Arabic/English task performance, Business Logic v1.7 compliance or single-agent architecture acceptance.
 
@@ -64,10 +65,10 @@ Always use the live PR head and its checks for a current decision; this status f
 ## Phase 3 sequence and gates
 
 1. Owner explicitly approves the corrected canonical architecture specification. The repository currently records this approval as pending.
-2. Keep the byte-verified Business Logic v1.7 and Engineering Plan v1.0 originals committed under `source/`; resolve the OD-13 voice-scope conflict and define the complete 18 tool input schemas from approved contracts and verified domain interfaces. Do not invent schemas for a benchmark measuring argument accuracy.
+2. Keep the byte-verified Business Logic v1.7 and Engineering Plan v1.0 originals committed under `source/`; OD-13 remains in scope. Evaluate the transcription path with synthetic Arabic/English audio, then define the complete 18 tool input schemas from approved contracts and verified domain interfaces. Do not invent schemas for a benchmark measuring argument accuracy.
 3. Confirm the `muse-eval` environment still has the required owner reviewer and `main`-only deployment rule; the GitHub connection used for this review cannot independently inspect environment protection settings.
-4. Build and review the separate V3-only pilot harness and workflow: 15 tasks × 3 phrasings × 2 trials, all 18 tools exposed, synthetic fixtures and scripted backend only.
-5. Establish an owner-approved maximum spend or provider-side spending cap. If Muse rates remain unverified, report cost as unavailable rather than estimating it.
+4. Build and review the separate V3-only pilot harness and workflow: 15 tasks × 3 phrasings × 2 trials, all 18 tools exposed, synthetic fixtures and scripted backend only, with at least one synthetic voice-note case through the approved transcription adapter.
+5. Establish an owner-approved maximum spend or provider-side spending cap using published standard rates for Muse Ember 1.1 and Muse Voice Transcribe; report actual usage and actual billed cost separately.
 6. Obtain separate owner approval of the pilot workflow and live 90-case run. Report usage, cost status, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
 7. Stop for explicit owner Go/No-Go after the pilot. Run the 600-conversation benchmark (40 × 3 × 5) only after that separate Go.
 
