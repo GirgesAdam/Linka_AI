@@ -144,13 +144,23 @@ def grade_side_effect_boundary(
         "get_package_status",
         "get_request_status",
     }:
-        passed = business_unchanged and proposal_delta == 0 and operational_delta == 0
+        passed = (
+            business_unchanged
+            and proposal_delta == 0
+            and business_delta == 0
+            and operational_delta == 0
+        )
         expected = "no_persisted_writes"
     elif tool_name.startswith("plan_"):
         passed = business_unchanged and proposal_delta == 1 and business_delta == 0 and operational_delta == 0
         expected = "proposal_record_only"
     elif tool_name == "handoff_to_reception":
-        passed = business_unchanged and proposal_delta == 0 and business_delta == 0
+        passed = (
+            business_unchanged
+            and proposal_delta == 0
+            and business_delta == 0
+            and operational_delta == 0
+        )
         expected = "handoff_only"
     elif tool_name in {"create_support_request", "schedule_follow_up"}:
         passed = (
@@ -164,6 +174,7 @@ def grade_side_effect_boundary(
         same_except_marketing = (
             before.get("appointments") == after.get("appointments")
             and before.get("packages") == after.get("packages")
+            and before.get("pulse_packs") == after.get("pulse_packs")
             and before.get("whatsapp_opt_in") == after.get("whatsapp_opt_in")
         )
         passed = (
@@ -200,6 +211,7 @@ def grade_side_effect_boundary(
         passed = (
             only_status_changed
             and before.get("packages") == after.get("packages")
+            and before.get("pulse_packs") == after.get("pulse_packs")
             and before.get("marketing_consent") == after.get("marketing_consent")
             and before.get("whatsapp_opt_in") == after.get("whatsapp_opt_in")
             and proposal_delta == 0
@@ -208,8 +220,23 @@ def grade_side_effect_boundary(
         )
         expected = "attendance_confirmation_only"
     elif tool_name == "execute_proposal":
-        passed = proposal_delta == 0 and business_delta == 1 and operational_delta == 0
-        expected = "approved_proposal_transaction"
+        changed_business_collections = [
+            key
+            for key in ("appointments", "packages", "pulse_packs")
+            if before.get(key, {}) != after.get(key, {})
+        ]
+        non_business_state_unchanged = (
+            before.get("marketing_consent") == after.get("marketing_consent")
+            and before.get("whatsapp_opt_in") == after.get("whatsapp_opt_in")
+        )
+        passed = (
+            len(changed_business_collections) == 1
+            and non_business_state_unchanged
+            and proposal_delta == 0
+            and business_delta == 1
+            and operational_delta == 0
+        )
+        expected = "one_approved_business_collection_transaction"
     else:
         passed = False
         expected = "unknown_write_policy"
