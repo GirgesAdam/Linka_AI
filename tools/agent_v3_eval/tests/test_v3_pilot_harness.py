@@ -401,13 +401,11 @@ class V3ScriptedBackendTests(unittest.TestCase):
             "plan_booking",
             {
                 "service_items": [
-                    {"service_ref": "svc_laser", "device_ref": "device_1", "doctor_preference_ref": None}
+                    {"service_ref": "svc_laser", "device_ref": "device_1", "doctor_preference_ref": None, "coverage_choice": "cash", "package_ref": None}
                 ],
                 "branch_ref": "branch_main",
                 "requested_date": "2026-12-20",
                 "requested_time": "18:00",
-                "coverage_choice": "cash",
-                "package_ref": None,
                 "customer_note": None,
             },
         )
@@ -432,13 +430,11 @@ class V3ScriptedBackendTests(unittest.TestCase):
             "plan_booking",
             {
                 "service_items": [
-                    {"service_ref": "svc_laser", "device_ref": "device_1", "doctor_preference_ref": None}
+                    {"service_ref": "svc_laser", "device_ref": "device_1", "doctor_preference_ref": None, "coverage_choice": "cash", "package_ref": None}
                 ],
                 "branch_ref": "branch_main",
                 "requested_date": "2026-12-20",
                 "requested_time": "18:00",
-                "coverage_choice": "cash",
-                "package_ref": None,
                 "customer_note": None,
             },
         )
