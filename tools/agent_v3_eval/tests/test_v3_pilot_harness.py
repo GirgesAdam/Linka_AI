@@ -142,6 +142,9 @@ class V3ScenarioCatalogTests(unittest.TestCase):
         })
         self.assertEqual(len(SCENARIOS), 15)
         self.assertEqual(len(list(build_pilot_cases())), 90)
+        booking_scenario = next(item for item in SCENARIOS if item.scenario_id == "P01")
+        self.assertTrue(booking_scenario.requires_approval_turn)
+        self.assertIn("execute_proposal", booking_scenario.required_tools)
 
     def test_audio_cases_are_two_egyptian_arabic_and_two_english_trials(self):
         audio_cases = [case for case in build_pilot_cases() if case.modality == "audio"]
