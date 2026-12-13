@@ -93,7 +93,9 @@ Do not edit the approved source document silently. Apply these as an owner-revie
 
 ## 9. Verification boundary
 
-The original pilot-matrix head passed CI and Vault Financial PostgreSQL 17.6. The first source-document/status/matrix update heads also triggered fresh CI and Vault runs, but the latest report/index follow-up head has no completed workflow result attached at review time. Treat checks on the current head as unverified and require fresh green results before merge. Even a green result verifies documentation and repository checks only; it does not validate the missing tool schemas, resolve OD-13, authorize the Muse pilot, or authorize any deployment.
+The original pilot-matrix head passed CI and Vault Financial PostgreSQL 17.6. Subsequent documentation commits trigger new checks; a prior green run must never be carried forward to a later head. Read the live PR #372 head SHA and its own workflow runs before any merge decision, and wait for both CI and Vault Financial PostgreSQL 17.6 to complete successfully.
+
+Even green repository checks verify repository tests and migration/financial regressions only. They do not validate the missing 18 tool schemas, live voice transcription quality, the 90-case pilot, architecture approval, the 600-case benchmark, or any deployment authorization.
 
 ## 10. Current Meta audio and pricing research (documentation only)
 
