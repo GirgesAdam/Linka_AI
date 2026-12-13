@@ -309,6 +309,9 @@ class ScriptedBackend:
             requests = self._request_summaries()
             if arguments["request_ref"]:
                 requests = [item for item in requests if item.get("request_ref") == arguments["request_ref"]]
+            request_kind = arguments["request_kind"]
+            if request_kind != "all":
+                requests = [item for item in requests if item["kind"] == request_kind]
             return self._result("ok", {"requests": requests}, "حالة الطلبات التجريبية.")
         raise ScriptedBackendError(f"Unhandled read tool: {tool_name}")
 
