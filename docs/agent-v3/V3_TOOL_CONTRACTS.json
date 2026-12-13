@@ -2005,10 +2005,8 @@
                           "type": "string",
                           "enum": [
                             "active",
-                            "exhausted",
                             "expired",
-                            "cancelled",
-                            "unknown"
+                            "cancelled"
                           ]
                         }
                       },
