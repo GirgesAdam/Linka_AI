@@ -64,7 +64,7 @@ The approved architecture clarifications are documented in [ARCHITECTURE_REVIEW_
 | PR | Branch | Base / head evidence | Scope | Merge | Deploy |
 | --- | --- | --- | --- | --- | --- |
 | #367 | `claude/project-thread-a0alq0` | Merge commit `f7519855` | V1 removal, V2 freeze, disabled runtime facade | Merged 2026-12-12 with owner approval | tia-api and tia-whatsapp SUCCESS |
-| #368 | `claude/project-thread-a0alq0` | Base `f7519855`; current documentation sync is being added to this branch. Branch was 1 commit behind main after #370 merged. | Architecture documentation, addendum, traceability and status | Open / Draft; not approved for merge | None |
+| #368 | `claude/project-thread-a0alq0` | Base `4ca7c400c7ad`; head `18725bc66974`. Synchronized with `main` by two-parent merge commit `18725bc66974e10fc7cadbf0fb3d1c7b67fbf3b3`; `behind_by = 0`. | Architecture documentation, addendum, traceability and status | Open / Draft; not approved for merge | None |
 | #369 | `claude/v3-runtime-off-handoff` | Head `15f42e6c` | Runtime-off inbound routed to reception handoff, no holding message | Open / Draft; not approved for merge | None |
 | #366 | `feat/agent-v3-runtime-isolation-20261212` | Head `03a538f7` | Legacy-reply dispatch safeguard and V3 boundary | Open / Draft; safeguard awaits Slice 0 implementation and four test groups | None |
 | #370 | `claude/v3-muse-compatibility-probe` | Merge commit `4ca7c400c7ad` | Isolated Muse API compatibility probe and manual GitHub workflow | Merged 2026-12-13 | Railway reported no deployment needed; watched application paths were unchanged |
