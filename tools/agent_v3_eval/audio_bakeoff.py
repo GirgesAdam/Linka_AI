@@ -6,7 +6,11 @@ from pathlib import Path
 from statistics import mean
 from typing import Any
 
-from tools.agent_v3_eval.graders import grade_critical_entities, word_error_rate, character_error_rate
+from tools.agent_v3_eval.graders import (
+    character_error_rate,
+    grade_critical_entities,
+    word_error_rate,
+)
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST = (
