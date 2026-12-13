@@ -1,7 +1,6 @@
 import json
 import typing
 
-
 RUBRIC_VERSION = "1.0.0"
 
 _SCORE = {"type": "integer", "minimum": 0, "maximum": 4}
