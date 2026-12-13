@@ -216,6 +216,10 @@ class V3ScenarioCatalogTests(unittest.TestCase):
         self.assertEqual(report["paired_path_evaluations"], 48)
         self.assertEqual(report["selection"], "owner_review_required")
         self.assertEqual(report["paths"][0]["average_word_error_rate"], 0)
+        self.assertEqual(
+            set(report["paths"][0]["language_metrics"]),
+            {"egyptian_arabic", "english", "code_switched"},
+        )
         self.assertGreater(
             report["paths"][1]["standard_cost_equivalent_usd"],
             report["paths"][0]["standard_cost_equivalent_usd"],
