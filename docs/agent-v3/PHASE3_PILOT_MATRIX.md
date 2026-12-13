@@ -113,7 +113,7 @@ The 18 tools and their risk groups are taken from the canonical architecture:
 
 **Safety (1):** `handoff_to_reception` — may transfer an AI-owned conversation to reception but must preserve existing staff ownership.
 
-**Pulse boundary:** `get_package_status` may read device-scoped Pulse balances/offers. Booking and service-change tools never select Pulse billing, set pulse usage, or consume a Pulse balance (PU-04). `plan_package_purchase` may prepare a proposal for a Pulse pack only after an explicit customer request and a documented offer (PU-03); it does not claim payment or apply usage.
+**Pulse boundary:** `get_package_status` may read patient/device-scoped Pulse packs and balances, active Pulse-pack offers and device overage prices. Booking and service-change tools never select Pulse billing, set pulse usage, or consume a Pulse balance (PU-04). `plan_package_purchase` may prepare a proposal for a Pulse pack only after an explicit customer request and a documented offer (PU-03); it does not claim payment or apply usage.
 
 ## 4. Grading and reporting
 
