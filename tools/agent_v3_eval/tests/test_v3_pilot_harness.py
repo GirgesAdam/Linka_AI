@@ -530,7 +530,10 @@ class V3ScriptedBackendTests(unittest.TestCase):
             "msg_service_change_1",
         )
         self.assertEqual(result["data"]["execution_status"], "executed")
-        self.assertEqual(self.state.appointments["apt_1"]["additional_services"], ["svc_skin"])
+        self.assertEqual(
+            self.state.appointments["apt_1"]["additional_services"],
+            [{"service_ref": "svc_skin", "device_ref": "device_1"}],
+        )
         self.assertEqual(self.state.appointments["apt_1"]["device_ref"], "device_1")
 
     def test_cancellation_executes_only_after_proposal_approval(self):
