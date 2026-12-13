@@ -1,0 +1,91 @@
+import unittest
+
+from tools.agent_v3_eval.compatibility_probe import (
+    DEFAULT_CACHED_INPUT_PRICE,
+    DEFAULT_INPUT_PRICE,
+    DEFAULT_OUTPUT_PRICE,
+    estimate_standard_cost,
+    extract_function_calls,
+    extract_output_text,
+    extract_usage,
+)
+
+
+class CompatibilityProbeUnitTests(unittest.TestCase):
+    def test_extracts_responses_output_text(self):
+        response = {
+            "output": [
+                {"type": "reasoning", "encrypted_content": "opaque"},
+                {
+                    "type": "message",
+                    "content": [
+                        {"type": "output_text", "text": "Hello"},
+                        {"type": "refusal", "refusal": "not relevant"},
+                        {"type": "output_text", "text": "world"},
+                    ],
+                },
+            ]
+        }
+        self.assertEqual(extract_output_text(response), "Hello\nworld")
+
+    def test_extracts_flat_responses_function_call(self):
+        response = {
+            "output": [
+                {
+                    "type": "function_call",
+                    "name": "lookup_demo_service_price",
+                    "arguments": "{\"service_name\":\"laser hair removal\"}",
+                    "call_id": "call_123",
+                }
+            ]
+        }
+        calls = extract_function_calls(response)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["name"], "lookup_demo_service_price")
+
+    def test_extracts_usage_details(self):
+        response = {
+            "usage": {
+                "input_tokens": 1000,
+                "output_tokens": 300,
+                "total_tokens": 1300,
+                "input_tokens_details": {"cached_tokens": 200},
+                "output_tokens_details": {"reasoning_tokens": 100},
+            }
+        }
+        self.assertEqual(
+            extract_usage(response),
+            {
+                "input_tokens": 1000,
+                "cached_input_tokens": 200,
+                "output_tokens": 300,
+                "reasoning_tokens": 100,
+                "total_tokens": 1300,
+            },
+        )
+
+    def test_estimates_cached_and_uncached_tokens_separately(self):
+        usage = {
+            "input_tokens": 1_000_000,
+            "cached_input_tokens": 200_000,
+            "output_tokens": 100_000,
+        }
+        expected = (
+            800_000 * DEFAULT_INPUT_PRICE
+            + 200_000 * DEFAULT_CACHED_INPUT_PRICE
+            + 100_000 * DEFAULT_OUTPUT_PRICE
+        ) / 1_000_000
+        self.assertAlmostEqual(estimate_standard_cost(usage), expected)
+
+    def test_cost_handles_cached_tokens_greater_than_input(self):
+        usage = {
+            "input_tokens": 100,
+            "cached_input_tokens": 500,
+            "output_tokens": 10,
+        }
+        expected = (100 * DEFAULT_CACHED_INPUT_PRICE + 10 * DEFAULT_OUTPUT_PRICE) / 1_000_000
+        self.assertAlmostEqual(estimate_standard_cost(usage), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()
