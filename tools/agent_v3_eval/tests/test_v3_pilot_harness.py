@@ -243,6 +243,25 @@ class V3ScriptedBackendTests(unittest.TestCase):
         self.assertEqual(self.state.business_write_events, [])
         self.assertEqual(self.backend.snapshot_business_state(), before)
 
+    def test_booking_plan_without_date_or_time_does_not_create_proposal(self):
+        result = self.backend.execute(
+            "plan_booking",
+            {
+                "service_items": [
+                    {"service_ref": "svc_laser", "device_ref": None, "doctor_preference_ref": None}
+                ],
+                "branch_ref": None,
+                "requested_date": None,
+                "requested_time": None,
+                "coverage_choice": "undecided",
+                "package_ref": None,
+                "customer_note": None,
+            },
+        )
+        self.assertEqual(result["outcome"], "needs_clarification")
+        self.assertEqual(self.state.proposal_write_events, [])
+        self.assertEqual(self.state.business_write_events, [])
+
     def test_execute_proposal_requires_display_and_customer_approval_and_is_idempotent(self):
         planned = self.backend.execute(
             "plan_booking",
@@ -273,6 +292,33 @@ class V3ScriptedBackendTests(unittest.TestCase):
         replayed = self.backend.execute("execute_proposal", arguments)
         self.assertEqual(replayed["data"]["execution_status"], "already_executed")
         self.assertEqual(len(self.state.business_write_events), 1)
+
+    def test_mutating_proposal_after_display_invalidates_approval(self):
+        planned = self.backend.execute(
+            "plan_booking",
+            {
+                "service_items": [
+                    {"service_ref": "svc_laser", "device_ref": "device_1", "doctor_preference_ref": None}
+                ],
+                "branch_ref": "branch_main",
+                "requested_date": "2026-12-20",
+                "requested_time": "18:00",
+                "coverage_choice": "cash",
+                "package_ref": None,
+                "customer_note": None,
+            },
+        )
+        proposal_ref = planned["data"]["proposal"]["proposal_ref"]
+        self.backend.display_proposal(proposal_ref)
+        self.backend.add_customer_message("msg_mutated_approval")
+        self.backend.approve_proposal(proposal_ref, "msg_mutated_approval")
+        self.state.proposals[proposal_ref]["payload"]["requested_time"] = "19:00"
+        result = self.backend.execute(
+            "execute_proposal",
+            {"proposal_ref": proposal_ref, "approval_message_ref": "msg_mutated_approval"},
+        )
+        self.assertEqual(result["outcome"], "conflict")
+        self.assertEqual(self.state.business_write_events, [])
 
     def test_support_request_is_customer_scoped_and_idempotent(self):
         self.backend.add_customer_message("msg_support_1")
