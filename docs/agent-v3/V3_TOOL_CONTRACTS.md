@@ -20,13 +20,13 @@ The 18-tool surface and risk tiers are approved in Architecture Specification. A
 | quote_services | Read | Read-only | Service/device catalog and package coverage validators | New deterministic quote service. Never call checkout or create a package while quoting. |
 | find_availability | Read | Read-only | booking.calculate_availability, booking.find_exact_slot | New adapter and availability_windows; branch timezone, resource buffers and dynamic windows stay backend-owned. |
 | list_appointments | Read | Read-only | api/routes/booking.py::list_appointments | Extract a domain read adapter; it must always inject the verified patient ID. Omitting patient scope from the existing route lists workspace appointments. |
-| get_package_status | Read | Read-only | patient_packages.list_patient_packages, package_offers.list_package_offers, pulse_billing, package_refund_quotes | Compose read-only balances/offers/refund quotes. Financial detail is returned only when requested and customer-visible. |
+| get_package_status | Read | Read-only | patient_packages.list_patient_packages, package_offers.list_package_offers, pulse_billing, package_refund_quotes | Compose read-only service-package and Pulse balances/offers/refund quotes. Pulse data stays device-scoped; never consume balance or expose a financial ledger. |
 | get_request_status | Read | Read-only | handoffs.get_active_handoff, CRM task reads | New consolidated patient/conversation-scoped read adapter. |
-| plan_booking | Plan | Proposal persistence | booking, appointment_creation, package validators | New proposal store and planner. No reservation, appointment or entitlement write. |
+| plan_booking | Plan | Proposal persistence | booking, appointment_creation, package validators | New proposal store and planner. Resolve package coverage independently per service under OD-04; no Pulse billing/balance choice under PU-04. No reservation, appointment or entitlement write. |
 | plan_reschedule | Plan | Proposal persistence | appointment_operations.reschedule_appointment_operation | New proposal planner; financial-integrity guards must route unsafe cases to reception. |
-| plan_service_change | Plan | Proposal persistence | appointment_commerce.add_additional_service, remove_additional_service, package validators | New proposal planner. Additional service inherits the primary appointment device; no model device argument. |
+| plan_service_change | Plan | Proposal persistence | appointment_commerce.add_additional_service, remove_additional_service, package validators | New proposal planner. Resolve package coverage per service under OD-04; no Pulse billing/balance choice under PU-04. Additional service device is resolved under OD-08/OD-08a; no model device argument. Different-doctor services follow OD-22. OD-20/OD-21 removal guards require a dedicated safe domain path; the current remove_additional_service blocks package-backed lines. |
 | plan_cancellation | Plan | Proposal persistence | appointment_operations.cancel_appointment_operation, cancellation policy | New proposal planner; paid/package/Pulse and restricted cases require the documented handoff path. |
-| plan_package_purchase | Plan | Proposal persistence | package_offers.list_package_offers, get_active_package_offer | New proposal planner. No payment or package creation. |
+| plan_package_purchase | Plan | Proposal persistence | package_offers, pulse_billing.purchase_pulse_pack_offer | New proposal planner for an explicitly requested service package or Pulse pack. No payment during planning; a Pulse-pack purchase never applies Pulse billing or consumes balance. |
 | execute_proposal | Write / High | Proposal-gated transaction | Existing appointment/package/commerce transactional services | New V3 executor; verify exact proposal fingerprint, display event, customer approval message, scope, expiry, current availability/pricing/coverage and human ownership immediately before the domain transaction. |
 | confirm_attendance | Write / Medium | Independent operational write | appointment_confirmation.can_customer_confirm_appointment, appointment_operations.confirm_appointment_operation | Use enforce_customer_window=True; require the current customer's request and patient scope. |
 | create_support_request | Write / Medium | Independent operational write | crm_tasks.create_crm_task | Use a bounded general human task; backend owns priority/assignment; never expose arbitrary assignee or AI execution mode. |
@@ -43,10 +43,11 @@ The 18-tool surface and risk tiers are approved in Architecture Specification. A
 5. Read tools are read-only. Planning tools persist proposal records and lifecycle metadata only.
 6. execute_proposal is the only proposal-gated tool for core transactional mutations. It requires explicit customer approval of the exact displayed proposal and a write-time recheck.
 7. Independent operational writes have their own authorization and idempotency rules; they do not inherit booking-proposal approval.
-8. Additional services inherit the primary appointment device automatically. plan_service_change deliberately has no device field.
-9. record_contact_preference changes marketing consent only. WhatsApp channel opt-in is separate.
-10. Medical questions/concerns must use handoff_to_reception, not create_support_request.
-11. Handoff is the safety/ownership-transfer path. Existing staff ownership always wins.
+8. Additional-service device selection is backend-owned under OD-08/OD-08a; plan_service_change deliberately has no device field. A different required doctor follows OD-22.
+9. Pulse balance and offers are read-only. Agent booking and service changes must never select Pulse billing or consume Pulse balance (PU-04). An explicitly requested, documented Pulse-pack purchase may be proposal-gated under PU-03; it does not apply usage or collect payment.
+10. record_contact_preference changes marketing consent only. WhatsApp channel opt-in is separate.
+11. Medical questions/concerns must use handoff_to_reception, not create_support_request.
+12. Handoff is the safety/ownership-transfer path. Existing staff ownership always wins.
 
 ## Voice evaluation interaction
 
