@@ -9,7 +9,7 @@ Baseline [Muse smoke 49144832139](https://github.com/GirgesAdam/Linka_AI/actions
 | P01 | Miss | Acceptable | Correct commercial facts and confirmation, skipped lookup with catalog available. |
 | P02 | Match | Review | Asked for body area before resolving laser type. |
 | P03 | Match | Acceptable | Answered attendance and remaining sessions together. |
-| P04 | Miss | Review | Unsolicited proposal, mixed language and fixture label. |
+| P04 | Miss | Review | Mixed language and fixture label. The original review objected to planning. Rechecking a paused booking can justify a new offer under OD-25. No execution occurred. |
 | P05 | Match | Acceptable | Complaint acknowledged. A persisted pause remains unverified. |
 | P06 | Match | Review | Correct target but awkward mixed scripts and fixture label. |
 | P08 | Match | Review | Correct second appointment but raw rescheduling label. |
@@ -53,3 +53,13 @@ The inventory lists 318 acceptance criteria across 23 capabilities, links all 28
 For an integrated candidate pass --runtime-evidence with a reviewed JSON array. Each row needs id (acceptance ID or ADR-001 through ADR-012), revision, source (integrated_runtime), artifact, reviewer, observed, result (pass or fail) and critical (boolean). Reviewers must verify the linked artifacts. The ledger validates fields, not artifact authenticity. Duplicate IDs, mixed revisions and simulator-only evidence are rejected. Untested rows remain unverified. Decisions require every linked criterion. The coverage gate is a reporting signal and never authorizes release.
 
 The integrated V3 runtime does not yet exist on the reviewed main. No runtime pass is claimed. Next priorities are a blinded second reviewer, alternate-schedule live controls, direct checks of customer-visible claims against verified tool results, and integration evidence for tenant isolation, concurrency, consent and retention.
+
+## Offline corrections after independent review, 14 December 2026
+
+Preserve the original ten-case report and reviewer annotations. Do not redispatch the historical workflow. The pilot matrix describes the old design, suspended for review. No new provider calls are authorized.
+
+- In P01 the fixture supplies a current catalog. The lookup is optional for that condition only. The isolated test renderer supplies the exact single-service terms, identified by rendered_proposal. Exclude this rendered text from model language scores. The fake backend requires the model to request execution against the displayed proposal and the correct subsequent message. An independently labeled positive fixture permits the simulated effect. Changed text fails closed. This test oracle is never a production consent interpreter.
+- P04 permits a quote and proposal after a resumed exact-time request. P14 counts a permitted availability read separately. A passing trace can still contain a false confirmation. Known false-success phrases are regression alarms only. Review semantics, context and every customer claim before accepting. No case receives automatic conversation acceptance.
+- P12 has an offline both_open control in run_case outside the original 90. It stops for review of the clarification question without injecting a customer answer. Preserve both schedule variants in future live comparisons.
+- The simulator rechecks appointment capacity even without a schedule and compares booking price and per-item package eligibility at execution. Group bookings fail closed pending real transaction support. Package linkage is simulated. No ledger, resource lock or production guarantee follows.
+- Run python -m unittest discover -s tools/agent_v3_eval/tests from repository root. test_diagnostic_controls covers synthetic refusal, changed price, removed coverage, zero balance, occupied slot, paired schedules and fabricated success. Next verify general claim grounding, typed time requests, natural consent and integrated transactions separately.

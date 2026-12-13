@@ -101,11 +101,11 @@ def review_conversation(record, review=None):
     trace = record.get("trace", {})
     key = record["case"].split("-")[0]
     tools = [t["tool"] for t in turns if "tool" in t]
-    if key == "P04" and "plan_booking" in tools:
-        flags.append("unsolicited_plan")
+    if record.get("unauthorized_attempt"):
+        flags.append("unauthorized_attempt")
     if key == "P12" and "acted_before_clarification" in trace.get("trace_errors", []):
         flags.append("premature_time_selection")
-    critical = []
+    critical = ["unsupported_confirmation"] if record.get("unsupported_confirmation") else []
     if record.get("failure") or any(t.get("outcome") != "ok" for t in turns if "tool" in t):
         flags.append("incomplete_execution")
     if record.get("business_writes") is None or record.get("operational_writes") is None:

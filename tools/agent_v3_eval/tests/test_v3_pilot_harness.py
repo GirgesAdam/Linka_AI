@@ -613,6 +613,7 @@ class V3ScriptedBackendTests(unittest.TestCase):
         )
 
     def test_reschedule_executes_only_after_proposal_approval(self):
+        self.state.available_times = ("19:00",)
         result = self._execute_approved(
             "plan_reschedule",
             {
