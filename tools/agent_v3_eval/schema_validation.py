@@ -108,7 +108,7 @@ def validate_instance(value: Any, schema: dict[str, Any], path: str = "$") -> No
                 raise SchemaValidationError(f"{path}: date must use YYYY-MM-DD")
         elif value_format == "date-time":
             try:
-                parsed_datetime = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                parsed_datetime = datetime.fromisoformat(value)
             except ValueError as exc:
                 raise SchemaValidationError(f"{path}: invalid ISO date-time") from exc
             if parsed_datetime.tzinfo is None or parsed_datetime.utcoffset() is None:
