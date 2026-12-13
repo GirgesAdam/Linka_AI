@@ -66,6 +66,12 @@ This proves the tested API operations only. It does not prove complete 18-tool a
 | [#374](https://github.com/GirgesAdam/Linka_AI/pull/374) | Codex continuity and smoke record | Draft | Check session handoff when resuming. |
 | [#378](https://github.com/GirgesAdam/Linka_AI/pull/378) | Offline quality ledger and schedule controls | Draft | Self-review flagged six replies, five with simulator wording. No integrated acceptance evidence. |
 
+### Delivery documentation snapshot
+
+[Draft #379](https://github.com/GirgesAdam/Linka_AI/pull/379) on `docs/v3-delivery-plan-review` from `37e1a1105d1e629188ca058da38344035d1e2419`. Reviewed content at `f52446bb5b0653e14c870c23c62c75f2cbe9edea` before this status entry. See [live checks](https://github.com/GirgesAdam/Linka_AI/pull/379/checks) for current head and CI. No merge or deploy.
+
+Three Arabic delivery, work package and acceptance documents accompany README, architecture and status updates. The owner's UX-01 clarification and delegated test/build order are recorded. Source originals and acceptance statuses are unchanged. Local self-review passed 79/79 via `python -m unittest discover -s tools/agent_v3_eval/tests`, relative link and table checks, contract and coverage inventory checks, and whitespace validation. The pilot workflow, reviewer protection, audio selection, assessment thresholds and integrated evidence remain open.
+
 Always use the live PR head and its checks for a current decision; this status file is a snapshot and must be refreshed when PR or workflow states change.
 
 ## Phase 3 sequence and gates
