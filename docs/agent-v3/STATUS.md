@@ -8,8 +8,8 @@ Last verified: 2026-12-13 (UTC+02:00)
 | --- | --- | --- |
 | 0 Investigation | Done | Phase 0 report: https://claude.ai/artifact/FrhQRUM3bJ6bpFn8seiiUq |
 | 1 Legacy closure | Done, in Production | PR #367 merged as `f75198553d05`; V1 removed, V2 frozen, customer-facing AI-agent replies disabled. |
-| 2 Architecture | **Pending final owner approval** | The complete corrected specification is now mirrored at [ARCHITECTURE_SPECIFICATION.md](ARCHITECTURE_SPECIFICATION.md). All ADRs remain Proposed until explicit approval. |
-| 3 Muse compatibility and benchmark | **API compatibility probe passed; 90-case pilot not started** | Four-request synthetic-only probe passed 4/4 on 2026-12-13. Evidence: [PHASE3_MUSE_COMPATIBILITY.md](PHASE3_MUSE_COMPATIBILITY.md), [workflow run #49064020478](https://github.com/GirgesAdam/Linka_AI/actions/runs/49064020478). The pilot requires architecture approval and the approved workflow/secret boundary. |
+| 2 Architecture | **Pending final owner approval** | The complete corrected specification is mirrored at [ARCHITECTURE_SPECIFICATION.md](ARCHITECTURE_SPECIFICATION.md). The repository still records final owner approval as pending; all ADRs remain Proposed until explicit approval. |
+| 3 Muse compatibility and benchmark | **API compatibility probe passed; 90-case pilot not started** | Four-request synthetic-only probe passed 4/4. The 90-case pilot matrix is being prepared in [PR #372](https://github.com/GirgesAdam/Linka_AI/pull/372); no pilot API calls have been made. |
 | 4 Vertical slices 0–4 | Not started | Begins only after Phase 3 evidence review and separate owner authorization. Slice 0 is part of Phase 4. |
 | 5 Verification | Not started | 0 of 305 in-scope BL tests implemented/verified for V3; all 305 must pass. The 13 voice tests remain deferred and are never counted as passed. |
 | 6 Release readiness | Not started | No V3 Production activation; per-clinic allow-list remains empty by default. |
@@ -17,9 +17,10 @@ Last verified: 2026-12-13 (UTC+02:00)
 
 ## Canonical documents
 
-- [Full architecture specification](ARCHITECTURE_SPECIFICATION.md) — sole V3 architecture source of truth; approval pending.
+- [Full architecture specification](ARCHITECTURE_SPECIFICATION.md) — sole V3 architecture source of truth; final owner approval pending.
 - [Traceability register](traceability.csv) — 318 test rows, 305 in scope and 13 deferred voice tests.
 - [Muse compatibility evidence](PHASE3_MUSE_COMPATIBILITY.md) — four-request synthetic API probe.
+- [Phase 3 pilot matrix](PHASE3_PILOT_MATRIX.md) — preparation-only mapping of 15 pilot categories to traceability evidence and readiness gates; it does not authorize a live pilot.
 - [Documentation index](../README.md).
 
 There is no separate architecture addendum. The corrections are integrated into the canonical specification.
@@ -28,18 +29,18 @@ There is no separate architecture addendum. The corrections are integrated into 
 
 - The deployed Phase 1 runtime is disabled for customer-agent replies; no V1/V2 conversational fallback is allowed.
 - V2 remains frozen and unchanged.
-- PR #369 proposes routing runtime-off inbound conversations to reception. It remains open/draft and is not in Production.
-- The existing `META_MODEL_API_KEY` is authorized only for the isolated GitHub Actions `muse-eval` evaluation workflow. Its value must never be logged or included in artifacts. Railway secrets remain untouched.
-- GitHub Actions is the only Muse evaluation environment. Do not change or deploy Railway Production for this work.
+- PR #369 was merged on 2026-12-13 as `39515de1cd20012696eb053e15290b154d3087b6`. Its scope is runtime-off inbound routing to reception with no customer holding message. The merge commit has successful GitHub status checks for the Railway `tia-api` and `tia-whatsapp` production URLs. Those statuses are service-check evidence; consult Railway's deployment history for a definitive rollout record. This was separate from Phase 3 Muse evaluation.
+- The existing owner-authorized `META_MODEL_API_KEY` is used only by the isolated GitHub Actions `muse-eval` workflow for evaluation. Its value must never be logged or included in artifacts. Phase 3 work does not read, copy, change or deploy Railway secrets.
+- GitHub Actions is the only Muse evaluation environment. Do not change or deploy Railway Production for Phase 3.
 - The compatibility workflow has no database, Supabase, Railway, clinic-account or WhatsApp credentials. The four-request probe used synthetic fixtures only.
-- The run created a GitHub `muse-eval` environment deployment/status record. This is a GitHub record, not a Railway deployment.
-- Railway's `tia-api` and `tia-whatsapp` checks on the probe commit both reported **"No deployment needed - watched paths not modified."** No Railway Production deployment was triggered by PR #370.
+- The compatibility run created a GitHub `muse-eval` environment deployment/status record. This is a GitHub record, not a Railway deployment.
+- Railway's `tia-api` and `tia-whatsapp` checks on the compatibility-probe commit both reported **"No deployment needed - watched paths not modified."** No Railway Production deployment was triggered by PR #370.
 
 ## Phase 3 API and live-probe findings
 
 - Muse Ember 1.1 model ID: `muse-ember-1.1`.
 - Responses endpoint: `https://api.meta.ai/v1/responses`.
-- The four-request probe passed text response, strict structured output, strict function-tool call and stateless tool-result replay.
+- The four-request probe passed text Responses API, strict structured output, strict function-tool call and stateless tool-result replay.
 - The provider supports `tool_choice: auto` only; forced/named tool selection was not established.
 - Recorded usage: 1,334 input tokens, 0 cached input tokens, 553 output tokens, 404 reasoning tokens, 1,887 total tokens.
 - Cost remains unreported because verified Muse pricing is unavailable; do not assume a price.
@@ -50,32 +51,32 @@ This proves the tested API operations only. It does not prove complete 18-tool a
 
 | PR | Scope | Current state | Boundary |
 | --- | --- | --- | --- |
-| [#368](https://github.com/GirgesAdam/Linka_AI/pull/368) | Canonical architecture, traceability, documentation index and repository hygiene | Open / Draft; current CI must be checked on the live head | Do not merge without separate owner approval. |
-| [#369](https://github.com/GirgesAdam/Linka_AI/pull/369) | Runtime-off inbound reception handoff, no holding message | Open / Draft; latest verified CI and Vault Financial checks passed 5/5 | Not in Production; do not merge without separate owner approval. |
-| [#366](https://github.com/GirgesAdam/Linka_AI/pull/366) | Permanent legacy-reply dispatch safeguard | Open / Draft; backend CI failure remains; Vault Financial PostgreSQL 17.6 passed | Keep open until Slice 0 implements the safeguard and all four required test groups pass. |
+| [#368](https://github.com/GirgesAdam/Linka_AI/pull/368) | Canonical architecture, traceability, documentation index and repository hygiene | Merged 2026-12-13 as documentation-only change (`915722c782afb4b232e58d16ba1870a52b84a1fb`) | Does not constitute final architecture approval or authorize the pilot. |
+| [#369](https://github.com/GirgesAdam/Linka_AI/pull/369) | Runtime-off inbound reception handoff, no holding message | Merged 2026-12-13 (`39515de1cd20012696eb053e15290b154d3087b6`) | Separate runtime-off change; production service checks are successful. |
+| [#370](https://github.com/GirgesAdam/Linka_AI/pull/370) | Isolated Muse Ember 1.1 compatibility probe | Merged 2026-12-13 | Four-request API compatibility proof only; not the 90-case pilot. |
+| [#366](https://github.com/GirgesAdam/Linka_AI/pull/366) | Permanent legacy-reply dispatch safeguard | Open / Draft; stale branch, backend CI failure on its current head | Keep open until Slice 0 implements the safeguard and all four required test groups pass. |
+| [#371](https://github.com/GirgesAdam/Linka_AI/pull/371) | Documentation follow-up recording PR #368 merge | Open | Documentation-only; no architecture approval or pilot authorization. |
+| [#372](https://github.com/GirgesAdam/Linka_AI/pull/372) | Phase 3 pilot preparation matrix and readiness gates | Open / Draft | Preparation only; no live Muse calls, no merge or deployment. |
 
-Always use the live PR head and its checks for a current decision; this status file intentionally avoids duplicating commit SHAs that become stale as documentation commits land.
+Always use the live PR head and its checks for a current decision; this status file is a snapshot and must be refreshed when PR or workflow states change.
 
 ## Phase 3 sequence and gates
 
-1. Owner reviews and explicitly approves the corrected canonical architecture specification.
-2. Confirm the isolated workflow/secret boundary is still intact before the pilot; do not expose the key.
-3. Run the 90-conversation pilot (15 tasks × 3 phrasings × 2 trials) with synthetic fixtures only.
-4. Report usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
-5. Stop for explicit owner Go/No-Go after the pilot.
-6. Run the 600-conversation benchmark (40 tasks × 3 phrasings × 5 trials) only after owner Go.
+1. Owner explicitly approves the corrected canonical architecture specification. The repository currently records this approval as pending.
+2. Obtain the authoritative Business Logic v1.7 and Engineering Plan v1.0 sources and lock the complete 18 tool input schemas. Do not invent schemas for a benchmark measuring argument accuracy.
+3. Confirm the `muse-eval` environment still has the required owner reviewer and `main`-only deployment rule; the GitHub connection used for this review cannot independently inspect environment protection settings.
+4. Build and review the separate V3-only pilot harness and workflow: 15 tasks × 3 phrasings × 2 trials, all 18 tools exposed, synthetic fixtures and scripted backend only.
+5. Establish an owner-approved maximum spend or provider-side spending cap. If Muse rates remain unverified, report cost as unavailable rather than estimating it.
+6. Obtain separate owner approval of the pilot workflow and live 90-case run. Report usage, cost status, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
+7. Stop for explicit owner Go/No-Go after the pilot. Run the 600-conversation benchmark (40 × 3 × 5) only after that separate Go.
 
 ## Approval boundary
 
-The corrected specification is presented for final owner approval; approval has not yet been recorded. Until then:
-
-- All ADRs remain Proposed.
-- No PR #368, #369 or #366 merge is authorized.
-- No 90-case pilot or 600-case benchmark is authorized by this documentation update alone.
-- No Phase 4 implementation is authorized.
-- No Production configuration change, deployment or V3 clinic activation is authorized.
+- PR #368, #369 and #370 have been merged as recorded above; those merges do not constitute final architecture approval.
+- All ADRs remain Proposed until the owner explicitly approves the corrected architecture. If approved, ADR-003..ADR-012 become Accepted; ADR-001 and ADR-002 remain Conditional pending Phase 3 evidence and owner acceptance.
+- No 90-case pilot or 600-case benchmark has been run. PR #372 is preparation-only and does not authorize either run.
+- No Phase 4 implementation, including Slice 0, is authorized.
+- No Phase 3 work may change Railway Production, Production secrets, clinic configuration or V3 activation.
 - Frozen V2 must not be modified or imported by V3.
-
-If the owner approves the architecture, ADR-003..ADR-012 become Accepted; ADR-001 and ADR-002 remain Conditional pending Phase 3 evidence and explicit owner acceptance. PR merges, the pilot, the 600-case benchmark, Phase 4 implementation, deployments and clinic activation retain their separate gates.
 
 V2 remains unchanged.
