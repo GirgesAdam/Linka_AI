@@ -10,7 +10,7 @@ Linka Agent V3 is one Muse Ember 1.1 agent that reasons in natural language and 
 
 V3 lives in a new package, `backend/app/agent_v3/`, and imports nothing from `agent_v2` or its runtime helpers. Phase 1 (PR #367, merged as `f7519855` on 2026-12-12) already removed V1 and froze V2. Production therefore sends no AI replies today.
 
-The design covers all 28 owner decisions (OD-01..OD-27 and OD-08a) and the 318 documented acceptance tests in Business Logic v1.7: 305 in scope, and 13 voice tests explicitly deferred by owner decision. Three domain policies that V3 needs do not exist outside V2 today: doctor selection, branch selection and dynamic availability windows. They are built as new deterministic modules, not as prompt text.
+The design covers all 28 owner decisions (OD-01..OD-27 and OD-08a) and all 318 documented acceptance tests in Business Logic v1.7. All 318 are in scope, including the 13 voice/media tests governed by OD-13; incoming voice notes must be transcribed and interpreted, while unsupported non-audio media is handed to reception. The transcription provider is not yet selected and requires separate technical, privacy, dialect-quality and cost evaluation. Three domain policies that V3 needs do not exist outside V2 today: doctor selection, branch selection and dynamic availability windows. They are built as new deterministic modules, not as prompt text.
 
 **Final approval request — pending owner decision:**
 
@@ -38,7 +38,7 @@ Internal sources: Business Logic v1.7 (§3, §14–§19, I2, I4, I5, I6, I15, I1
 
 ## Requirements inventory
 
-Business Logic v1.7 contains 28 binding owner decisions, 318 acceptance tests, 9 execution rules (EX-01..EX-09), 7 model rules (MOD-01..MOD-07) and 9 capability groups (A–I in I18.2). V3 is accepted only when each of the 305 in-scope tests has a passing automated or recorded check. The other 13 are voice tests (F-T01–F-T12, E-T25), deferred by owner decision: they are reported as deferred, never as passing, and are excluded from the acceptance pass rate.
+Business Logic v1.7 contains 28 binding owner decisions, 318 acceptance tests, 9 execution rules (EX-01..EX-09), 7 model rules (MOD-01..MOD-07) and 9 capability groups (A–I in I18.2). All 318 tests are in scope and require passing automated or recorded evidence. The 13 voice/media tests (F-T01–F-T12, E-T25) are not deferred: they must verify OD-13 voice transcription/understanding and the handoff of unsupported media or audio that cannot be safely transcribed.
 
 | Test family | BL section | Tests | Main subject |
 | --- | --- | --- | --- |
@@ -67,7 +67,7 @@ V3 has 19 customer capabilities, grouped by the nine I18.2 groups, plus 4 platfo
 | ID | Capability | BL decisions | Domain services (status on `main`) | Tools | Tests |
 | --- | --- | --- | --- | --- | --- |
 | A1 | Turn understanding and task state: multiple intents, references, topic switches, flexible information order | OD-26 | New `agent_v3` task store | none (model + state) | 36 |
-| A2 | Voice notes and media intake | OD-13 | **Deferred**: speech-to-text deferred by the owner; voice notes go to reception | `none: media intake hands off to reception` | 13 |
+| A2 | Voice-note and media intake | OD-13 | **In scope**: transcribe incoming voice notes and pass the transcript through the same V3 conversation, authorization and approval flow; hand off unsupported non-audio media | New channel-level `voice_transcription` adapter (provider pending) | 13 |
 | A3 | Replies to templates and outbound messages | OD-27, I18.3 | `outbound_communications`, `channels` (exist) | `get_customer_context` | 10 |
 | B1 | Customer identity, profile and history | OD-27 | `patient_history`, clinic adapter `get_patient` (exist) | `get_customer_context` | 2 |
 | B2 | Clinic knowledge: services, prices, devices, doctors, branches, hours, policies, approved content | OD-27 | `clinic_knowledge_base`, `agent_knowledge`, adapter `build_catalog` (exist) | `search_clinic_knowledge` | 6 |
@@ -111,7 +111,7 @@ All 28 owner decisions trace to a capability, the applicable deterministic domai
 | OD-10 | A discount alone does not block a reschedule if money is fully preserved | D6 | reschedule money guard | `plan_reschedule` | D-T09–D-T11 |
 | OD-11 | All services are equal to the customer; never say primary or additional | D3 | response contract | none | MD-T08 |
 | OD-12 | Doctor load = number of appointments on the requested local day | D3 | new `doctor_selection` (I4.d count) | `plan_booking` | E-T01, E-T05, H-T22–H-T23 |
-| OD-13 | Incoming voice notes are routed to reception. Speech-to-text is deferred by owner decision. | A2 | **deferred: reception handoff** | handoff\_to\_reception (channel intake) | F-T01–F-T12, E-T25 |
+| OD-13 | Incoming voice notes are transcribed and interpreted under the same rules as text; unsupported non-audio media and unsafe/failed transcription go to reception. | A2 | New channel-level transcription adapter + existing V3 conversation/tool authorization flow | no dedicated model tool; channel intake | F-T01–F-T12, E-T25 (media/failure interpretation below) |
 | OD-14 | No single doctor for all services: consecutive appointments, one approval for the whole plan | D3, D4 | new `visit_planning` | `plan_booking`, `execute_proposal` | G-T01–G-T06 |
 | OD-15 | Multi-service: highest total verified executions, then lowest load | D3 | new `doctor_selection` (I4.c) | `plan_booking` | G-T09–G-T12, H-T21–H-T24 |
 | OD-16 | Add or remove a service after checks and approval; appointment duration stays fixed | D7 | `appointment_commerce` | `plan_service_change` | G-T13–G-T19 |
@@ -137,7 +137,7 @@ One inbound WhatsApp message produces one agent run. The run stops before any wo
 
 A turn runs in this order:
 
-1. The channel adapter receives the message, takes the per-conversation lease, drops duplicates, and hands voice notes and other media to reception (speech-to-text is deferred; this intake point is where it can be added later).
+1. The channel adapter receives the message, takes the per-conversation lease and drops duplicates. Voice notes are fetched and transcribed through the approved channel-level transcription adapter, then attached to the original inbound message and passed into the normal V3 conversation flow; images, video, documents and stickers go to reception.
 2. The context builder reads, from the database only: recent messages, the verified customer, the open task, and outbound messages the customer may be replying to.
 3. The Muse agent loop decides what the customer means and calls tools. It may call several read and plan tools in one turn, up to a fixed step limit.
 4. The tool gate maps references to real IDs inside the workspace and patient, enforces the risk tier, and for `execute_proposal` rechecks availability, price, coverage, approval evidence and human ownership.
@@ -148,6 +148,15 @@ A turn runs in this order:
 **Failure behaviour:** a model timeout, invalid tool arguments or a step-limit hit ends the turn with no write. The customer gets a short holding reply or a reception handoff, and the run is marked failed. Nothing is retried blindly and no other model is called.
 
 **Package layout:** `backend/app/agent_v3/` holds `runtime` (turn runner), `context`, `model_gateway`, `tools` (registry and one module per tool), `tasks`, `proposals`, `reply` and `records`. New deterministic policies live in `backend/app/services/`. The existing `agent_runtime` facade gains mode `v3` and is the only entry point from channels.
+
+### OD-13 voice-note processing contract
+
+- Voice notes are customer messages, not a separate task or a new inbound message. Keep the original provider message ID, conversation ordering, lease, idempotency and ownership epoch; attach the transcript and transcription metadata to that original inbound record.
+- The transcript is untrusted customer content. It receives no authority beyond the original message and is processed by the same context builder, intent interpretation, tool gate, authorization, approval and write-time revalidation as typed text.
+- Do not infer consent, booking approval, service/device choice, date/time or financial authorization from unclear audio. If a critical entity or approval phrase is uncertain, ask a focused clarification or hand off; never write based on a guessed transcript.
+- Preserve the original audio according to the approved retention policy, minimize provider payloads, and do not log raw audio or unnecessary transcript content. A transcription failure, unsafe/ambiguous result or provider timeout fails closed and hands off without a business write.
+- Images, video, documents and stickers remain outside automatic interpretation and go to reception. If a message contains both audio and unsupported media, transcribe the audio and hand off the unsupported attachment without claiming to understand it.
+- The speech-to-text provider is not selected by this architecture. Provider choice requires a synthetic Egyptian-Arabic/English evaluation, clinic-vocabulary testing, privacy/retention review, latency and cost review, and explicit approval before any provider call.
 
 ## Tool contracts
 
@@ -223,13 +232,13 @@ V3 treats every model output, customer message, knowledge text and external tool
 
 ## Evaluation strategy
 
-V3 is released only when every in-scope BL test (305 of 318; 13 voice tests are deferred by owner decision) has a passing check and the customer-facing tests pass consistently across repeated Muse runs. Three test layers cover different risks, and each costs a different amount to run.
+V3 is released only when every in-scope BL test (318 of 318, including OD-13 voice/media cases) has a passing check and the customer-facing tests pass consistently across repeated Muse runs. Three test layers cover different risks, and each costs a different amount to run.
 
 | Layer | What it proves | How it runs | When |
 | --- | --- | --- | --- |
 | 1. Deterministic domain tests | Doctor, branch, device and window policies; proposal fingerprint; write rechecks; idempotency; isolation; races | pytest with PostgreSQL, no model | Every PR (CI) |
 | 2. Scripted-model runtime tests | Tool order, refusal paths, approval checks, failure containment, ownership rechecks | pytest with a fake model that replays fixed tool calls | Every PR (CI) |
-| 3. Live Muse conversation evals | Understanding Egyptian Arabic and English, asking only for missing facts, natural replies, no invented facts | Eval harness against Muse Ember 1.1 with seeded fixture clinics, no WhatsApp sends | Nightly and before each release, manual trigger only |
+| 3. Live Muse conversation evals | Understanding typed messages and voice-note transcripts in Egyptian Arabic and English, asking only for missing facts, natural replies, no invented facts | Eval harness against Muse Ember 1.1 with seeded fixture clinics and approved synthetic audio/transcription fixtures, no WhatsApp sends | Nightly and before each release, manual trigger only |
 
 **Graders for layer 3:**
 
@@ -243,13 +252,13 @@ V3 is released only when every in-scope BL test (305 of 318; 13 voice tests are 
 - Numeric thresholds stay provisional until the Phase 3 pilot gives a measured baseline. Any unauthorised execution, incorrect financial operation or invented operational result is a critical blocker, whatever the aggregate scores.
 - Capability evals start from the BL tests; regression evals add every real failure found later.
 - Balanced cases: for each "should act" case there is a "should not act" case (for example T07 and T08).
-- Acceptance pass rate = passing in-scope tests ÷ 305. The 13 deferred voice tests are never counted as passed, never enter the pass rate, and are never reported as completed requirements.
+- Acceptance pass rate = passing in-scope tests ÷ 318. Voice/media tests remain in the denominator and are never counted as passed without evidence.
 
 **Phase 3 is a genuine architecture gate, not permission to begin Slice 0.** The four-request compatibility probe has already passed on 2026-12-13 in the isolated GitHub Actions `muse-eval` environment using synthetic fixtures: text Responses API, strict structured output, strict function-tool call and stateless tool-result replay all passed (4/4). The tested function-tool behavior uses `tool_choice: auto`; forced/named tool selection was not proven. Recorded usage was 1,334 input tokens, 553 output tokens, 404 reasoning tokens and 1,887 total tokens. Monetary cost remains unreported because verified Muse pricing was unavailable. See `PHASE3_MUSE_COMPATIBILITY.md`.
 
 The remaining Phase 3 evaluation has two steps, with an explicit owner gate between them:
 
-1. Run a pilot of 90 conversations (15 tasks × 3 phrasings × 2 trials). The 15 tasks cover one each of the owner's 15 categories. Use synthetic data and the scripted backend. Report actual token usage, actual cost using verified pricing (or explicitly report cost as unavailable if pricing cannot be verified), tool-call and argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
+1. Run a pilot of 90 conversations (15 tasks × 3 phrasings × 2 trials). The current 15-task matrix is the proposed coverage set and must be reconciled with the owner's authoritative 15-category list before the live run. At least one task must use synthetic voice-note audio through the approved transcription adapter; report transcription accuracy against ground truth separately from Muse intent/tool accuracy. Use synthetic data and the scripted backend. Report actual token/audio usage, actual cost at verified published rates, tool-call and argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
 2. Stop and present the complete pilot evidence for an explicit owner Go/No-Go decision. Do **not** automatically start the full benchmark.
 3. Only after explicit owner Go, run the full evaluation of 600 conversations (40 tasks × 3 phrasings × 5 trials).
 
@@ -286,7 +295,7 @@ Seven pieces of business logic that V3 needs are either missing or live only ins
 | `availability_windows` | OD-25: windows derived from slots, resources, rooms and buffers | `app/agents/availability_presentation.availability_windows_from_slots` mixes logic with Arabic formatting | Rebuild the window maths as a new domain module; the existing file stays as it is; wording comes from the model's reply |
 | `visit_planning` | OD-14, OD-22: consecutive multi-doctor plan, all or nothing | V2 only | New module on top of `doctor_selection` and `booking` |
 | `visit_groups` | Grouped cancel and reschedule | `agent_v2/grouped_visit_operations.py` | Rebuild in `services/visit_groups.py` as a new module, rebuilt from Business Logic and the verified V2 code; V2 left unchanged |
-| Speech-to-text | OD-13 voice notes | Nothing | Deferred by the owner; voice notes go to reception; a later phase adds it as its own capability |
+| Voice transcription | OD-13 voice notes | No implementation on `main` | Required channel-level adapter; provider selection and evaluation remain open. Do not assume native Muse Ember audio input is accurate enough without Arabic synthetic-audio evidence; unsupported non-audio media remains a reception handoff. |
 
 Two existing gaps carried from Phase 1 are also closed here: `campaign_attribution.record_direct_campaign_booking_conversion` is called again after a V3 booking, and the attendance "not found" reply that promises a follow-up is replaced by a real handoff.
 
@@ -301,12 +310,12 @@ Phases 0 and 1 are done and in production. Phase 2 ends only when the owner expl
 3. **Phase 2, architecture.** This complete specification, the per-test traceability CSV and the live status page. Gate: explicit owner approval; approval has not yet been recorded.
 4. **Phase 3, Muse compatibility and benchmark.** The four-request API compatibility probe passed 4/4 on 2026-12-13, with the `tool_choice: auto` limitation recorded. The owner reviews the workflow and secret setup before the 90-conversation pilot (15 × 3 × 2). Report actual usage, verified cost, results, critical failures and transcripts. Stop for explicit owner Go/No-Go before the full 600-conversation run (40 × 3 × 5). ADR-001 and ADR-002 remain Conditional until the owner accepts the relevant evidence.
 5. **Phase 4, vertical slices**, each its own PR and each requiring separate owner authorization:
-   1. Slice 0, foundations: `agent_v3` package, model gateway, tool registry, context builder, additive task and run tables, fake-model harness, runtime mode `v3` with a per-workspace allow-list (empty), the permanent legacy-reply dispatch safeguard from PR #366 with four test groups (legacy V1/V2 replies always blocked; valid V3 replies allowed; staff replies unaffected; other legitimate non-agent paths, such as automation templates and the attendance-confirmation reply, not blocked), and the CI checks for import boundaries and BL traceability. Slice 0 is part of Phase 4, not Phase 3. PR #366 remains open until this safeguard is implemented and all four test groups pass.
+   1. Slice 0, foundations: `agent_v3` package, model gateway, tool registry, context builder, additive task and run tables, fake-model harness, runtime mode `v3` with a per-workspace allow-list (empty), a channel-level voice-transcription adapter interface with a fake-provider test seam (no live provider activation in Slice 0), the permanent legacy-reply dispatch safeguard from PR #366 with four test groups (legacy V1/V2 replies always blocked; valid V3 replies allowed; staff replies unaffected; other legitimate non-agent paths, such as automation templates and the attendance-confirmation reply, not blocked), and the CI checks for import boundaries and BL traceability. Slice 0 is part of Phase 4, not Phase 3. PR #366 remains open until this safeguard is implemented and all four test groups pass.
    2. Slice 1, read-only business-data scope: knowledge, quotes, customer context, appointments, availability with `branch_selection`, `device_resolution` and `availability_windows`, plus `get_request_status`. `handoff_to_reception` is available as a bounded safety/ownership-transfer operation, not a transactional business mutation. `create_support_request` is excluded because it creates a CRM task and moves to Slice 4. Slice 1 has no booking, appointment, package-usage, Pulse, payment/refund or CRM-task writes.
    3. Slice 2, booking: `doctor_selection`, `visit_planning`, `plan_booking`, `execute_proposal`, package coverage, booking notifications, campaign attribution.
    4. Slice 3, appointment management: attendance confirmation, reschedule, service changes, cancellation, `visit_groups` rebuilt as a new domain module (V2 unchanged).
-   5. Slice 4, lifecycle: follow-ups, template reply context, complaints and support requests (`create_support_request`), contact preferences, package purchase, and routing voice notes to reception (speech-to-text deferred by owner decision).
-6. **Phase 5, verification.** All 305 in-scope acceptance tests pass with an executed automated or recorded check; the 13 deferred voice tests are listed as deferred and are not counted in the pass rate. pass^5 bar met, injection red-team run, transcripts reviewed.
+   5. Slice 4, lifecycle: follow-ups, template reply context, complaints and support requests (`create_support_request`), contact preferences and package purchase. Voice transcription is a channel-level foundation capability; unsupported non-audio media continues to reception.
+6. **Phase 5, verification.** All 318 in-scope acceptance tests, including the 13 voice/media cases, pass with an executed automated or recorded check. The release report must not mark any voice test complete without evidence from the transcription path. pass^5 bar met, injection red-team run, transcripts reviewed.
 7. **Phase 6, release readiness.** Production Muse key deployed and one pilot clinic allow-listed, each only with owner approval.
 8. **Phase 7, V2 removal.** Only after V3 succeeds in production and the owner approves.
 
@@ -316,7 +325,7 @@ The live status page is maintained at `docs/agent-v3/STATUS.md` and updated with
 
 The owner settled the four open defaults and the task expiry period on 2026-12-12. They are part of this specification.
 
-1. **Voice notes: speech-to-text is deferred.** No provider is evaluated, selected or integrated, and no new credentials or dependencies are added. Incoming voice notes go to reception through the existing handoff, and that routing has its own passing automated tests. This is an explicit owner-approved scope deferral: the 13 voice scenarios (F-T01..F-T12, E-T25) are classified as deferred, not passing, and no release report may claim the voice requirements are implemented. The channel adapter keeps a single media-intake point where a transcription step can be added later as its own capability, without changing the agent loop.
+1. **Voice notes: OD-13 remains in scope.** Incoming WhatsApp voice notes must be transcribed and interpreted through the same V3 conversation, authorization and approval rules as text. Images, video, documents and stickers are handed to reception. No speech-to-text provider has yet been selected; provider evaluation, Egyptian-Arabic accuracy, clinic vocabulary, privacy, retention, latency and cost remain technical gates. The 13 voice/media acceptance tests are in scope, not deferred. No real audio may be sent to a transcription provider until its data-handling terms and the evaluation workflow are explicitly approved.
 2. **Muse key: a GitHub Actions environment secret, for non-production evaluation only.** Conditions: manual dispatch only, synthetic data only, no production customer data, no WhatsApp messages, no production appointments or financial transactions, no key in logs or artifacts, and least-privilege permissions. The owner reviews the workflow and secret requirements before the first run. A small pilot runs first and its actual cost and results are reported. Another model is never substituted silently.
 3. **Runtime off: inbound conversations go to reception** through the existing handoff, with no automatic holding message. Before implementing it, reception's ability to see and manage these conversations is verified. It ships as a small separate PR that needs owner approval.
 4. **PR #365 is closed without merging, with its branch kept. PR #366 remains open and unmerged until verification is complete.** #365 was verified and closed on 2026-12-12. #366's one unique change, the permanent legacy-reply dispatch safeguard, is carried into Slice 0 with explicit tests. PR #366 may be closed without merging only after that safeguard is implemented in Slice 0 and all four test groups pass; it is not closed on documentation changes alone.
