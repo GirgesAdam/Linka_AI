@@ -257,6 +257,34 @@ class V3ScenarioCatalogTests(unittest.TestCase):
         with self.assertRaises(AudioBakeoffError):
             score_audio_path(manifest, {}, "incomplete", include_transcription_cost=False)
 
+    def test_audio_bakeoff_cost_does_not_double_count_cached_input_tokens(self):
+        from tools.agent_v3_eval.audio_bakeoff import _standard_cost
+
+        cost = _standard_cost(
+            {
+                "ember_input_tokens": 100,
+                "ember_cached_input_tokens": 40,
+                "ember_output_tokens": 10,
+                "transcription_audio_seconds": 0,
+            },
+            include_transcription=False,
+        )
+        expected = (60 * 0.07 + 40 * 0.002 + 10 * 0.35) / 1_000_000
+        self.assertAlmostEqual(cost, expected)
+
+    def test_audio_bakeoff_rejects_cached_tokens_above_total_input(self):
+        from tools.agent_v3_eval.audio_bakeoff import _standard_cost
+
+        with self.assertRaises(AudioBakeoffError):
+            _standard_cost(
+                {
+                    "ember_input_tokens": 10,
+                    "ember_cached_input_tokens": 11,
+                    "ember_output_tokens": 0,
+                },
+                include_transcription=False,
+            )
+
 
 class V3ScriptedBackendTests(unittest.TestCase):
     def setUp(self):
