@@ -343,7 +343,7 @@ class ScriptedBackend:
                         "pulses_purchased": pack["pulses_purchased"],
                         "pulses_consumed": pack["pulses_consumed"],
                         "pulses_remaining": pack["pulses_remaining"],
-                        "status": pack["status"],
+                        "effective_status": pack["status"],
                         "expires_on": None,
                     }
                     for pack in self.state.pulse_packs.values()
