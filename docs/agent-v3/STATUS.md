@@ -64,7 +64,7 @@ Always use the live PR head and its checks for a current decision; this status f
 ## Phase 3 sequence and gates
 
 1. Owner explicitly approves the corrected canonical architecture specification. The repository currently records this approval as pending.
-2. Publish the received Business Logic v1.7 and Engineering Plan v1.0 originals, resolve the OD-13 voice-scope conflict, and define the complete 18 tool input schemas from approved contracts and verified domain interfaces. Do not invent schemas for a benchmark measuring argument accuracy.
+2. Keep the byte-verified Business Logic v1.7 and Engineering Plan v1.0 originals committed under `source/`; resolve the OD-13 voice-scope conflict and define the complete 18 tool input schemas from approved contracts and verified domain interfaces. Do not invent schemas for a benchmark measuring argument accuracy.
 3. Confirm the `muse-eval` environment still has the required owner reviewer and `main`-only deployment rule; the GitHub connection used for this review cannot independently inspect environment protection settings.
 4. Build and review the separate V3-only pilot harness and workflow: 15 tasks × 3 phrasings × 2 trials, all 18 tools exposed, synthetic fixtures and scripted backend only.
 5. Establish an owner-approved maximum spend or provider-side spending cap. If Muse rates remain unverified, report cost as unavailable rather than estimating it.
