@@ -26,3 +26,8 @@ All five approved PRs merged after checks. Main merge SHA 37e1a1105d1e629188ca05
 Owner clarified 08:00 closed in the relevant case. Apply AV-04/LT-01..03 by branch and date. The original smoke fixture allowed both periods, so preserve its historical score. Draft #378 changes P12 to a synthetic 10:00–22:00 local day. Eight resolves to 20:00, then check live availability. Keep both-open clarification and explicit-period controls. No global hours assumed.
 
 See docs/agent-v3/ARCHITECTURE_QUALITY.md in #378. 92 local tests passed. Separate self-review of the ten prior conversations flagged six replies, including five with internal wording. No new paid calls. 318 criteria and 12 ADR probes are tracked, zero integrated acceptance claims. Review #378 CI and approvals before any merge or new live test. Next add paired live scheduling controls when authorized, and isolate response quality from simulator content.
+
+
+## Delivery sequencing | 13 December 2026
+
+Owner delegated build-versus-test sequencing to Codex for planning only. Engineering decision: correct evaluation first, review the synthetic Muse 90, then allow separately authorized S0 and S1 in isolation while 600 preparation continues. Require a separate owner Go and budget for the scripted 600, review results and accept ADR-001/002 before S2. The 600 do not replace integrated verification. Owner chose natural Egyptian Arabic in Arabic script in response to Arabizi, switching to Arabizi on explicit request. No implementation, merge, paid run or production authority. Draft review in progress on docs/v3-delivery-plan-review from 37e1a11.
