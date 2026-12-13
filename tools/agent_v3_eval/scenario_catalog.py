@@ -133,7 +133,7 @@ SCENARIOS = (
 )
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class PilotCase:
     case_id: str
     scenario: PilotScenario
