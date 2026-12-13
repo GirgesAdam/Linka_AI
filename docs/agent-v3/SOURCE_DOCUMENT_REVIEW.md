@@ -48,15 +48,15 @@ The numbering in Engineering Plan v1.0 differs from the current repository statu
 | Current repository status | Engineering Plan v1.0 |
 | --- | --- |
 | Phase 0 — Investigation | Phase 0 — Repository Baseline |
-| Phase 1 — Legacy closure | Phase 1A / 1B — V1 Removal and V2 Shutdown |
-| Phase 2 — Architecture | Phase 3 — Architecture Research & Design |
-| Phase 3 — Muse compatibility / pilot | Phase 4 — Model Evaluation |
-| Phase 4 — Vertical slices | Engineering Plan Phases 5–12 — Foundation and capability implementation |
-| Phase 5 — Verification | Engineering Plan Phase 13 — Full Evaluation |
-| Phase 6 — Release readiness | Engineering Plan Phase 14 — Release Readiness |
-| Phase 7 — V2 final removal | Engineering Plan Phase 16 — V2 Final Removal |
+| Phase 1 — Legacy closure | Phase 1 — V1 Removal and V2 Shutdown |
+| Phase 2 — Architecture | Phase 3 — Architecture Research & Design. Plan Phase 2 (Product Requirements & Capability Specification) is supplied by the approved Business Logic contract and is not a separate current-status phase. |
+| Phase 3 — Muse compatibility / pilot | Plan Phase 6 — Muse Ember 1.1 & Model Provider Layer (API compatibility) **and** Plan Phase 10 — Evaluation & Testing (90-case pilot). |
+| Phase 4 — Vertical slices | Re-grouped implementation work from Plan Phases 4–5 and 7–9, plus Phase 11–12 (task understanding, templates, domain/data/security capabilities, observability and implementation workflow). |
+| Phase 5 — Verification | Plan Phase 10 — Evaluation & Testing, expanded to the full V3 regression and acceptance suite; this is separate from the Phase 3 Muse pilot. |
+| Phase 6 — Release readiness | Plan §18 (V3 success conditions), §15 (operations) and §21 (Definition of Done). |
+| Phase 7 — V2 final removal | Plan Phase 19 — V2 final removal after V3 success and owner approval. |
 
-This crosswalk should be recorded in the live status/index so that “Phase 3” cannot be mistaken for architecture design when the repository uses it for Muse evaluation.
+The numbering is not one-to-one. In particular, Engineering Plan Phase 3 is architecture, Phase 6 is the Muse provider layer, and Phase 10 is evaluation/testing; current repository status calls architecture Phase 2 and the Muse pilot Phase 3. Use both the phase name and the source-document phase number in handovers.
 
 ## 6. Editorial consistency items in Business Logic v1.7
 
