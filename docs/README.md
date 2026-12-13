@@ -20,6 +20,7 @@ This folder has one active entry point for each subject. Start here instead of b
 - [Supabase signup confirmation flow](SUPABASE_SIGNUP_EMAIL_CONFIRMATION.md)
 - [Manual Production database attestation runbook](SUPABASE_MANUAL_PRODUCTION_ATTESTATION_RUNBOOK.md) — review-only; not Production execution approval.
 - [Recruiter/demo guide](RECRUITER_DEMO.md)
+- Historical member-role/appointment lookup attestation is retained under `archive/operations/`.
 
 Operationally important runbooks and integration guides also remain beside the code they govern, including `.github/scripts/`, `backend/`, `frontend/` and `n8n/`. Verify their baseline and approvals before use.
 
