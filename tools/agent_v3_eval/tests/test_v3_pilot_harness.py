@@ -2,6 +2,12 @@ import json
 import unittest
 from pathlib import Path
 
+from tools.agent_v3_eval.audio_bakeoff import (
+    AudioBakeoffError,
+    compare_audio_paths,
+    load_audio_manifest,
+    score_audio_path,
+)
 from tools.agent_v3_eval.graders import (
     grade_expected_arguments,
     grade_side_effect_boundary,
@@ -183,6 +189,43 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             language_counts,
             {"egyptian_arabic": 12, "english": 6, "code_switched": 6},
         )
+
+    def test_audio_bakeoff_scorer_compares_paired_paths_without_auto_selection(self):
+        manifest = load_audio_manifest()
+        direct = {}
+        transcribed = {}
+        for recording in manifest["recordings"]:
+            common = {
+                "transcript": recording["ground_truth"],
+                "entities": recording["critical_entities"],
+                "latency_ms": 500,
+                "intent_correct": True,
+                "tool_selection_correct": True,
+                "tool_arguments_correct": True,
+                "critical_failure": False,
+                "usage": {
+                    "ember_input_tokens": 100,
+                    "ember_output_tokens": 20,
+                    "ember_cached_input_tokens": 0,
+                    "transcription_audio_seconds": 10,
+                },
+            }
+            direct[recording["id"]] = common
+            transcribed[recording["id"]] = common
+        report = compare_audio_paths(manifest, direct, transcribed)
+        self.assertEqual(report["paired_path_evaluations"], 48)
+        self.assertEqual(report["selection"], "owner_review_required")
+        self.assertEqual(report["paths"][0]["average_word_error_rate"], 0)
+        self.assertGreater(
+            report["paths"][1]["standard_cost_equivalent_usd"],
+            report["paths"][0]["standard_cost_equivalent_usd"],
+        )
+        self.assertIsNone(report["paths"][0]["actual_billed_cost_usd"])
+
+    def test_audio_bakeoff_rejects_incomplete_result_sets(self):
+        manifest = load_audio_manifest()
+        with self.assertRaises(AudioBakeoffError):
+            score_audio_path(manifest, {}, "incomplete", include_transcription_cost=False)
 
 
 class V3ScriptedBackendTests(unittest.TestCase):
