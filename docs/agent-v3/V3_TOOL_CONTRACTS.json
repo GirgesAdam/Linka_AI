@@ -1723,7 +1723,8 @@
             "type": "boolean"
           },
           "include_refund_quotes": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Set true only when the customer asks about a refund/settlement estimate; this remains read-only."
           }
         },
         "required": [
@@ -2393,7 +2394,8 @@
               "existing_package",
               "pulse_balance",
               "undecided"
-            ]
+            ],
+            "description": "Entitlement preference only; cash means no existing package/Pulse coverage is requested. No payment is collected by this tool. Use undecided unless the customer explicitly states a preference."
           },
           "package_ref": {
             "anyOf": [
@@ -2964,7 +2966,8 @@
               "pulse_balance",
               "package_offer",
               "undecided"
-            ]
+            ],
+            "description": "Coverage preference only; no payment or entitlement is consumed during planning. Use undecided unless the customer explicitly states a preference."
           },
           "package_ref": {
             "anyOf": [
@@ -3711,7 +3714,8 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$",
+            "description": "Opaque reference to the customer's explicit approval message after the exact proposal was displayed in this same conversation."
           }
         },
         "required": [
@@ -4073,7 +4077,7 @@
       "business_logic_refs": [
         "OD-27"
       ],
-      "description": "Create bounded CRM support task for complaint/unresolved issue. Priority and assignment are backend-owned.",
+      "description": "Create a bounded CRM support task for non-medical complaints or unresolved customer issues. Medical questions/concerns must use reception handoff. Priority and assignment are backend-owned.",
       "authorization": "Verified patient/workspace/conversation; customer message ref; no booking proposal required.",
       "side_effects": "One deduplicated CRM task only; no appointment or financial mutation.",
       "input_schema": {
@@ -4082,7 +4086,6 @@
           "topic": {
             "type": "string",
             "enum": [
-              "medical",
               "complaint",
               "payment",
               "customer_request",
@@ -4525,7 +4528,8 @@
             ]
           },
           "value": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Explicit marketing opt-in (true) or opt-out (false); never represents WhatsApp channel opt-in."
           },
           "customer_request_message_ref": {
             "type": "string",
