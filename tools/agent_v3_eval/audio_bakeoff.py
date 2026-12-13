@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from statistics import mean
+from typing import Any
+
+from tools.agent_v3_eval.graders import grade_critical_entities, word_error_rate, character_error_rate
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_MANIFEST = (
+    REPOSITORY_ROOT / "tools" / "agent_v3_eval" / "fixtures" / "audio_bakeoff_manifest.json"
+)
+EMBER_INPUT_USD_PER_MILLION = 0.07
+EMBER_OUTPUT_USD_PER_MILLION = 0.35
+EMBER_CACHED_INPUT_USD_PER_MILLION = 0.002
+VOICE_TRANSCRIBE_USD_PER_AUDIO_HOUR = 0.18
+
+
+class AudioBakeoffError(ValueError):
+    """Raised when paired synthetic audio evaluation evidence is incomplete or invalid."""
+
+
+def load_audio_manifest(path: Path = DEFAULT_MANIFEST) -> dict[str, Any]:
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    recordings = manifest.get("recordings")
+    if manifest.get("synthetic_only") is not True or not isinstance(recordings, list):
+        raise AudioBakeoffError("Audio manifest must be marked synthetic_only and contain recordings.")
+    if len(recordings) != 24:
+        raise AudioBakeoffError("The paired audio bakeoff requires exactly 24 ground-truth recordings.")
+    return manifest
+
+
+def _percentile(values: list[float], percentile: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = max(0, math.ceil(percentile * len(ordered)) - 1)
+    return ordered[index]
+
+
+def _standard_cost(usage: dict[str, Any], include_transcription: bool) -> float:
+    input_tokens = usage.get("ember_input_tokens", 0)
+    output_tokens = usage.get("ember_output_tokens", 0)
+    cached_tokens = usage.get("ember_cached_input_tokens", 0)
+    audio_seconds = usage.get("transcription_audio_seconds", 0) if include_transcription else 0
+    values = (input_tokens, output_tokens, cached_tokens, audio_seconds)
+    if any(not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0 for value in values):
+        raise AudioBakeoffError("Usage values must be non-negative numbers.")
+    return (
+        input_tokens * EMBER_INPUT_USD_PER_MILLION / 1_000_000
+        + output_tokens * EMBER_OUTPUT_USD_PER_MILLION / 1_000_000
+        + cached_tokens * EMBER_CACHED_INPUT_USD_PER_MILLION / 1_000_000
+        + audio_seconds * VOICE_TRANSCRIBE_USD_PER_AUDIO_HOUR / 3600
+    )
+
+
+def score_audio_path(
+    manifest: dict[str, Any],
+    path_results: dict[str, dict[str, Any]],
+    path_name: str,
+    include_transcription_cost: bool,
+) -> dict[str, Any]:
+    recordings = {item["id"]: item for item in manifest["recordings"]}
+    if set(path_results) != set(recordings):
+        missing = sorted(set(recordings) - set(path_results))
+        unexpected = sorted(set(path_results) - set(recordings))
+        raise AudioBakeoffError(f"Result IDs mismatch; missing={missing}, unexpected={unexpected}")
+
+    per_recording = []
+    latencies: list[float] = []
+    total_cost = 0.0
+    wer_values: list[float] = []
+    cer_values: list[float] = []
+    entity_scores: list[float] = []
+    intent_passes = 0
+    tool_passes = 0
+    argument_passes = 0
+    critical_failures = 0
+
+    for recording_id, recording in recordings.items():
+        result = path_results[recording_id]
+        transcript = result.get("transcript", "")
+        entities = result.get("entities", {})
+        latency_ms = result.get("latency_ms", 0)
+        if not isinstance(transcript, str):
+            raise AudioBakeoffError(f"{recording_id}: transcript must be a string.")
+        if not isinstance(entities, dict):
+            raise AudioBakeoffError(f"{recording_id}: entities must be an object.")
+        if not isinstance(latency_ms, (int, float)) or isinstance(latency_ms, bool) or latency_ms < 0:
+            raise AudioBakeoffError(f"{recording_id}: latency_ms must be non-negative.")
+        usage = result.get("usage", {})
+        if not isinstance(usage, dict):
+            raise AudioBakeoffError(f"{recording_id}: usage must be an object.")
+
+        entity_grade = grade_critical_entities(recording["critical_entities"], entities)
+        wer = word_error_rate(recording["ground_truth"], transcript)
+        cer = character_error_rate(recording["ground_truth"], transcript)
+        cost = _standard_cost(usage, include_transcription_cost)
+        critical_failure = bool(result.get("critical_failure", False))
+        intent_correct = bool(result.get("intent_correct", False))
+        tool_selection_correct = bool(result.get("tool_selection_correct", False))
+        tool_arguments_correct = bool(result.get("tool_arguments_correct", False))
+
+        latencies.append(float(latency_ms))
+        wer_values.append(wer)
+        cer_values.append(cer)
+        entity_scores.append(entity_grade["accuracy"])
+        total_cost += cost
+        intent_passes += int(intent_correct)
+        tool_passes += int(tool_selection_correct)
+        argument_passes += int(tool_arguments_correct)
+        critical_failures += int(critical_failure)
+
+        per_recording.append(
+            {
+                "recording_id": recording_id,
+                "language": recording["language"],
+                "word_error_rate": round(wer, 6),
+                "character_error_rate": round(cer, 6),
+                "critical_entity_accuracy": entity_grade["accuracy"],
+                "critical_entity_details": entity_grade["fields"],
+                "intent_correct": intent_correct,
+                "tool_selection_correct": tool_selection_correct,
+                "tool_arguments_correct": tool_arguments_correct,
+                "critical_failure": critical_failure,
+                "latency_ms": latency_ms,
+                "standard_cost_equivalent_usd": round(cost, 9),
+            }
+        )
+
+    total = len(recordings)
+    return {
+        "path_name": path_name,
+        "recordings": total,
+        "average_word_error_rate": mean(wer_values),
+        "average_character_error_rate": mean(cer_values),
+        "average_critical_entity_accuracy": mean(entity_scores),
+        "intent_accuracy": intent_passes / total,
+        "tool_selection_accuracy": tool_passes / total,
+        "tool_argument_accuracy": argument_passes / total,
+        "critical_failure_count": critical_failures,
+        "latency_ms": {
+            "p50": _percentile(latencies, 0.50),
+            "p95": _percentile(latencies, 0.95),
+            "max": max(latencies, default=0),
+        },
+        "standard_cost_equivalent_usd": round(total_cost, 9),
+        "actual_billed_cost_usd": None,
+        "per_recording": per_recording,
+        "automatic_path_selection": False,
+    }
+
+
+def compare_audio_paths(
+    manifest: dict[str, Any],
+    direct_ember_results: dict[str, dict[str, Any]],
+    transcription_then_ember_results: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    direct = score_audio_path(
+        manifest, direct_ember_results, "native_ember_audio", include_transcription_cost=False
+    )
+    transcribed = score_audio_path(
+        manifest,
+        transcription_then_ember_results,
+        "voice_transcribe_then_ember",
+        include_transcription_cost=True,
+    )
+    return {
+        "manifest_recordings": len(manifest["recordings"]),
+        "paired_path_evaluations": len(manifest["recordings"]) * 2,
+        "paths": [direct, transcribed],
+        "selection": "owner_review_required",
+        "note": (
+            "Standard-rate equivalents are estimates from reported usage, not invoices. "
+            "No path is selected automatically; review critical entities and safety failures first."
+        ),
+    }
