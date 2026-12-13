@@ -13,6 +13,8 @@ This package is deliberately separate from the legacy V2 evaluation harness.
 
 The tool function is a local synthetic fixture. It does not call Linka domain services, a clinic database, Supabase, Railway, WhatsApp, or any external business system.
 
+Meta's current tool-calling contract supports only `tool_choice: "auto"`; `required`, `none`, and named-tool selection are rejected. The probe therefore measures whether Muse selects the requested tool from its description and the prompt rather than relying on forced tool selection.
+
 The report contains response model identity, request IDs where supplied, per-call latency, input/output/cached/reasoning token usage, and a standard list-price estimate. It never contains the API key. Actual billed cost must be checked in the Meta usage dashboard because account credits/promotions can change the charged amount.
 
 ## Running locally
