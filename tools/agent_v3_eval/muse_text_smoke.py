@@ -146,10 +146,9 @@ def run_case(case, row, meter, record, *, both_open=False):
     for index, message in enumerate(messages):
         ref = f"msg_{index + 1}"
         sim.add_customer_message(ref)
-        if index == len(row["customer_turns"]):
-            if not proposal:
-                record["failure"] = "no_verified_display"
-                break
+        if index == len(row["customer_turns"]) and not record.get("rendered_proposal"):
+            record["failure"] = "no_verified_display"
+            break
 
         history.append({"role": "user", "content": message})
         record["transcript"].append({"customer": message})
