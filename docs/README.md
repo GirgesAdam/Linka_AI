@@ -7,11 +7,12 @@ This folder has one active entry point for each subject. Start here instead of b
 ### Linka Agent V3
 - [Agent V3 documentation hub](agent-v3/README.md) — current architecture overview and document map.
 - [Live V3 status and approval gates](agent-v3/STATUS.md) — current phase, PRs, evidence and explicit owner boundaries.
-- [Architecture review addendum](agent-v3/ARCHITECTURE_REVIEW_ADDENDUM.md) — owner-approved corrections to write authority, slices, decision traceability and Phase 3.
+- [Architecture specification](agent-v3/ARCHITECTURE_SPECIFICATION.md) — target canonical full specification; repository mirror is pending.
+- [Architecture review addendum](agent-v3/ARCHITECTURE_REVIEW_ADDENDUM.md) — requested final-review corrections to write authority, slices, decision traceability and Phase 3; not an approval record.
 - [Muse compatibility evidence](agent-v3/PHASE3_MUSE_COMPATIBILITY.md) — the isolated 4/4 synthetic API probe.
 - [Business Logic v1.7 traceability register](agent-v3/traceability.csv) — canonical acceptance-test mapping.
 
-**Important:** the complete source architecture specification has not yet been mirrored into this repository. The exact source export is still required; summaries and archived reports must not be used to reconstruct it. Until that export is committed as `agent-v3/ARCHITECTURE_SPECIFICATION.md`, the linked source artifact named in `agent-v3/README.md` remains the complete source specification.
+**Important:** the owner has supplied the exact full source export in the current project conversation, and it has been inspected. The complete repository mirror is still pending; do not reconstruct missing source sections from summaries. Final architecture approval has not been recorded.
 
 ### Platform and operations
 - [Platform architecture](ARCHITECTURE.md)

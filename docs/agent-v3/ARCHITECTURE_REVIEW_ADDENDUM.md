@@ -1,8 +1,8 @@
 # Linka Agent V3 — architecture review addendum
 
-**Status:** owner-approved architecture clarification (2026-12-13). ADR-003..ADR-012 are Accepted; ADR-001 and ADR-002 remain conditional on Phase 3 evidence. This approval authorizes Phase 3 evaluation only, not Phase 4 implementation, PR merges, or deployment.
+**Status:** requested correction addendum for final owner review (2026-12-13); this document does not record architecture approval. All 12 ADRs remain Proposed pending the owner's explicit approval of the corrected specification. If approved, ADR-003..ADR-012 become Accepted; ADR-001 and ADR-002 remain Conditional until their Phase 3 evidence is reviewed and accepted. The requested approval scope is architecture and Phase 3 evaluation only, not Phase 4 implementation, PR merges, or deployment.
 
-**Applies to:** [Linka Agent V3 – Architecture specification and ADRs](https://claude.ai/artifact/Qqj2niMgLGYwLhSm2dp7te), Business Logic v1.7 and the V3 delivery plan.
+**Applies to:** [Linka Agent V3 – Architecture specification and ADRs](https://claude.ai/artifact/Qqj2niMgLGYwLhSm2dp7te), Business Logic v1.7 and the V3 delivery plan. The owner-supplied full export is the source for the pending repository mirror.
 
 This addendum resolves five review points without changing customer-facing Business Logic, the frozen V2 runtime, or the intended V3 scope. If wording in the main specification conflicts with this addendum on these points, use this addendum as the corrected interpretation pending owner approval.
 
@@ -88,7 +88,7 @@ The pilot establishes the measured baseline. Numeric quality thresholds remain p
 
 - **ADR-001 remains Conditional** until the single-agent/tool-boundary evaluation is complete and the owner accepts its evidence. If tool selection, argument accuracy, overlapping descriptions or schema complexity fail the agreed bar, return with evidence and a proposed correction; do not silently add sub-agents or weaken the contract.
 - **ADR-002 remains Conditional** until actual API compatibility and the approved benchmark evidence support the pinned Muse implementation.
-- **ADR-003..ADR-012 are Accepted** by the owner's explicit architecture approval on 2026-12-13.
+- **ADR-003..ADR-012 remain Proposed** until the owner explicitly approves the corrected full specification. If approved, they become Accepted. ADR-001 and ADR-002 remain Conditional pending Phase 3 evidence and owner review.
 
 ## 5. Corrected phase and PR boundaries
 
@@ -109,7 +109,7 @@ PR #366 remains open and unmerged until that safeguard is implemented in Slice 0
 
 ## 6. Approval and change boundary
 
-This addendum records the owner's explicit architecture approval on 2026-12-13 and authorizes Phase 3 evaluation within the stated safety boundaries. It does not authorize:
+This addendum records the requested correction set and approval boundary; it does **not** record owner approval. If the owner approves the corrected architecture, that approval will authorize Phase 3 evaluation only within the stated safety boundaries. It does not authorize:
 
 - merging PR #368, #369, #366 or #370;
 - running a live Muse request until the dedicated workflow is available and its merge/deployment side effect is separately approved;

@@ -60,10 +60,10 @@ It does **not** establish:
 
 ## 5. Next gate
 
-1. Complete the repository's full architecture-source consolidation from the exact Claude specification export. The approved 18-tool contracts and decision records must be available in GitHub before constructing the pilot.
-2. Prepare the 90-conversation pilot: 15 tasks × 3 phrasings × 2 trials, using synthetic fixtures and the approved contracts.
-3. Review transcripts, tool selection, argument validity, Arabic/English performance, critical failures, token usage and verified cost.
-4. Stop for explicit owner Go/No-Go.
+1. The owner-supplied full specification has been inspected; the repository mirror and inline correction pass are the remaining documentation tasks. The corrected 18-tool contracts and decision records must be committed before constructing the pilot.
+2. Prepare and run the 90-conversation pilot: 15 tasks × 3 phrasings × 2 trials, using synthetic fixtures and the corrected contracts. This pilot requires the owner's explicit approval of its workflow and non-production secret setup.
+3. Report actual token usage and actual cost using verified pricing (or explicitly state that cost cannot be verified), tool-call and argument accuracy, Arabic/English performance, critical failures and reviewed transcripts.
+4. Stop for an explicit owner Go/No-Go decision after the pilot.
 5. Do not run the 600-conversation benchmark (40 tasks × 3 phrasings × 5 trials) without that separate Go decision.
 
-**ADR status remains unchanged:** ADR-001 and ADR-002 are Conditional pending owner review of the full Phase 3 evidence. ADR-003..ADR-012 remain Accepted.
+**ADR status:** ADR-001 and ADR-002 remain Conditional pending owner review of the full Phase 3 evidence. ADR-003..ADR-012 remain Proposed until explicit owner approval of the corrected architecture.
