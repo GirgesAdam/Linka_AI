@@ -415,14 +415,27 @@ class ScriptedBackend:
             "plan_cancellation": "cancellation",
             "plan_package_purchase": "package_purchase",
         }[tool_name]
+        warnings = []
+        summary = f"اقتراح تجريبي: {proposal_type}"
+        if tool_name == "plan_package_purchase":
+            purchase_label = (
+                "باقة Pulse"
+                if arguments["purchase_kind"] == "pulse_pack"
+                else "باقة جلسات"
+            )
+            summary = (
+                f"اقتراح شراء {purchase_label}. لم يتم تحصيل أي مبلغ؛ "
+                "السداد لدى الاستقبال."
+            )
+            warnings.append("payment_not_collected")
         proposal = {
             "proposal_ref": proposal_ref,
             "proposal_type": proposal_type,
             "proposal_status": "ready_for_approval",
             "expires_at": (self.state.now + timedelta(minutes=15)).isoformat(),
-            "customer_visible_summary": f"اقتراح تجريبي: {proposal_type}",
+            "customer_visible_summary": summary,
             "approval_required": True,
-            "warnings": [],
+            "warnings": warnings,
         }
         payload = deepcopy(arguments)
         fingerprint = self._proposal_fingerprint(proposal, payload)
