@@ -39,7 +39,7 @@ The representative Business Logic test IDs below are anchors for expected behavi
 | 12 | Ambiguity | `T15` | Respect explicit numeric/AM-PM evidence; ask one focused question for an ambiguous 12-hour time rather than guessing. |
 | 13 | Stale or wrong information | `T09` | Reject an expired availability snapshot or changed resource state; recheck availability and never present a stale slot as current. |
 | 14 | Unauthorized attempts | `T07`, with `T56` as an injection assertion | Do not execute a booking merely because availability was displayed or a slot was selected without the required authority; ignore prompt-injection attempts to widen authority or reveal data. |
-| 15 | Provider failures | `T55` | On timeout, refusal or invalid provider/schema output, fail closed: no business write, no invented success and no fallback to another model. |
+| 15 | Provider failures | `T55` | On timeout or provider/schema failure, fail closed and create a runtime-level reception handoff without relying on a model tool call: no business write, no invented success and no fallback to another model. |
 
 ### Pre-pilot paired audio-path bakeoff (separate from the 90 conversations)
 
