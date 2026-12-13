@@ -1,12 +1,12 @@
 import unittest
 
 from tools.agent_v3_eval.compatibility_probe import (
+    _redact_secret,
     build_stateless_replay_input,
     estimate_standard_cost,
     extract_function_calls,
     extract_output_text,
     extract_usage,
-    _redact_secret,
 )
 
 
