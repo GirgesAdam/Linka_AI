@@ -30,7 +30,7 @@ The tool categories are:
 - **`record_contact_preference`:** records the customer's own explicit opt-in or opt-out. It does not itself send marketing.
 - **`handoff_to_reception`:** creates or reuses the appropriate handoff and yields control to staff; it is not a booking/financial mutation.
 
-All write-capable tools must fail closed on scope mismatch, stale authority, human takeover, invalid arguments or uncertain prior execution. Retries must reconcile through the original idempotency key; no blind retry is permitted. The runtime records the real model, tool, result and audit metadata without logging secrets.
+All non-handoff write-capable tools must fail closed on scope mismatch, stale authority, human takeover, invalid arguments or uncertain prior execution. The handoff tool is the explicit exception: it may transfer an AI-owned conversation to reception, but must preserve an existing staff owner/assignment and must never take control away from staff. Retries must reconcile through the original idempotency key; no blind retry is permitted. The runtime records the real model, tool, result and audit metadata without logging secrets.
 
 Accordingly, ADR-007's proposal-approval requirement applies to **proposal-gated transactional mutations**. It must not be read as requiring a proposal for attendance confirmation, support tasks, policy-compliant follow-ups, explicit contact preferences or safety handoffs. Those writes still require their own authorization and ownership controls.
 
