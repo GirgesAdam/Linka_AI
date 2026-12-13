@@ -677,6 +677,13 @@ class V3ScriptedBackendTests(unittest.TestCase):
         self.assertEqual(executed["data"]["payment_status"], "not_collected")
         self.assertEqual(self.state.packages, packages_before)
         self.assertEqual(len(self.state.pulse_packs), pulse_packs_before + 1)
+        new_pack = next(
+            pack
+            for pack in self.state.pulse_packs.values()
+            if pack["pulse_pack_ref"] != "pulse_pack_1"
+        )
+        self.assertEqual(new_pack["pulses_consumed"], 0)
+        self.assertEqual(new_pack["pulses_remaining"], 500)
         self.assertEqual(self.state.appointments, appointments_before)
 
     def test_attendance_confirmation_requires_customer_request_and_is_idempotent(self):
