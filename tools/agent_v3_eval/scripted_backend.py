@@ -329,8 +329,8 @@ class ScriptedBackend:
                         "pulse_pack_ref": pack["pulse_pack_ref"],
                         "device_ref": pack["device_ref"],
                         "device_name": "جهاز تجريبي",
-                        "pulses_purchased": pack["pulses_remaining"],
-                        "pulses_consumed": 0,
+                        "pulses_purchased": pack["pulses_purchased"],
+                        "pulses_consumed": pack["pulses_consumed"],
                         "pulses_remaining": pack["pulses_remaining"],
                         "status": pack["status"],
                         "expires_on": None,
@@ -539,6 +539,8 @@ class ScriptedBackend:
                 self.state.pulse_packs[pulse_pack_ref] = {
                     "pulse_pack_ref": pulse_pack_ref,
                     "device_ref": "device_1",
+                    "pulses_purchased": 500,
+                    "pulses_consumed": 0,
                     "pulses_remaining": 500,
                     "status": "active",
                 }
