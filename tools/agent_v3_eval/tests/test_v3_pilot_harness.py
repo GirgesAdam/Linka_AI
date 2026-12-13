@@ -383,7 +383,10 @@ class V3ScriptedBackendTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "ok")
         validate_instance(result, self.backend.tools["get_package_status"]["result_schema"])
         data = result["data"]
-        self.assertEqual(data["pulse_packs"][0]["pulses_remaining"], 400)
+        self.assertTrue(
+            any(pack["pulses_remaining"] == 400 for pack in data["pulse_packs"])
+        )
+        self.assertEqual(data["pulse_balances"][0]["remaining_pulses"], 1400)
         self.assertEqual(data["pulse_pack_offers"][0]["offer_ref"], "pulse_offer_1")
         self.assertEqual(data["pulse_overage_prices"][0]["device_ref"], "device_1")
         self.assertNotIn("amount_paid_minor", data["pulse_packs"][0])
