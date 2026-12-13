@@ -29,7 +29,7 @@ META_MODEL_API_KEY=... python tools/agent_v3_eval/compatibility_probe.py
 
 - The Muse workflow itself is `workflow_dispatch` only: no pull-request, push, or scheduled trigger.
 - The ordinary repository CI runs offline compilation, lint and unit tests for this package; it never receives the Muse key.
-- The live job targets the GitHub Environment `muse-eval`, with deployment creation disabled because this is an API test, not a software deployment.
+- The live job targets the GitHub Environment `muse-eval`. GitHub may create an environment deployment/status record for the run; that record is only in GitHub and does not deploy or modify Railway or the Linka application.
 - Before any live run, create/configure `muse-eval`: add the repository owner `GirgesAdam` as a required reviewer and restrict deployment branches to `main`. Do not enable "Prevent self-review" if the owner is the only reviewer and will approve runs they initiate.
 - Use the existing owner-authorized GitHub Actions secret named `META_MODEL_API_KEY`; no new Meta key or separate Meta project is required for this approved test. Prefer storing it as an environment secret on `muse-eval` so it is only available to this gated job. If it currently exists only as a repository secret, the owner may add the same existing key value to the environment secret without changing or copying anything to Railway.
 - The workflow passes `META_MODEL_API_KEY` only to the single API-call step. It never prints the key, and the report is scanned for it before artifact upload.
