@@ -323,15 +323,62 @@ class ScriptedBackend:
                 if arguments["include_refund_quotes"]
                 else []
             )
+            pulse_packs = (
+                [
+                    {
+                        "pulse_pack_ref": pack["pulse_pack_ref"],
+                        "device_ref": pack["device_ref"],
+                        "device_name": "جهاز تجريبي",
+                        "pulses_purchased": pack["pulses_remaining"],
+                        "pulses_consumed": 0,
+                        "pulses_remaining": pack["pulses_remaining"],
+                        "status": pack["status"],
+                        "expires_on": None,
+                    }
+                    for pack in self.state.pulse_packs.values()
+                ]
+                if arguments["include_pulse_details"]
+                else []
+            )
+            pulse_pack_offers = (
+                [
+                    {
+                        "offer_ref": "pulse_offer_1",
+                        "device_ref": "device_1",
+                        "device_name": "جهاز تجريبي",
+                        "pulses_count": 500,
+                        "price_minor": 450000,
+                        "currency": "EGP",
+                        "is_active": True,
+                    }
+                ]
+                if arguments["include_pulse_details"]
+                else []
+            )
+            pulse_overage_prices = (
+                [
+                    {
+                        "device_ref": "device_1",
+                        "device_name": "جهاز تجريبي",
+                        "overage_price_minor": 500,
+                        "currency": "EGP",
+                    }
+                ]
+                if arguments["include_pulse_details"]
+                else []
+            )
             return self._result(
                 "ok",
                 {
                     "packages": list(self.state.packages.values()),
                     "pulse_balances": [{"device_ref": "device_1", "device_name": "جهاز تجريبي", "remaining_pulses": 1000}],
+                    "pulse_packs": pulse_packs,
                     "offers": offers,
+                    "pulse_pack_offers": pulse_pack_offers,
+                    "pulse_overage_prices": pulse_overage_prices,
                     "refund_quotes": refunds,
                 },
-                "ملخص الباقات والرصيد التجريبي.",
+                "ملخص الباقات ورصيد Pulse وأسعاره التجريبية.",
             )
         if tool_name == "get_request_status":
             requests = self._request_summaries()
