@@ -568,7 +568,8 @@ class ScriptedBackend:
                 "execution_status": "executed",
                 "affected_refs": affected_refs,
                 "completed_at": self.state.now.isoformat(),
-                "summary": f"تم تنفيذ الاقتراح التجريبي: {proposal_type}.",
+                "summary": f"تم تنفيذ الاقتراح التجريبي: {proposal_type}. لم يتم تحصيل أي مبلغ.",
+                "payment_status": "not_collected",
             },
             "تم تنفيذ الاقتراح التجريبي بعد التحقق من الموافقة.",
         )
