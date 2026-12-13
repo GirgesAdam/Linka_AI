@@ -80,7 +80,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "service_name": {
                           "type": "string",
@@ -162,7 +162,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "name": {
                           "type": "string",
@@ -222,7 +222,7 @@
                             "type": "string",
                             "minLength": 3,
                             "maxLength": 64,
-                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                           },
                           "name": {
                             "type": "string",
@@ -250,7 +250,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "kind": {
                           "type": "string",
@@ -311,7 +311,7 @@
                               "type": "string",
                               "minLength": 3,
                               "maxLength": 64,
-                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                             },
                             {
                               "type": "null"
@@ -523,7 +523,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "kind": {
                           "type": "string",
@@ -691,7 +691,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -707,7 +707,7 @@
                   "type": "string",
                   "minLength": 3,
                   "maxLength": 64,
-                  "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                  "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                 },
                 "device_ref": {
                   "anyOf": [
@@ -715,7 +715,7 @@
                       "type": "string",
                       "minLength": 3,
                       "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                     },
                     {
                       "type": "null"
@@ -728,7 +728,7 @@
                       "type": "string",
                       "minLength": 3,
                       "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                     },
                     {
                       "type": "null"
@@ -782,7 +782,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "service_name": {
                           "type": "string",
@@ -795,7 +795,7 @@
                               "type": "string",
                               "minLength": 3,
                               "maxLength": 64,
-                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                             },
                             {
                               "type": "null"
@@ -808,7 +808,7 @@
                               "type": "string",
                               "minLength": 3,
                               "maxLength": 64,
-                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                             },
                             {
                               "type": "null"
@@ -838,7 +838,7 @@
                             "type": "string",
                             "minLength": 3,
                             "maxLength": 64,
-                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                           },
                           "minItems": 0,
                           "maxItems": 10
@@ -993,7 +993,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           },
           "branch_ref": {
             "anyOf": [
@@ -1001,7 +1001,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -1014,7 +1014,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -1027,7 +1027,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -1110,19 +1110,19 @@
                             "type": "string",
                             "minLength": 3,
                             "maxLength": 64,
-                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                           },
                           "service_ref": {
                             "type": "string",
                             "minLength": 3,
                             "maxLength": 64,
-                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                           },
                           "doctor_ref": {
                             "type": "string",
                             "minLength": 3,
                             "maxLength": 64,
-                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                           },
                           "local_date": {
                             "type": "string",
@@ -1151,7 +1151,7 @@
                                 "type": "string",
                                 "minLength": 3,
                                 "maxLength": 64,
-                                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                               },
                               {
                                 "type": "null"
@@ -1186,19 +1186,19 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "service_ref": {
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "doctor_ref": {
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "local_date": {
                           "type": "string",
@@ -1227,7 +1227,7 @@
                               "type": "string",
                               "minLength": 3,
                               "maxLength": 64,
-                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                             },
                             {
                               "type": "null"
@@ -1505,7 +1505,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "service_name": {
                           "type": "string",
@@ -1712,7 +1712,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -1763,7 +1763,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "name": {
                           "type": "string",
@@ -1823,7 +1823,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "device_name": {
                           "type": "string",
@@ -1854,13 +1854,13 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "service_ref": {
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "service_name": {
                           "type": "string",
@@ -1873,7 +1873,7 @@
                               "type": "string",
                               "minLength": 3,
                               "maxLength": 64,
-                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                             },
                             {
                               "type": "null"
@@ -1921,7 +1921,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "settlement_target_minor": {
                           "type": "integer",
@@ -2081,7 +2081,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -2132,7 +2132,7 @@
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "kind": {
                           "type": "string",
@@ -2313,7 +2313,7 @@
                   "type": "string",
                   "minLength": 3,
                   "maxLength": 64,
-                  "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                  "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                 },
                 "device_ref": {
                   "anyOf": [
@@ -2321,7 +2321,7 @@
                       "type": "string",
                       "minLength": 3,
                       "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                     },
                     {
                       "type": "null"
@@ -2334,7 +2334,7 @@
                       "type": "string",
                       "minLength": 3,
                       "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                     },
                     {
                       "type": "null"
@@ -2358,7 +2358,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -2403,7 +2403,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -2461,7 +2461,7 @@
                         "type": "string",
                         "minLength": 3,
                         "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                       },
                       "proposal_type": {
                         "type": "string",
@@ -2650,7 +2650,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           },
           "requested_date": {
             "type": "string",
@@ -2666,7 +2666,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -2679,7 +2679,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -2736,7 +2736,7 @@
                         "type": "string",
                         "minLength": 3,
                         "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                       },
                       "proposal_type": {
                         "type": "string",
@@ -2928,7 +2928,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           },
           "changes": {
             "type": "array",
@@ -2946,7 +2946,7 @@
                   "type": "string",
                   "minLength": 3,
                   "maxLength": 64,
-                  "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                  "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                 }
               },
               "required": [
@@ -2975,7 +2975,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -2988,7 +2988,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -3032,7 +3032,7 @@
                         "type": "string",
                         "minLength": 3,
                         "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                       },
                       "proposal_type": {
                         "type": "string",
@@ -3221,7 +3221,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           },
           "customer_reason": {
             "anyOf": [
@@ -3269,7 +3269,7 @@
                         "type": "string",
                         "minLength": 3,
                         "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                       },
                       "proposal_type": {
                         "type": "string",
@@ -3458,7 +3458,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           },
           "branch_ref": {
             "anyOf": [
@@ -3466,7 +3466,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -3507,7 +3507,7 @@
                         "type": "string",
                         "minLength": 3,
                         "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                       },
                       "proposal_type": {
                         "type": "string",
@@ -3708,13 +3708,13 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           },
           "approval_message_ref": {
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$",
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$",
             "description": "Opaque reference to the customer's explicit approval message after the exact proposal was displayed in this same conversation."
           }
         },
@@ -3759,7 +3759,7 @@
                       "type": "string",
                       "minLength": 3,
                       "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                     },
                     "minItems": 0,
                     "maxItems": 10
@@ -3908,13 +3908,13 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           },
           "customer_request_message_ref": {
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           }
         },
         "required": [
@@ -3947,7 +3947,7 @@
                     "type": "string",
                     "minLength": 3,
                     "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                   },
                   "status": {
                     "type": "string",
@@ -4116,7 +4116,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -4127,7 +4127,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           }
         },
         "required": [
@@ -4163,7 +4163,7 @@
                     "type": "string",
                     "minLength": 3,
                     "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                   },
                   "status": {
                     "type": "string",
@@ -4329,7 +4329,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           },
           "related_ref": {
             "anyOf": [
@@ -4337,7 +4337,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -4378,7 +4378,7 @@
                     "type": "string",
                     "minLength": 3,
                     "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                   },
                   "status": {
                     "type": "string",
@@ -4535,7 +4535,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
           }
         },
         "required": [
@@ -4741,7 +4741,7 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
               },
               {
                 "type": "null"
@@ -4782,7 +4782,7 @@
                     "type": "string",
                     "minLength": 3,
                     "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                   },
                   "status": {
                     "type": "string",
