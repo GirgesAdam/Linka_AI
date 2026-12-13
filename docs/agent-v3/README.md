@@ -20,12 +20,13 @@ All requested architecture review corrections are integrated inline in that file
 | `traceability.csv` | All 318 Business Logic v1.7 acceptance tests are in scope and mapped to a V3 capability. The 13 voice/media cases (F-T01..F-T12, E-T25) are not deferred; they remain `not_implemented` until verified evidence exists. |
 | `PHASE3_MUSE_COMPATIBILITY.md` | Evidence from the four-request synthetic Muse compatibility probe. It proves only the tested API operations, not full 18-tool agent quality or architecture acceptance. |
 | `PHASE3_PILOT_MATRIX.md` | Preparation-only 90-conversation pilot design; it does not authorize a live run. |
-| `SOURCE_DOCUMENT_REVIEW.md` | Cross-document findings, OD-13 source-of-truth correction, audio-provider research, missing 18-tool JSON schemas, and phase-numbering crosswalk. |
+| `SOURCE_DOCUMENT_REVIEW.md` | Cross-document findings, OD-13 correction, audio-provider research, domain-interface inventory and remaining review gates. |
+| `V3_TOOL_CONTRACTS.md` / `V3_TOOL_CONTRACTS.json` | Draft human-readable and machine-readable input/result schemas for all 18 tools; pending exact adapter/domain review. |
 
 ## Architecture in brief
 
 - One Muse Ember 1.1 agent loop (`muse-ember-1.1`, Meta Responses API, no vendor fallback), subject to Phase 3 evaluation and owner approval.
-- 18 typed tools. Read operations do not persist state; planning tools persist proposal records only; `execute_proposal` is the only proposal-gated tool for core transactional business mutations. Independently authorized operational writes and the bounded reception handoff have their own contracts and do not require a booking proposal.
+- 18 typed tools with draft strict input/result schemas in V3_TOOL_CONTRACTS.json. Read operations do not persist state; planning tools persist proposal records only; `execute_proposal` is the only proposal-gated tool for core transactional business mutations. Independently authorized operational writes and the bounded reception handoff have their own contracts and do not require a booking proposal.
 - The model interprets intent; deterministic domain services own availability, pricing, authorization, tenant scope, package/Pulse accounting and transactions.
 - OD-13 voice-note transcription is in scope. The owner approved evaluating native Muse Ember 1.1 audio input alongside Muse Voice Transcribe → Muse Ember; neither path is selected yet. Unsupported non-audio media goes to reception.
 - Code is planned for `backend/app/agent_v3/` and must not import `app.services.agent_v2` or `app.services.agent_v2.runtime_helpers`.
@@ -46,7 +47,7 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 
 1. Architecture approval is complete; preserve the corrected canonical specification as the build reference.
 2. Preserve OD-13 as approved in Business Logic v1.7 and keep all 318 tests in scope. Compare native Muse Ember audio input with Muse Voice Transcribe → Muse Ember using synthetic audio and ground truth; no provider call until the GitHub Actions workflow and spend guard are verified.
-3. Define, review and version the complete JSON input/result contracts for all 18 tools; neither Business Logic v1.7 nor Engineering Plan v1.0 contains those complete schemas.
+3. Review the draft input/result contracts for all 18 tools in V3_TOOL_CONTRACTS.json against exact domain interfaces, authorization boundaries and transaction semantics; neither source document contains the complete schemas.
 4. Approve the isolated GitHub Actions `muse-eval` workflow, environment protection and owner-approved spend guard using Meta's published standard rates.
 5. Only after those gates, run the 90-conversation Muse pilot (15 tasks × 3 phrasings × 2 trials) using synthetic fixtures and a scripted backend only; include a synthetic voice-note case through the approved transcription path.
 6. Report actual usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts. Stop for an explicit owner Go/No-Go; do not automatically begin the 600-conversation benchmark.
