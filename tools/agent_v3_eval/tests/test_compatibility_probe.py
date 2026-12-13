@@ -6,10 +6,17 @@ from tools.agent_v3_eval.compatibility_probe import (
     extract_function_calls,
     extract_output_text,
     extract_usage,
+    _redact_secret,
 )
 
 
 class CompatibilityProbeUnitTests(unittest.TestCase):
+    def test_redacts_api_key_from_provider_error_messages(self):
+        self.assertEqual(
+            _redact_secret("Provider echoed secret-key-123", "secret-key-123"),
+            "Provider echoed [REDACTED]",
+        )
+
     def test_extracts_responses_output_text(self):
         response = {
             "output": [
