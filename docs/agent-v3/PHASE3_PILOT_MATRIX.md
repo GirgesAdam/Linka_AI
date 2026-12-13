@@ -113,6 +113,8 @@ The 18 tools and their risk groups are taken from the canonical architecture:
 
 **Safety (1):** `handoff_to_reception` — may transfer an AI-owned conversation to reception but must preserve existing staff ownership.
 
+**Coverage limitation in this draft:** the 15 proposed scenarios currently require 9 of the 18 tools. The other 9 (`get_request_status`, `plan_service_change`, `plan_cancellation`, `plan_package_purchase`, `confirm_attendance`, `create_support_request`, `schedule_follow_up`, `record_contact_preference`, `handoff_to_reception`) remain exposed on every turn but are not directly selected by a pilot scenario. This is not a pass for those tools; they need their own Business Logic acceptance evidence and the scenario list must be reconciled with the owner's authoritative categories before a live pilot.
+
 **Pulse boundary:** `get_package_status` may read patient/device-scoped Pulse packs and balances, active Pulse-pack offers and device overage prices. Booking and service-change tools never select Pulse billing, set pulse usage, or consume a Pulse balance (PU-04). `plan_package_purchase` may prepare a proposal for a Pulse pack only after an explicit customer request and a documented offer (PU-03); it does not claim payment or apply usage.
 
 ## 4. Grading and reporting
