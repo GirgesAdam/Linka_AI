@@ -67,6 +67,17 @@ class FixtureState:
                 "expires_on": "2027-06-30",
             },
         )
+        self.pulse_packs.setdefault(
+            "pulse_pack_1",
+            {
+                "pulse_pack_ref": "pulse_pack_1",
+                "device_ref": "device_1",
+                "pulses_purchased": 1000,
+                "pulses_consumed": 0,
+                "pulses_remaining": 1000,
+                "status": "active",
+            },
+        )
 
 
 class ScriptedBackend:
@@ -105,7 +116,7 @@ class ScriptedBackend:
         self._handoff_counter = 0
         self._appointment_counter = 1
         self._package_counter = 1
-        self._pulse_pack_counter = 0
+        self._pulse_pack_counter = 1
         self.tool_calls: list[str] = []
 
     def add_customer_message(self, message_ref: str) -> None:
@@ -371,7 +382,17 @@ class ScriptedBackend:
                 "ok",
                 {
                     "packages": list(self.state.packages.values()),
-                    "pulse_balances": [{"device_ref": "device_1", "device_name": "جهاز تجريبي", "remaining_pulses": 1000}],
+                    "pulse_balances": [
+                        {
+                            "device_ref": "device_1",
+                            "device_name": "جهاز تجريبي",
+                            "remaining_pulses": sum(
+                                pack["pulses_remaining"]
+                                for pack in self.state.pulse_packs.values()
+                                if pack["device_ref"] == "device_1" and pack["status"] == "active"
+                            ),
+                        }
+                    ],
                     "pulse_packs": pulse_packs,
                     "offers": offers,
                     "pulse_pack_offers": pulse_pack_offers,
