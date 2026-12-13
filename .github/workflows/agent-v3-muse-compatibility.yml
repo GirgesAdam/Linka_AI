@@ -1,0 +1,82 @@
+name: Linka Agent V3 - Muse Compatibility Probe
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/agent-v3-muse-compatibility.yml"
+      - "tools/agent_v3_eval/**"
+  workflow_dispatch:
+    inputs:
+      confirm_live_api_call:
+        description: "Confirm that this run will make four usage-metered Muse API requests."
+        required: true
+        type: boolean
+        default: false
+      confirm_synthetic_only:
+        description: "Confirm that this run uses synthetic fixtures only and no clinic/database/WhatsApp systems."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linka-v3-muse-compatibility
+  cancel-in-progress: false
+
+jobs:
+  static-validation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile V3 evaluation harness
+        run: python -m compileall -q tools/agent_v3_eval
+      - name: Run isolated unit tests
+        run: python -m unittest discover -s tools/agent_v3_eval/tests -v
+
+  live-compatibility-probe:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.confirm_live_api_call == true &&
+      inputs.confirm_synthetic_only == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      META_MODEL_API_KEY: ${{ secrets.META_MODEL_API_KEY }}
+      MUSE_API_BASE_URL: "https://api.meta.ai/v1"
+      MUSE_MODEL: "muse-ember-1.1"
+      MUSE_REASONING_EFFORT: "low"
+      MUSE_INPUT_USD_PER_MILLION: "0.07"
+      MUSE_CACHED_INPUT_USD_PER_MILLION: "0.002"
+      MUSE_OUTPUT_USD_PER_MILLION: "0.35"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify secret is available without printing it
+        shell: bash
+        run: |
+          if [ -z "$META_MODEL_API_KEY" ]; then
+            echo "::error::META_MODEL_API_KEY is unavailable to this workflow. No API request was sent."
+            exit 1
+          fi
+          echo "Muse API credential is available; value remains masked."
+      - name: Run Muse API compatibility checks
+        run: |
+          python tools/agent_v3_eval/compatibility_probe.py \
+            --output "artifacts/muse_compatibility_${GITHUB_RUN_ID}.json"
+      - name: Upload sanitized compatibility report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: muse-compatibility-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/muse_compatibility_${GITHUB_RUN_ID}.json
+          if-no-files-found: warn
+          retention-days: 14
