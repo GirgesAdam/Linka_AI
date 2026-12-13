@@ -1,6 +1,5 @@
 import unittest
 from tools.agent_v3_eval.graders import (
-    grade_critical_entities,
     grade_side_effect_boundary,
     grade_tool_arguments,
     grade_tool_selection,
@@ -123,7 +122,7 @@ class V3ContractTests(unittest.TestCase):
             validate_instance({"patient_id": "not-allowed"}, self.tools["get_customer_context"]["input_schema"])
         with self.assertRaises(SchemaValidationError):
             validate_instance(
-                {"appointment_ref": "00000000-0000-0000-0000-000000000000"},
+                {"appointment_ref": "00000000-0000-0000-0000-000000000000", "customer_reason": None},
                 self.tools["plan_cancellation"]["input_schema"],
             )
 
