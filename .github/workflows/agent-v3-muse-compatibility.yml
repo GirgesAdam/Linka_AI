@@ -24,6 +24,7 @@ concurrency:
 jobs:
   live-compatibility-probe:
     if: >-
+      github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
       inputs.confirm_live_api_call == true &&
       inputs.confirm_synthetic_only == true
@@ -36,7 +37,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run Muse API compatibility checks
+      - name: Run Muse API compatibility checks and scan report
+        id: muse-probe
         env:
           META_MODEL_API_KEY: ${{ secrets.META_MODEL_API_KEY }}
           MUSE_API_BASE_URL: "https://api.meta.ai/v1"
@@ -45,20 +47,26 @@ jobs:
           MUSE_INPUT_USD_PER_MILLION: "0.07"
           MUSE_CACHED_INPUT_USD_PER_MILLION: "0.002"
           MUSE_OUTPUT_USD_PER_MILLION: "0.35"
+          MUSE_REPORT_PATH: "artifacts/muse_compatibility_${GITHUB_RUN_ID}.json"
         shell: bash
         run: |
+          set -euo pipefail
           if [ -z "$META_MODEL_API_KEY" ]; then
             echo "::error::META_MODEL_API_KEY is unavailable to this workflow. No API request was sent."
             exit 1
           fi
           echo "Muse API credential is available; value remains masked."
-          python tools/agent_v3_eval/compatibility_probe.py \
-            --output "artifacts/muse_compatibility_${GITHUB_RUN_ID}.json"
+          python tools/agent_v3_eval/compatibility_probe.py --output "$MUSE_REPORT_PATH"
+          if grep -Fq -- "$META_MODEL_API_KEY" "$MUSE_REPORT_PATH"; then
+            echo "::error::Compatibility report contains the API key; refusing artifact upload."
+            exit 1
+          fi
+          echo "artifact_sanitized=true" >> "$GITHUB_OUTPUT"
       - name: Upload sanitized compatibility report
-        if: always()
+        if: steps.muse-probe.outputs.artifact_sanitized == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: muse-compatibility-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/muse_compatibility_${GITHUB_RUN_ID}.json
-          if-no-files-found: warn
+          path: artifacts/muse_compatibility_${{ github.run_id }}.json
+          if-no-files-found: error
           retention-days: 14
