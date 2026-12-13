@@ -1,5 +1,6 @@
 import json
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 from tools.agent_v3_eval.audio_bakeoff import (
