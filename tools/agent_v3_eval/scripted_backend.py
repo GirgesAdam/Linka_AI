@@ -5,7 +5,7 @@ import json
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
 from tools.agent_v3_eval.schema_validation import load_contracts, validate_instance
@@ -70,7 +70,7 @@ class FixtureState:
 class ScriptedBackend:
     """In-memory synthetic backend. It never imports or calls Linka domain services."""
 
-    READ_TOOLS = {
+    READ_TOOLS: ClassVar[frozenset[str]] = frozenset({
         "get_customer_context",
         "search_clinic_knowledge",
         "quote_services",
@@ -78,20 +78,20 @@ class ScriptedBackend:
         "list_appointments",
         "get_package_status",
         "get_request_status",
-    }
-    PLAN_TOOLS = {
+    })
+    PLAN_TOOLS: ClassVar[frozenset[str]] = frozenset({
         "plan_booking",
         "plan_reschedule",
         "plan_service_change",
         "plan_cancellation",
         "plan_package_purchase",
-    }
-    OPERATIONAL_WRITE_TOOLS = {
+    })
+    OPERATIONAL_WRITE_TOOLS: ClassVar[frozenset[str]] = frozenset({
         "confirm_attendance",
         "create_support_request",
         "schedule_follow_up",
         "record_contact_preference",
-    }
+    })
 
     def __init__(self, state: FixtureState | None = None) -> None:
         self.state = state or FixtureState()
@@ -334,9 +334,11 @@ class ScriptedBackend:
                 "booking_time_missing",
                 "يجب تحديد تاريخ ووقت صالحين قبل تجهيز اقتراح الحجز.",
             )
-        if tool_name in {"plan_reschedule", "plan_service_change", "plan_cancellation"}:
-            if arguments["appointment_ref"] not in self.state.appointments:
-                return self._failure("not_found", "appointment_not_found", "الموعد غير موجود في بيانات الاختبار.")
+        if (
+            tool_name in {"plan_reschedule", "plan_service_change", "plan_cancellation"}
+            and arguments["appointment_ref"] not in self.state.appointments
+        ):
+            return self._failure("not_found", "appointment_not_found", "الموعد غير موجود في بيانات الاختبار.")
         self._proposal_counter += 1
         proposal_ref = f"proposal_{self._proposal_counter}"
         proposal_type = {
