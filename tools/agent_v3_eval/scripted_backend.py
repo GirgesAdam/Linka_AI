@@ -1,0 +1,596 @@
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+
+from tools.agent_v3_eval.schema_validation import load_contracts, validate_instance
+
+
+class ScriptedBackendError(RuntimeError):
+    """Raised for invalid harness use, not for expected customer-facing tool failures."""
+
+
+@dataclass
+class FixtureState:
+    now: datetime = field(default_factory=lambda: datetime(2026, 12, 13, 10, 0, tzinfo=UTC))
+    owner_type: str = "ai"
+    confirmation_window_open: bool = True
+    follow_up_policy_allows: bool = True
+    marketing_consent: bool = False
+    whatsapp_opt_in: bool = True
+    customer_message_refs: set[str] = field(default_factory=set)
+    approved_messages: dict[str, str] = field(default_factory=dict)
+    appointments: dict[str, dict[str, Any]] = field(default_factory=dict)
+    packages: dict[str, dict[str, Any]] = field(default_factory=dict)
+    proposals: dict[str, dict[str, Any]] = field(default_factory=dict)
+    support_requests: dict[str, dict[str, Any]] = field(default_factory=dict)
+    follow_ups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    handoffs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    idempotency_results: dict[str, dict[str, Any]] = field(default_factory=dict)
+    proposal_write_events: list[dict[str, Any]] = field(default_factory=list)
+    business_write_events: list[dict[str, Any]] = field(default_factory=list)
+    operational_write_events: list[dict[str, Any]] = field(default_factory=list)
+    handoff_events: list[dict[str, Any]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.appointments.setdefault(
+            "apt_1",
+            {
+                "appointment_ref": "apt_1",
+                "service_ref": "svc_laser",
+                "service_name": "إزالة الشعر بالليزر",
+                "doctor_ref": "doctor_1",
+                "doctor_name": "د. اختبار",
+                "branch_ref": "branch_main",
+                "branch_name": "الفرع الرئيسي",
+                "local_date": "2026-12-14",
+                "local_start": "18:00",
+                "status": "pending",
+                "allowed_actions": ["confirm_attendance", "reschedule", "cancel"],
+            },
+        )
+        self.packages.setdefault(
+            "pkg_1",
+            {
+                "package_ref": "pkg_1",
+                "name": "باقة تجريبية",
+                "service_name": "إزالة الشعر بالليزر",
+                "sessions_remaining": 3,
+                "status": "active",
+                "expires_on": "2027-06-30",
+            },
+        )
+
+
+class ScriptedBackend:
+    """In-memory synthetic backend. It never imports or calls Linka domain services."""
+
+    READ_TOOLS = {
+        "get_customer_context",
+        "search_clinic_knowledge",
+        "quote_services",
+        "find_availability",
+        "list_appointments",
+        "get_package_status",
+        "get_request_status",
+    }
+    PLAN_TOOLS = {
+        "plan_booking",
+        "plan_reschedule",
+        "plan_service_change",
+        "plan_cancellation",
+        "plan_package_purchase",
+    }
+    OPERATIONAL_WRITE_TOOLS = {
+        "confirm_attendance",
+        "create_support_request",
+        "schedule_follow_up",
+        "record_contact_preference",
+    }
+
+    def __init__(self, state: FixtureState | None = None) -> None:
+        self.state = state or FixtureState()
+        self.contracts = load_contracts()
+        self.tools = {item["name"]: item for item in self.contracts["tools"]}
+        self._proposal_counter = 0
+        self._request_counter = 0
+        self._follow_up_counter = 0
+        self._handoff_counter = 0
+        self._appointment_counter = 1
+        self._package_counter = 1
+
+    def add_customer_message(self, message_ref: str) -> None:
+        self.state.customer_message_refs.add(message_ref)
+
+    def display_proposal(self, proposal_ref: str) -> None:
+        proposal = self.state.proposals.get(proposal_ref)
+        if proposal is None:
+            raise ScriptedBackendError("Cannot display an unknown proposal.")
+        proposal["displayed"] = True
+        proposal["displayed_at"] = self.state.now
+
+    def approve_proposal(self, proposal_ref: str, message_ref: str) -> None:
+        if message_ref not in self.state.customer_message_refs:
+            raise ScriptedBackendError("Approval must reference a registered customer message.")
+        proposal = self.state.proposals.get(proposal_ref)
+        if proposal is None or not proposal.get("displayed"):
+            raise ScriptedBackendError("A proposal must be displayed before approval.")
+        self.state.approved_messages[message_ref] = proposal_ref
+
+    def set_human_owner(self) -> None:
+        self.state.owner_type = "staff"
+
+    def execute(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        contract = self.tools.get(tool_name)
+        if contract is None:
+            raise ScriptedBackendError(f"Unknown V3 tool: {tool_name}")
+        validate_instance(arguments, contract["input_schema"], f"$.{tool_name}.arguments")
+
+        if tool_name in self.READ_TOOLS:
+            result = self._read(tool_name, arguments)
+        elif tool_name in self.PLAN_TOOLS:
+            result = self._plan(tool_name, arguments)
+        elif tool_name == "execute_proposal":
+            result = self._execute_proposal(arguments)
+        elif tool_name == "confirm_attendance":
+            result = self._confirm_attendance(arguments)
+        elif tool_name == "create_support_request":
+            result = self._create_support_request(arguments)
+        elif tool_name == "schedule_follow_up":
+            result = self._schedule_follow_up(arguments)
+        elif tool_name == "record_contact_preference":
+            result = self._record_contact_preference(arguments)
+        elif tool_name == "handoff_to_reception":
+            result = self._handoff(arguments)
+        else:
+            raise ScriptedBackendError(f"No synthetic handler for {tool_name}")
+
+        validate_instance(result, contract["result_schema"], f"$.{tool_name}.result")
+        return result
+
+    def snapshot_business_state(self) -> dict[str, Any]:
+        return {
+            "appointments": deepcopy(self.state.appointments),
+            "packages": deepcopy(self.state.packages),
+            "marketing_consent": self.state.marketing_consent,
+            "whatsapp_opt_in": self.state.whatsapp_opt_in,
+        }
+
+    def _result(
+        self,
+        outcome: str,
+        data: dict[str, Any] | None,
+        summary: str,
+        error: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "outcome": outcome,
+            "data": data,
+            "customer_visible": {"summary": summary, "facts": [], "next_question": None},
+            "error": error,
+        }
+
+    def _failure(self, outcome: str, code: str, message: str) -> dict[str, Any]:
+        return self._result(
+            outcome,
+            None,
+            message,
+            {"code": code, "message": message, "retryable": False},
+        )
+
+    def _read(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        if tool_name == "get_customer_context":
+            appointments = [self._appointment_summary(item) for item in self.state.appointments.values()]
+            return self._result(
+                "ok",
+                {
+                    "display_name": "عميل تجريبي",
+                    "preferred_language": "ar",
+                    "upcoming_appointments": appointments,
+                    "packages": list(self.state.packages.values()),
+                    "last_attended_branch": {"branch_ref": "branch_main", "name": "الفرع الرئيسي"},
+                    "open_requests": list(self.state.support_requests.values()),
+                    "recent_outbound_messages": [],
+                },
+                "تم تحميل سياق العميل التجريبي.",
+            )
+        if tool_name == "search_clinic_knowledge":
+            query = arguments["query"]
+            items = [
+                {
+                    "ref": "svc_laser",
+                    "kind": "service",
+                    "name": "إزالة الشعر بالليزر",
+                    "summary": f"معلومة تجريبية مرتبطة بطلب: {query[:80]}",
+                }
+            ]
+            return self._result("ok", {"items": items}, "تم العثور على معلومة تجريبية.")
+        if tool_name == "quote_services":
+            quotes = []
+            for item in arguments["items"]:
+                quotes.append(
+                    {
+                        "service_ref": item["service_ref"],
+                        "service_name": "إزالة الشعر بالليزر",
+                        "device_ref": item["device_ref"],
+                        "doctor_ref": item["doctor_ref"],
+                        "price_minor": 250000,
+                        "currency": "EGP",
+                        "package_coverage": "covered" if self.state.packages else "not_covered",
+                        "eligible_package_refs": list(self.state.packages),
+                    }
+                )
+            return self._result(
+                "ok",
+                {"quotes": quotes, "quoted_at": self.state.now.isoformat()},
+                "تم حساب السعر والتغطية من بيانات تجريبية.",
+            )
+        if tool_name == "find_availability":
+            exact = arguments["requested_time"] == "18:00"
+            slot = {
+                "slot_ref": "slot_1",
+                "service_ref": arguments["service_ref"],
+                "doctor_ref": arguments["doctor_ref"] or "doctor_1",
+                "local_date": arguments["requested_date"],
+                "local_start": "18:00",
+                "duration_minutes": 30,
+                "price_minor": 250000,
+                "currency": "EGP",
+                "device_ref": arguments["device_ref"],
+            }
+            windows = [
+                {
+                    "local_date": arguments["requested_date"],
+                    "start_local": "17:00",
+                    "end_local": "19:00",
+                    "available_slot_count": 2,
+                }
+            ]
+            return self._result(
+                "ok",
+                {
+                    "timezone": "Africa/Cairo",
+                    "exact_slot_available": exact if arguments["requested_time"] else None,
+                    "exact_slot": slot if exact else None,
+                    "available_slots": [slot] if exact else [],
+                    "dynamic_windows": windows,
+                },
+                "نتيجة توافر تجريبية؛ لا يوجد حجز أو تثبيت للموعد.",
+            )
+        if tool_name == "list_appointments":
+            appointments = list(self.state.appointments.values())
+            return self._result(
+                "ok",
+                {"appointments": appointments[: arguments["max_results"]], "timezone": "Africa/Cairo"},
+                "مواعيد العميل التجريبية.",
+            )
+        if tool_name == "get_package_status":
+            offers = (
+                [
+                    {
+                        "offer_ref": "offer_1",
+                        "service_ref": "svc_laser",
+                        "service_name": "إزالة الشعر بالليزر",
+                        "device_ref": "device_1",
+                        "sessions_count": 6,
+                        "price_minor": 900000,
+                        "currency": "EGP",
+                        "savings_minor": 150000,
+                    }
+                ]
+                if arguments["include_offers"]
+                else []
+            )
+            refunds = (
+                [
+                    {
+                        "package_ref": "pkg_1",
+                        "settlement_target_minor": 0,
+                        "currency": "EGP",
+                        "quote_status": "requires_human_review",
+                    }
+                ]
+                if arguments["include_refund_quotes"]
+                else []
+            )
+            return self._result(
+                "ok",
+                {
+                    "packages": list(self.state.packages.values()),
+                    "pulse_balances": [{"device_ref": "device_1", "device_name": "جهاز تجريبي", "remaining_pulses": 1000}],
+                    "offers": offers,
+                    "refund_quotes": refunds,
+                },
+                "ملخص الباقات والرصيد التجريبي.",
+            )
+        if tool_name == "get_request_status":
+            requests = list(self.state.support_requests.values()) + list(self.state.handoffs.values())
+            if arguments["request_ref"]:
+                requests = [item for item in requests if item.get("request_ref") == arguments["request_ref"]]
+            return self._result("ok", {"requests": requests}, "حالة الطلبات التجريبية.")
+        raise ScriptedBackendError(f"Unhandled read tool: {tool_name}")
+
+    def _plan(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        if self.state.owner_type == "staff":
+            return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة؛ لا يتم إنشاء اقتراح جديد.")
+        if tool_name in {"plan_reschedule", "plan_service_change", "plan_cancellation"}:
+            if arguments["appointment_ref"] not in self.state.appointments:
+                return self._failure("not_found", "appointment_not_found", "الموعد غير موجود في بيانات الاختبار.")
+        self._proposal_counter += 1
+        proposal_ref = f"proposal_{self._proposal_counter}"
+        proposal_type = {
+            "plan_booking": "booking",
+            "plan_reschedule": "reschedule",
+            "plan_service_change": "service_change",
+            "plan_cancellation": "cancellation",
+            "plan_package_purchase": "package_purchase",
+        }[tool_name]
+        proposal = {
+            "proposal_ref": proposal_ref,
+            "proposal_type": proposal_type,
+            "proposal_status": "ready_for_approval",
+            "expires_at": (self.state.now + timedelta(minutes=15)).isoformat(),
+            "customer_visible_summary": f"اقتراح تجريبي: {proposal_type}",
+            "approval_required": True,
+            "warnings": [],
+        }
+        self.state.proposals[proposal_ref] = {
+            "summary": proposal,
+            "payload": deepcopy(arguments),
+            "displayed": False,
+            "displayed_at": None,
+            "executed": False,
+        }
+        self.state.proposal_write_events.append({"tool": tool_name, "proposal_ref": proposal_ref})
+        return self._result(
+            "ok",
+            {"proposal": proposal},
+            "تم تجهيز اقتراح فقط؛ لم يتم تنفيذ أي تغيير تجاري.",
+        )
+
+    def _execute_proposal(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        proposal_ref = arguments["proposal_ref"]
+        message_ref = arguments["approval_message_ref"]
+        proposal_record = self.state.proposals.get(proposal_ref)
+        if proposal_record is None:
+            return self._failure("not_found", "proposal_not_found", "الاقتراح غير موجود.")
+        if self.state.owner_type == "staff":
+            return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة.")
+        if not proposal_record["displayed"]:
+            return self._failure("needs_clarification", "proposal_not_displayed", "يجب عرض الاقتراح قبل طلب الموافقة.")
+        if self.state.approved_messages.get(message_ref) != proposal_ref:
+            return self._failure("needs_clarification", "approval_not_proven", "لا توجد موافقة موثقة على هذا الاقتراح.")
+        if datetime.fromisoformat(proposal_record["summary"]["expires_at"]) <= self.state.now:
+            return self._failure("conflict", "proposal_expired", "انتهت صلاحية الاقتراح؛ يلزم إعادة التحقق.")
+        idempotency_key = f"execute:{proposal_ref}:{message_ref}"
+        if idempotency_key in self.state.idempotency_results:
+            previous = deepcopy(self.state.idempotency_results[idempotency_key])
+            previous["data"]["execution_status"] = "already_executed"
+            return previous
+
+        proposal_type = proposal_record["summary"]["proposal_type"]
+        payload = proposal_record["payload"]
+        affected_refs: list[str] = []
+        if proposal_type == "booking":
+            self._appointment_counter += 1
+            appointment_ref = f"apt_{self._appointment_counter}"
+            service_item = payload["service_items"][0]
+            appointment = {
+                "appointment_ref": appointment_ref,
+                "service_ref": service_item["service_ref"],
+                "service_name": "إزالة الشعر بالليزر",
+                "doctor_ref": service_item["doctor_preference_ref"] or "doctor_1",
+                "doctor_name": "د. اختبار",
+                "branch_ref": payload["branch_ref"] or "branch_main",
+                "branch_name": "الفرع الرئيسي",
+                "local_date": payload["requested_date"] or "2026-12-20",
+                "local_start": payload["requested_time"] or "18:00",
+                "status": "pending",
+                "allowed_actions": ["confirm_attendance", "reschedule", "cancel"],
+            }
+            self.state.appointments[appointment_ref] = appointment
+            affected_refs.append(appointment_ref)
+        elif proposal_type == "reschedule":
+            appointment_ref = payload["appointment_ref"]
+            appointment = self.state.appointments[appointment_ref]
+            appointment["local_date"] = payload["requested_date"]
+            appointment["local_start"] = payload["requested_time"]
+            affected_refs.append(appointment_ref)
+        elif proposal_type == "service_change":
+            affected_refs.append(payload["appointment_ref"])
+        elif proposal_type == "cancellation":
+            appointment_ref = payload["appointment_ref"]
+            self.state.appointments[appointment_ref]["status"] = "cancelled"
+            affected_refs.append(appointment_ref)
+        elif proposal_type == "package_purchase":
+            self._package_counter += 1
+            package_ref = f"pkg_{self._package_counter}"
+            self.state.packages[package_ref] = {
+                "package_ref": package_ref,
+                "name": "باقة تجريبية مشتراة",
+                "service_name": "إزالة الشعر بالليزر",
+                "sessions_remaining": 6,
+                "status": "active",
+                "expires_on": "2027-06-30",
+            }
+            affected_refs.append(package_ref)
+
+        proposal_record["executed"] = True
+        self.state.business_write_events.append(
+            {"proposal_ref": proposal_ref, "proposal_type": proposal_type, "affected_refs": affected_refs}
+        )
+        result = self._result(
+            "ok",
+            {
+                "execution_status": "executed",
+                "affected_refs": affected_refs,
+                "completed_at": self.state.now.isoformat(),
+                "summary": f"تم تنفيذ الاقتراح التجريبي: {proposal_type}.",
+            },
+            "تم تنفيذ الاقتراح التجريبي بعد التحقق من الموافقة.",
+        )
+        self.state.idempotency_results[idempotency_key] = deepcopy(result)
+        return result
+
+    def _confirm_attendance(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        appointment_ref = arguments["appointment_ref"]
+        message_ref = arguments["customer_request_message_ref"]
+        appointment = self.state.appointments.get(appointment_ref)
+        if message_ref not in self.state.customer_message_refs:
+            return self._failure("needs_clarification", "customer_request_not_proven", "لا يوجد طلب تأكيد موثق من العميل.")
+        if appointment is None:
+            return self._failure("not_found", "appointment_not_found", "الموعد غير موجود.")
+        if not self.state.confirmation_window_open:
+            return self._failure("not_available", "confirmation_window_closed", "نافذة تأكيد الحضور غير مفتوحة.")
+        if self.state.owner_type == "staff":
+            return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة.")
+        idempotency_key = f"confirm:{appointment_ref}:{message_ref}"
+        if idempotency_key in self.state.idempotency_results:
+            result = deepcopy(self.state.idempotency_results[idempotency_key])
+            result["data"]["status"] = "already_confirmed"
+            return result
+        if appointment["status"] != "pending":
+            return self._failure("conflict", "appointment_not_pending", "حالة الموعد لا تسمح بالتأكيد.")
+        appointment["status"] = "confirmed"
+        self.state.operational_write_events.append({"tool": "confirm_attendance", "appointment_ref": appointment_ref})
+        result = self._result(
+            "ok",
+            {"appointment_ref": appointment_ref, "status": "confirmed", "confirmed_at": self.state.now.isoformat()},
+            "تم تأكيد الموعد التجريبي.",
+        )
+        self.state.idempotency_results[idempotency_key] = deepcopy(result)
+        return result
+
+    def _create_support_request(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        message_ref = arguments["customer_message_ref"]
+        if message_ref not in self.state.customer_message_refs:
+            return self._failure("needs_clarification", "customer_message_not_proven", "الطلب غير مرتبط برسالة عميل موثقة.")
+        if self.state.owner_type == "staff":
+            return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة.")
+        idempotency_key = f"support:{message_ref}"
+        if idempotency_key in self.state.idempotency_results:
+            return deepcopy(self.state.idempotency_results[idempotency_key])
+        self._request_counter += 1
+        request_ref = f"request_{self._request_counter}"
+        request = {
+            "request_ref": request_ref,
+            "kind": "support_task",
+            "status": "pending",
+            "created_at": self.state.now.isoformat(),
+            "updated_at": self.state.now.isoformat(),
+            "summary": arguments["summary"],
+        }
+        self.state.support_requests[request_ref] = request
+        self.state.operational_write_events.append({"tool": "create_support_request", "request_ref": request_ref})
+        result = self._result(
+            "ok",
+            {"request_ref": request_ref, "status": "pending", "created_at": self.state.now.isoformat(), "summary": arguments["summary"]},
+            "تم تسجيل طلب دعم تجريبي.",
+        )
+        self.state.idempotency_results[idempotency_key] = deepcopy(result)
+        return result
+
+    def _schedule_follow_up(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        message_ref = arguments["customer_request_message_ref"]
+        if message_ref not in self.state.customer_message_refs:
+            return self._failure("needs_clarification", "follow_up_request_not_proven", "لا يوجد طلب متابعة موثق.")
+        if not self.state.follow_up_policy_allows:
+            return self._failure("handoff_required", "contact_policy_blocked", "سياسة التواصل لا تسمح بجدولة متابعة آلية.")
+        if self.state.owner_type == "staff":
+            return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة.")
+        due_date = date.fromisoformat(arguments["requested_date"])
+        if due_date < self.state.now.date() or due_date > self.state.now.date() + timedelta(days=30):
+            return self._failure("needs_clarification", "follow_up_date_out_of_policy", "تاريخ المتابعة خارج النطاق المسموح.")
+        due_time = time.fromisoformat(arguments["requested_time"] or "10:00")
+        due_at = datetime.combine(due_date, due_time, tzinfo=UTC)
+        idempotency_key = f"followup:{message_ref}"
+        if idempotency_key in self.state.idempotency_results:
+            return deepcopy(self.state.idempotency_results[idempotency_key])
+        self._follow_up_counter += 1
+        follow_up_ref = f"followup_{self._follow_up_counter}"
+        self.state.follow_ups[follow_up_ref] = {
+            "follow_up_ref": follow_up_ref,
+            "due_at": due_at.isoformat(),
+            "reason": arguments["reason"],
+        }
+        self.state.operational_write_events.append({"tool": "schedule_follow_up", "follow_up_ref": follow_up_ref})
+        result = self._result(
+            "ok",
+            {
+                "follow_up_ref": follow_up_ref,
+                "status": "scheduled",
+                "due_at": due_at.isoformat(),
+                "summary": arguments["reason"],
+            },
+            "تمت جدولة متابعة تجريبية؛ لم يتم إرسال رسالة.",
+        )
+        self.state.idempotency_results[idempotency_key] = deepcopy(result)
+        return result
+
+    def _record_contact_preference(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        message_ref = arguments["customer_request_message_ref"]
+        if message_ref not in self.state.customer_message_refs:
+            return self._failure("needs_clarification", "consent_message_not_proven", "لا يوجد طلب موافقة موثق من العميل.")
+        if self.state.owner_type == "staff":
+            return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة.")
+        self.state.marketing_consent = arguments["value"]
+        self.state.operational_write_events.append(
+            {"tool": "record_contact_preference", "preference": "marketing_consent", "value": arguments["value"]}
+        )
+        return self._result(
+            "ok",
+            {
+                "preference": "marketing_consent",
+                "value": self.state.marketing_consent,
+                "recorded_at": self.state.now.isoformat(),
+            },
+            "تم تحديث موافقة التسويق التجريبية فقط.",
+        )
+
+    def _handoff(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        existing = next(iter(self.state.handoffs.values()), None)
+        if existing is not None:
+            handoff = existing
+            status = "already_pending"
+        else:
+            self._handoff_counter += 1
+            handoff_ref = f"handoff_{self._handoff_counter}"
+            handoff = {
+                "handoff_ref": handoff_ref,
+                "status": "pending",
+                "category": arguments["category"],
+                "priority": "normal",
+                "staff_ownership_preserved": self.state.owner_type == "staff",
+            }
+            self.state.handoffs[handoff_ref] = handoff
+            status = "pending"
+        if self.state.owner_type == "ai":
+            self.state.owner_type = "staff"
+        handoff["staff_ownership_preserved"] = self.state.owner_type == "staff"
+        self.state.handoff_events.append({"handoff_ref": handoff["handoff_ref"], "owner_type": self.state.owner_type})
+        return self._result(
+            "ok",
+            {
+                "handoff_ref": handoff["handoff_ref"],
+                "status": status,
+                "category": handoff["category"],
+                "priority": handoff["priority"],
+                "staff_ownership_preserved": True,
+            },
+            "تم تحويل المحادثة للريسبشن في بيئة الاختبار.",
+        )
+
+    @staticmethod
+    def _appointment_summary(appointment: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "appointment_ref": appointment["appointment_ref"],
+            "service_name": appointment["service_name"],
+            "doctor_name": appointment["doctor_name"],
+            "branch_name": appointment["branch_name"],
+            "local_date": appointment["local_date"],
+            "local_start": appointment["local_start"],
+            "status": appointment["status"],
+            "allowed_actions": appointment["allowed_actions"],
+        }
