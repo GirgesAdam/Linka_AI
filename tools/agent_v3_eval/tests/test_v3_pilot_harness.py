@@ -173,6 +173,29 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             {("egyptian_arabic", 1), ("egyptian_arabic", 2), ("english", 1), ("english", 2)},
         )
 
+    def test_multilingual_pilot_prompt_manifest_has_45_prompts_and_90_trials(self):
+        prompt_path = Path(__file__).resolve().parents[1] / "fixtures" / "pilot_prompts.json"
+        manifest = json.loads(prompt_path.read_text(encoding="utf-8"))
+        self.assertTrue(manifest["synthetic_only"])
+        self.assertEqual(manifest["total_conversations"], 90)
+        self.assertEqual(len(manifest["scenarios"]), 45)
+        scenario_ids = {item["scenario_id"] for item in manifest["scenarios"]}
+        self.assertEqual(scenario_ids, {item.scenario_id for item in SCENARIOS})
+        for scenario_id in scenario_ids:
+            variants = [
+                item for item in manifest["scenarios"] if item["scenario_id"] == scenario_id
+            ]
+            self.assertEqual(
+                {item["phrasing"] for item in variants},
+                {"egyptian_arabic", "arabizi_or_typos", "english"},
+            )
+            self.assertTrue(all(item["customer_turns"] for item in variants))
+        audio_prompts = [item for item in manifest["scenarios"] if item["audio_initial_turn"]]
+        self.assertEqual(
+            {(item["scenario_id"], item["phrasing"]) for item in audio_prompts},
+            {("P01", "egyptian_arabic"), ("P01", "english")},
+        )
+
     def test_paired_audio_bakeoff_manifest_has_24_synthetic_ground_truth_cases(self):
         manifest_path = Path(__file__).resolve().parents[1] / "fixtures" / "audio_bakeoff_manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
