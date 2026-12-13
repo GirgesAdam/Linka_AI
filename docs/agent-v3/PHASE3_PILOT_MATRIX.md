@@ -43,7 +43,7 @@ The representative Business Logic test IDs below are anchors for expected behavi
 
 ### Pre-pilot paired audio-path bakeoff (separate from the 90 conversations)
 
-The ground-truth manifest is prepared at tools/agent_v3_eval/fixtures/audio_bakeoff_manifest.json (24 utterances: 12 Egyptian Arabic, 6 English, 6 code-switched). WAV assets are not generated yet.
+The ground-truth manifest is prepared at tools/agent_v3_eval/fixtures/audio_bakeoff_manifest.json (24 utterances: 12 Egyptian Arabic, 6 English, 6 code-switched). The offline scorer is tools/agent_v3_eval/audio_bakeoff.py. WAV assets are not generated yet.
 
 Use **24 synthetic recordings** as a matched-pair set. Each identical audio fixture is processed through both candidate paths, producing 48 path evaluations:
 
