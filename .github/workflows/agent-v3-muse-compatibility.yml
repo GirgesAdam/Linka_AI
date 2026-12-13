@@ -30,7 +30,6 @@ jobs:
       inputs.confirm_synthetic_only == true
     environment:
       name: muse-eval
-      deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -47,7 +46,7 @@ jobs:
           MUSE_API_BASE_URL: "https://api.meta.ai/v1"
           MUSE_MODEL: "muse-ember-1.1"
           MUSE_REASONING_EFFORT: "low"
-          MUSE_REPORT_PATH: "artifacts/muse_compatibility_${GITHUB_RUN_ID}.json"
+          MUSE_REPORT_PATH: "artifacts/muse_compatibility_${{ github.run_id }}.json"
         shell: bash
         run: |
           set -euo pipefail
