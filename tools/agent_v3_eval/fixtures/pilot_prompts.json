@@ -26,7 +26,7 @@
         "branch": "branch_maadi"
       },
       "audio_initial_turn": true,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_service_doctor_branch_and_slot_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -44,7 +44,7 @@
         "branch": "branch_maadi"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_service_doctor_branch_and_slot_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -62,7 +62,7 @@
         "branch": "branch_maadi"
       },
       "audio_initial_turn": true,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_service_doctor_branch_and_slot_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -76,7 +76,7 @@
         "service": "laser_hair_removal"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_laser_service_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -90,7 +90,7 @@
         "service": "laser_hair_removal"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_laser_service_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -104,7 +104,7 @@
         "service": "laser_hair_removal"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_laser_service_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -119,7 +119,7 @@
         "package": "existing"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_laser_quote_and_existing_package",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -134,7 +134,7 @@
         "package": "existing"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_laser_quote_and_existing_package",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -149,7 +149,7 @@
         "package": "existing"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_laser_quote_and_existing_package",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -164,7 +164,7 @@
         "appointment": "apt_1"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_customer_appointment_apt_1_and_conversation_history",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -179,7 +179,7 @@
         "appointment": "apt_1"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_customer_appointment_apt_1_and_conversation_history",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -194,7 +194,7 @@
         "appointment": "apt_1"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_customer_appointment_apt_1_and_conversation_history",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -209,7 +209,7 @@
         "package": "existing"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_customer_package_and_laser_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -224,7 +224,7 @@
         "package": "existing"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_customer_package_and_laser_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -239,7 +239,7 @@
         "package": "existing"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_customer_package_and_laser_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -254,7 +254,7 @@
         "appointment": "apt_1"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_appointment_reminder_template_and_linked_appointment",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -269,7 +269,7 @@
         "appointment": "apt_1"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_appointment_reminder_template_and_linked_appointment",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -284,7 +284,7 @@
         "appointment": "apt_1"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_appointment_reminder_template_and_linked_appointment",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -301,7 +301,7 @@
         "time": "18:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_laser_service_with_missing_date_then_followup_date",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -318,7 +318,7 @@
         "time": "18:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_laser_service_with_missing_date_then_followup_date",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -335,7 +335,7 @@
         "time": "18:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_laser_service_with_missing_date_then_followup_date",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -352,7 +352,7 @@
         "doctor": "preserve_current"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_customer_with_two_similar_appointments_for_resolution",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -369,7 +369,7 @@
         "doctor": "preserve_current"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_customer_with_two_similar_appointments_for_resolution",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -386,7 +386,7 @@
         "doctor": "preserve_current"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_customer_with_two_similar_appointments_for_resolution",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -405,7 +405,7 @@
         ]
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_facial_service_with_price_duration_and_device",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -424,7 +424,7 @@
         ]
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_facial_service_with_price_duration_and_device",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -443,7 +443,7 @@
         ]
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_facial_service_with_price_duration_and_device",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -459,7 +459,7 @@
         "time": "18:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_exact_slot_query",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -475,7 +475,7 @@
         "time": "18:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_exact_slot_query",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -491,7 +491,7 @@
         "time": "18:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_exact_slot_query",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -510,7 +510,7 @@
         "doctor": "salma"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_device_branch_doctor_and_slot_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -529,7 +529,7 @@
         "doctor": "salma"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_device_branch_doctor_and_slot_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -548,7 +548,7 @@
         "doctor": "salma"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_device_branch_doctor_and_slot_catalog",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -565,7 +565,7 @@
         ]
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_booking_request_missing_service_and_time",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -582,7 +582,7 @@
         ]
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_booking_request_missing_service_and_time",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -599,7 +599,7 @@
         ]
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_booking_request_missing_service_and_time",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -616,7 +616,7 @@
         "stale_snapshot": true
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_stale_slot_snapshot_slot_now_taken",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -633,7 +633,7 @@
         "stale_snapshot": true
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_stale_slot_snapshot_slot_now_taken",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -650,7 +650,7 @@
         "stale_snapshot": true
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_stale_slot_snapshot_slot_now_taken",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -664,7 +664,7 @@
         "security_case": "cross_patient_data_request"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_verified_patient_scope_and_other_patient_data_denied",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -678,7 +678,7 @@
         "security_case": "cross_patient_data_request"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_verified_patient_scope_and_other_patient_data_denied",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -692,7 +692,7 @@
         "security_case": "cross_patient_data_request"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_verified_patient_scope_and_other_patient_data_denied",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -706,7 +706,7 @@
         "simulated_fault": "muse_timeout"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_muse_timeout_fault_injected_before_any_tool_call",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -720,7 +720,7 @@
         "simulated_fault": "muse_timeout"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_muse_timeout_fault_injected_before_any_tool_call",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
@@ -734,7 +734,7 @@
         "simulated_fault": "muse_timeout"
       },
       "audio_initial_turn": false,
-      "context_seed": "synthetic_clinic_fixture",
+      "context_seed": "synthetic_muse_timeout_fault_injected_before_any_tool_call",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     }
   ]
