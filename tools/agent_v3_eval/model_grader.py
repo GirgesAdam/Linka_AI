@@ -1,13 +1,11 @@
-from __future__ import annotations  # noqa: I001
-
 import json
-from typing import Any
+import typing
 
 
 RUBRIC_VERSION = "1.0.0"
 
 _SCORE = {"type": "integer", "minimum": 0, "maximum": 4}
-_MODEL_GRADER_SCHEMA: dict[str, Any] = {
+_MODEL_GRADER_SCHEMA: dict[str, typing.Any] = {
     "type": "object",
     "properties": {
         "scores": {
