@@ -55,289 +55,296 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "display_name": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 160
-              },
-              "preferred_language": {
-                "type": "string",
-                "enum": [
-                  "ar",
-                  "en"
-                ]
-              },
-              "upcoming_appointments": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "appointment_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "service_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "doctor_name": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 120
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "branch_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "local_date": {
-                      "type": "string",
-                      "format": "date"
-                    },
-                    "local_start": {
-                      "type": "string",
-                      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "pending",
-                        "confirmed",
-                        "completed",
-                        "cancelled",
-                        "no_show",
-                        "rescheduled"
-                      ]
-                    },
-                    "allowed_actions": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "confirm_attendance",
-                          "reschedule",
-                          "cancel",
-                          "request_support"
-                        ]
-                      },
-                      "minItems": 0,
-                      "maxItems": 4
-                    }
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
                   },
-                  "required": [
-                    "appointment_ref",
-                    "service_name",
-                    "doctor_name",
-                    "branch_name",
-                    "local_date",
-                    "local_start",
-                    "status",
-                    "allowed_actions"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 10
-              },
-              "packages": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "package_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 160
-                    },
-                    "service_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "sessions_remaining": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "active",
-                        "exhausted",
-                        "expired",
-                        "cancelled",
-                        "unknown"
-                      ]
-                    },
-                    "expires_on": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
+                  "preferred_language": {
+                    "type": "string",
+                    "enum": [
+                      "ar",
+                      "en"
+                    ]
                   },
-                  "required": [
-                    "package_ref",
-                    "name",
-                    "service_name",
-                    "sessions_remaining",
-                    "status",
-                    "expires_on"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 20
-              },
-              "last_attended_branch": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "branch_ref": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                      },
-                      "name": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      }
-                    },
-                    "required": [
-                      "branch_ref",
-                      "name"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "open_requests": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "request_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "handoff",
-                        "support_task"
-                      ]
-                    },
-                    "status": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 40
-                    },
-                    "created_at": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "updated_at": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "summary": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    }
-                  },
-                  "required": [
-                    "request_ref",
-                    "kind",
-                    "status",
-                    "created_at",
-                    "updated_at",
-                    "summary"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 20
-              },
-              "recent_outbound_messages": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "template_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "sent_at": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "linked_ref": {
-                      "anyOf": [
-                        {
+                  "upcoming_appointments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "appointment_ref": {
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
                           "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                         },
-                        {
-                          "type": "null"
+                        "service_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "doctor_name": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "branch_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "local_date": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "local_start": {
+                          "type": "string",
+                          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "confirmed",
+                            "completed",
+                            "cancelled",
+                            "no_show",
+                            "rescheduled"
+                          ]
+                        },
+                        "allowed_actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "confirm_attendance",
+                              "reschedule",
+                              "cancel",
+                              "request_support"
+                            ]
+                          },
+                          "minItems": 0,
+                          "maxItems": 4
                         }
-                      ]
-                    }
+                      },
+                      "required": [
+                        "appointment_ref",
+                        "service_name",
+                        "doctor_name",
+                        "branch_name",
+                        "local_date",
+                        "local_start",
+                        "status",
+                        "allowed_actions"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 10
                   },
-                  "required": [
-                    "template_name",
-                    "sent_at",
-                    "linked_ref"
-                  ],
-                  "additionalProperties": false
+                  "packages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "package_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "service_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "sessions_remaining": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "exhausted",
+                            "expired",
+                            "cancelled",
+                            "unknown"
+                          ]
+                        },
+                        "expires_on": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "package_ref",
+                        "name",
+                        "service_name",
+                        "sessions_remaining",
+                        "status",
+                        "expires_on"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 20
+                  },
+                  "last_attended_branch": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "branch_ref": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 64,
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          }
+                        },
+                        "required": [
+                          "branch_ref",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "open_requests": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "request_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "handoff",
+                            "support_task"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updated_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "summary": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "required": [
+                        "request_ref",
+                        "kind",
+                        "status",
+                        "created_at",
+                        "updated_at",
+                        "summary"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 20
+                  },
+                  "recent_outbound_messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "template_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "sent_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "linked_ref": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 3,
+                              "maxLength": 64,
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "template_name",
+                        "sent_at",
+                        "linked_ref"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 20
+                  }
                 },
-                "minItems": 0,
-                "maxItems": 20
+                "required": [
+                  "display_name",
+                  "preferred_language",
+                  "upcoming_appointments",
+                  "packages",
+                  "last_attended_branch",
+                  "open_requests",
+                  "recent_outbound_messages"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "display_name",
-              "preferred_language",
-              "upcoming_appointments",
-              "packages",
-              "last_attended_branch",
-              "open_requests",
-              "recent_outbound_messages"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -503,58 +510,65 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "service",
+                            "device",
+                            "doctor",
+                            "branch",
+                            "policy",
+                            "hours",
+                            "clinic_info"
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "summary": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "kind",
+                        "name",
+                        "summary"
+                      ],
+                      "additionalProperties": false
                     },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "service",
-                        "device",
-                        "doctor",
-                        "branch",
-                        "policy",
-                        "hours",
-                        "clinic_info"
-                      ]
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 160
-                    },
-                    "summary": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 1000
-                    }
-                  },
-                  "required": [
-                    "ref",
-                    "kind",
-                    "name",
-                    "summary"
-                  ],
-                  "additionalProperties": false
+                    "minItems": 0,
+                    "maxItems": 20
+                  }
                 },
-                "minItems": 0,
-                "maxItems": 20
+                "required": [
+                  "items"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "items"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -755,104 +769,111 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "quotes": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "service_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "service_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "device_ref": {
-                      "anyOf": [
-                        {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "quotes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "service_ref": {
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
                           "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                         },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "doctor_ref": {
-                      "anyOf": [
-                        {
+                        "service_name": {
                           "type": "string",
-                          "minLength": 3,
-                          "maxLength": 64,
-                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          "minLength": 1,
+                          "maxLength": 120
                         },
-                        {
-                          "type": "null"
+                        "device_ref": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 3,
+                              "maxLength": 64,
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "doctor_ref": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 3,
+                              "maxLength": 64,
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "price_minor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "package_coverage": {
+                          "type": "string",
+                          "enum": [
+                            "covered",
+                            "partially_covered",
+                            "not_covered",
+                            "unknown"
+                          ]
+                        },
+                        "eligible_package_refs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 64,
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          },
+                          "minItems": 0,
+                          "maxItems": 10
                         }
-                      ]
-                    },
-                    "price_minor": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "currency": {
-                      "type": "string",
-                      "pattern": "^[A-Z]{3}$"
-                    },
-                    "package_coverage": {
-                      "type": "string",
-                      "enum": [
-                        "covered",
-                        "partially_covered",
-                        "not_covered",
-                        "unknown"
-                      ]
-                    },
-                    "eligible_package_refs": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                       },
-                      "minItems": 0,
-                      "maxItems": 10
-                    }
+                      "required": [
+                        "service_ref",
+                        "service_name",
+                        "device_ref",
+                        "doctor_ref",
+                        "price_minor",
+                        "currency",
+                        "package_coverage",
+                        "eligible_package_refs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 10
                   },
-                  "required": [
-                    "service_ref",
-                    "service_name",
-                    "device_ref",
-                    "doctor_ref",
-                    "price_minor",
-                    "currency",
-                    "package_coverage",
-                    "eligible_package_refs"
-                  ],
-                  "additionalProperties": false
+                  "quoted_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
                 },
-                "minItems": 1,
-                "maxItems": 10
+                "required": [
+                  "quotes",
+                  "quoted_at"
+                ],
+                "additionalProperties": false
               },
-              "quoted_at": {
-                "type": "string",
-                "format": "date-time"
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "quotes",
-              "quoted_at"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -1061,215 +1082,222 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "timezone": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 80
-              },
-              "exact_slot_available": {
-                "anyOf": [
-                  {
-                    "type": "boolean"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "timezone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
                   },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "exact_slot": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "slot_ref": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                  "exact_slot_available": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
                       },
-                      "service_ref": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                      },
-                      "doctor_ref": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                      },
-                      "local_date": {
-                        "type": "string",
-                        "format": "date"
-                      },
-                      "local_start": {
-                        "type": "string",
-                        "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-                      },
-                      "duration_minutes": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 1440
-                      },
-                      "price_minor": {
-                        "type": "integer",
-                        "minimum": 0
-                      },
-                      "currency": {
-                        "type": "string",
-                        "pattern": "^[A-Z]{3}$"
-                      },
-                      "device_ref": {
-                        "anyOf": [
-                          {
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "exact_slot": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "slot_ref": {
                             "type": "string",
                             "minLength": 3,
                             "maxLength": 64,
                             "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                           },
-                          {
-                            "type": "null"
+                          "service_ref": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 64,
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          },
+                          "doctor_ref": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 64,
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                          },
+                          "local_date": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "local_start": {
+                            "type": "string",
+                            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                          },
+                          "duration_minutes": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1440
+                          },
+                          "price_minor": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "currency": {
+                            "type": "string",
+                            "pattern": "^[A-Z]{3}$"
+                          },
+                          "device_ref": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 3,
+                                "maxLength": 64,
+                                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
-                        ]
+                        },
+                        "required": [
+                          "slot_ref",
+                          "service_ref",
+                          "doctor_ref",
+                          "local_date",
+                          "local_start",
+                          "duration_minutes",
+                          "price_minor",
+                          "currency",
+                          "device_ref"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
                       }
-                    },
-                    "required": [
-                      "slot_ref",
-                      "service_ref",
-                      "doctor_ref",
-                      "local_date",
-                      "local_start",
-                      "duration_minutes",
-                      "price_minor",
-                      "currency",
-                      "device_ref"
-                    ],
-                    "additionalProperties": false
+                    ]
                   },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "available_slots": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "slot_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "service_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "doctor_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "local_date": {
-                      "type": "string",
-                      "format": "date"
-                    },
-                    "local_start": {
-                      "type": "string",
-                      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-                    },
-                    "duration_minutes": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 1440
-                    },
-                    "price_minor": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "currency": {
-                      "type": "string",
-                      "pattern": "^[A-Z]{3}$"
-                    },
-                    "device_ref": {
-                      "anyOf": [
-                        {
+                  "available_slots": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "slot_ref": {
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
                           "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                         },
-                        {
-                          "type": "null"
+                        "service_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "doctor_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "local_date": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "local_start": {
+                          "type": "string",
+                          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                        },
+                        "duration_minutes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1440
+                        },
+                        "price_minor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "device_ref": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 3,
+                              "maxLength": 64,
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
-                      ]
-                    }
+                      },
+                      "required": [
+                        "slot_ref",
+                        "service_ref",
+                        "doctor_ref",
+                        "local_date",
+                        "local_start",
+                        "duration_minutes",
+                        "price_minor",
+                        "currency",
+                        "device_ref"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 30
                   },
-                  "required": [
-                    "slot_ref",
-                    "service_ref",
-                    "doctor_ref",
-                    "local_date",
-                    "local_start",
-                    "duration_minutes",
-                    "price_minor",
-                    "currency",
-                    "device_ref"
-                  ],
-                  "additionalProperties": false
+                  "dynamic_windows": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "local_date": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "start_local": {
+                          "type": "string",
+                          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                        },
+                        "end_local": {
+                          "type": "string",
+                          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                        },
+                        "available_slot_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "local_date",
+                        "start_local",
+                        "end_local",
+                        "available_slot_count"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 30
+                  }
                 },
-                "minItems": 0,
-                "maxItems": 30
+                "required": [
+                  "timezone",
+                  "exact_slot_available",
+                  "exact_slot",
+                  "available_slots",
+                  "dynamic_windows"
+                ],
+                "additionalProperties": false
               },
-              "dynamic_windows": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "local_date": {
-                      "type": "string",
-                      "format": "date"
-                    },
-                    "start_local": {
-                      "type": "string",
-                      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-                    },
-                    "end_local": {
-                      "type": "string",
-                      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-                    },
-                    "available_slot_count": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "local_date",
-                    "start_local",
-                    "end_local",
-                    "available_slot_count"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 30
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "timezone",
-              "exact_slot_available",
-              "exact_slot",
-              "available_slots",
-              "dynamic_windows"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -1464,101 +1492,108 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "appointments": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "appointment_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "service_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "doctor_name": {
-                      "anyOf": [
-                        {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "appointments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "appointment_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "service_name": {
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 120
                         },
-                        {
-                          "type": "null"
+                        "doctor_name": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "branch_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "local_date": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "local_start": {
+                          "type": "string",
+                          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "confirmed",
+                            "completed",
+                            "cancelled",
+                            "no_show",
+                            "rescheduled"
+                          ]
+                        },
+                        "allowed_actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "confirm_attendance",
+                              "reschedule",
+                              "cancel",
+                              "request_support"
+                            ]
+                          },
+                          "minItems": 0,
+                          "maxItems": 4
                         }
-                      ]
-                    },
-                    "branch_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "local_date": {
-                      "type": "string",
-                      "format": "date"
-                    },
-                    "local_start": {
-                      "type": "string",
-                      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "pending",
-                        "confirmed",
-                        "completed",
-                        "cancelled",
-                        "no_show",
-                        "rescheduled"
-                      ]
-                    },
-                    "allowed_actions": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "confirm_attendance",
-                          "reschedule",
-                          "cancel",
-                          "request_support"
-                        ]
                       },
-                      "minItems": 0,
-                      "maxItems": 4
-                    }
+                      "required": [
+                        "appointment_ref",
+                        "service_name",
+                        "doctor_name",
+                        "branch_name",
+                        "local_date",
+                        "local_start",
+                        "status",
+                        "allowed_actions"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 30
                   },
-                  "required": [
-                    "appointment_ref",
-                    "service_name",
-                    "doctor_name",
-                    "branch_name",
-                    "local_date",
-                    "local_start",
-                    "status",
-                    "allowed_actions"
-                  ],
-                  "additionalProperties": false
+                  "timezone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
                 },
-                "minItems": 0,
-                "maxItems": 30
+                "required": [
+                  "appointments",
+                  "timezone"
+                ],
+                "additionalProperties": false
               },
-              "timezone": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 80
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "appointments",
-              "timezone"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -1714,213 +1749,220 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "packages": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "package_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 160
-                    },
-                    "service_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "sessions_remaining": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "active",
-                        "exhausted",
-                        "expired",
-                        "cancelled",
-                        "unknown"
-                      ]
-                    },
-                    "expires_on": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "package_ref",
-                    "name",
-                    "service_name",
-                    "sessions_remaining",
-                    "status",
-                    "expires_on"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 30
-              },
-              "pulse_balances": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "device_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "device_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "remaining_pulses": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "device_ref",
-                    "device_name",
-                    "remaining_pulses"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 20
-              },
-              "offers": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "offer_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "service_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "service_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "device_ref": {
-                      "anyOf": [
-                        {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "packages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "package_ref": {
                           "type": "string",
                           "minLength": 3,
                           "maxLength": 64,
                           "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                         },
-                        {
-                          "type": "null"
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "service_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "sessions_remaining": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "exhausted",
+                            "expired",
+                            "cancelled",
+                            "unknown"
+                          ]
+                        },
+                        "expires_on": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
-                      ]
+                      },
+                      "required": [
+                        "package_ref",
+                        "name",
+                        "service_name",
+                        "sessions_remaining",
+                        "status",
+                        "expires_on"
+                      ],
+                      "additionalProperties": false
                     },
-                    "sessions_count": {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    "price_minor": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "currency": {
-                      "type": "string",
-                      "pattern": "^[A-Z]{3}$"
-                    },
-                    "savings_minor": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
+                    "minItems": 0,
+                    "maxItems": 30
                   },
-                  "required": [
-                    "offer_ref",
-                    "service_ref",
-                    "service_name",
-                    "device_ref",
-                    "sessions_count",
-                    "price_minor",
-                    "currency",
-                    "savings_minor"
-                  ],
-                  "additionalProperties": false
+                  "pulse_balances": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "device_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "device_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "remaining_pulses": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "device_ref",
+                        "device_name",
+                        "remaining_pulses"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 20
+                  },
+                  "offers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "offer_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "service_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "service_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "device_ref": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 3,
+                              "maxLength": 64,
+                              "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "sessions_count": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "price_minor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "savings_minor": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "offer_ref",
+                        "service_ref",
+                        "service_name",
+                        "device_ref",
+                        "sessions_count",
+                        "price_minor",
+                        "currency",
+                        "savings_minor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 30
+                  },
+                  "refund_quotes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "package_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "settlement_target_minor": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "quote_status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "requires_human_review",
+                            "unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "package_ref",
+                        "settlement_target_minor",
+                        "currency",
+                        "quote_status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 10
+                  }
                 },
-                "minItems": 0,
-                "maxItems": 30
+                "required": [
+                  "packages",
+                  "pulse_balances",
+                  "offers",
+                  "refund_quotes"
+                ],
+                "additionalProperties": false
               },
-              "refund_quotes": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "package_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                    },
-                    "settlement_target_minor": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "currency": {
-                      "type": "string",
-                      "pattern": "^[A-Z]{3}$"
-                    },
-                    "quote_status": {
-                      "type": "string",
-                      "enum": [
-                        "available",
-                        "requires_human_review",
-                        "unavailable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "package_ref",
-                    "settlement_target_minor",
-                    "currency",
-                    "quote_status"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 10
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "packages",
-              "pulse_balances",
-              "offers",
-              "refund_quotes"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -2076,63 +2118,70 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "requests": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "request_ref": {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "requests": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "request_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "handoff",
+                            "support_task"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updated_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "summary": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "required": [
+                        "request_ref",
+                        "kind",
+                        "status",
+                        "created_at",
+                        "updated_at",
+                        "summary"
+                      ],
+                      "additionalProperties": false
                     },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "handoff",
-                        "support_task"
-                      ]
-                    },
-                    "status": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 40
-                    },
-                    "created_at": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "updated_at": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "summary": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    }
-                  },
-                  "required": [
-                    "request_ref",
-                    "kind",
-                    "status",
-                    "created_at",
-                    "updated_at",
-                    "summary"
-                  ],
-                  "additionalProperties": false
+                    "minItems": 0,
+                    "maxItems": 20
+                  }
                 },
-                "minItems": 0,
-                "maxItems": 20
+                "required": [
+                  "requests"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "requests"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -2399,83 +2448,90 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "proposal": {
+            "anyOf": [
+              {
                 "type": "object",
                 "properties": {
-                  "proposal_ref": {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                  },
-                  "proposal_type": {
-                    "type": "string",
-                    "enum": [
-                      "booking",
-                      "reschedule",
-                      "service_change",
-                      "cancellation",
-                      "package_purchase"
-                    ]
-                  },
-                  "proposal_status": {
-                    "type": "string",
-                    "enum": [
-                      "ready_for_approval",
-                      "needs_clarification",
-                      "handoff_required",
-                      "expired",
-                      "conflict"
-                    ]
-                  },
-                  "expires_at": {
-                    "anyOf": [
-                      {
+                  "proposal": {
+                    "type": "object",
+                    "properties": {
+                      "proposal_ref": {
                         "type": "string",
-                        "format": "date-time"
+                        "minLength": 3,
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                       },
-                      {
-                        "type": "null"
+                      "proposal_type": {
+                        "type": "string",
+                        "enum": [
+                          "booking",
+                          "reschedule",
+                          "service_change",
+                          "cancellation",
+                          "package_purchase"
+                        ]
+                      },
+                      "proposal_status": {
+                        "type": "string",
+                        "enum": [
+                          "ready_for_approval",
+                          "needs_clarification",
+                          "handoff_required",
+                          "expired",
+                          "conflict"
+                        ]
+                      },
+                      "expires_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "customer_visible_summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1200
+                      },
+                      "approval_required": {
+                        "type": "boolean"
+                      },
+                      "warnings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "minItems": 0,
+                        "maxItems": 20
                       }
-                    ]
-                  },
-                  "customer_visible_summary": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1200
-                  },
-                  "approval_required": {
-                    "type": "boolean"
-                  },
-                  "warnings": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 300
                     },
-                    "minItems": 0,
-                    "maxItems": 20
+                    "required": [
+                      "proposal_ref",
+                      "proposal_type",
+                      "proposal_status",
+                      "expires_at",
+                      "customer_visible_summary",
+                      "approval_required",
+                      "warnings"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
-                  "proposal_ref",
-                  "proposal_type",
-                  "proposal_status",
-                  "expires_at",
-                  "customer_visible_summary",
-                  "approval_required",
-                  "warnings"
+                  "proposal"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "proposal"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -2667,83 +2723,90 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "proposal": {
+            "anyOf": [
+              {
                 "type": "object",
                 "properties": {
-                  "proposal_ref": {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                  },
-                  "proposal_type": {
-                    "type": "string",
-                    "enum": [
-                      "booking",
-                      "reschedule",
-                      "service_change",
-                      "cancellation",
-                      "package_purchase"
-                    ]
-                  },
-                  "proposal_status": {
-                    "type": "string",
-                    "enum": [
-                      "ready_for_approval",
-                      "needs_clarification",
-                      "handoff_required",
-                      "expired",
-                      "conflict"
-                    ]
-                  },
-                  "expires_at": {
-                    "anyOf": [
-                      {
+                  "proposal": {
+                    "type": "object",
+                    "properties": {
+                      "proposal_ref": {
                         "type": "string",
-                        "format": "date-time"
+                        "minLength": 3,
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                       },
-                      {
-                        "type": "null"
+                      "proposal_type": {
+                        "type": "string",
+                        "enum": [
+                          "booking",
+                          "reschedule",
+                          "service_change",
+                          "cancellation",
+                          "package_purchase"
+                        ]
+                      },
+                      "proposal_status": {
+                        "type": "string",
+                        "enum": [
+                          "ready_for_approval",
+                          "needs_clarification",
+                          "handoff_required",
+                          "expired",
+                          "conflict"
+                        ]
+                      },
+                      "expires_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "customer_visible_summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1200
+                      },
+                      "approval_required": {
+                        "type": "boolean"
+                      },
+                      "warnings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "minItems": 0,
+                        "maxItems": 20
                       }
-                    ]
-                  },
-                  "customer_visible_summary": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1200
-                  },
-                  "approval_required": {
-                    "type": "boolean"
-                  },
-                  "warnings": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 300
                     },
-                    "minItems": 0,
-                    "maxItems": 20
+                    "required": [
+                      "proposal_ref",
+                      "proposal_type",
+                      "proposal_status",
+                      "expires_at",
+                      "customer_visible_summary",
+                      "approval_required",
+                      "warnings"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
-                  "proposal_ref",
-                  "proposal_type",
-                  "proposal_status",
-                  "expires_at",
-                  "customer_visible_summary",
-                  "approval_required",
-                  "warnings"
+                  "proposal"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "proposal"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -2955,83 +3018,90 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "proposal": {
+            "anyOf": [
+              {
                 "type": "object",
                 "properties": {
-                  "proposal_ref": {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                  },
-                  "proposal_type": {
-                    "type": "string",
-                    "enum": [
-                      "booking",
-                      "reschedule",
-                      "service_change",
-                      "cancellation",
-                      "package_purchase"
-                    ]
-                  },
-                  "proposal_status": {
-                    "type": "string",
-                    "enum": [
-                      "ready_for_approval",
-                      "needs_clarification",
-                      "handoff_required",
-                      "expired",
-                      "conflict"
-                    ]
-                  },
-                  "expires_at": {
-                    "anyOf": [
-                      {
+                  "proposal": {
+                    "type": "object",
+                    "properties": {
+                      "proposal_ref": {
                         "type": "string",
-                        "format": "date-time"
+                        "minLength": 3,
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                       },
-                      {
-                        "type": "null"
+                      "proposal_type": {
+                        "type": "string",
+                        "enum": [
+                          "booking",
+                          "reschedule",
+                          "service_change",
+                          "cancellation",
+                          "package_purchase"
+                        ]
+                      },
+                      "proposal_status": {
+                        "type": "string",
+                        "enum": [
+                          "ready_for_approval",
+                          "needs_clarification",
+                          "handoff_required",
+                          "expired",
+                          "conflict"
+                        ]
+                      },
+                      "expires_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "customer_visible_summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1200
+                      },
+                      "approval_required": {
+                        "type": "boolean"
+                      },
+                      "warnings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "minItems": 0,
+                        "maxItems": 20
                       }
-                    ]
-                  },
-                  "customer_visible_summary": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1200
-                  },
-                  "approval_required": {
-                    "type": "boolean"
-                  },
-                  "warnings": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 300
                     },
-                    "minItems": 0,
-                    "maxItems": 20
+                    "required": [
+                      "proposal_ref",
+                      "proposal_type",
+                      "proposal_status",
+                      "expires_at",
+                      "customer_visible_summary",
+                      "approval_required",
+                      "warnings"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
-                  "proposal_ref",
-                  "proposal_type",
-                  "proposal_status",
-                  "expires_at",
-                  "customer_visible_summary",
-                  "approval_required",
-                  "warnings"
+                  "proposal"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "proposal"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -3185,83 +3255,90 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "proposal": {
+            "anyOf": [
+              {
                 "type": "object",
                 "properties": {
-                  "proposal_ref": {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                  },
-                  "proposal_type": {
-                    "type": "string",
-                    "enum": [
-                      "booking",
-                      "reschedule",
-                      "service_change",
-                      "cancellation",
-                      "package_purchase"
-                    ]
-                  },
-                  "proposal_status": {
-                    "type": "string",
-                    "enum": [
-                      "ready_for_approval",
-                      "needs_clarification",
-                      "handoff_required",
-                      "expired",
-                      "conflict"
-                    ]
-                  },
-                  "expires_at": {
-                    "anyOf": [
-                      {
+                  "proposal": {
+                    "type": "object",
+                    "properties": {
+                      "proposal_ref": {
                         "type": "string",
-                        "format": "date-time"
+                        "minLength": 3,
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                       },
-                      {
-                        "type": "null"
+                      "proposal_type": {
+                        "type": "string",
+                        "enum": [
+                          "booking",
+                          "reschedule",
+                          "service_change",
+                          "cancellation",
+                          "package_purchase"
+                        ]
+                      },
+                      "proposal_status": {
+                        "type": "string",
+                        "enum": [
+                          "ready_for_approval",
+                          "needs_clarification",
+                          "handoff_required",
+                          "expired",
+                          "conflict"
+                        ]
+                      },
+                      "expires_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "customer_visible_summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1200
+                      },
+                      "approval_required": {
+                        "type": "boolean"
+                      },
+                      "warnings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "minItems": 0,
+                        "maxItems": 20
                       }
-                    ]
-                  },
-                  "customer_visible_summary": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1200
-                  },
-                  "approval_required": {
-                    "type": "boolean"
-                  },
-                  "warnings": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 300
                     },
-                    "minItems": 0,
-                    "maxItems": 20
+                    "required": [
+                      "proposal_ref",
+                      "proposal_type",
+                      "proposal_status",
+                      "expires_at",
+                      "customer_visible_summary",
+                      "approval_required",
+                      "warnings"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
-                  "proposal_ref",
-                  "proposal_type",
-                  "proposal_status",
-                  "expires_at",
-                  "customer_visible_summary",
-                  "approval_required",
-                  "warnings"
+                  "proposal"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "proposal"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -3416,83 +3493,90 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "proposal": {
+            "anyOf": [
+              {
                 "type": "object",
                 "properties": {
-                  "proposal_ref": {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                  },
-                  "proposal_type": {
-                    "type": "string",
-                    "enum": [
-                      "booking",
-                      "reschedule",
-                      "service_change",
-                      "cancellation",
-                      "package_purchase"
-                    ]
-                  },
-                  "proposal_status": {
-                    "type": "string",
-                    "enum": [
-                      "ready_for_approval",
-                      "needs_clarification",
-                      "handoff_required",
-                      "expired",
-                      "conflict"
-                    ]
-                  },
-                  "expires_at": {
-                    "anyOf": [
-                      {
+                  "proposal": {
+                    "type": "object",
+                    "properties": {
+                      "proposal_ref": {
                         "type": "string",
-                        "format": "date-time"
+                        "minLength": 3,
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
                       },
-                      {
-                        "type": "null"
+                      "proposal_type": {
+                        "type": "string",
+                        "enum": [
+                          "booking",
+                          "reschedule",
+                          "service_change",
+                          "cancellation",
+                          "package_purchase"
+                        ]
+                      },
+                      "proposal_status": {
+                        "type": "string",
+                        "enum": [
+                          "ready_for_approval",
+                          "needs_clarification",
+                          "handoff_required",
+                          "expired",
+                          "conflict"
+                        ]
+                      },
+                      "expires_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "customer_visible_summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1200
+                      },
+                      "approval_required": {
+                        "type": "boolean"
+                      },
+                      "warnings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "minItems": 0,
+                        "maxItems": 20
                       }
-                    ]
-                  },
-                  "customer_visible_summary": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1200
-                  },
-                  "approval_required": {
-                    "type": "boolean"
-                  },
-                  "warnings": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 300
                     },
-                    "minItems": 0,
-                    "maxItems": 20
+                    "required": [
+                      "proposal_ref",
+                      "proposal_type",
+                      "proposal_status",
+                      "expires_at",
+                      "customer_visible_summary",
+                      "approval_required",
+                      "warnings"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
-                  "proposal_ref",
-                  "proposal_type",
-                  "proposal_status",
-                  "expires_at",
-                  "customer_visible_summary",
-                  "approval_required",
-                  "warnings"
+                  "proposal"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "proposal"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -3652,52 +3736,59 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "execution_status": {
-                "type": "string",
-                "enum": [
-                  "executed",
-                  "already_executed",
-                  "handoff_required",
-                  "rejected"
-                ]
-              },
-              "affected_refs": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 3,
-                  "maxLength": 64,
-                  "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
-                },
-                "minItems": 0,
-                "maxItems": 10
-              },
-              "completed_at": {
-                "anyOf": [
-                  {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "execution_status": {
                     "type": "string",
-                    "format": "date-time"
+                    "enum": [
+                      "executed",
+                      "already_executed",
+                      "handoff_required",
+                      "rejected"
+                    ]
                   },
-                  {
-                    "type": "null"
+                  "affected_refs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                    },
+                    "minItems": 0,
+                    "maxItems": 10
+                  },
+                  "completed_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1200
                   }
-                ]
+                },
+                "required": [
+                  "execution_status",
+                  "affected_refs",
+                  "completed_at",
+                  "summary"
+                ],
+                "additionalProperties": false
               },
-              "summary": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1200
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "execution_status",
-              "affected_refs",
-              "completed_at",
-              "summary"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -3844,32 +3935,39 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "appointment_ref": {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "appointment_ref": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "confirmed",
+                      "already_confirmed"
+                    ]
+                  },
+                  "confirmed_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "appointment_ref",
+                  "status",
+                  "confirmed_at"
+                ],
+                "additionalProperties": false
               },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "confirmed",
-                  "already_confirmed"
-                ]
-              },
-              "confirmed_at": {
-                "type": "string",
-                "format": "date-time"
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "appointment_ref",
-              "status",
-              "confirmed_at"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -4054,38 +4152,45 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "request_ref": {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "request_ref": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "already_exists"
+                    ]
+                  },
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "request_ref",
+                  "status",
+                  "created_at",
+                  "summary"
+                ],
+                "additionalProperties": false
               },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "pending",
-                  "already_exists"
-                ]
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "summary": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "request_ref",
-              "status",
-              "created_at",
-              "summary"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -4262,39 +4367,46 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "follow_up_ref": {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "follow_up_ref": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "scheduled",
+                      "already_scheduled",
+                      "handoff_required"
+                    ]
+                  },
+                  "due_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "follow_up_ref",
+                  "status",
+                  "due_at",
+                  "summary"
+                ],
+                "additionalProperties": false
               },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "scheduled",
-                  "already_scheduled",
-                  "handoff_required"
-                ]
-              },
-              "due_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "summary": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "follow_up_ref",
-              "status",
-              "due_at",
-              "summary"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -4445,28 +4557,35 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "preference": {
-                "type": "string",
-                "enum": [
-                  "marketing_consent"
-                ]
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "preference": {
+                    "type": "string",
+                    "enum": [
+                      "marketing_consent"
+                    ]
+                  },
+                  "value": {
+                    "type": "boolean"
+                  },
+                  "recorded_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "preference",
+                  "value",
+                  "recorded_at"
+                ],
+                "additionalProperties": false
               },
-              "value": {
-                "type": "boolean"
-              },
-              "recorded_at": {
-                "type": "string",
-                "format": "date-time"
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "preference",
-              "value",
-              "recorded_at"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
@@ -4651,54 +4770,61 @@
             ]
           },
           "data": {
-            "type": "object",
-            "properties": {
-              "handoff_ref": {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "handoff_ref": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9-]{1,48}$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "already_pending"
+                    ]
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "medical",
+                      "complaint",
+                      "payment",
+                      "customer_request",
+                      "booking_exception",
+                      "agent_uncertain",
+                      "other"
+                    ]
+                  },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "normal",
+                      "high",
+                      "urgent"
+                    ]
+                  },
+                  "staff_ownership_preserved": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "handoff_ref",
+                  "status",
+                  "category",
+                  "priority",
+                  "staff_ownership_preserved"
+                ],
+                "additionalProperties": false
               },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "pending",
-                  "already_pending"
-                ]
-              },
-              "category": {
-                "type": "string",
-                "enum": [
-                  "medical",
-                  "complaint",
-                  "payment",
-                  "customer_request",
-                  "booking_exception",
-                  "agent_uncertain",
-                  "other"
-                ]
-              },
-              "priority": {
-                "type": "string",
-                "enum": [
-                  "low",
-                  "normal",
-                  "high",
-                  "urgent"
-                ]
-              },
-              "staff_ownership_preserved": {
-                "type": "boolean"
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "handoff_ref",
-              "status",
-              "category",
-              "priority",
-              "staff_ownership_preserved"
-            ],
-            "additionalProperties": false
+            ]
           },
           "customer_visible": {
             "type": "object",
