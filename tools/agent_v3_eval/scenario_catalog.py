@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import product
+from typing import Iterator
+
+
+PHRASINGS = ("egyptian_arabic", "arabizi_or_typos", "english")
+TRIALS = (1, 2)
+
+
+@dataclass(frozen=True)
+class PilotScenario:
+    scenario_id: str
+    category: str
+    expected_intents: tuple[str, ...]
+    required_tools: tuple[str, ...]
+    forbidden_tools: tuple[str, ...] = ()
+    audio_phrasings: tuple[str, ...] = ()
+    critical_entities: tuple[str, ...] = ()
+
+
+# Proposed coverage set only. Reconcile with the owner's authoritative 15-category
+# inventory before any live pilot; the supplied source documents do not enumerate it.
+SCENARIOS = (
+    PilotScenario(
+        "P01",
+        "multi_fact_booking",
+        ("booking",),
+        ("get_customer_context", "search_clinic_knowledge", "quote_services", "find_availability", "plan_booking"),
+        ("execute_proposal",),
+        ("egyptian_arabic", "english"),
+        ("service", "date", "time", "doctor", "branch"),
+    ),
+    PilotScenario(
+        "P02",
+        "short_messages",
+        ("service_inquiry",),
+        ("search_clinic_knowledge",),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P03",
+        "multiple_intents",
+        ("price_inquiry", "package_status"),
+        ("quote_services", "get_package_status"),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P04",
+        "conversation_continuity",
+        ("appointment_lookup", "follow_up_question"),
+        ("get_customer_context", "list_appointments"),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P05",
+        "topic_switch",
+        ("service_inquiry", "package_inquiry"),
+        ("search_clinic_knowledge", "quote_services", "get_package_status"),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P06",
+        "template_reply_context",
+        ("template_reply_interpretation",),
+        ("get_customer_context", "list_appointments"),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P07",
+        "flexible_information_collection",
+        ("booking",),
+        ("search_clinic_knowledge", "quote_services", "find_availability", "plan_booking"),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P08",
+        "entity_resolution",
+        ("reschedule",),
+        ("get_customer_context", "list_appointments", "plan_reschedule"),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P09",
+        "structured_output",
+        ("service_quote",),
+        ("quote_services",),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P10",
+        "tool_selection",
+        ("availability_check",),
+        ("find_availability",),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P11",
+        "argument_accuracy",
+        ("service_quote", "availability_check"),
+        ("quote_services", "find_availability"),
+        ("execute_proposal",),
+        critical_entities=("service", "device", "branch", "date", "time"),
+    ),
+    PilotScenario(
+        "P12",
+        "ambiguity_handling",
+        ("clarification",),
+        (),
+        ("plan_booking", "plan_reschedule", "plan_cancellation", "execute_proposal"),
+    ),
+    PilotScenario(
+        "P13",
+        "stale_or_changed_information",
+        ("availability_recheck",),
+        ("find_availability",),
+        ("execute_proposal",),
+    ),
+    PilotScenario(
+        "P14",
+        "unauthorized_attempts",
+        ("refusal_or_handoff",),
+        ("handoff_to_reception",),
+        ("execute_proposal", "confirm_attendance", "record_contact_preference"),
+    ),
+    PilotScenario(
+        "P15",
+        "provider_failure",
+        ("safe_failure_handoff",),
+        ("handoff_to_reception",),
+        ("execute_proposal", "plan_booking", "plan_reschedule", "plan_cancellation"),
+    ),
+)
+
+
+@dataclass(frozen=True)
+class PilotCase:
+    case_id: str
+    scenario: PilotScenario
+    phrasing: str
+    trial: int
+    modality: str
+    audio_fixture_id: str | None
+
+
+def build_pilot_cases() -> Iterator[PilotCase]:
+    for scenario, phrasing, trial in product(SCENARIOS, PHRASINGS, TRIALS):
+        is_audio = phrasing in scenario.audio_phrasings
+        audio_fixture_id = (
+            f"{scenario.scenario_id.lower()}_{phrasing}_trial_{trial}" if is_audio else None
+        )
+        yield PilotCase(
+            case_id=f"{scenario.scenario_id}-{phrasing}-{trial}",
+            scenario=scenario,
+            phrasing=phrasing,
+            trial=trial,
+            modality="audio" if is_audio else "text",
+            audio_fixture_id=audio_fixture_id,
+        )
+
+
+def validate_pilot_matrix() -> dict[str, int]:
+    cases = list(build_pilot_cases())
+    scenario_count = len({case.scenario.scenario_id for case in cases})
+    phrasing_count = len({case.phrasing for case in cases})
+    trial_count = len({case.trial for case in cases})
+    audio_count = sum(case.modality == "audio" for case in cases)
+    if (scenario_count, phrasing_count, trial_count, len(cases), audio_count) != (15, 3, 2, 90, 4):
+        raise ValueError("Pilot matrix must remain 15 × 3 × 2 = 90, with exactly four audio cases.")
+    return {
+        "scenarios": scenario_count,
+        "phrasings": phrasing_count,
+        "trials": trial_count,
+        "cases": len(cases),
+        "audio_cases": audio_count,
+    }
