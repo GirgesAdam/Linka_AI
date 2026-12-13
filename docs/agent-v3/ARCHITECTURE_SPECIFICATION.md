@@ -4,7 +4,7 @@
 
 This is the single canonical full architecture specification mirrored from the supplied Claude export. All requested corrections are integrated directly into the relevant sections below. There is no separate architecture addendum: this document is the source of truth for the V3 architecture and approval boundaries. The original Claude artifact is retained only as source provenance, not as a competing live specification. The owner explicitly approved this corrected architecture on 2026-12-13; ADR-003..ADR-012 are Accepted and ADR-001/ADR-002 remain Conditional on Phase 3 evidence.
 
-## Summary and approval ask
+## Summary and approval record
 
 Linka Agent V3 is one Muse Ember 1.1 agent that reasons in natural language and acts only through typed tools. Each tool calls a deterministic domain service that owns availability, money, authorization, tenant scope and transactions. In short, the model proposes and the backend decides.
 
@@ -20,7 +20,7 @@ The design covers all 28 owner decisions (OD-01..OD-27 and OD-08a) and all 318 d
 4. This approval does not authorize merging PR #372, starting Phase 4/Slice 0, changing frozen V2, Production deployment, or enabling V3 for any clinic.
 5. The owner directed that native Muse Ember 1.1 audio input be evaluated alongside the dedicated Muse Voice Transcribe path; this selects neither path yet.
 
-If approved, this decision authorizes architecture and Phase 3 evaluation only. It does **not** authorize merging PR #368, #369 or #366; starting Phase 4/Slice 0; modifying frozen V2; Production deployment; or enabling V3 for any clinic.
+This decision authorizes the approved architecture and Phase 3 evaluation only. It does **not** authorize merging PR #372, #368, #369 or #366; starting Phase 4/Slice 0; modifying frozen V2; Production deployment; or enabling V3 for any clinic.
 
 ## Sources, authority order and research findings
 
@@ -91,7 +91,7 @@ V3 has 19 customer capabilities, grouped by the nine I18.2 groups, plus 4 platfo
 | X3 | Model failure containment and prompt-injection defence | EX-07, EX-09, MOD-01..07 | new `agent_v3` model gateway | enforced in the runtime | 4 |
 | X4 | External clinic system authority | EX-01 | `integrations/clinic/registry`, `authority` (exist) | enforced in every tool | 4 |
 
-Each capability will carry the full Engineering Plan §6 contract (purpose, inputs, context, preconditions, authorisation, outputs, failure modes, handoff rules, BL IDs, eval cases) in `docs/agent-v3/capabilities/` once the architecture is approved.
+Each capability will carry the full Engineering Plan §6 contract (purpose, inputs, context, preconditions, authorization, outputs, failure modes, handoff rules, BL IDs, eval cases) in `docs/agent-v3/capabilities/`. The first strict 18-tool input/result schema draft is in `V3_TOOL_CONTRACTS.json`; exact adapter and transaction review remains a Phase 3 gate.
 
 ## Traceability matrix
 
