@@ -164,6 +164,9 @@ class V3ScenarioCatalogTests(unittest.TestCase):
         booking_scenario = next(item for item in SCENARIOS if item.scenario_id == "P01")
         self.assertTrue(booking_scenario.requires_approval_turn)
         self.assertIn("execute_proposal", booking_scenario.required_tools)
+        failure_scenario = next(item for item in SCENARIOS if item.scenario_id == "P15")
+        self.assertTrue(failure_scenario.runtime_handoff_expected)
+        self.assertEqual(failure_scenario.required_tools, ())
 
     def test_audio_cases_are_two_egyptian_arabic_and_two_english_trials(self):
         audio_cases = [case for case in build_pilot_cases() if case.modality == "audio"]
@@ -449,6 +452,15 @@ class V3ScriptedBackendTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "ok")
         self.assertFalse(self.state.marketing_consent)
         self.assertTrue(self.state.whatsapp_opt_in)
+
+    def test_provider_failure_triggers_runtime_handoff_without_model_tool_call(self):
+        result = self.backend.simulate_provider_failure()
+        self.assertEqual(result["outcome"], "ok")
+        self.assertEqual(self.backend.tool_calls, [])
+        self.assertEqual(len(self.state.handoff_events), 1)
+        self.assertEqual(self.state.owner_type, "staff")
+        self.assertEqual(self.state.business_write_events, [])
+        self.assertEqual(self.state.proposal_write_events, [])
 
     def test_handoff_preserves_existing_staff_ownership(self):
         self.backend.set_human_owner()
