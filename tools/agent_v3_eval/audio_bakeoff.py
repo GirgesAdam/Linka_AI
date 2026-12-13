@@ -49,13 +49,25 @@ def _standard_cost(usage: dict[str, Any], include_transcription: bool) -> float:
     output_tokens = usage.get("ember_output_tokens", 0)
     cached_tokens = usage.get("ember_cached_input_tokens", 0)
     audio_seconds = usage.get("transcription_audio_seconds", 0) if include_transcription else 0
-    values = (input_tokens, output_tokens, cached_tokens, audio_seconds)
-    if any(not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0 for value in values):
-        raise AudioBakeoffError("Usage values must be non-negative numbers.")
+    token_values = (input_tokens, output_tokens, cached_tokens)
+    if any(
+        not isinstance(value, int) or isinstance(value, bool) or value < 0
+        for value in token_values
+    ):
+        raise AudioBakeoffError("Token usage values must be non-negative integers.")
+    if cached_tokens > input_tokens:
+        raise AudioBakeoffError("Cached input tokens cannot exceed total input tokens.")
+    if (
+        not isinstance(audio_seconds, (int, float))
+        or isinstance(audio_seconds, bool)
+        or audio_seconds < 0
+    ):
+        raise AudioBakeoffError("Transcription audio duration must be a non-negative number.")
+    uncached_input_tokens = input_tokens - cached_tokens
     return (
-        input_tokens * EMBER_INPUT_USD_PER_MILLION / 1_000_000
-        + output_tokens * EMBER_OUTPUT_USD_PER_MILLION / 1_000_000
+        uncached_input_tokens * EMBER_INPUT_USD_PER_MILLION / 1_000_000
         + cached_tokens * EMBER_CACHED_INPUT_USD_PER_MILLION / 1_000_000
+        + output_tokens * EMBER_OUTPUT_USD_PER_MILLION / 1_000_000
         + audio_seconds * VOICE_TRANSCRIBE_USD_PER_AUDIO_HOUR / 3600
     )
 
