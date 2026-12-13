@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -13,11 +13,6 @@ from urllib.request import Request, urlopen
 
 DEFAULT_BASE_URL = "https://api.meta.ai/v1"
 DEFAULT_MODEL = "muse-ember-1.1"
-PRICING_REFERENCE = "https://dev.meta.ai/docs/pricing-rate-limits"
-DEFAULT_INPUT_PRICE = 0.07
-DEFAULT_CACHED_INPUT_PRICE = 0.002
-DEFAULT_OUTPUT_PRICE = 0.35
-
 
 class ProbeError(RuntimeError):
     pass
@@ -55,9 +50,9 @@ def extract_usage(response: dict[str, Any]) -> dict[str, int]:
 
 def estimate_standard_cost(
     usage: dict[str, int],
-    input_price: float = DEFAULT_INPUT_PRICE,
-    cached_input_price: float = DEFAULT_CACHED_INPUT_PRICE,
-    output_price: float = DEFAULT_OUTPUT_PRICE,
+    input_price: float,
+    cached_input_price: float,
+    output_price: float,
 ) -> float:
     input_tokens = usage["input_tokens"]
     cached_tokens = min(input_tokens, usage["cached_input_tokens"])
@@ -207,19 +202,30 @@ def run_probe(output_path: Path) -> dict[str, Any]:
         raise ProbeError("META_MODEL_API_KEY is not available to this workflow.")
 
     base_url = os.getenv("MUSE_API_BASE_URL", DEFAULT_BASE_URL)
-    try:
-        input_price = float(os.getenv("MUSE_INPUT_USD_PER_MILLION", DEFAULT_INPUT_PRICE))
-        cached_price = float(os.getenv("MUSE_CACHED_INPUT_USD_PER_MILLION", DEFAULT_CACHED_INPUT_PRICE))
-        output_price = float(os.getenv("MUSE_OUTPUT_USD_PER_MILLION", DEFAULT_OUTPUT_PRICE))
-    except ValueError:
-        raise ProbeError("Muse pricing environment variables must be numeric.") from None
+    price_values = [
+        os.getenv("MUSE_INPUT_USD_PER_MILLION", "").strip(),
+        os.getenv("MUSE_CACHED_INPUT_USD_PER_MILLION", "").strip(),
+        os.getenv("MUSE_OUTPUT_USD_PER_MILLION", "").strip(),
+    ]
+    pricing_configured = all(price_values)
+    if any(price_values) and not pricing_configured:
+        raise ProbeError("All three Muse pricing rates must be configured together.")
+    if pricing_configured:
+        try:
+            input_price, cached_price, output_price = (float(value) for value in price_values)
+        except ValueError:
+            raise ProbeError("Muse pricing environment variables must be numeric.") from None
+        if min(input_price, cached_price, output_price) < 0:
+            raise ProbeError("Muse pricing rates cannot be negative.")
+    else:
+        input_price = cached_price = output_price = None
 
     report: dict[str, Any] = {
         "schema_version": 1,
         "run_id": os.getenv("GITHUB_RUN_ID", "local"),
         "run_attempt": os.getenv("GITHUB_RUN_ATTEMPT", "1"),
         "commit_sha": os.getenv("GITHUB_SHA", "local"),
-        "started_at": datetime.now(timezone.utc).isoformat(),
+        "started_at": datetime.now(UTC).isoformat(),
         "provider": "Meta Model API",
         "endpoint": f"{base_url.rstrip('/')}/responses",
         "model": os.getenv("MUSE_MODEL", DEFAULT_MODEL),
@@ -372,15 +378,22 @@ def run_probe(output_path: Path) -> dict[str, Any]:
 
     report["completed_at"] = datetime.now(timezone.utc).isoformat()
     report["totals"] = totals
-    report["estimated_standard_list_cost_usd"] = round(
-        estimate_standard_cost(totals, input_price, cached_price, output_price), 8
+    report["estimated_standard_list_cost_usd"] = (
+        round(estimate_standard_cost(totals, input_price, cached_price, output_price), 8)
+        if pricing_configured
+        else None
     )
     report["pricing"] = {
+        "status": "configured" if pricing_configured else "unconfirmed",
         "input_usd_per_million": input_price,
         "cached_input_usd_per_million": cached_price,
         "output_usd_per_million": output_price,
-        "source": PRICING_REFERENCE,
-        "note": "List-price estimate from token usage; confirm actual billed amount in the provider usage dashboard.",
+        "source": os.getenv("MUSE_PRICING_SOURCE") if pricing_configured else None,
+        "note": (
+            "Cost estimate uses explicitly supplied rates; verify them against the Meta account before relying on the estimate."
+            if pricing_configured
+            else "Muse pricing is not yet confirmed. Token usage is recorded, but no cost estimate is produced."
+        ),
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
