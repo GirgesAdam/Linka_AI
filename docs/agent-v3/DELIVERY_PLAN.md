@@ -2,7 +2,7 @@
 
 Draft for owner review · Decisions recorded 13 December 2026 · English edition 14 December 2026 · [Reviewed main revision 37e1a11](https://github.com/GirgesAdam/Linka_AI/tree/37e1a1105d1e629188ca058da38344035d1e2419)
 
-**Engineering recommendation.** Keep the approved architecture and deliver V3 in five vertical slices. In each slice, test the business rule, the system's response to a model error and the quality of the customer-facing reply. The immediate work is to correct the evaluation and prepare the 90-conversation pilot. The reviewed revision has no integrated V3 runtime. The Muse smoke test alone cannot establish its quality.
+**Revision of 14 December 2026 following independent review.** Keep one agent and five slices. Repair the evaluator before paying for further evidence. Use small controlled diagnostics to isolate causes, then evaluate real behavior on an isolated runtime. The reviewed baseline has no V3 runtime. This proposal changes the engineering sequence only. No new spending, build, merge or deployment permission follows.
 
 - [Build work packages, dependencies and exit tests](BUILD_WORK_PACKAGES.md)
 - [Acceptance plan and expected outcomes](ACCEPTANCE_PLAN.md)
@@ -34,9 +34,9 @@ The middle column refers to §17 phases, followed in parentheses by the provisio
 |---|---|---|
 | 0 and 1, inventory and legacy shutdown | 0, 1A and 1B (001–002) | Removal and shutdown complete. S0 still needs permanent legacy dispatch protection after V3 activation. |
 | 2, specification | 2 and 3 | Architecture approved. Tool implementation contracts stay in draft pending domain adapter tests. |
-| 3, model suitability | 4 | Compatibility 4/4 and ten-conversation smoke complete. Run 90, decide separately on 600, then review ADR-001 and ADR-002. |
+| 3, model suitability | 4 | Compatibility and ten-case smoke complete. Offline corrections, versioned prompt and targeted diagnostics precede isolated integration. Review provisional suitability after S1 and final suitability after transactional tests. |
 | 4 / S0, foundation | 5 and parts of 6 and 12 (003–010 and 016) | Disabled-by-default runtime with a fake model, isolation, tracing and dispatch protection. |
-| 4 / S1, reads | 7 and parts of 8 and 10 (011 and parts of 012 and 014) | Verified facts, availability, coverage and safe handoff without business mutations. |
+| 4 / S1, reads and planning | 7 and parts of 8 and 10 (011 and parts of 012 and 014) | Verify reads first. Separately test proposal persistence in an isolated sandbox with execution disabled. No appointment, package, financial or CRM mutations. |
 | 4 / S2, booking | 8 and 10 (012 and 014) | One proposal, valid approval and atomic execution even under repeated messages. |
 | 4 / S3, appointments | 9 and 10 (013 and 014) | Changes, cancellations and attendance respect visit groups and financial state. |
 | 4 / S4, customer lifecycle | Remaining 6, 10 and 11 (010, 014 and 015) | Templates, complaints, follow-ups, marketing consent and package purchases without payment collection. |
@@ -48,9 +48,10 @@ The middle column refers to §17 phases, followed in parentheses by the provisio
 
 | Decision | Status | Delivery impact |
 |---|---|---|
-| D1 Build order | Engineering decision delegated by the owner on 13 December 2026. Review the 90 first. S0 and then S1 can each be authorized in isolation. The 600 requires its own authorization and budget. Its results and owner acceptance of ADR-001 and ADR-002 are prerequisites for S2. | Early model testing exposes limitations before integration investment. Early reads expose contract gaps before writes. Keep the scripted backend for the 600 and verify the integrated system separately. |
+| D1 Build order | Revised engineering proposal on 14 December 2026. Suspend the old scripted 90 and 600 sequence. Repair offline tests, validate contracts and prompt, run authorized small diagnostics, then separately authorize S0 and S1. | Review the integrated pilot before an isolated S2. Extend coverage with S3 and S4. Decide final model and tool suitability from integrated transactional evidence before release. |
 | D2 Arabizi replies | Owner decision on 13 December 2026 under UX-01. Reply to “3ayza a7gez” in natural Egyptian Arabic using Arabic script. Use Arabizi on explicit request. | Test the default, explicit requests and mid-conversation switches. Language choice never changes authorization. |
-| D3 Numeric thresholds | Critical errors block progression. General numeric thresholds are provisional. | Define metrics before the 90. Use the baseline report to propose consistency, language and latency thresholds before the 600. Do not tune thresholds after seeing the 600 results. |
+| D3 Numeric thresholds | Critical errors block progression. Proposed text targets are p95 at most 10 seconds per reply and mean model cost below USD 0.01 per conversation. Neither target authorizes spending. | Measure end-to-end latency and report cost distribution, failures and cached usage. Agree limits and consistency criteria before the decision run. |
+| D4 Open product choices | Confirm wording for resumed booking, unambiguous short acknowledgements, emoji and proposal lifetime. | Until settled, leave uncertain replies unapproved. A fixture timeout never sets production policy. |
 
 ## Working and resuming across sessions
 

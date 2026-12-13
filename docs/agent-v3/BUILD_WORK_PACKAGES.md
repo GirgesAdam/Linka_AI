@@ -19,9 +19,9 @@ These are proposed engineering details for the five approved slices. Each slice 
 
 **Proposed migrations.** Inventory existing tables first. Add missing task and run fields only. Index workspace, conversation, status and activity time. Enforce uniqueness of a logical turn per scoped inbound message and link recovery attempts to that turn. Test upgrades against empty and pre-seeded synthetic databases and verify that the previous application version tolerates additive changes. Roll back by disabling the path while preserving audit records. Do not create independent long-term agent memory outside clinic records.
 
-## S1 — Read clinic facts
+## S1 — Read clinic facts and isolate proposal testing
 
-**Input** consists of clinic and patient identity from the channel and short references from verified context. **Output** contains filtered facts, provenance and validity limits. The bounded handoff is the only operational exception to the read scope. Test each read with two patients, two clinics and crossed references.
+**S1a.** Input consists of verified patient and clinic identity and scoped references. Output contains filtered facts, provenance and validity limits. Only bounded operational handoff is allowed. Test two patients, two clinics and crossed references.
 
 | Tool | Dependency and boundary | Exit test |
 |---|---|---|
@@ -40,6 +40,8 @@ These are proposed engineering details for the five approved slices. Each slice 
 2. `device_resolution` resolves each service separately. Honor explicit choices, inherit a compatible device where applicable, select the sole compatible option or present choices with prices. Review any candidate changes from #349 independently before reuse.
 3. `availability_windows` evaluates appointments, resources, rooms and buffers. For exact times, check eligible candidates and show proven availability without assigning a doctor permanently. Mark the test unresolved if eligibility cannot be proven. S2 uses the same eligibility source for ranking.
 4. Compare appointment, financial, package and CRM state before and after each read. Tool names alone cannot prove safety. Test a side question followed by booking resumption with refreshed facts.
+
+**S1b, proposed scope extension.** After read verification, exercise a booking proposal in an isolated store. Persist its immutable terms and outbound display reference only. No reservation, execution, balance change, customer send or support task. Test the same proposal after changing price, availability, package coverage, owner and expiry. A side question preserves the task without granting approval. Require integrated review and explicit S2 authorization before enabling transactional tests.
 
 ## S2 — First complete booking transaction
 
@@ -84,6 +86,6 @@ Link the template record to the exact version received and its target entity. Te
 
 1. **Verification.** Use a single candidate revision, isolated PostgreSQL and synthetic data. Close all 318 acceptance cases and architecture checks. Review conversations, races and provider failures. After a fix, identify affected tests and re-establish candidate evidence. Do not combine passes across revisions into a single release claim.
 2. **Readiness.** Record branch, revision, migrations and recovery plan. Check Railway, Vercel, CI, reception behavior and alerts. Rehearse shutdown in isolation. The owner reviews failures, cost, latency and handoffs and sets the observation window and limits before activation.
-3. **Limited activation.** Obtain separate approvals for deployment, the key and clinic activation. Verify matching tia-api and tia-whatsapp revisions and allow one clinic only. The owner deploys Vercel manually. Synthetic tests must never create real bookings or messages.
+3. **Limited activation.** Consider a separately authorized staff-only draft review period with zero autonomous sends or business writes before activation. Obtain separate approvals for deployment, the key and clinic activation. Verify matching tia-api and tia-whatsapp revisions and allow one clinic only. The owner deploys Vercel manually. Synthetic tests must never create real bookings or messages.
 4. **Critical incident.** Stop expansion and follow the approved shutdown plan to clear the allow-list and restore reception routing. Reconcile pending operations before any resend. Preserve records, keep V1 and V2 disabled and never reverse financial operations automatically.
 5. **Removal.** After documented production success and separate authorization, inventory dependencies and remove V2 in a dedicated PR. Check for broken imports and regressions in shared domain services and channels.

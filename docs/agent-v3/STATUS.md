@@ -1,6 +1,6 @@
 # Linka Agent V3 — live status
 
-Project evidence verified 13 December 2026 (UTC+02:00). English plan links updated 14 December 2026.
+Engineering review updated 14 December 2026. The earlier approval record remains historical.
 
 ## Phase and approval status
 
@@ -10,7 +10,7 @@ Project evidence verified 13 December 2026 (UTC+02:00). English plan links updat
 | 1 Legacy closure | Done, in Production | PR #367 merged as `f75198553d05`; V1 removed, V2 frozen, customer-facing AI-agent replies disabled. |
 | 2 Architecture | **Approved 2026-12-13** | Owner approved the corrected canonical specification. ADR-003..ADR-012 Accepted; ADR-001 (single-agent/tool-set reliability) and ADR-002 (Muse model gateway) remain Conditional pending Phase 3 evidence and owner acceptance. |
 | 3 Muse compatibility and benchmark | **4/4 compatibility and ten text conversations completed** | [Run 49144832139](https://github.com/GirgesAdam/Linka_AI/actions/runs/49144832139) completed 10/10 with 6/10 strict tool traces. The 90 and 600 have not run. No audio path selected. Contracts remain drafts pending integration tests. |
-| 4 Vertical slices 0–4 | Not started | After pilot review S0 and S1 may be separately authorized in isolation. S2 requires the 600 review and owner acceptance of ADR-001/002. |
+| 4 Vertical slices 0–4 | Not started | Revised proposal following independent review. Diagnostics before S0, integrated pilot before S2, transactional regression before final acceptance. |
 | 5 Verification | Not started | All 318 Business Logic v1.7 tests are in scope, including the 13 voice/media cases. None is counted as passed without automated or recorded evidence; the OD-13 audio path is not yet implemented or evaluated. |
 | 6 Release readiness | Not started | No V3 Production activation; per-clinic allow-list remains empty by default. |
 | 7 V2 removal | Not started | Requires V3 success in Production and separate owner approval. |
@@ -64,7 +64,7 @@ This proves the tested API operations only. It does not prove complete 18-tool a
 | [#371](https://github.com/GirgesAdam/Linka_AI/pull/371) | Documentation follow-up recording PR #368 merge | Open | Documentation-only; no architecture approval or pilot authorization. |
 | [#372](https://github.com/GirgesAdam/Linka_AI/pull/372), [#373](https://github.com/GirgesAdam/Linka_AI/pull/373), [#375](https://github.com/GirgesAdam/Linka_AI/pull/375), [#376](https://github.com/GirgesAdam/Linka_AI/pull/376), [#377](https://github.com/GirgesAdam/Linka_AI/pull/377) | Pilot preparation, contracts, six-audio design, scenarios, one-shot smoke | Merged through [37e1a11](https://github.com/GirgesAdam/Linka_AI/commit/37e1a1105d1e629188ca058da38344035d1e2419) | The ten-conversation smoke is complete. Do not re-dispatch it. |
 | [#374](https://github.com/GirgesAdam/Linka_AI/pull/374) | Codex continuity and smoke record | Draft | Check session handoff when resuming. |
-| [#378](https://github.com/GirgesAdam/Linka_AI/pull/378) | Offline quality ledger and schedule controls | Draft | Self-review flagged six replies, five with simulator wording. No integrated acceptance evidence. |
+| [#378](https://github.com/GirgesAdam/Linka_AI/pull/378) | Offline quality ledger and schedule controls | Draft | Offline repair at b684d5b passed 97 local tests. Corrections cover approval, changed booking terms and paired schedules. No integrated acceptance claim. |
 
 ### Delivery documentation snapshot
 
@@ -81,8 +81,8 @@ The [delivery review](DELIVERY_PLAN.md) records the delegated sequencing decisio
 1. The smoke used 39 Muse requests. USD 0.009160206 is a standard-rate estimate. Actual invoiced cost is unknown. The owner approved USD 5 combined for the ten and the pilot. Preserve a USD 4.50 ceiling for the 90. The 600 has no spending authorization.
 2. Review #378, separate fixture wording from verified facts, reconcile the 15 scenarios, review the [domain gaps](PHASE3_CONTRACT_REVIEW.md) and freeze the simulator contracts for evaluation. Runtime adapter verification remains a separate slice obligation.
 3. Last environment check recorded main-only branches and no required reviewer. Verify the owner reviewer, manual workflow, spend guard and budget scope before further provider calls. Establish paired audio evidence and owner path selection before P01 voice trials.
-4. After separate approval run the 90 with synthetic data only, present usage, cost status, reviewed failures, outcomes and language quality. Stop for decisions on isolated build work and the 600 independently. No automatic dispatch.
-5. The 600 uses the scripted backend. Integrated verification remains mandatory after the slices.
+4. Suspend the old scripted 90 and 600 sequence. No transfer of budget to diagnostics. Review the independent findings and replay tests in #378 before a new run.
+5. Use the scripted backend only for diagnostic checks. Move decisive testing to the isolated integrated runtime, including real database effects.
 
 ## Approval boundary
 

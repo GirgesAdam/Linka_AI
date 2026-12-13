@@ -22,9 +22,9 @@ The design covers all 28 owner decisions (OD-01..OD-27 and OD-08a) and all 318 d
 
 This decision authorizes the approved architecture and Phase 3 evaluation only. It does **not** authorize merging PR #372, #368, #369 or #366; starting Phase 4/Slice 0; modifying frozen V2; Production deployment; or enabling V3 for any clinic.
 
-### Delivery sequencing and language clarification (2026-12-13)
+### Engineering revision after independent review (2026-12-14)
 
-The owner delegated the test/build order to engineering for planning. After review of the 90 and a decision to proceed, Slice 0 and then Slice 1 may be separately authorized in isolation while Phase 3 remains open. Both remain in Phase 4. Require the separately approved 600 and owner acceptance of ADR-001 and ADR-002 before Slice 2. This scheduling change grants no authority to build, spend, merge or activate. See the [delivery review](DELIVERY_PLAN.md).
+The approval record above is historical. The revised draft suspends the scripted 90 and 600 sequence. The owner delegated scheduling to engineering. The proposed changes below require separate authorization for each build slice, paid test, merge and rollout. Existing accepted ADRs and product rules remain in force.
 
 The owner clarified UX-01 for Arabizi messages. Reply in natural Egyptian Arabic using Arabic script by default. Use Arabizi on explicit request. Evaluate both behaviors and changes of preference within a conversation.
 
@@ -250,12 +250,12 @@ V3 is released only when every in-scope BL test (318 of 318, including OD-13 voi
 **Graders for layer 3:**
 
 - Code graders check end state: database rows written, number of writes, proposal state, handoff created, and that every number in the reply matches a tool result.
-- Model graders check tone, dialect fit, one clear question at a time, and that no primary/additional wording appears (OD-11). Muse grades with a fixed rubric; the grader prompt is versioned.
+- Independent reviewers assess tone, dialect, focused clarification and OD-11. Any model grader must be calibrated against blinded human judgments. No provider may approve its own release.
 - Human review: the owner or reception reads a weekly sample of transcripts, starting with every failure.
 
 **Metrics and release bar:**
 
-- Each benchmark task runs in 3 phrasings (Egyptian Arabic, Arabic with typos or Arabizi, English): 2 trials in the pilot and 5 in the full run.
+- Freeze phrasings, sample sizes and repetitions before running. Report Egyptian Arabic, Arabizi or typos, and English separately.
 - Numeric thresholds stay provisional until the Phase 3 pilot gives a measured baseline. Any unauthorised execution, incorrect financial operation or invented operational result is a critical blocker, whatever the aggregate scores.
 - Capability evals start from the BL tests; regression evals add every real failure found later.
 - Balanced cases: for each "should act" case there is a "should not act" case (for example T07 and T08).
@@ -263,13 +263,18 @@ V3 is released only when every in-scope BL test (318 of 318, including OD-13 voi
 
 **Phase 3 is a genuine architecture gate, not permission to begin Slice 0.** The four-request compatibility probe has already passed on 2026-12-13 in the isolated GitHub Actions `muse-eval` environment using synthetic fixtures: text Responses API, strict structured output, strict function-tool call and stateless tool-result replay all passed (4/4). The tested function-tool behavior uses `tool_choice: auto`; forced/named tool selection was not proven. Recorded usage was 1,334 input tokens, 553 output tokens, 404 reasoning tokens and 1,887 total tokens. Monetary cost remains unreported because verified Muse pricing was unavailable. See `PHASE3_MUSE_COMPATIBILITY.md`.
 
-The remaining Phase 3 evaluation has two steps, with an explicit owner gate between them:
+## Revised evaluation and implementation boundaries
 
-1. Run a pilot of 90 conversations (15 tasks × 3 phrasings × 2 trials). The current 15-task matrix is the proposed coverage set and must be reconciled with the owner's authoritative 15-category list before the live run. At least one task must use synthetic voice-note audio through the path selected after the paired bakeoff; report transcript/critical-entity accuracy against ground truth separately from Muse intent/tool accuracy. Use synthetic data and the scripted backend. Report actual token/audio usage, actual cost at verified published rates, tool-call and argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
-2. Stop and present the complete pilot evidence for an explicit owner Go/No-Go decision. Do **not** automatically start the full benchmark.
-3. Only after explicit owner Go and an approved budget, run the full evaluation of 600 conversations (40 tasks × 3 phrasings × 5 trials). The owner may separately authorize isolated S0 and then S1 after pilot review. S2 waits for benchmark review and acceptance of both conditional ADRs.
+1. Repair synthetic tests offline. Grade selection, arguments, state change, evidence for claims and naturalness separately. Collect first-party model responses for small, pre-registered diagnostics only after workflow, reviewer and spending approval. No automatic reuse of earlier funding.
+2. After diagnostics, authorize S0 and S1 separately. Test the integrated runtime on isolated PostgreSQL with synthetic conversations. Permit proposal records only in a distinct S1b sandbox. Disable all transactional effects there. The provisional review assesses language, context, reads and proposals.
+3. Require explicit permission for isolated S2 and each subsequent slice. Grow regression coverage across real transaction paths. Base final owner acceptance of ADR-001 and ADR-002 on the integrated candidate. A simulator alone cannot establish either decision.
 
-Both runs expose all 18 tools to Muse Ember 1.1 and use synthetic data with a scripted backend. The owner must approve the workflow and non-production secret setup before any provider call. No other model may be substituted silently and requirements must not be weakened. The results decide whether the single-agent design and its tool boundaries (ADR-001) hold, or whether the evidence must be returned to the owner for an explicit architecture decision.
+### Proposed contracts for the next engineering review
+
+- **Task updates.** A structured interpretation per turn identifies goal, candidate facts, references, source message and correction or pause. The runtime validates scope and records known, missing or stale facts with task version and provenance. Persist updates even if no tool runs. Reject stale versions, deduplicate messages and invalidate conflicting proposals. Task retention, option lifetime and approval expiry are distinct.
+- **Local time.** Preserve hour, minute and period (unspecified, AM, PM or explicit 24-hour), requested date and branch. A domain resolver determines the valid periods from that local schedule before checking inventory. Support before, after, range, nearest, grouped service duration, window cursors and shown options. Return a clarification request when two periods remain possible. Never guess by filling a required clock field.
+- **Display and authorization.** Render localized material terms from typed results with every affected appointment, service, device, clinician, time, price and coverage. Record successful dispatch, message ID and fingerprint. Resolve subsequent approval against this display even after a side question if unambiguous. A display or an execution request alone proves no consent. Revalidate facts under lock. A changed material term requires redisplay and new approval.
+- **Reply verification.** Bind claims to the correct entity and verified evidence. Require a fresh check for mutable operational facts and a recorded effect for success. Block unsupported statements before dispatch. Synthetic phrase alarms cannot certify this property. Keep independent human grading separate from deterministic checks.
 
 ## ADR-001..ADR-012
 
@@ -315,8 +320,8 @@ Phases 0 and 1 are done and in production. Phase 2 was completed when the owner 
 1. **Phase 0, investigation.** Done 2026-12-12 ([Phase 0 report](https://claude.ai/artifact/FrhQRUM3bJ6bpFn8seiiUq)).
 2. **Phase 1, legacy closure.** Done: PR #367 merged as `f7519855` and deployed to tia-api and tia-whatsapp on 2026-12-12. V1 removed, V2 frozen, no AI replies in production.
 3. **Phase 2, architecture.** **Complete and owner-approved on 2026-12-13.** ADR-003..ADR-012 Accepted; ADR-001 and ADR-002 Conditional pending Phase 3 evidence.
-4. **Phase 3, Muse compatibility and benchmark.** The four-request API compatibility probe passed 4/4 on 2026-12-13, with the `tool_choice: auto` limitation recorded. The owner reviews the workflow and secret setup before the 90-conversation pilot (15 × 3 × 2). Report actual usage, verified cost, results, critical failures and transcripts. Stop for explicit owner Go/No-Go before the full 600-conversation run (40 × 3 × 5). ADR-001 and ADR-002 remain Conditional until the owner accepts the relevant evidence.
-5. **Phase 4, vertical slices**, each its own PR and each requiring separate owner authorization. Isolated S0 and S1 may overlap the remaining Phase 3 work after review of the 90. S2 requires S1 completion, the 600 review and owner acceptance of ADR-001 and ADR-002.
+4. **Phase 3, model evaluation.** Compatibility passed 4/4. The historical smoke completed ten conversations. Follow the revised evidence stages above.
+5. **Phase 4, vertical slices.** Each requires its own PR and explicit authorization. Apply the proposed S1b extension only in isolation before S2.
    1. Slice 0, foundations: `agent_v3` package, model gateway, tool registry, context builder, additive task and run tables, fake-model harness, runtime mode `v3` with a per-workspace allow-list (empty), a channel-level audio-ingress adapter interface with fake direct-audio and transcription-provider test seams (no live provider activation in Slice 0), the permanent legacy-reply dispatch safeguard from PR #366 with four test groups (legacy V1/V2 replies always blocked; valid V3 replies allowed; staff replies unaffected; other legitimate non-agent paths, such as automation templates and the attendance-confirmation reply, not blocked), and the CI checks for import boundaries and BL traceability. Slice 0 is part of Phase 4, not Phase 3. PR #366 remains open until this safeguard is implemented and all four test groups pass.
    2. Slice 1, read-only business-data scope: knowledge, quotes, customer context, appointments, availability with `branch_selection`, `device_resolution` and `availability_windows`, plus `get_request_status`. `handoff_to_reception` is available as a bounded safety/ownership-transfer operation, not a transactional business mutation. `create_support_request` is excluded because it creates a CRM task and moves to Slice 4. Slice 1 has no booking, appointment, package-usage, Pulse, payment/refund or CRM-task writes.
    3. Slice 2, booking: `doctor_selection`, `visit_planning`, `plan_booking`, `execute_proposal`, package coverage, booking notifications, campaign attribution.

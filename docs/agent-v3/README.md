@@ -50,13 +50,13 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 ## Delivery gates
 
 1. Architecture approval is complete; preserve the corrected canonical specification as the build reference.
-2. Preserve OD-13 as approved in Business Logic v1.7 and keep all 318 tests in scope. Compare native Muse Ember audio input with Muse Voice Transcribe → Muse Ember using synthetic audio and ground truth; no provider call until the GitHub Actions workflow and spend guard are verified.
+2. Keep the six-recording audio comparison separate from text diagnostics. Preserve OD-13 and all 318 acceptance cases.
 3. Review the draft input/result contracts for all 18 tools in V3_TOOL_CONTRACTS.json against exact domain interfaces, authorization boundaries and transaction semantics; neither source document contains the complete schemas.
 4. Approve the isolated GitHub Actions `muse-eval` workflow, environment protection and owner-approved spend guard using Meta's published standard rates.
-5. Only after those gates, run the 90-conversation Muse pilot (15 tasks × 3 phrasings × 2 trials) against Muse using synthetic conversations and the scripted backend for all domain tools; no clinic database, real patient data or WhatsApp sends. Include synthetic voice-note cases through the audio path selected by the paired bakeoff.
-6. Report actual usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts. Stop for an explicit owner Go/No-Go; do not automatically begin the 600-conversation benchmark.
-7. Following pilot review and a decision to proceed, isolated Phase 4 Slice 0 and then Slice 1 may each be authorized independently. Both can overlap remaining Phase 3 work.
-8. Run the scripted 600-conversation evaluation (40 tasks × 3 phrasings × 5 trials) only after a separate owner Go and budget. Require review and owner acceptance of ADR-001 and ADR-002 before Slice 2. Each slice requires separate authorization.
+5. Suspend the old scripted pilot. Review the offline controls, then run only explicitly scoped and funded diagnostics.
+6. Report actual usage, cost status, tool accuracy and reviewed transcripts. No automatic escalation.
+7. Authorize S0 and S1 individually. Test real reads and isolated proposal records before transactional work.
+8. Review provisional suitability after S1. Build integrated regression evidence with S2–S4 in isolation. Require owner acceptance of ADR-001 and ADR-002 before release.
 9. Verify the integrated candidate against all 318 criteria, the architecture probes and the agreed consistency bar before release review.
 
 No PR merge, production deployment, V3 clinic activation, Phase 4 implementation or modification/import of frozen V2 is authorized by the compatibility probe or documentation updates.
