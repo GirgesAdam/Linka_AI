@@ -402,7 +402,16 @@ class ScriptedBackend:
             appointment["local_start"] = payload["requested_time"]
             affected_refs.append(appointment_ref)
         elif proposal_type == "service_change":
-            affected_refs.append(payload["appointment_ref"])
+            appointment_ref = payload["appointment_ref"]
+            appointment = self.state.appointments[appointment_ref]
+            additional_services = appointment.setdefault("additional_services", [])
+            for change in payload["changes"]:
+                if change["action"] == "add":
+                    if change["service_ref"] not in additional_services:
+                        additional_services.append(change["service_ref"])
+                elif change["service_ref"] in additional_services:
+                    additional_services.remove(change["service_ref"])
+            affected_refs.append(appointment_ref)
         elif proposal_type == "cancellation":
             appointment_ref = payload["appointment_ref"]
             self.state.appointments[appointment_ref]["status"] = "cancelled"
