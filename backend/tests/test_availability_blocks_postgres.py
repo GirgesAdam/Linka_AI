@@ -1015,19 +1015,16 @@ def test_closed_branch_day_rejects_direct_block_creation(block_fixture: BlockFix
         assert "working-hours interval" in str(error.value.detail)
 
 
-def _workspace_table_counts(db, workspace_id: UUID) -> dict[str, int]:
+def _all_table_counts(db) -> dict[str, int]:
     """Count every mapped table before/after a read-only adapter call.
 
-    Tenant-scoped tables are counted for this workspace; global tables are counted
-    in full so an accidental write outside the tenant boundary is also detected.
+    Counts include every tenant and global row, so an accidental write anywhere
+    in the synthetic PostgreSQL database is detected.
     """
-    counts = {}
-    for table in Base.metadata.tables.values():
-        statement = select(func.count()).select_from(table)
-        if "workspace_id" in table.c:
-            statement = statement.where(table.c.workspace_id == workspace_id)
-        counts[table.name] = db.execute(statement).scalar_one()
-    return counts
+    return {
+        table.name: db.execute(select(func.count()).select_from(table)).scalar_one()
+        for table in Base.metadata.tables.values()
+    }
 
 
 def _ensure_branch_and_doctor_hours(
@@ -1159,7 +1156,7 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
             row.end_time = time(22)
         db.commit()
 
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         exact = _v3_availability(
             db,
             block_fixture,
@@ -1169,7 +1166,7 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
             requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"},
             doctor_id=block_fixture.doctor_id,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert exact["outcome"] == "ok"
         assert exact["data"]["resolution"] == {
@@ -1217,7 +1214,7 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
         )
         assert all(slot.start_at != _at(day, 8) for slot in remaining)
         assert any(slot.start_at == _at(day, 20) for slot in remaining)
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         clarified = _v3_availability(
             db,
             block_fixture,
@@ -1227,7 +1224,7 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
             requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"},
             doctor_id=block_fixture.doctor_id,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert clarified["outcome"] == "needs_clarification"
         assert clarified["data"]["resolution"]["status"] == "clarify_period"
@@ -1239,7 +1236,7 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
             row.start_time = time(10)
             row.end_time = time(22)
         db.commit()
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         morning = _v3_availability(
             db,
             block_fixture,
@@ -1249,7 +1246,7 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
             requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "am"},
             doctor_id=block_fixture.doctor_id,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert morning["outcome"] == "not_available"
         assert morning["data"]["resolution"]["status"] == "outside_hours"
@@ -1279,7 +1276,7 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
         )
         db.add(appointment)
         db.commit()
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         busy_pm = _v3_availability(
             db,
             block_fixture,
@@ -1289,7 +1286,7 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
             requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "pm"},
             doctor_id=block_fixture.doctor_id,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert busy_pm["outcome"] == "ok"
         assert busy_pm["data"]["resolution"]["resolved_time"] == "20:00"
@@ -1306,7 +1303,7 @@ def test_I15_2b_postgres_three_day_windows_are_merged_and_grouped(block_fixture)
             db, block_fixture, block_fixture.branch_a_id, days, time(9), time(18)
         )
         db.commit()
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         result = _v3_availability(
             db,
             block_fixture,
@@ -1320,7 +1317,7 @@ def test_I15_2b_postgres_three_day_windows_are_merged_and_grouped(block_fixture)
             },
             doctor_id=block_fixture.doctor_id,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert result["outcome"] == "ok"
         windows = result["data"]["dynamic_windows"]
@@ -1336,7 +1333,7 @@ def test_I15_2b_postgres_empty_date_range_returns_explicit_none(block_fixture):
     _require_postgres()
     with SessionLocal() as db:
         empty_day = block_fixture.booking_date + timedelta(days=1)
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         result = _v3_availability(
             db,
             block_fixture,
@@ -1350,7 +1347,7 @@ def test_I15_2b_postgres_empty_date_range_returns_explicit_none(block_fixture):
             },
             doctor_id=block_fixture.doctor_id,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert result["outcome"] == "not_available"
         assert result["data"]["dynamic_windows"] == []
@@ -1383,7 +1380,7 @@ def test_I15_2c_postgres_service_buffers_and_existing_appointments_remove_slots(
         )
         db.add(appointment)
         db.commit()
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         result = _v3_availability(
             db,
             block_fixture,
@@ -1397,7 +1394,7 @@ def test_I15_2c_postgres_service_buffers_and_existing_appointments_remove_slots(
             },
             doctor_id=block_fixture.doctor_id,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         windows = result["data"]["dynamic_windows"]
         assert all(
@@ -1432,7 +1429,7 @@ def test_I15_2c_postgres_device_resource_block_is_respected(block_fixture):
             )
         )
         db.commit()
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         result = _v3_availability(
             db,
             block_fixture,
@@ -1448,7 +1445,7 @@ def test_I15_2c_postgres_device_resource_block_is_respected(block_fixture):
             laser_device_key=block_fixture.device_a_key,
             device_ref="device_fixture_a",
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert result["outcome"] == "ok"
         assert all(
@@ -1488,7 +1485,7 @@ def test_I15_2c_postgres_tenant_isolation_rejects_crossed_branch_service_and_doc
         db.add(other_doctor)
         db.commit()
 
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         crossed_branch = _v3_availability(
             db,
             block_fixture,
@@ -1514,7 +1511,7 @@ def test_I15_2c_postgres_tenant_isolation_rejects_crossed_branch_service_and_doc
             requested_time="18:00",
             doctor_id=other_doctor.id,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert crossed_branch["outcome"] == "not_found"
         assert crossed_service["outcome"] == "not_found"
@@ -1544,7 +1541,7 @@ def test_LT_03_postgres_multiple_branches_without_selection_never_merge_hours(bl
         for row in branch_b_hours:
             row.start_time, row.end_time = time(8), time(21)
         db.commit()
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         result = _v3_availability(
             db,
             block_fixture,
@@ -1553,7 +1550,7 @@ def test_LT_03_postgres_multiple_branches_without_selection_never_merge_hours(bl
             requested_date=day,
             requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"},
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert result["outcome"] == "needs_clarification"
         assert result["data"]["resolution"]["status"] == "needs_branch"
@@ -1569,7 +1566,7 @@ def test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_refe
             db, block_fixture, block_fixture.branch_a_id, [target_day], time(9), time(18)
         )
         db.commit()
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         result = _v3_availability(
             db,
             block_fixture,
@@ -1584,14 +1581,14 @@ def test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_refe
             active_reschedule_reference_kind="appointment",
             doctor_id=block_fixture.doctor_id,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert result["outcome"] == "ok"
         assert {window["local_date"] for window in result["data"]["dynamic_windows"]} == {
             target_day.isoformat()
         }
 
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         missing_reference = _v3_availability(
             db,
             block_fixture,
@@ -1605,7 +1602,7 @@ def test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_refe
             active_reschedule=True,
             active_reschedule_reference_kind="appointment",
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert missing_reference["outcome"] == "needs_clarification"
         assert missing_reference["data"]["resolution"]["status"] == "needs_date"
@@ -1627,7 +1624,7 @@ def test_I15_2b_postgres_window_pagination_advances_by_three_dates(block_fixture
             "max_days": 4,
             "cursor": None,
         }
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         first = _v3_availability(
             db,
             block_fixture,
@@ -1637,7 +1634,7 @@ def test_I15_2b_postgres_window_pagination_advances_by_three_dates(block_fixture
             doctor_id=block_fixture.doctor_id,
             now=fixed_now,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert [row["local_date"] for row in first["data"]["dynamic_windows"]] == [
             day.isoformat() for day in days[:3]
@@ -1645,7 +1642,7 @@ def test_I15_2b_postgres_window_pagination_advances_by_three_dates(block_fixture
         cursor = first["data"]["next_cursor"]
         assert cursor is not None
 
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         second = _v3_availability(
             db,
             block_fixture,
@@ -1655,7 +1652,7 @@ def test_I15_2b_postgres_window_pagination_advances_by_three_dates(block_fixture
             doctor_id=block_fixture.doctor_id,
             now=fixed_now,
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert [row["local_date"] for row in second["data"]["dynamic_windows"]] == [
             days[3].isoformat()
@@ -1666,7 +1663,7 @@ def test_I15_2b_postgres_window_pagination_advances_by_three_dates(block_fixture
 def test_I15_2c_postgres_crossed_branch_service_and_doctor_refs_are_rejected(block_fixture):
     _require_postgres()
     with SessionLocal() as db:
-        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        before = _all_table_counts(db)
         crossed_branch = _v3_availability(
             db,
             block_fixture,
@@ -1695,7 +1692,7 @@ def test_I15_2c_postgres_crossed_branch_service_and_doctor_refs_are_rejected(blo
             doctor_id=block_fixture.doctor_id,
             doctor_ref_override="doctor_other",
         )
-        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        after = _all_table_counts(db)
         assert after == before
         assert crossed_branch["outcome"] == "not_found"
         assert crossed_branch["error"]["code"] == "branch_ref_mismatch"
