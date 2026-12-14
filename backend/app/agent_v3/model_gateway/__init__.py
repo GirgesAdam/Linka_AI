@@ -343,7 +343,7 @@ class MuseGateway:
         return {
             "model": self.name,
             "instructions": INSTRUCTIONS,
-            "input": self._prepare_stateless_input(context, results),
+            "input": list(self._prepare_stateless_input(context, results)),
             "tools": self._tools,
             "tool_choice": "auto",
             "parallel_tool_calls": False,
