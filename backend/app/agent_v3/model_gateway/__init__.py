@@ -356,10 +356,24 @@ class MuseGateway:
             or total_tokens != input_tokens + output_tokens
         ):
             return None
+        output_details = usage.get("output_tokens_details") or {}
+        reasoning_tokens = (
+            output_details.get("reasoning_tokens", 0)
+            if isinstance(output_details, dict)
+            else 0
+        )
+        if (
+            isinstance(reasoning_tokens, bool)
+            or not isinstance(reasoning_tokens, int)
+            or reasoning_tokens < 0
+        ):
+            return None
         return {
             "input_tokens": input_tokens,
             "cached_input_tokens": cached_tokens,
             "output_tokens": output_tokens,
+            "reasoning_tokens": reasoning_tokens,
+            "total_tokens": input_tokens + output_tokens,
         }
 
     def _record_unresolved(

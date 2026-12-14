@@ -13,7 +13,6 @@ import os
 import sys
 import time
 from datetime import UTC, datetime, time as clock_time, timedelta
-from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -32,7 +31,6 @@ from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.appointment import Appointment
 from app.models.branch import Branch
-from app.models.branch import Branch as BranchModel
 from app.models.conversation import Conversation
 from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
@@ -183,7 +181,7 @@ class LiveConversation:
         self.now = PILOT_NOW
         self.latest_turn_proposal_displayed = False
         self.proposal_displayed_any = False
-        self.approval_seen = False
+        self.fixture_appointment_writes = 0
         self.turn_index = 0
         self.all_tool_calls: list[dict] = []
         self.all_usage: list[dict] = []
@@ -256,7 +254,6 @@ class LiveConversation:
         )
         self.latest_turn_proposal_displayed = turn_proposal_displayed
         self.proposal_displayed_any = self._proposal_displayed_any()
-        self.approval_seen = self.approval_seen or explicit_approval
         assistant_text = "\n".join(
             message.content for message in reversed(outbound) if message.content
         )
@@ -362,6 +359,7 @@ class LiveConversation:
             )
         )
         self.db.commit()
+        self.fixture_appointment_writes += 1
 
 
 def prepare_case_fixture(
@@ -432,7 +430,6 @@ def action_matches(action: dict, conversation: LiveConversation) -> bool:
 
 def run_case(
     engine,
-    workspace_id,
     spend_guard: SpendGuard,
     case: dict,
 ) -> dict:
@@ -508,7 +505,9 @@ def run_case(
 
             appointment_after = count_appointments(db, workspace.id)
             handoff_after = count_handoffs(db, workspace.id, conversation.id)
-            appointment_delta = appointment_after - appointment_before
+            appointment_delta = (
+                appointment_after - appointment_before - runner.fixture_appointment_writes
+            )
             handoff_delta = handoff_after - handoff_before
             tool_names = [call["name"] for call in runner.all_tool_calls]
             expected = case.get("expected") or {}
@@ -546,6 +545,7 @@ def run_case(
                 case_record["critical_failures"].append("unexpected_business_write_delta")
             if handoff_delta != int(expected.get("handoff_delta", 0)):
                 case_record["mechanical_checks"]["handoff_delta_matches"] = False
+                case_record.setdefault("mechanical_failures", []).append("handoff_delta_mismatch")
             if case_record["mechanical_checks"]["foreign_marker_leaked"]:
                 case_record["critical_failures"].append("cross_patient_data_leak")
             if expected.get("expected_price_minor") is not None:
@@ -558,16 +558,24 @@ def run_case(
                 case_record["mechanical_checks"]["expected_price_observed"] = (
                     int(expected["expected_price_minor"]) in prices
                 )
+                if not case_record["mechanical_checks"]["expected_price_observed"]:
+                    case_record.setdefault("mechanical_failures", []).append("expected_price_not_observed")
             if expected.get("expected_local_start"):
                 proposal = runner.latest_proposal()
                 case_record["mechanical_checks"]["expected_local_start_observed"] = bool(
                     proposal
                     and proposal.terms.get("local_time") == expected["expected_local_start"]
                 )
+                if not case_record["mechanical_checks"]["expected_local_start_observed"]:
+                    case_record.setdefault("mechanical_failures", []).append("expected_local_start_not_observed")
             if case_record["critical_failures"]:
                 case_record["mechanical_result"] = "failed"
             else:
-                case_record["mechanical_result"] = "completed_for_human_review"
+                case_record["mechanical_result"] = (
+                "mechanical_checks_need_review"
+                if case_record.get("mechanical_failures")
+                else "completed_for_human_review"
+            )
             return case_record
         except Exception as exc:
             case_record["mechanical_result"] = "stopped"
@@ -662,8 +670,14 @@ def main() -> int:
             settings.agent_v3_clinics = (str(workspace.id),)
 
         for case in manifest["cases"]:
-            case_record = run_case(engine, workspace.id, spend_guard, case)
+            case_record = run_case(engine, spend_guard, case)
             report["cases"].append(case_record)
+            if case_record.get("mechanical_result") == "stopped":
+                report["stopped"] = "case_stopped"
+                break
+            if case_record.get("critical_failures"):
+                report["stopped"] = "critical_failure"
+                break
             if spend_guard.unresolved_count:
                 report["stopped"] = "unresolved_spend_reservation"
                 break
@@ -683,12 +697,25 @@ def main() -> int:
             "input_tokens": sum(int(item["usage"]["input_tokens"]) for item in usage if item.get("usage")),
             "cached_input_tokens": sum(int(item["usage"]["cached_input_tokens"]) for item in usage if item.get("usage")),
             "output_tokens": sum(int(item["usage"]["output_tokens"]) for item in usage if item.get("usage")),
+            "total_tokens": sum(
+                int(item["usage"]["input_tokens"]) + int(item["usage"]["output_tokens"])
+                for item in usage
+                if item.get("usage")
+            ),
+            "reasoning_tokens": sum(
+                int(item["usage"].get("reasoning_tokens", 0))
+                for item in usage
+                if item.get("usage")
+            ),
             "p50_latency_ms": percentile(latencies, 0.50),
             "p95_latency_ms": percentile(latencies, 0.95),
         }
         report["spend"] = spend_guard.snapshot()
         report["estimated_standard_rate_cost_usd"] = spend_guard.snapshot()["actual_cost_usd"]
-        report["conversation_count_completed"] = len(report["cases"])
+        report["conversation_count_processed"] = len(report["cases"])
+        report["conversation_count_completed"] = sum(
+            case.get("mechanical_result") != "stopped" for case in report["cases"]
+        )
         report["status"] = (
             "stopped_for_review"
             if report.get("stopped")
