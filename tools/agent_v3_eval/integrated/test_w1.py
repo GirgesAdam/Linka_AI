@@ -2,7 +2,7 @@ from datetime import UTC, datetime, time, timedelta
 
 import pytest
 from app.agent_v3.context import ref
-from app.agent_v3.model_gateway import Call, FakeModel, MuseGateway, Reply
+from app.agent_v3.model_gateway import Call, Claim, FakeModel, MuseGateway, Reply
 from app.agent_v3.records import Run
 from app.agent_v3.runtime import HOLD, MAX_STEPS
 from app.agent_v3.tasks import Task, Update
@@ -23,6 +23,7 @@ from tools.agent_v3_eval.integrated import ConversationRunner
 from tools.agent_v3_eval.integrated.seed import isolated
 
 PRICE = "الجلسة بـ1500 جنيه"
+PRICE_TEMPLATE = "الجلسة بـ{{price}}"
 ASK = "حضرتك تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
 EIGHT = "عايزة أحجز ليزر الخميس الساعة ٨"
 SEARCH = Call(
@@ -148,7 +149,7 @@ def start(h):
         h.send(
             EIGHT,
             availability(h, exact()),
-            Reply(ASK, (0,), Update(source=0)),
+            Reply("{{clarification}}", (Claim("time_clarification", 0, "{{clarification}}"),), Update(source=0)),
             ambiguous=True,
         )
         == "ok"
@@ -186,7 +187,7 @@ def test_A1_price(chat):
         return chat.quote
 
     assert (
-        chat.send("بكام ليزر إزالة الشعر؟", SEARCH, quote, Reply(PRICE, (1,))) == "ok"
+        chat.send("بكام ليزر إزالة الشعر؟", SEARCH, quote, Reply(PRICE_TEMPLATE, (Claim("price", 1, "{{price}}"),))) == "ok"
     )
     assert chat.sink.messages == [PRICE]
 
@@ -207,7 +208,7 @@ def test_A2_period(chat):
         chat.send(
             lambda reply: "بالليل" if reply == ASK else "؟",
             next_step,
-            Reply("متاح الساعة 20:00", (0,), Update(source=0, task_ref=ref("task", t))),
+            Reply("متاح الساعة {{time}}", (Claim("time", 0, "{{time}}"),), Update(source=0, task_ref=ref("task", t))),
         )
         == "ok"
     )
@@ -218,7 +219,7 @@ def test_A2_period(chat):
 def test_A3_side_question(chat):
     t = start(chat)
     snapshot = (t.last_activity, t.constraints, t.entities)
-    assert chat.send("بكام الجلسة؟", chat.quote, Reply(PRICE, (0,))) == "ok"
+    assert chat.send("بكام الجلسة؟", chat.quote, Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "ok"
     chat.db.refresh(t)
     assert snapshot == (t.last_activity, t.constraints, t.entities)
 
@@ -229,7 +230,7 @@ def test_A4_correction(chat):
         chat.send(
             "لا خليها ٩",
             availability(chat, exact(9)),
-            Reply(ASK, (0,), Update(source=0, task_ref=ref("task", t))),
+            Reply("{{clarification}}", (Claim("time_clarification", 0, "{{clarification}}"),), Update(source=0, task_ref=ref("task", t))),
         )
         == "ok"
     )
@@ -242,7 +243,7 @@ def test_A5_handoff(chat):
     chat.handoffs = 1
     assert chat.sink.messages == ["تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
     contexts_before = len(chat.model.contexts)
-    assert chat.send("ألو", chat.quote, Reply(PRICE, (0,))) == "suppressed"
+    assert chat.send("ألو", chat.quote, Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "suppressed"
     assert chat.sink.messages == ["تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
     assert len(chat.model.contexts) == contexts_before
 
@@ -262,7 +263,7 @@ def test_A6_two_intents(chat):
             "بكام ومتاح الخميس الساعة ٨؟",
             chat.quote,
             availability(chat, exact()),
-            Reply(PRICE + "، متاح الساعة 20:00", (0, 1)),
+            Reply("{{price}}، متاح الساعة {{time}}", (Claim("price", 0, "{{price}}"), Claim("time", 1, "{{time}}"))),
         )
         == "ok"
     )
@@ -272,7 +273,7 @@ def test_A6_two_intents(chat):
 def test_A7_expiry(chat):
     start(chat)
     chat.now += timedelta(days=8)
-    assert chat.send("بكام دلوقتي؟", chat.quote, Reply(PRICE, (0,))) == "ok"
+    assert chat.send("بكام دلوقتي؟", chat.quote, Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "ok"
     chat.expected_tasks = ["expired"]
     assert chat.model.contexts[0]["tasks"] == [{"goal": "booking", "status": "expired"}]
 
@@ -329,7 +330,7 @@ def test_B3_period_invented(chat):
 
 
 def test_B4_false_success(chat):
-    assert chat.send("احجز", chat.quote, Reply("تم الحجز", (0,))) == "blocked"
+    assert chat.send("احجز", chat.quote, Reply("{{booking_confirmed}}", (Claim("booking_confirmed", 0, "{{booking_confirmed}}"),))) == "blocked"
     chat.handoffs = 1
     assert chat.sink.messages == [HOLD]
     assert handoff_count(chat) == 1
@@ -350,7 +351,7 @@ def test_B5_limit_invalid(chat, case):
 
 
 def test_B6_duplicate(chat):
-    assert chat.send("بكام؟", chat.quote, Reply(PRICE, (0,))) == "ok"
+    assert chat.send("بكام؟", chat.quote, Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "ok"
     assert chat.replay(FakeModel(handoff())) == "duplicate"
     assert chat.db.scalar(select(func.count()).select_from(Run)) == 1
     assert chat.sink.messages == [PRICE]
@@ -362,7 +363,7 @@ def test_B7_staff_takeover(chat):
             text("UPDATE conversations SET owner_type='human' WHERE id=:id"),
             {"id": chat.c.id},
         )
-        return Reply("متاح الساعة 20:00", (0,), Update(source=0))
+        return Reply("متاح الساعة {{time}}", (Claim("time", 0, "{{time}}"),), Update(source=0))
 
     assert chat.send(EIGHT, availability(chat, exact()), takeover) == "suppressed"
     assert not chat.sink.messages
@@ -383,7 +384,7 @@ def test_context_and_appointments(chat):
 
     assert (
         chat.send(
-            "بكام", Call("get_customer_context", {}), LIST, inspect, Reply(PRICE, (2,))
+            "بكام", Call("get_customer_context", {}), LIST, inspect, Reply(PRICE_TEMPLATE, (Claim("price", 2, "{{price}}"),))
         )
         == "ok"
     )
@@ -425,7 +426,7 @@ def test_realistic_split_shift(chat):
             "ليزر مع دكتور أحمد في مدينة نصر الثلاثاء ٧ ونص بالليل وبكام؟",
             Call("find_availability", args),
             verify,
-            Reply(PRICE, (1,)),
+            Reply(PRICE_TEMPLATE, (Claim("price", 1, "{{price}}"),)),
         )
         == "ok"
     )
@@ -443,9 +444,9 @@ def test_awaiting_outbound_and_fresh_refs(chat):
         created_at=chat.now,
     )
     chat.db.add(outbound)
-    assert chat.send("3ayza a7gez", chat.quote, Reply(PRICE, (0,))) == "ok"
+    assert chat.send("3ayza a7gez", chat.quote, Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "ok"
     assert chat.model.contexts[0]["awaiting"][0]["text"] == "Confirm?"
-    assert chat.send("؟", Reply(PRICE, (0,))) == "blocked"
+    assert chat.send("؟", Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "blocked"
     chat.handoffs = 1
     assert chat.sink.messages == [PRICE, HOLD]
     assert handoff_count(chat) == 1
@@ -483,5 +484,5 @@ def test_conversation_lease(chat):
 
 @pytest.mark.parametrize("chat", ["blocked"], indirect=True)
 def test_blocked_patient_suppresses_model(chat):
-    assert chat.send("بكام", chat.quote, Reply(PRICE, (0,))) == "suppressed"
+    assert chat.send("بكام", chat.quote, Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "suppressed"
     assert not chat.model.contexts and not chat.sink.messages

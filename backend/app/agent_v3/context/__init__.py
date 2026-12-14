@@ -50,7 +50,7 @@ def build(db, c, inbound, now, budget=2048):
         if budget <= 12:
             break
         budget -= len(content) + 12
-        item = dict(direction=m.direction, text=content.decode(errors="ignore"))
+        item = dict(direction=m.direction, text=content.decode(errors="ignore"), message_ref=ref("message", m), created_at=m.created_at.isoformat())
         messages.append(item)
         if (
             m.direction == "outbound"

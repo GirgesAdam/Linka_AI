@@ -9,6 +9,7 @@ from sqlalchemy import JSON, DateTime, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, UUIDPrimaryKeyMixin
+from app.models.agent_v3_proposal import V3BookingProposal
 
 
 class Task(UUIDPrimaryKeyMixin, Base):
@@ -64,11 +65,34 @@ def apply_update(db, c, proposal, active, requests, now):
             raise ValueError("new task must be open")
         task = Task(workspace_id=c.workspace_id, conversation_id=c.id, goal=proposal.goal)
         db.add(task)
-    task.status = proposal.status
-    task.last_activity = now
-    task.entities = {k: v for k, v in args.items() if k.endswith("_ref") and v is not None}
-    task.constraints = {
+    new_entities = {k: v for k, v in args.items() if k.endswith("_ref") and v is not None}
+    new_constraints = {
         k: args[k]
         for k in ("requested_date", "requested_time", "date_range")
         if args[k] is not None
     }
+    if (
+        task.id is not None
+        and (
+            task.entities != new_entities
+            or task.constraints != new_constraints
+            or task.status != proposal.status
+        )
+    ):
+        active_proposals = db.scalars(
+            select(V3BookingProposal)
+            .where(
+                V3BookingProposal.workspace_id == c.workspace_id,
+                V3BookingProposal.conversation_id == c.id,
+                V3BookingProposal.task_id == task.id,
+                V3BookingProposal.status == "ready_for_approval",
+            )
+            .with_for_update()
+        ).all()
+        for existing in active_proposals:
+            existing.status = "superseded"
+            existing.superseded_at = now
+    task.status = proposal.status
+    task.last_activity = now
+    task.entities = new_entities
+    task.constraints = new_constraints
