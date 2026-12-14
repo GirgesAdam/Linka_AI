@@ -536,6 +536,12 @@ def find_availability_v3(
         )
 
     try:
+        if date_range is not None and date_range.get("kind") == "from_today":
+            count = date_range.get("days")
+            if set(date_range) != {"kind","days"} or type(count) is not int or not 1 <= count <= 7 or requested_date is not None:
+                raise AvailabilityAdapterError("invalid_relative_range")
+            today = now.astimezone(timezone_value).date()
+            date_range = {"start_date":today, "end_date":today+timedelta(days=count-1), "max_days":count,"cursor":None}
         days, cursor = _date_range(requested_day, date_range)
     except AvailabilityAdapterError as exc:
         return _envelope(

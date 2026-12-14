@@ -1207,10 +1207,31 @@
                 "additionalProperties": false
               },
               {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "from_today"
+                    ]
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  }
+                },
+                "required": [
+                  "kind",
+                  "days"
+                ],
+                "additionalProperties": false
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Bounded local-date range for windows. max_days is at most 7. Pages contain at most 3 dates; cursor advances by date."
+            "description": "Bounded local-date range for windows. max_days is at most 7. Pages contain at most 3 dates; cursor advances by date. For nearest availability use from_today. The backend resolves dates in branch time."
           }
         },
         "required": [

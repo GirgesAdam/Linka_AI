@@ -2041,3 +2041,16 @@ def test_I15_2c_postgres_device_required_without_selection_requests_clarificatio
         assert result["outcome"] == "needs_clarification"
         assert result["error"]["code"] == "device_required"
         assert result["customer_visible"]["next_question"] == "Which compatible device should I check?"
+
+
+def test_relative_range_uses_branch_midnight(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        args = dict(branch_id=block_fixture.branch_a_id, service_id=block_fixture.service_id,
+                    now=datetime.combine(day-timedelta(days=1),time(23),tzinfo=UTC))
+        relative = _v3_availability(db, block_fixture, **args,date_range={"kind":"from_today","days":1})
+        assert relative["data"]["dynamic_windows"]
+        assert relative == _v3_availability(db, block_fixture, **args,date_range={"start_date":day,"end_date":day,"max_days":1,"cursor":None})
+        for count in (0,8,True):
+            assert _v3_availability(db, block_fixture, **args,date_range={"kind":"from_today","days":count})["error"]["code"] == "invalid_relative_range"
