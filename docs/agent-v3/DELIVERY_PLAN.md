@@ -91,3 +91,7 @@ Both corresponding PostgreSQL tests are intentionally marked skipped/unverified 
 
 
 4. **"Nearest" request to concrete date range:** the owner decision removes the `nearest` mode and defines “nearest appointment” as a normal window query starting from branch-local today, bounded by `max_days`. The v0.3 tool schema currently requires concrete ISO `start_date`/`end_date` values. This implementation assumes the caller derives those dates from the selected branch timezone and injected `now`. Confirm whether that caller is the orchestration layer or whether the adapter should accept a typed relative date range. Do not reintroduce a `nearest` mode or individual-start ranking.
+
+## Resource backlog
+
+Dated doctor leave and room occupancy have no authoritative product source (owner review, 14 December 2026). Revisit the two inapplicable tests when a source exists. Use weekly hours, targeted availability blocks and existing appointments today. Device compatibility uses active clinic inventory and service pricing. Each device's schedule is checked in the selected branch.
