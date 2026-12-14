@@ -13,6 +13,7 @@ from app.agent_v3.time_resolution import (
     is_time_correction,
     merge_starts_into_windows,
     resolve_expression,
+    resolve_time_expression,
     window_starts,
 )
 from tools.agent_v3_eval.schema_validation import load_contracts, validate_instance
@@ -189,33 +190,97 @@ class ScriptedBackend:
         validate_instance(arguments, contract["input_schema"], f"$.{tool_name}.arguments")
         self.tool_calls.append(tool_name)
 
-        if tool_name in {"find_availability", "plan_booking", "plan_reschedule"}:
+        if tool_name == "find_availability":
             raw = arguments["requested_time"]
-            if tool_name in {"plan_booking", "plan_reschedule"} and not arguments["requested_date"]:
-                return self._failure("needs_clarification", "need_date", "أنهي يوم؟")
             date_for_resolution = arguments["requested_date"]
-            if (
-                tool_name == "find_availability"
-                and date_for_resolution is None
-                and arguments.get("date_range") is not None
-            ):
+            if date_for_resolution is None and arguments.get("date_range") is not None:
                 date_for_resolution = arguments["date_range"]["start_date"]
-            if tool_name == "find_availability" and raw is not None and not date_for_resolution:
-                return self._failure("needs_clarification", "needs_date", "أنهي يوم؟")
             anchor_query = isinstance(raw, dict) and raw.get("kind") in {"before", "after"}
             expression = raw.get("anchor") if anchor_query else raw
-            if expression is not None and (
-                isinstance(expression, str)
-                or isinstance(expression, dict) and expression.get("kind") == "exact"
-            ):
+            schedule = self.state.schedule
+            if schedule is None or schedule.branch != arguments["branch_ref"]:
+                result = resolve_time_expression(
+                    expression,
+                    requested_date=date_for_resolution,
+                    branch_id=None,
+                    branch_hours=(),
+                )
+                return self._availability_resolution_failure(
+                    result,
+                    outcome="needs_clarification",
+                    code="needs_branch",
+                    message="حدد الفرع قبل التحقق من التوافر.",
+                )
+            if date_for_resolution is None:
+                result = resolve_time_expression(
+                    expression,
+                    requested_date=None,
+                    branch_id=arguments["branch_ref"],
+                    branch_hours=schedule.shifts,
+                )
+                return self._availability_resolution_failure(
+                    result,
+                    outcome="needs_clarification",
+                    code="needs_date",
+                    message="أنهي يوم؟",
+                )
+            if schedule.day != date_for_resolution:
+                result = resolve_time_expression(
+                    expression,
+                    requested_date=None,
+                    branch_id=arguments["branch_ref"],
+                    branch_hours=schedule.shifts,
+                )
+                return self._availability_resolution_failure(
+                    result,
+                    outcome="needs_clarification",
+                    code="needs_date",
+                    message="التاريخ يحتاج إلى تحقق منفصل.",
+                )
+            if expression is not None:
+                result = resolve_time_expression(
+                    expression,
+                    requested_date=date_for_resolution,
+                    branch_id=arguments["branch_ref"],
+                    branch_hours=schedule.shifts,
+                )
+                if result.status != "resolved":
+                    outcome = "not_available" if result.status == "outside_hours" else "needs_clarification"
+                    message = (
+                        "الوقت خارج ساعات عمل الفرع."
+                        if result.status == "outside_hours"
+                        else (
+                            "تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
+                            if result.status == "clarify_period"
+                            else "حدد الفرع واليوم."
+                        )
+                    )
+                    return self._availability_resolution_failure(
+                        result,
+                        outcome=outcome,
+                        code=result.status,
+                        message=message,
+                    )
+                if anchor_query:
+                    arguments = {
+                        **arguments,
+                        "requested_time": {"kind": raw["kind"], "anchor": result.resolved_time},
+                    }
+                else:
+                    arguments = {**arguments, "requested_time": result.resolved_time}
+        elif tool_name in {"plan_booking", "plan_reschedule"}:
+            raw = arguments["requested_time"]
+            if not arguments["requested_date"]:
+                return self._failure("needs_clarification", "need_date", "أنهي يوم؟")
+            if raw is not None:
                 status, resolved = resolve_expression(
                     self.state.schedule,
                     arguments["branch_ref"],
-                    date_for_resolution,
-                    expression,
+                    arguments["requested_date"],
+                    raw,
                 )
                 if status == "outside_hours":
-                    return self._failure("not_available", status, "الوقت خارج ساعات عمل الفرع.")
+                    return self._failure("not_available", status, "الوقت خارج ساعات العمل.")
                 if status != "resolved":
                     prompt = (
                         "تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
@@ -223,13 +288,7 @@ class ScriptedBackend:
                         else "حدد الفرع واليوم."
                     )
                     return self._failure("needs_clarification", status, prompt)
-                if anchor_query:
-                    arguments = {
-                        **arguments,
-                        "requested_time": {"kind": raw["kind"], "anchor": resolved},
-                    }
-                else:
-                    arguments = {**arguments, "requested_time": resolved}
+                arguments = {**arguments, "requested_time": resolved}
 
         if tool_name in self.READ_TOOLS:
             result = self._read(tool_name, arguments)
@@ -252,6 +311,34 @@ class ScriptedBackend:
 
         validate_instance(result, contract["result_schema"], f"$.{tool_name}.result")
         return result
+
+    def _availability_resolution_failure(
+        self, result, *, outcome: str, code: str, message: str
+    ) -> dict[str, Any]:
+        schedule = self.state.schedule
+        data = {
+            "timezone": schedule.timezone_name if schedule else "Africa/Cairo",
+            "exact_slot_available": False if result.status == "outside_hours" else None,
+            "exact_slot": None,
+            "available_slots": [],
+            "dynamic_windows": [],
+            "next_cursor": None,
+            "resolution": {
+                "status": result.status,
+                "candidate_times": list(result.candidate_times),
+                "resolved_time": result.resolved_time,
+            },
+            "branch_hours": [
+                {"start_local": start, "end_local": end}
+                for start, end in (schedule.shifts if schedule else ())
+            ],
+        }
+        return self._result(
+            outcome,
+            data,
+            message,
+            {"code": code, "message": message, "retryable": False},
+        )
 
     def snapshot_business_state(self) -> dict[str, Any]:
         return {
