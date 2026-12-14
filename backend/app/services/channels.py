@@ -1237,7 +1237,10 @@ def claim_dispatches(
             cancel_dispatch_for_ownership(
                 dispatch,
                 message,
-                reason="Cancelled because the outbound lacks authorized V3 provenance for this workspace.",
+                reason=(
+                    "Cancelled because the outbound lacks authorized V3 provenance "
+                    "for this workspace."
+                ),
             )
             reconcile_ai_followup_dispatch(db, dispatch=dispatch, message=message)
             continue
