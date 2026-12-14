@@ -2013,6 +2013,8 @@ def test_relative_range_uses_branch_midnight(block_fixture):
     _require_postgres()
     with SessionLocal() as db:
         day = block_fixture.booking_date
+        db.get(Branch, block_fixture.branch_a_id).timezone = "Africa/Cairo"
+        db.flush()
         args = dict(branch_id=block_fixture.branch_a_id, service_id=block_fixture.service_id,
                     now=datetime.combine(day-timedelta(days=1),time(23),tzinfo=UTC))
         relative = _v3_availability(db, block_fixture, **args,date_range={"kind":"from_today","days":1})
