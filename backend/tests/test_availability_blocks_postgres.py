@@ -1722,3 +1722,40 @@ def test_I15_2c_postgres_ad_hoc_doctor_leave_removes_slots(block_fixture):
 def test_I15_2c_postgres_room_and_shared_resource_conflicts_remove_slots(block_fixture):
     _require_postgres()
     raise AssertionError("Owner must identify the authoritative room/shared-resource source before this test is enabled.")
+
+
+def test_I15_2c_postgres_read_only_adapter_never_autoflushes_pending_session_rows(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        workspace = db.get(Workspace, block_fixture.workspace_id)
+        pending_service = Service(
+            workspace_id=block_fixture.workspace_id,
+            name="Uncommitted synthetic service",
+            slug=f"uncommitted-{uuid4().hex}",
+            category="dermatology",
+            operational_category="dermatology",
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+        )
+        db.add(pending_service)
+        assert pending_service in db.new
+
+        result = find_availability_v3(
+            db,
+            workspace,
+            service_id=block_fixture.service_id,
+            service_ref="service_fixture",
+            service_ref_by_id={block_fixture.service_id: "service_fixture"},
+            branch_id=block_fixture.branch_a_id,
+            branch_ref="branch_fixture_a",
+            branch_ref_by_id={block_fixture.branch_a_id: "branch_fixture_a"},
+            requested_date=block_fixture.booking_date,
+            requested_time=None,
+            date_range=None,
+            now=datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC),
+            doctor_ref_by_id={block_fixture.doctor_id: "doctor_fixture"},
+        )
+        assert result["outcome"] in {"ok", "not_available"}
+        assert pending_service in db.new
+        db.rollback()
