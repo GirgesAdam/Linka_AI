@@ -129,7 +129,9 @@ def candidate_clocks(expression: ExactTimeExpression) -> tuple[str, ...]:
     if expression.hour == 12:
         if expression.period == "am":
             return (f"00:{minute:02d}",)
-        return (f"12:{minute:02d}",)
+        if expression.period == "pm":
+            return (f"12:{minute:02d}",)
+        return (f"00:{minute:02d}", f"12:{minute:02d}")
     if expression.period == "am":
         return (f"{expression.hour:02d}:{minute:02d}",)
     if expression.period == "pm":
