@@ -2,6 +2,10 @@
 
 **Architecture status:** owner-approved 2026-12-13. ADR-003..ADR-012 Accepted; ADR-001 and ADR-002 Conditional pending Phase 3 evidence.
 
+## Delivery review in English
+
+Start with [the delivery plan and decision log](DELIVERY_PLAN.md), [slice work packages](BUILD_WORK_PACKAGES.md) and [acceptance and conversation quality](ACCEPTANCE_PLAN.md). See [current evidence](STATUS.md) for the completed ten-conversation smoke and remaining gates.
+
 ## Canonical source of truth
 
 The source documents under [`source/`](source/) define the authoritative product and engineering inputs:
@@ -17,6 +21,8 @@ All requested architecture review corrections are integrated inline in that file
 | File | Purpose |
 | --- | --- |
 | `STATUS.md` | Live phase, PR, CI, evaluation and approval status. |
+| `BL_AMENDMENTS.md` | Explicit owner amendments to Business Logic v1.7; the source handover remains unchanged. |
+| `SESSION_HANDOFF.md` | Current verified branch/PR state, work-package progress and resume instructions. |
 | `traceability.csv` | All 318 Business Logic v1.7 acceptance tests are in scope and mapped to a V3 capability. The 13 voice/media cases (F-T01..F-T12, E-T25) are not deferred; they remain `not_implemented` until verified evidence exists. |
 | `PHASE3_MUSE_COMPATIBILITY.md` | Evidence from the four-request synthetic Muse compatibility probe. It proves only the tested API operations, not full 18-tool agent quality or architecture acceptance. |
 | `PHASE3_PILOT_MATRIX.md` | Preparation-only 90-conversation pilot design; it does not authorize a live run. |
@@ -46,18 +52,21 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 ## Delivery gates
 
 1. Architecture approval is complete; preserve the corrected canonical specification as the build reference.
-2. Preserve OD-13 as approved in Business Logic v1.7 and keep all 318 tests in scope. Compare native Muse Ember audio input with Muse Voice Transcribe → Muse Ember using synthetic audio and ground truth; no provider call until the GitHub Actions workflow and spend guard are verified.
+2. Keep the six-recording audio comparison separate from text diagnostics. Preserve OD-13 and all 318 acceptance cases.
 3. Review the draft input/result contracts for all 18 tools in V3_TOOL_CONTRACTS.json against exact domain interfaces, authorization boundaries and transaction semantics; neither source document contains the complete schemas.
 4. Approve the isolated GitHub Actions `muse-eval` workflow, environment protection and owner-approved spend guard using Meta's published standard rates.
-5. Only after those gates, run the 90-conversation Muse pilot (15 tasks × 3 phrasings × 2 trials) against Muse using synthetic conversations and the scripted backend for all domain tools; no clinic database, real patient data or WhatsApp sends. Include synthetic voice-note cases through the audio path selected by the paired bakeoff.
-6. Report actual usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts. Stop for an explicit owner Go/No-Go; do not automatically begin the 600-conversation benchmark.
-7. Run the 600-conversation evaluation (40 tasks × 3 phrasings × 5 trials) only after separate owner Go.
-8. Phase 4 vertical slices 0–4 require separate authorization. Slice 0 belongs to Phase 4, not Phase 3.
+5. Suspend the old scripted pilot. Review the offline controls, then run only explicitly scoped and funded diagnostics.
+6. Report actual usage, cost status, tool accuracy and reviewed transcripts. No automatic escalation.
+7. W1/W2 are implemented on Draft PRs with FakeModel only. Complete WP2 dispatch protection and WP3 fake audio ingress before any next slice.
+8. Prepare and, only after separate owner approval, run the integrated Muse pilot on the W2 runtime. P01/P04/P12/P14 are paired controls inside that pilot, not a separate simulator experiment.
+9. No W3/S3 until WP2/WP3 are complete and the owner reviews the integrated pilot report and explicitly gives Go. Require owner acceptance of ADR-001 and ADR-002 before release.
+9. Verify the integrated candidate against all 318 criteria, the architecture probes and the agreed consistency bar before release review.
 
 No PR merge, production deployment, V3 clinic activation, Phase 4 implementation or modification/import of frozen V2 is authorized by the compatibility probe or documentation updates.
 
 
 ## Traceability evidence status
+
 
 - `not_implemented`: the acceptance behavior has not yet been verified on its real supported path; no pass is claimed.
 - `evidence_fake_model`: preliminary FakeModel-only evidence. It is not an integrated Muse pass.
@@ -65,3 +74,5 @@ No PR merge, production deployment, V3 clinic activation, Phase 4 implementation
 - `passed`: use only after the applicable end-to-end acceptance path has been verified and reviewed.
 
 The `evidence_refs` column in `traceability.csv` records test names that exercise a seam or preparation step. It does not change the acceptance status. In particular, all A2 voice/media rows remain `not_implemented` until an owner-selected real audio path exists and the 13 acceptance cases pass. Fake adapters do not establish transcription quality, provider compatibility, retention compliance or real audio behavior.
+
+
