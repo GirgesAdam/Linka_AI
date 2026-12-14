@@ -6,7 +6,7 @@
 
 ## Resume rule
 
-Always read this file, compare it with live GitHub PR heads/checks, and resume the first unfinished authorized work package. Do not infer that a Draft PR is merged or that green FakeModel tests are Muse acceptance.
+Always read this file and the root AGENTS.md, compare with live GitHub PR heads/checks, and resume the first unfinished authorized work package. Follow the AGENTS.md checkpoint rule: update the active handoff after each material decision, discovery, implementation or verification, before changing phases or pausing, and at least every five user turns. Do not infer that a Draft PR is merged or that green FakeModel tests are Muse acceptance.
 
 ## Verified repository baseline
 
@@ -23,7 +23,7 @@ Always read this file, compare it with live GitHub PR heads/checks, and resume t
 - W2 (#382) delivers part of S2: single-service/single-appointment plan_booking, immutable proposal and display evidence, approval-bound execute_proposal, appointment creation, idempotency and campaign attribution.
 - W1/W2 acceptance A1–A12 and B1–B17 pass on isolated PostgreSQL using FakeModel and TestSink only. They do not establish real Muse tool selection, arguments or reply quality.
 - The approved architecture required integrated Muse evaluation before Phase 4. That pilot did not run before W1/W2 were built. This is a **gate deviation**, not a pass.
-- MuseGateway remains a stub; no real Muse model has driven the W2 runtime. Historical live evidence remains the ten-conversation smoke (6/10 strict traces).
+- MuseGateway remains a stub; no real Muse model has driven the W2 runtime. Historical live evidence remains the [ten-conversation smoke report](MUSE_SMOKE_49144832139.md) (6/10 strict traces).
 - Runtime-supported handlers are 8/18: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, plan_booking, execute_proposal and handoff_to_reception.
 - Not yet implemented in the W2 runtime: get_package_status, get_request_status, booking notifications, visit_planning for consecutive appointments and full doctor_selection ranking. Package eligibility/coverage is checked inside booking planning, but get_package_status is not exposed; W2 rejects multi-service plans.
 
