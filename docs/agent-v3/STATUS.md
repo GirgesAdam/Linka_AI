@@ -37,6 +37,8 @@ See [Business Logic amendments](BL_AMENDMENTS.md) for the 14 December owner deci
 - [Source document review](SOURCE_DOCUMENT_REVIEW.md) — review of owner-supplied Business Logic v1.7 and Engineering Plan v1.0, including OD-13 correction, audio-provider research and domain-interface inventory.
 - [18 tool contracts](V3_TOOL_CONTRACTS.md) and [machine-readable schemas](V3_TOOL_CONTRACTS.json) — strict draft input/result schemas for all 18 tools, pending exact adapter review.
 - [Business Logic owner amendments](BL_AMENDMENTS.md) — explicit amendments only; source Business Logic v1.7 remains unchanged.
+- [Historical Muse smoke report](MUSE_SMOKE_49144832139.md) — 10 conversations, 39 requests, 6/10 strict tool traces; not an integrated pilot.
+- [AGENTS.md](../../AGENTS.md) — checkpoint, resume and repository operating rules.
 - [Session handoff](SESSION_HANDOFF.md) — verified stack state, gates and resume instructions.
 - [Documentation index](../README.md).
 
