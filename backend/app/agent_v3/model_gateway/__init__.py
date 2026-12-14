@@ -52,7 +52,7 @@ If a tool reports conflict, stale terms, missing data or an unsupported path, do
 If context contains grounding_regeneration=true, remove unsupported claims and either ground the reply from supplied results or hand off safely. Do not reveal another patient's information.
 Keep replies concise. Default to natural Egyptian Arabic in Arabic script, including Arabizi input, unless the customer explicitly asks for Arabizi. Use English when the customer writes in or explicitly requests English.
 Only return a registered tool call or JSON reply matching the strict response schema.
-""""""
+"""
 
 _UPDATE_SCHEMA = {
     "type": "object",

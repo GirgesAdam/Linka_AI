@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import inspect
 import unittest
+import textwrap
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -101,7 +102,7 @@ class ScopeResetContractTests(unittest.TestCase):
 
     def test_booking_execution_cannot_assign_packages_or_consume_pulse(self):
         source = inspect.getsource(Gate.execute_proposal)
-        tree = ast.parse(source)
+        tree = ast.parse(textwrap.dedent(source))
         calls = [
             node for node in ast.walk(tree)
             if isinstance(node, ast.Call)

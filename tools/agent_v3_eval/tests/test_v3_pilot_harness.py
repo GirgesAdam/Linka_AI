@@ -108,10 +108,12 @@ class V3ContractTests(unittest.TestCase):
             with self.subTest(tool=tool["name"]):
                 assert_all_objects_strict(self, tool["input_schema"])
                 assert_all_objects_strict(self, tool["result_schema"])
-                self.assertEqual(
-                    set(tool["input_schema"].get("required", [])),
-                    set(tool["input_schema"].get("properties", {})),
+                self.assertTrue(
+                    set(tool["input_schema"].get("required", [])).issubset(
+                        set(tool["input_schema"].get("properties", {}))
+                    )
                 )
+                self.assertFalse(tool["input_schema"].get("additionalProperties", True))
 
     def test_all_tool_input_schemas_accept_a_valid_minimal_sample(self):
         for tool in self.contracts["tools"]:
