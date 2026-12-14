@@ -33,7 +33,7 @@ from app.models.patient import Patient
 from app.models.service import Service
 from app.models.staff import Staff
 from app.models.workspace import Workspace
-from app.services import agent_runtime, channels
+from app.services import channels
 from app.services import meta_whatsapp_transport as transport
 from app.services.conversation_ownership import DISPATCH_SEND_LEASE
 
