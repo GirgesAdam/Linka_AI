@@ -85,3 +85,6 @@ Relative-date anchoring is backend-owned: the model sends only a typed offset. T
 2. **Rooms:** the reviewed model and booking-engine path expose no authoritative room inventory or room-occupancy source. Which existing table/service owns those conflicts? Do not add a guessed table or treat device/category blocks as room occupancy. Existing shared service-category blocks are supported through `AvailabilityBlockTarget` and are covered by a PostgreSQL test.
 
 Both corresponding PostgreSQL tests are intentionally marked skipped/unverified until the owner answers. Weekly doctor working hours, device blocks and existing appointments are tested separately and are not substitutes.
+
+
+3. **Device-required services without a selected device:** the current `calculate_availability` engine requires a concrete `laser_device_key`; it does not enumerate all compatible devices when the customer has not selected one. The adapter returns `needs_clarification/device_required` rather than misreporting no availability. Should the future caller ask the customer to select a compatible device, or should a separately approved adapter enumerate all compatible devices? The current behavior is fail-closed and read-only.
