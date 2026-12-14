@@ -26,6 +26,7 @@ _PLACEHOLDERS = {
     "branch": "{{branch}}",
     "doctor": "{{doctor}}",
     "device": "{{device}}",
+    "device_options": "{{device_options}}",
     "coverage": "{{coverage}}",
     "booking_confirmed": "{{booking_confirmed}}",
     "handoff_done": "{{handoff_done}}",
@@ -97,6 +98,34 @@ def _local_date(value: str, language: str) -> str:
 
 def _local_time(value: str, language: str) -> str:
     return _arabic_digits(value) if language != "en" else value
+
+
+def _device_options_text(options, language: str) -> str | None:
+    if not isinstance(options, list) or len(options) < 2:
+        return None
+    lines = ["الأجهزة المتوافقة:" if language != "en" else "Compatible devices:"]
+    for index, option in enumerate(options, start=1):
+        if (
+            not isinstance(option, dict)
+            or not isinstance(option.get("name"), str)
+            or type(option.get("price_minor")) is not int
+            or not isinstance(option.get("currency"), str)
+        ):
+            return None
+        price = _money(option["price_minor"])
+        if language != "en":
+            number = _arabic_digits(str(index))
+            price = _arabic_digits(price)
+            currency = "جنيه" if option["currency"] == "EGP" else option["currency"]
+            lines.append(f"{number}. {option['name']} — {price} {currency}")
+        else:
+            lines.append(f"{index}. {option['name']} — {price} {option['currency']}")
+    lines.append(
+        "حضرتك تفضل أنهي جهاز؟"
+        if language != "en"
+        else "Which device would you prefer?"
+    )
+    return "\n".join(lines)
 
 
 def _coverage_label(terms: dict, language: str) -> str:
@@ -220,6 +249,11 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             and data.get("resolution", {}).get("status") == "clarify_period"
         ):
             return _clarification_prompt(data["resolution"].get("candidate_times", [])), None, None, False
+        return None, None, None, False
+
+    if claim.kind == "device_options":
+        if name == "find_availability" and result["outcome"] == "needs_choice":
+            return _device_options_text(data.get("device_options"), language), None, None, False
         return None, None, None, False
 
     if claim.kind == "availability_window":
