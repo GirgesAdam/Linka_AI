@@ -204,6 +204,9 @@ def _slot_ref(slot, *, service_id: UUID, branch_id: UUID) -> str:
             str(branch_id),
             str(slot.doctor_id),
             slot.start_at.isoformat(),
+            str(slot.duration_minutes),
+            str(slot.price_minor),
+            str(slot.currency),
             str(slot.laser_device_key or ""),
         )
     )
