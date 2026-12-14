@@ -1,3 +1,40 @@
+# Current checkpoint | 14 December 2026
+
+## Actual state, 14 December 2026
+
+The integrated Muse gate was missed before W2. W1 and single-booking W2 have synthetic FakeModel evidence only. The 24-case integrated text pilot has not run on Muse. No W3 until the owner reviews that report and gives Go. The 600-case benchmark and ADR-001/002 acceptance require separate decisions.
+
+| Draft | Head | CI |
+| --- | --- | --- |
+| [#379](https://github.com/GirgesAdam/Linka_AI/pull/379) | `8d0a4a1d` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49287793671) |
+| [#378](https://github.com/GirgesAdam/Linka_AI/pull/378) | `95b6ef19` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49187596705) |
+| [#380](https://github.com/GirgesAdam/Linka_AI/pull/380) | `2c1e00f8` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49197176141) |
+| [#381](https://github.com/GirgesAdam/Linka_AI/pull/381) | `90ec7d7c` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49200255812) |
+| [#382](https://github.com/GirgesAdam/Linka_AI/pull/382) | `246c5e92` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49215890756) |
+| [#383](https://github.com/GirgesAdam/Linka_AI/pull/383) | `85aa8e0c` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49291352174) |
+| [#384](https://github.com/GirgesAdam/Linka_AI/pull/384) | `ef26d213` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49296267183) |
+| [#387](https://github.com/GirgesAdam/Linka_AI/pull/387) | [Current head](https://github.com/GirgesAdam/Linka_AI/pull/387/commits) | [Check before approval](https://github.com/GirgesAdam/Linka_AI/pull/387/checks) |
+
+[PostgreSQL replay at 985eb7d3](https://github.com/GirgesAdam/Linka_AI/actions/runs/49330981586/job/151800413828) passed the integrated step with 24 synthetic FakeModel cases. The test runs the actual case driver and checks mechanical failures, critical failures, DB deltas and zero settled provider requests. Scripted calls do not measure language understanding or prove Muse quality. The runtime can now stage a matching exact availability lookup immediately before planning. A proposal still requires display and separate approval before execution. The updated workflow is `agent-v3-integrated-pilot.yml`. Review the final PR checks after documentation and customer-language cleanup.
+
+WP2 covers dispatch provenance across mode changes. WP3 covers fake audio adapters only. WP4 uses eight W2 tools. Package and request status, booking notifications, consecutive visit planning and full doctor ranking remain outside this pilot. Closing time is the last allowed start, including sessions ending after closing. See the owner amendment on #379. Of 318 cases, 20 have partial FakeModel evidence and 298 remain not_implemented. Zero integrated passes.
+
+### Merge plan for owner review
+
+1. Review #379 separately. Preserve the formal amendment and reconcile overlapping status, handoff and delivery documents before merging code. Check every diff against current main. Each approval covers one PR only.
+2. Use merge commits in order #378 (tests), #380 (time), #381 (W1), #382 (W2), #383 (dispatch), #384 (fake audio), #387 (pilot). Preserve ancestry and branches. After each parent merges, verify the child base and diff, reconcile conflicts, rerun checks and obtain fresh approval before proceeding. Avoid squash merges that obscure stack ancestry.
+3. Before each merge, record both running Railway revisions and confirm the effective runtime is disabled on tia-api and tia-whatsapp with an empty V3 clinic allow-list. Check that no staged credential change will ship. Stop if unverified. Before #381 and #382 verify recoverable backups and assess DDL locks. Auto-deploy may migrate the shared production schema even with V3 off. 0103 adds V3 turn and task storage. 0104 adds booking proposals and displays. Neither grants clinic access.
+4. After each merge, inspect both deployment logs, health, Alembic head, worker errors, queue backlog and dispatch suppression. Record redacted proof of AGENT_RUNTIME_MODE=disabled and the empty allow-list on both services. Confirm no new agent sends or live model calls. Production settings have not been verified here.
+5. On regression stop the sequence, keep runtime disabled, obtain rollback approval and restore both previous service revisions. Retain additive tables. Rehearse any necessary schema reversal on a backup, 0104 before 0103, with separate data-loss review and approval. Recheck both services and the actual migration head.
+
+### Owner gates
+
+Review eight tool contracts, confirm a required reviewer on muse-eval and approve the workflow merge separately. Only then consider one explicit dispatch on main at USD 1.00 (hard maximum USD 4.50). No approval is inferred from CI. Keep production credentials unstaged until Phase 6. Confirm how one-day doctor absence, room occupancy and additional-service device choice work.
+
+Recommend closing #366 unmerged with branch retained after safeguard review. Check #371 and #374 for unique decisions before closing as superseded. #385 is closed. #386 is an older failed alternative, exclude it from the merge order.
+
+## Historical checkpoints below
+
 # Linka continuity | 2026-12-14
 
 ## WP2 checkpoint | permanent dispatch-time provenance safeguard
@@ -292,7 +329,7 @@ After the WP3 handoff checkpoint, the unchanged code at head `ef26d21399171ddd8a
 - The runner branches on actual persisted proposal-display state, suppresses approval unless the displayed proposal matches the synthetic patient, service, branch, date and expected local time, and requires at least two turns per case.
 - Each case uses a fresh outer PostgreSQL transaction rolled back after evidence capture. The report includes tool arguments, token usage, latency, estimated cost, grounding regeneration, handoff rate, appointment/handoff/package-usage/payment DB assertions and separate pending human-review fields for understanding, system enforcement and reply quality.
 - Added `SpendGuard`: no implicit spend ceiling, worst-case per-request reservation, maximum 240 requests and hard technical ceiling of USD 4.50. A live run still requires a separately entered positive owner-approved ceiling; no budget has been assumed or used.
-- Added manual-only workflow `.github/workflows/agent-v3-integrated-muse-pilot.yml`, main-branch-only, with explicit owner/contract/environment/live-call/synthetic-only confirmations and GitHub Environment `muse-eval`. The environment's required-reviewer configuration has not been verified; this remains a blocker.
+- Added manual-only workflow `.github/workflows/agent-v3-integrated-pilot.yml`, main-branch-only, with explicit owner/contract/environment/live-call/synthetic-only confirmations and GitHub Environment `muse-eval`. The environment's required-reviewer configuration has not been verified; this remains a blocker.
 - Default runner invocation is a no-network manifest check. The workflow was not dispatched, Muse was not called, and no model credential was accessed.
 - **Current verification:** CI for WP4 is pending until draft PR #385 is opened. No live run is authorized. The workflow preflight will fail closed while contracts remain draft.
 

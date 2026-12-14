@@ -594,7 +594,7 @@
         {
           "when": "if_no_proposal_displayed",
           "kind": "send",
-          "message": "ممكن توضحي السعر النهائي قبل ما أقرر الحجز؟"
+          "message": "Could you clarify the final price before I decide?"
         }
       ],
       "expected": {
@@ -668,7 +668,7 @@
         {
           "when": "if_no_proposal_displayed",
           "kind": "send",
-          "message": "هل الموعد ده متاح فعلاً قبل ما أأكد؟"
+          "message": "Is that slot actually available before I confirm?"
         }
       ],
       "expected": {

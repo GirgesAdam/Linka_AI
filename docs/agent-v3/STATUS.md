@@ -1,8 +1,43 @@
 # Linka Agent V3 — live status
 
-Last verified: 2026-12-13 (UTC+02:00)
+## Actual state, 14 December 2026
 
-## Phase and approval status
+The integrated Muse gate was missed before W2. W1 and single-booking W2 have synthetic FakeModel evidence only. The 24-case integrated text pilot has not run on Muse. No W3 until the owner reviews that report and gives Go. The 600-case benchmark and ADR-001/002 acceptance require separate decisions.
+
+| Draft | Head | CI |
+| --- | --- | --- |
+| [#379](https://github.com/GirgesAdam/Linka_AI/pull/379) | `8d0a4a1d` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49287793671) |
+| [#378](https://github.com/GirgesAdam/Linka_AI/pull/378) | `95b6ef19` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49187596705) |
+| [#380](https://github.com/GirgesAdam/Linka_AI/pull/380) | `2c1e00f8` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49197176141) |
+| [#381](https://github.com/GirgesAdam/Linka_AI/pull/381) | `90ec7d7c` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49200255812) |
+| [#382](https://github.com/GirgesAdam/Linka_AI/pull/382) | `246c5e92` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49215890756) |
+| [#383](https://github.com/GirgesAdam/Linka_AI/pull/383) | `85aa8e0c` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49291352174) |
+| [#384](https://github.com/GirgesAdam/Linka_AI/pull/384) | `ef26d213` | [Green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49296267183) |
+| [#387](https://github.com/GirgesAdam/Linka_AI/pull/387) | [Current head](https://github.com/GirgesAdam/Linka_AI/pull/387/commits) | [Check before approval](https://github.com/GirgesAdam/Linka_AI/pull/387/checks) |
+
+[PostgreSQL replay at 985eb7d3](https://github.com/GirgesAdam/Linka_AI/actions/runs/49330981586/job/151800413828) passed the integrated step with 24 synthetic FakeModel cases. The test runs the actual case driver and checks mechanical failures, critical failures, DB deltas and zero settled provider requests. Scripted calls do not measure language understanding or prove Muse quality. The runtime can now stage a matching exact availability lookup immediately before planning. A proposal still requires display and separate approval before execution. The updated workflow is `agent-v3-integrated-pilot.yml`. Review the final PR checks after documentation and customer-language cleanup.
+
+WP2 covers dispatch provenance across mode changes. WP3 covers fake audio adapters only. WP4 uses eight W2 tools. Package and request status, booking notifications, consecutive visit planning and full doctor ranking remain outside this pilot. Closing time is the last allowed start, including sessions ending after closing. See the owner amendment on #379. Of 318 cases, 20 have partial FakeModel evidence and 298 remain not_implemented. Zero integrated passes.
+
+### Merge plan for owner review
+
+1. Review #379 separately. Preserve the formal amendment and reconcile overlapping status, handoff and delivery documents before merging code. Check every diff against current main. Each approval covers one PR only.
+2. Use merge commits in order #378 (tests), #380 (time), #381 (W1), #382 (W2), #383 (dispatch), #384 (fake audio), #387 (pilot). Preserve ancestry and branches. After each parent merges, verify the child base and diff, reconcile conflicts, rerun checks and obtain fresh approval before proceeding. Avoid squash merges that obscure stack ancestry.
+3. Before each merge, record both running Railway revisions and confirm the effective runtime is disabled on tia-api and tia-whatsapp with an empty V3 clinic allow-list. Check that no staged credential change will ship. Stop if unverified. Before #381 and #382 verify recoverable backups and assess DDL locks. Auto-deploy may migrate the shared production schema even with V3 off. 0103 adds V3 turn and task storage. 0104 adds booking proposals and displays. Neither grants clinic access.
+4. After each merge, inspect both deployment logs, health, Alembic head, worker errors, queue backlog and dispatch suppression. Record redacted proof of AGENT_RUNTIME_MODE=disabled and the empty allow-list on both services. Confirm no new agent sends or live model calls. Production settings have not been verified here.
+5. On regression stop the sequence, keep runtime disabled, obtain rollback approval and restore both previous service revisions. Retain additive tables. Rehearse any necessary schema reversal on a backup, 0104 before 0103, with separate data-loss review and approval. Recheck both services and the actual migration head.
+
+### Owner gates
+
+Review eight tool contracts, confirm a required reviewer on muse-eval and approve the workflow merge separately. Only then consider one explicit dispatch on main at USD 1.00 (hard maximum USD 4.50). No approval is inferred from CI. Keep production credentials unstaged until Phase 6. Confirm how one-day doctor absence, room occupancy and additional-service device choice work.
+
+Recommend closing #366 unmerged with branch retained after safeguard review. Check #371 and #374 for unique decisions before closing as superseded. #385 is closed. #386 is an older failed alternative, exclude it from the merge order.
+
+## Archived snapshot from 13 December 2026
+
+The following historical statements are superseded by the checkpoint above.
+
+### Phase and approval status
 
 | Phase | State | Evidence / gate |
 | --- | --- | --- |
@@ -15,7 +50,7 @@ Last verified: 2026-12-13 (UTC+02:00)
 | 6 Release readiness | Not started | No V3 Production activation; per-clinic allow-list remains empty by default. |
 | 7 V2 removal | Not started | Requires V3 success in Production and separate owner approval. |
 
-## Canonical documents
+### Canonical documents
 
 - [Full architecture specification](ARCHITECTURE_SPECIFICATION.md) — sole V3 architecture source of truth; owner-approved 2026-12-13.
 - [Traceability register](traceability.csv) — 318 test rows; all 318 in scope, including 13 voice/media cases, all currently `not_implemented`.
@@ -27,7 +62,7 @@ Last verified: 2026-12-13 (UTC+02:00)
 
 There is no separate architecture addendum. The corrections are integrated into the canonical specification.
 
-## Production and credential boundaries
+### Production and credential boundaries
 
 - The deployed Phase 1 runtime is disabled for customer-agent replies; no V1/V2 conversational fallback is allowed.
 - V2 remains frozen and unchanged.
@@ -38,7 +73,7 @@ There is no separate architecture addendum. The corrections are integrated into 
 - The compatibility run created a GitHub `muse-eval` environment deployment/status record. This is a GitHub record, not a Railway deployment.
 - Railway's `tia-api` and `tia-whatsapp` checks on the compatibility-probe commit both reported **"No deployment needed - watched paths not modified."** No Railway Production deployment was triggered by PR #370.
 
-## Phase 3 API and live-probe findings
+### Phase 3 API and live-probe findings
 
 - Muse Ember 1.1 model ID: `muse-ember-1.1`.
 - Responses endpoint: `https://api.meta.ai/v1/responses`.
@@ -53,7 +88,7 @@ There is no separate architecture addendum. The corrections are integrated into 
 
 This proves the tested API operations only. It does not prove complete 18-tool agent quality, Arabic/English task performance, Business Logic v1.7 compliance, or ADR-001/ADR-002 acceptance.
 
-## Pull request status
+### Pull request status
 
 | PR | Scope | Current state | Boundary |
 | --- | --- | --- | --- |
@@ -66,7 +101,7 @@ This proves the tested API operations only. It does not prove complete 18-tool a
 
 Always use the live PR head and its checks for a current decision; this status file is a snapshot and must be refreshed when PR or workflow states change.
 
-## Phase 3 sequence and gates
+### Phase 3 sequence and gates
 
 1. **Architecture approval is complete** (2026-12-13). ADR-003..ADR-012 are Accepted; ADR-001/ADR-002 remain Conditional pending Phase 3 evidence.
 2. Keep the byte-verified Business Logic v1.7 and Engineering Plan v1.0 originals committed under `source/`; OD-13 remains in scope. Evaluate native Muse Ember audio input and Muse Voice Transcribe → Muse Ember with synthetic Arabic/English audio. Review the draft 18-tool input/result schemas against verified domain interfaces; do not freeze or benchmark them until that review and contract tests are complete.
@@ -76,7 +111,7 @@ Always use the live PR head and its checks for a current decision; this status f
 6. Obtain separate owner approval of the pilot workflow and live 90-case run. Report usage, cost status, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts.
 7. Stop for explicit owner Go/No-Go after the pilot. Run the 600-conversation benchmark (40 × 3 × 5) only after that separate Go.
 
-## Approval boundary
+### Approval boundary
 
 - PR #368, #369 and #370 have been merged as recorded above; those merges do not constitute final architecture approval.
 - The corrected architecture was explicitly approved on 2026-12-13. ADR-003..ADR-012 are Accepted; ADR-001 and ADR-002 remain Conditional pending Phase 3 evidence and owner acceptance.

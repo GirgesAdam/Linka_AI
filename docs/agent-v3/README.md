@@ -45,20 +45,11 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 
 ## Delivery gates
 
-1. Architecture approval is complete; preserve the corrected canonical specification as the build reference.
-2. Preserve OD-13 as approved in Business Logic v1.7 and keep all 318 tests in scope. Compare native Muse Ember audio input with Muse Voice Transcribe → Muse Ember using synthetic audio and ground truth; no provider call until the GitHub Actions workflow and spend guard are verified.
-3. Review the draft input/result contracts for all 18 tools in V3_TOOL_CONTRACTS.json against exact domain interfaces, authorization boundaries and transaction semantics; neither source document contains the complete schemas.
-4. Approve the isolated GitHub Actions `muse-eval` workflow, environment protection and owner-approved spend guard using Meta's published standard rates.
-5. Only after those gates, run the 90-conversation Muse pilot (15 tasks × 3 phrasings × 2 trials) against Muse using synthetic conversations and the scripted backend for all domain tools; no clinic database, real patient data or WhatsApp sends. Include synthetic voice-note cases through the audio path selected by the paired bakeoff.
-6. Report actual usage, verified cost where available, tool-call/argument accuracy, Arabic and English results, critical failures and reviewed transcripts. Stop for an explicit owner Go/No-Go; do not automatically begin the 600-conversation benchmark.
-7. Run the 600-conversation evaluation (40 tasks × 3 phrasings × 5 trials) only after separate owner Go.
-8. Phase 4 vertical slices 0–4 require separate authorization. Slice 0 belongs to Phase 4, not Phase 3.
-
-No PR merge, production deployment, V3 clinic activation, Phase 4 implementation or modification/import of frozen V2 is authorized by the compatibility probe or documentation updates.
-
+See [the current checkpoint and merge plan](STATUS.md). #387 prepares a 24-conversation text pilot on W2. Review the eight tool contracts and protected environment before requesting one authorized dispatch. W3 requires a reviewed report and explicit Go. Keep the six-clip audio decision and the 600-conversation evaluation separate.
 
 ## Traceability evidence status
 
+- `evidence_fake_model` records partial synthetic coverage only. References point to functions in `tools/agent_v3_eval/integrated/test_w1.py` on #382 and its CI run. No integrated acceptance is implied.
 - `not_implemented`: the acceptance behavior has not yet been verified on its real supported path; no pass is claimed.
 - `evidence_fake_model`: preliminary FakeModel-only evidence. It is not an integrated Muse pass.
 - `evidence_fake_audio`: preliminary fake-adapter evidence only. It is not OD-13 acceptance evidence.
@@ -74,14 +65,14 @@ The WP4 runner is a 24-conversation corrective sample using the real Agent V3 W2
 - Manifest: `tools/agent_v3_eval/fixtures/wp4_integrated_pilot_24.json`
 - Runner: `tools/agent_v3_eval/integrated/run_pilot.py`
 - Spend guard: `tools/agent_v3_eval/integrated/spend_guard.py`
-- Offline tests: `tools/agent_v3_eval/tests/test_muse_gateway.py`, `test_spend_guard.py`, and `test_wp4_integrated_pilot.py`
-- Manual workflow: `.github/workflows/agent-v3-integrated-muse-pilot.yml`
+- Offline tests: `tools/agent_v3_eval/tests/test_muse_gateway.py`, `test_spend_guard.py`, `test_wp4_integrated_pilot.py` and the PostgreSQL replay in `tools/agent_v3_eval/integrated/test_wp4_replay.py`
+- Manual workflow: `.github/workflows/agent-v3-integrated-pilot.yml`
 
 A default runner invocation only validates and prints the manifest summary; it makes no network request. The protected live workflow is manual-only, main-branch-only, requires explicit owner confirmations, and targets the `muse-eval` GitHub Environment. The environment must be configured with required reviewers in repository Settings before dispatch; a workflow checkbox alone is not protection.
 
 **Hard gates:**
 - The eight W2-exposed contracts must be reviewed against the real domain adapters. Set `phase3_w2_status=approved_for_phase3` and list all eight exact names in `phase3_w2_approved_tools`; the global 18-tool document status may remain draft while the other ten tools are unimplemented. These subset fields are currently absent, so the gateway and workflow preflight fail closed.
-- A live run requires a separately entered positive spend ceiling, with a technical maximum of USD 4.50 and a 240-request cap. There is no default or inherited budget.
+- A live run requires a separately entered positive spend ceiling, with a technical maximum of USD 4.50 and a 240-request cap. The proposed input defaults to USD 1.00. This does not authorize spending.
 - The pilot is synthetic-only, text-only, and limited to the eight W2-supported tools. Audio remains unselected; all A2 voice/media acceptance rows remain `not_implemented`.
 - Every case is isolated in a rollback-only PostgreSQL transaction. The report separates understanding, system enforcement and reply quality; human review remains mandatory.
 - This corrective 24-case sample does not authorize the 90-conversation pilot, 600-case scripted backend, transactional S2, production deployment or clinic activation.

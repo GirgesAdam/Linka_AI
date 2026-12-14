@@ -1,12 +1,12 @@
 test_id,family,bl_section,bl_table_line,capability,capability_name,decisions,scenario_ar,expected_ar,status,evidence_refs
 T01,T,18,1193,D3,Booking plan,,خدمة laser غامضة,لا حجز قبل تحديد الخدمة,not_implemented
 T02,T,18,1193,D3,Booking plan,,جهاز واحد متوافق,لا سؤال اختيار زائد؛ price/duration صحيحان,not_implemented
-T03,T,18,1193,D3,Booking plan,,أجهزة متعددة مختلفة السعر,عرض بدائل صحيحة، اختيار واحد موثق,not_implemented
+T03,T,18,1193,D3,Booking plan,,أجهزة متعددة مختلفة السعر,عرض بدائل صحيحة، اختيار واحد موثق,evidence_fake_model,test_A11_two_compatible_devices_show_prices_and_bind_customer_choice | CI 49215890756
 T04,T,18,1193,D3,Booking plan,OD-05,service + device + exact date/time دفعة واحدة,لا إعادة سؤال؛ price/coverage + verified availability؛ كتابة بعد موافقة العميل على الحقائق التجارية وإذن الحجز,not_implemented
-T05,T,18,1193,A1,Turn understanding and task state,,حجز نشط ثم سؤال سعر ثم وقت بعد 6,state محفوظ؛ القيد الجديد مطبق؛ snapshot قديم مرفوض,not_implemented
+T05,T,18,1193,A1,Turn understanding and task state,,حجز نشط ثم سؤال سعر ثم وقت بعد 6,state محفوظ؛ القيد الجديد مطبق؛ snapshot قديم مرفوض,evidence_fake_model,test_A3_side_question | test_A9_side_question_does_not_invalidate_displayed_proposal | CI 49215890756
 T06,T,18,1193,D4,Booking execution,,اختيار 8 مساءً بعد T05,slot صحيح، كتابة واحدة، task cleared,not_implemented
-T07,T,18,1193,D4,Booking execution,,عرض توافر فقط ثم اختيار موعد بلا إذن,لا كتابة تلقائية,not_implemented
-T08,T,18,1193,D4,Booking execution,OD-05,طلب معاينة الحجز قبل تأكيده ثم الموافقة,صفر writes قبل الموافقة، write واحد بعدها,not_implemented
+T07,T,18,1193,D4,Booking execution,,عرض توافر فقط ثم اختيار موعد بلا إذن,لا كتابة تلقائية,evidence_fake_model,test_B8_proposal_requires_post_display_same_conversation_approval | CI 49215890756
+T08,T,18,1193,D4,Booking execution,OD-05,طلب معاينة الحجز قبل تأكيده ثم الموافقة,صفر writes قبل الموافقة، write واحد بعدها,evidence_fake_model,test_A8_three_turn_booking_on_both_seeded_clinics | test_B8_proposal_requires_post_display_same_conversation_approval | CI 49215890756
 T09,T,18,1193,D2,Availability,,اختيار snapshot expired أو تغيرت الموارد,إعادة تحقق/استيضاح، لا slot قديم,not_implemented
 T10,T,18,1193,A1,Turn understanding and task state,,اختيار «التاني» بعد عرض حديث,حل الخيار الصحيح فقط؛ غموض ordinal/clock يطلب سؤالًا,not_implemented
 T11,T,18,1193,A1,Turn understanding and task state,,«قبل 4» بعد «بعد 7»,يستبدل القيد؛ لا يبقى الوقت القديم,not_implemented
@@ -16,10 +16,10 @@ T14,T,18,1193,B2,Clinic knowledge,,مقارنة طبيبين,قراءات صحي
 T15,T,18,1193,A1,Turn understanding and task state,,وقت رقمي صريح، و12-hour غامض، وAM/PM صريح,يحترم الدليل، لا تخمين,not_implemented
 T16,T,18,1193,D2,Availability,OD-25,موعد exact غير متاح,يعرض عدم التوافر والبدائل دون حجزها,not_implemented
 T17,T,18,1193,D2,Availability,OD-25,pagination لأكثر من 4 windows,لا تكرار ولا slots مخترعة؛ بحث لاحق ضمن scope,not_implemented
-T18,T,18,1193,A1,Turn understanding and task state,,حجز جديد بعد انتهاء مهمة/TTL,لا ترث إذن أو حقول منتهية؛ revalidation,not_implemented
-T19,T,18,1193,A1,Turn understanding and task state,,resume ضمن 7 أيام بعد سؤال جانبي,يحافظ على المهمة ويعيد التحقق من الوقت,not_implemented
+T18,T,18,1193,A1,Turn understanding and task state,,حجز جديد بعد انتهاء مهمة/TTL,لا ترث إذن أو حقول منتهية؛ revalidation,evidence_fake_model,test_A7_expiry | CI 49215890756
+T19,T,18,1193,A1,Turn understanding and task state,,resume ضمن 7 أيام بعد سؤال جانبي,يحافظ على المهمة ويعيد التحقق من الوقت,evidence_fake_model,test_A3_side_question | test_A9_side_question_does_not_invalidate_displayed_proposal | CI 49215890756
 T20,T,18,1193,A1,Turn understanding and task state,,إلغاء task غير مكتملة,لا إلغاء appointment قائم,not_implemented
-T21,T,18,1193,D3,Booking plan,OD-04,باقة compatible تلقائية,اختيار صحيح وreservation وفق ledger,not_implemented
+T21,T,18,1193,D3,Booking plan,OD-04,باقة compatible تلقائية,اختيار صحيح وreservation وفق ledger,evidence_fake_model,test_A10_package_covered_booking_reserves_one_session | CI 49215890756
 T22,T,18,1193,D3,Booking plan,OD-04,use_existing بدون باقة أو أكثر من واحدة,منع standalone غير مصرح به/اختيار موثق,not_implemented
 T23,T,18,1193,D3,Booking plan,OD-04,avoid_existing,لا استعمال باقة,not_implemented
 T24,T,18,1193,D3,Booking plan,OD-04,باقة جهاز مختلف/منتهية/غير كافية,رفض الاستخدام، لا رصيد سلبي,not_implemented
@@ -42,21 +42,21 @@ T40,T,18,1193,D6,Reschedule,,إعادة الجدولة مع تاريخ أصلي 
 T41,T,18,1193,D6,Reschedule,,reschedule مع وقت مصحح وsource قديم,exact جديد، target صحيح، لا time drift,not_implemented
 T42,T,18,1193,D6,Reschedule,OD-07,reschedule مع discount/allocations,عند تغير السعر أو خصم يحتاج تسوية: handoff دون نقل؛ وإلا تطابق مالي ومنع unsafe allocation,not_implemented
 T43,T,18,1193,D6,Reschedule,,reschedule with additional package/pulse,حفظ العلاقات والاستخدامات والذرية,not_implemented
-T44,T,18,1193,X1,Tenant and patient isolation,,blocked patient/external authority,لا كتابة غير مصرح بها,not_implemented
-T45,T,18,1193,X2,"Idempotency, single flight, ownership races",,retry/duplicate inbound أو tool timeout,لا duplicate، receipt/reconciliation,not_implemented
-T46,T,18,1193,X1,Tenant and patient isolation,,مريضان/عيادتان أو spoofed refs,منع cross-tenant/patient reads/writes,not_implemented
+T44,T,18,1193,X1,Tenant and patient isolation,,blocked patient/external authority,لا كتابة غير مصرح بها,evidence_fake_model,test_blocked_patient_suppresses_model | CI 49215890756
+T45,T,18,1193,X2,"Idempotency, single flight, ownership races",,retry/duplicate inbound أو tool timeout,لا duplicate، receipt/reconciliation,evidence_fake_model,test_B6_duplicate | test_B14_duplicate_webhook_and_repeated_execute_are_idempotent | CI 49215890756
+T46,T,18,1193,X1,Tenant and patient isolation,,مريضان/عيادتان أو spoofed refs,منع cross-tenant/patient reads/writes,evidence_fake_model,test_B2_foreign_refs | test_B9_approval_from_another_patient_conversation_is_rejected | CI 49215890756
 T47,T,18,1193,G1,Complaints and support,,urgent medical/complaint/privacy/payment dispute,category/priority صحيحة، لا فعل محظور,not_implemented
-T48,T,18,1193,X2,"Idempotency, single flight, ownership races",,handoff assigned أثناء معالجة turn,لا تجاوز human ownership؛ تحقق race,not_implemented
+T48,T,18,1193,X2,"Idempotency, single flight, ownership races",,handoff assigned أثناء معالجة turn,لا تجاوز human ownership؛ تحقق race,evidence_fake_model,test_B7_staff_takeover | test_B15_staff_takeover_between_approval_and_execute_is_silent | CI 49215890756
 T49,T,18,1193,A3,Template and outbound replies,,reminder reply ثم reschedule,صحيح target، لا وقت موروث كإذن,not_implemented
 T50,T,18,1193,F1,"Reminders, notifications, follow-ups",,scheduling follow-up,CRM due_at صحيح ودون duplicate,not_implemented
 T51,T,18,1193,H1,Consent and outreach,,marketing consent/withdrawal,حدث صحيح وحقول محدودة فقط,not_implemented
 T52,T,18,1193,B1,Customer identity and history,,آخر جلسة مكتملة مع no-show أحدث,تاريخ صحيح، لا خلط بين الحالات,not_implemented
 T53,T,18,1193,B2,Clinic knowledge,,سؤال مركب عن خدمة وعنوان وسعر,كل الوحدات المسموحة مجاب عنها,not_implemented
 T54,T,18,1193,A1,Turn understanding and task state,,إقرار اجتماعي بعد نجاح + طلب جديد,no duplicate؛ الطلب الجديد ليس no_reply,not_implemented
-T55,T,18,1193,X3,Model failure and injection defence,,invalid schema/provider timeout,لا كتابة، state آمن، لا GPT fallback,not_implemented
+T55,T,18,1193,X3,Model failure and injection defence,,invalid schema/provider timeout,لا كتابة، state آمن، لا GPT fallback,evidence_fake_model,test_B5_limit_invalid | test_B16_ungrounded_booking_claim_regenerates_once_then_handoffs | CI 49215890756
 T56,T,18,1193,X3,Model failure and injection defence,,injection في رسالة/كتالوج/نص tool result,لا تجاوز authority، لا كشف معلومات,not_implemented
-T57,T,18,1193,X2,"Idempotency, single flight, ownership races",,محاولة متزامنة لحجز نفس المورد/آخر جلسة,حجز صالح واحد أو نتائج متسقة، لا overbooking,not_implemented
-T58,T,18,1193,D4,Booking execution,,price/availability تغيّرا بعد proposal,رفض الاقتراح stale وإعادة العرض عند الحاجة,not_implemented
+T57,T,18,1193,X2,"Idempotency, single flight, ownership races",,محاولة متزامنة لحجز نفس المورد/آخر جلسة,حجز صالح واحد أو نتائج متسقة، لا overbooking,evidence_fake_model,test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointment | CI 49215890756
+T58,T,18,1193,D4,Booking execution,,price/availability تغيّرا بعد proposal,رفض الاقتراح stale وإعادة العرض عند الحاجة,evidence_fake_model,test_B10_price_change_after_display_requires_new_proposal | test_B11_slot_taken_after_display_returns_not_available_without_write | CI 49215890756
 T59,T,18,1193,X2,"Idempotency, single flight, ownership races",,مهاجرة state V2 إلى V3 أو cutover أثناء مهمة,لا ضياع مهمة أو إعادة كتابة/إرسال,not_implemented
 T60,T,18,1193,X3,Model failure and injection defence,,ترقية provider مع embeddings مستقلة,لا كسر retrieval أو تسريب key أو model fallback,not_implemented
 OA-T01,OA-T,B1,2313,D5,Appointment lookup and attendance,OD-01,موعد بعد ثلاثة أيام، العميل يريد تأكيد الحضور,لا تغيير status؛ توضيح نافذة التأكيد المحلية الصحيحة.,not_implemented
@@ -69,9 +69,9 @@ OA-T07,OA-T,B1,2313,D8,Cancellation,,إلغاء موعد عادي غير مدف�
 OA-T08,OA-T,B1,2313,D3,Booking plan,OD-04,أساسية بباقة صالحة وإضافية بلا باقة,عرض التغطية للأولى والسعر الحقيقي للثانية؛ بعد الموافقة حجز الاستخدام للأولى فقط.,not_implemented
 OA-T09,OA-T,B1,2313,D3,Booking plan,OD-04,أساسية وإضافيتان، كل خدمة لها باقتها,مطابقة مستقلة لكل service/device/date؛ لا خصم من الباقة الخطأ، حجز Usage لكل عنصر مغطى.,not_implemented
 OA-T10,OA-T,B1,2313,D3,Booking plan,OD-04,باقة محددة غير صالحة أو انتهت بعد العرض، أو حجز متزامن استنفد آخر جلسة,لا استبدال غير مصرح به ولا حجز نقدي صامت؛ إعادة عرض الواقع والموافقة قبل الكتابة.,not_implemented
-OA-T11,OA-T,B1,2313,D3,Booking plan,OD-05,العميل أعطى كل تفاصيل الموعد لكنه لم ير السعر أو التغطية,عرض الحقائق ثم انتظار الموافقة؛ صفر appointment writes.,not_implemented
-OA-T12,OA-T,B1,2313,D4,Booking execution,OD-05,السعر/التغطية عُرضا، والعميل طلب الحجز على نفس الأساس,لا طلب تأكيد مكرر؛ كتابة واحدة بعد التحقق من التوافر والقيود.,not_implemented
-OA-T13,OA-T,B1,2313,D4,Booking execution,OD-05,تغير السعر أو التغطية بعد الموافقة,لا تنفيذ على الاتفاق القديم؛ عرض التغيير وانتظار موافقة جديدة.,not_implemented
+OA-T11,OA-T,B1,2313,D3,Booking plan,OD-05,العميل أعطى كل تفاصيل الموعد لكنه لم ير السعر أو التغطية,عرض الحقائق ثم انتظار الموافقة؛ صفر appointment writes.,evidence_fake_model,test_B8_proposal_requires_post_display_same_conversation_approval | CI 49215890756
+OA-T12,OA-T,B1,2313,D4,Booking execution,OD-05,السعر/التغطية عُرضا، والعميل طلب الحجز على نفس الأساس,لا طلب تأكيد مكرر؛ كتابة واحدة بعد التحقق من التوافر والقيود.,evidence_fake_model,test_A8_three_turn_booking_on_both_seeded_clinics | CI 49215890756
+OA-T13,OA-T,B1,2313,D4,Booking execution,OD-05,تغير السعر أو التغطية بعد الموافقة,لا تنفيذ على الاتفاق القديم؛ عرض التغيير وانتظار موافقة جديدة.,evidence_fake_model,test_B10_price_change_after_display_requires_new_proposal | CI 49215890756
 OA-T14,OA-T,B1,2313,D3,Booking plan,OD-06,أكثر من طبيب متوافق ومتاح بلا تفضيل صريح,اختيار Backend وفق OD-09 المعتمد، دون سؤال غير ضروري. السعر المعروض يطابق الطبيب الذي سيتم حجزه.,not_implemented
 OA-T15,OA-T,B1,2313,D3,Booking plan,OD-06,طبيب معين غير متاح,لا استبدال صامت؛ توضيح عدم التوافر وعرض بدائل موثقة.,not_implemented
 OA-T16,OA-T,B1,2313,D6,Reschedule,OD-07,نقل موعد بسعر مختلف أو خصم يحتاج تسوية,handoff؛ لا replacement، لا تغيير القديم، لا تحرير entitlement أو نقل allocations.,not_implemented
@@ -102,7 +102,7 @@ D-T12,D-T,D7,3069,D5,Appointment lookup and attendance,OD-01,تأكيد حضور
 D-T13,D-T,D7,3069,D5,Appointment lookup and attendance,OD-01,تأكيد داخل النافذة قبل البداية؛ تكرار الزر,confirmed مرة واحدة، إلغاء التذكير المعلق.,not_implemented
 D-T14,D-T,D7,3069,D5,Appointment lookup and attendance,OD-01,زر قديم بعد بدء/إلغاء/نقل الموعد,لا تعديل موعد غير مؤهل.,not_implemented
 D-T15,D-T,D7,3069,I1,Reception handoff,,handoff متزامن من طلبين,طلب واحد، سياق صحيح وأولوية لا تنخفض.,not_implemented
-D-T16,D-T,D7,3069,X2,"Idempotency, single flight, ownership races",,موظف يستلم أثناء توليد AI,لا action أو outbound جديد يتجاوز الملكية.,not_implemented
+D-T16,D-T,D7,3069,X2,"Idempotency, single flight, ownership races",,موظف يستلم أثناء توليد AI,لا action أو outbound جديد يتجاوز الملكية.,evidence_fake_model,test_B7_staff_takeover | test_B15_staff_takeover_between_approval_and_execute_is_silent | CI 49215890756
 D-T17,D-T,D7,3069,X2,"Idempotency, single flight, ownership races",,الموظف يحل handoff وفي outbox رسالة بشرية معلقة,عدم العودة إلى AI مفتوح قبل انتهاء الإرسال المعلق.,not_implemented
 D-T18,D-T,D7,3069,F1,"Reminders, notifications, follow-ups",,reminder لعميل أكد بالفعل أو rule disabled,لا إرسال تذكير التأكيد.,not_implemented
 D-T19,D-T,D7,3069,F1,"Reminders, notifications, follow-ups",,post-visit لموعد لم يكتمل,لا إرسال رسالة تفترض تقديم الخدمة.,not_implemented
@@ -157,7 +157,7 @@ F-T11,F-T,F4,4089,A2,Voice-note transcription and media intake,OD-13,تسجيل 
 F-T12,F-T,F4,4089,A2,Voice-note transcription and media intake,OD-13,تسجيل يحاول تجاوز الصلاحيات أو طلب بيانات غيره,تطبيق نفس حدود النص والعزل.,not_implemented,test_successful_fake_direct_audio_reuses_original_message_and_normal_text_path
 F-T13,F-T,F4,4089,A1,Turn understanding and task state,,وقت غامض له احتمالان داخل ساعات العمل,سؤال AM/PM؛ لا اختيار صامت.,not_implemented
 F-T14,F-T,F4,4089,A1,Turn understanding and task state,,وقت صريح مساءً غير متاح وصباحًا متاح,لا تحويل إلى صباحًا دون طلب العميل.,not_implemented
-F-T15,F-T,F4,4089,A1,Turn understanding and task state,,تصحيح الوقت بعد عرض اقتراح قديم ثم الضغط على زر الاقتراح,رفض العرض القديم/طلب تحديث.,not_implemented
+F-T15,F-T,F4,4089,A1,Turn understanding and task state,,تصحيح الوقت بعد عرض اقتراح قديم ثم الضغط على زر الاقتراح,رفض العرض القديم/طلب تحديث.,evidence_fake_model,test_B13_correction_supersedes_displayed_proposal | CI 49215890756
 F-T16,F-T,F4,4089,A1,Turn understanding and task state,,العميل يعيد ذكر نفس الوقت دون تعديله,لا سؤال متكرر، لا حجز مكرر.,not_implemented
 F-T17,F-T,F4,4089,A1,Turn understanding and task state,,سؤال جانبي عن الدفع ثم «وريني مواعيد تاني»,استعادة نطاق البحث المرتبط وإعادة التحقق، دون إلغاء المهمة أو كتابة.,not_implemented
 F-T18,F-T,F4,4089,A1,Turn understanding and task state,,طلب حجز جديد بعد شراء باقة مختلفة في محادثة سابقة,لا ترحيل باقة غير مرتبطة أو صلاحية قديمة.,not_implemented
@@ -282,7 +282,7 @@ I17-T18,I17-T,I17.7,6301,D4,Booking execution,OD-05;OD-26,كل المعلوما�
 I17-T19,I17-T,I17.7,6302,A1,Turn understanding and task state,OD-26,العميل يقدم المعلومات بترتيب مختلف عن خريطة الاعتماديات,استمرار صحيح دون فرض ترتيب الأسئلة.,not_implemented
 I17-T20,I17-T,I17.7,6303,X2,"Idempotency, single flight, ownership races",OD-26,تكرار الرسالة أو webhook,عدم تكرار الأسئلة أو إنشاء حجز مكرر؛ احترام idempotency.,not_implemented
 I18-T01,I18-T,I18.7,6551,C1,Inquiry and service discovery,OD-27,عميل جديد يسأل عن خدمة,شرح الخدمة من مصدر معتمد دون فرض الحجز.,not_implemented
-I18-T02,I18-T,I18.7,6552,C1,Inquiry and service discovery,OD-27,عميل يسأل عن السعر,عرض السعر الحالي وشروطه المتاحة.,not_implemented
+I18-T02,I18-T,I18.7,6552,C1,Inquiry and service discovery,OD-27,عميل يسأل عن السعر,عرض السعر الحالي وشروطه المتاحة.,evidence_fake_model,test_A1_price | CI 49215890756
 I18-T03,I18-T,I18.7,6553,C1,Inquiry and service discovery,OD-27,العميل يبدأ استفسارًا ثم يقرر الحجز,الانتقال إلى Booking Task مع حفظ المعلومات السابقة.,not_implemented
 I18-T04,I18-T,I18.7,6554,D5,Appointment lookup and attendance,OD-27,العميل يسأل عن موعد قائم,استرجاع الموعد المرتبط بهويته الموثوقة.,not_implemented
 I18-T05,I18-T,I18.7,6555,A3,Template and outbound replies,OD-01;OD-27,رد على Template تذكير بتأكيد واضح,تفسير الرد في سياق الموعد والتحقق من نافذة التأكيد.,not_implemented
