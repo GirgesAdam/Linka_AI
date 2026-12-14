@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import unittest
-from decimal import Decimal
 from unittest.mock import patch
 
 import httpx
@@ -15,12 +14,6 @@ from app.agent_v3.model_gateway import (
 )
 from app.agent_v3.tools.schema_validation import load_contracts
 from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
-
-
-def approved_contract_document():
-    document = load_contracts()
-    document["status"] = "approved_for_phase3"
-    return document
 
 
 def response(*, output=None, usage=None, model=MUSE_MODEL_ID, status="completed"):
@@ -40,7 +33,6 @@ def response(*, output=None, usage=None, model=MUSE_MODEL_ID, status="completed"
         if output is not None
         else [
             {
-                "id": "fc_synthetic_001",
                 "type": "reasoning",
                 "id": "rs_synthetic_001",
                 "summary": [],
