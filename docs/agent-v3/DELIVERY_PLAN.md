@@ -82,6 +82,6 @@ Relative-date anchoring is backend-owned: the model sends only a typed offset. T
 ### Explicit owner questions — unresolved I15.2(c) sources
 
 1. **Ad hoc doctor leave:** `DoctorAvailabilityWindow` is marked deprecated and the current `calculate_availability` path does not consume it. The existing `DoctorLaserWeekdayExclusion` is limited to weekday/device exclusions and is not a dated leave calendar. Which authoritative current source represents a doctor's dated leave?
-2. **Rooms/shared resources:** the reviewed model and booking-engine path expose no authoritative room/shared-resource occupancy source. Which existing table/service owns those conflicts? Do not add a guessed table or treat device blocks as room occupancy.
+2. **Rooms:** the reviewed model and booking-engine path expose no authoritative room inventory or room-occupancy source. Which existing table/service owns those conflicts? Do not add a guessed table or treat device/category blocks as room occupancy. Existing shared service-category blocks are supported through `AvailabilityBlockTarget` and are covered by a PostgreSQL test.
 
 Both corresponding PostgreSQL tests are intentionally marked skipped/unverified until the owner answers. Weekly doctor working hours, device blocks and existing appointments are tested separately and are not substitutes.
