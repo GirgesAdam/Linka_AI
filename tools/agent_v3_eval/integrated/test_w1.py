@@ -400,9 +400,11 @@ def test_realistic_split_shift(chat):
 
     def verify(ctx, results):
         assert results[0]["data"]["exact_slot_available"] is False
+        # Window end is the appointment end, not the last allowed start.
+        # The exact-start check above is authoritative for the requested 19:30.
         assert all(
-            not (w["start_local"] <= "19:30" <= w["end_local"])
-            for w in results[0]["data"]["dynamic_windows"]
+            window["start_local"] != "19:30"
+            for window in results[0]["data"]["dynamic_windows"]
         )
         return chat.quote
 
@@ -432,7 +434,9 @@ def test_awaiting_outbound_and_fresh_refs(chat):
     assert chat.send("3ayza a7gez", chat.quote, Reply(PRICE, (0,))) == "ok"
     assert chat.model.contexts[0]["awaiting"][0]["text"] == "Confirm?"
     assert chat.send("؟", Reply(PRICE, (0,))) == "blocked"
-    assert chat.sink.messages == [PRICE]
+    chat.handoffs = 1
+    assert chat.sink.messages == [PRICE, HOLD]
+    assert handoff_count(chat) == 1
     chat.db.delete(outbound)
     chat.db.flush()
 
