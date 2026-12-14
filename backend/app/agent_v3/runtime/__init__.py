@@ -121,6 +121,27 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
         db.flush()
 
 
+def _matching_availability(action, requests):
+    if action.name != "plan_booking" or not requests:
+        return False
+    name, args, result = requests[-1]
+    if name != "find_availability" or result["outcome"] != "ok":
+        return False
+    if not (result.get("data") or {}).get("exact_slot_available"):
+        return False
+    plan = action.arguments
+    items = plan.get("service_items") or []
+    if len(items) != 1 or not isinstance(args.get("requested_time"), str):
+        return False
+    item = items[0]
+    return (
+        all(args.get(k) == plan.get(k) for k in ("branch_ref", "requested_date", "requested_time"))
+        and args.get("service_ref") == item.get("service_ref")
+        and args.get("device_ref") == item.get("device_ref")
+        and args.get("doctor_ref") == item.get("doctor_preference_ref")
+    )
+
+
 def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gateway, sink: TestSink):
     if type(sink) is not TestSink or now.utcoffset() is None:
         raise ValueError("Isolated test sink and aware timestamp required")
@@ -207,6 +228,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
             with db.begin_nested():
                 context, patient, active, expired = build(db, c, inbound, now)
                 gate = Gate(db, workspace, c, patient, now, inbound=inbound)
+                saved_availability = False
                 for _ in range(MAX_STEPS):
                     action = model.step(deepcopy(context), deepcopy([r for _, _, r in requests]))
                     if isinstance(action, Reply):
@@ -288,6 +310,20 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                     if action.name == HANDOFF and not lock():
                         break
                     call_start = monotonic()
+                    # A direct request can reach planning before the first Reply.
+                    # Persist only the immediately preceding, validated exact lookup.
+                    if not saved_availability and _matching_availability(action, requests):
+                        open_refs = [key for key, task in active.items() if task.status == "open"]
+                        if len(open_refs) <= 1:
+                            if not lock():
+                                break
+                            update = Update(
+                                source=len(requests) - 1,
+                                task_ref=open_refs[0] if open_refs else None,
+                            )
+                            apply_update(db, c, update, active, requests, now)
+                            db.flush()
+                            saved_availability = True
                     result = gate.execute(action)
                     calls[-1]["latency_ms"] = int((monotonic() - call_start) * 1000)
                     calls[-1]["evidence"] = summarize(action.name, result)

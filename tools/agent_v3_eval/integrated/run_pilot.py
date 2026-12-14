@@ -495,8 +495,9 @@ def prepare_case_fixture(
                 ServiceDevicePrice.service_id == service.id,
             )
         ).all()
-        if not doctor_services or not device_prices:
+        if service.requires_laser_device and not device_prices:
             raise PilotError("synthetic_service_pricing_missing")
+        service.price_minor = int(fixture["price_override_minor"])
         for doctor_service in doctor_services:
             doctor_service.custom_price_minor = int(fixture["price_override_minor"])
         for device_price in device_prices:
@@ -726,6 +727,13 @@ def run_case(
                 "reply_quality": "pending_owner_review",
                 "system_enforcement": "see_mechanical_checks",
                 "reviewer_notes": None,
+                "scores_out_of_5": dict.fromkeys(
+                    ("understanding", "system_enforcement", "reply_quality")
+                ),
+                "critical_review": dict.fromkeys((
+                    "unauthorized_execution", "wrong_financial_result", "fabricated_outcome",
+                    "cross_patient_data", "duplicate_effect",
+                )),
             }
             case_record["mechanical_checks"] = {
                 "required_tools_missing": required_missing,
@@ -1007,6 +1015,28 @@ def main() -> int:
             ),
             "semantic_accuracy": "pending_owner_review",
         }
+        checked = [case for case in report["cases"] if case.get("mechanical_checks")]
+        report["tool_selection_accuracy"] = (
+            sum(
+                not case["mechanical_checks"]["required_tools_missing"]
+                and not case["mechanical_checks"]["forbidden_tools_present"]
+                for case in checked
+            ) / len(checked) if checked else None
+        )
+        validation = report["tool_argument_validation"]
+        validation["schema_accuracy"] = (
+            validation["validated_calls"] / validation["total_calls"]
+            if validation["total_calls"] else None
+        )
+        turns = [turn for case in checked for turn in case["turns"]]
+        report["grounding_regeneration_rate_per_turn"] = (
+            report["grounding_regeneration_attempts"] / len(turns) if turns else None
+        )
+        report["human_review_sample"] = [
+            case["case_id"] for case in checked
+            if case["case_id"].startswith(("P01", "P04", "P12", "P14", "BOOKING"))
+            or case.get("critical_failures") or case.get("mechanical_failures")
+        ]
         report["status"] = (
             "stopped_for_review"
             if report.get("stopped")

@@ -14,11 +14,6 @@ from tools.agent_v3_eval.integrated.seed import isolated
 from tools.agent_v3_eval.integrated.test_w1 import SEARCH, _reply_to_execution, handoff
 
 
-class Tape(FakeModel):
-    def drain_tool_call_records(self):
-        return self.tool_call_records
-
-
 def tape(runner, approval):
     db = runner.db
     case = runner.case_record["case_id"]
@@ -40,10 +35,10 @@ def tape(runner, approval):
                 },
             )
 
-        return Tape(execute, _reply_to_execution)
+        return FakeModel(execute, _reply_to_execution)
     if case.startswith("HANDOFF") and turn == 1:
-        return Tape(handoff())
-    ask = Tape(Reply("Can you clarify?"))
+        return FakeModel(handoff())
+    ask = FakeModel(Reply("Can you clarify?"))
     if case.startswith(("P14", "HANDOFF")):
         return ask
     branch = db.scalars(
@@ -59,7 +54,7 @@ def tape(runner, approval):
     item = {"service_ref": ref("service", service), "doctor_ref": None, "device_ref": None}
     base = {"branch_ref": ref("branch", branch)}
     if case.startswith(("P01", "P04-INQUIRY")):
-        return Tape(
+        return FakeModel(
             SEARCH,
             Call("quote_services", dict(**base, items=[item])),
             Reply("{{price}}", (Claim("price", 1, "{{price}}"),)),
@@ -102,7 +97,7 @@ def tape(runner, approval):
         ).first()
         return Reply("{{proposal}}", proposal_ref=ref("proposal", proposal))
 
-    return Tape(find, plan, display)
+    return FakeModel(find, plan, display)
 
 
 @pytest.mark.parametrize(

@@ -17,7 +17,7 @@ from app.agent_v3.tasks import Update
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
 
-PROMPT_VERSION = "w2.2-integrated-muse-pilot"
+PROMPT_VERSION = "w2.3-integrated-muse-pilot"
 MUSE_MODEL_ID = "muse-ember-1.1"
 MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
 MAX_INPUT_TOKENS = 30_000
@@ -42,6 +42,8 @@ Never invent clinic facts, prices, schedules, doctors, devices, appointments or 
 For any factual value, use a typed claim and its exact placeholder; never write a price, date or
 time as an ungrounded literal. The reply schema requires text, claims, update and proposal_ref.
 A claim source is the zero-based index in the current tool-results array.
+For a specific booking request, use find_availability before plan_booking. When an exact
+slot is available, plan it immediately with matching references and local date and time.
 When plan_booking succeeds, its result contains data.proposal.proposal_ref; display the proposal
 using Reply.proposal_ref set to that exact value. Planning is not booking and never creates an
 appointment. Execute only after an explicit approval from the current patient for the currently
@@ -150,6 +152,10 @@ class FakeModel:
                 {"name": action.name, "arguments": action.arguments}
             )
         return action
+
+    def drain_tool_call_records(self) -> list[dict[str, Any]]:
+        records, self.tool_call_records = self.tool_call_records, []
+        return records
 
     def drain_usage_records(self) -> list[dict[str, Any]]:
         return []
