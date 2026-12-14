@@ -53,13 +53,17 @@ class SpendGuard:
         except (InvalidOperation, ValueError) as exc:
             raise SpendGuardError("invalid_budget", "Spend ceiling and rates must be decimals.") from exc
 
-        if not Decimal("0") < self.ceiling_usd <= MAX_CEILING_USD:
+        if (
+            not self.ceiling_usd.is_finite()
+            or not Decimal("0") < self.ceiling_usd <= MAX_CEILING_USD
+        ):
             raise SpendGuardError(
                 "invalid_ceiling",
                 f"Spend ceiling must be greater than zero and no more than {MAX_CEILING_USD}.",
             )
-        if min(self.input_rate, self.cached_input_rate, self.output_rate) < 0:
-            raise SpendGuardError("invalid_rates", "Token rates cannot be negative.")
+        rates = (self.input_rate, self.cached_input_rate, self.output_rate)
+        if any(not rate.is_finite() or rate < 0 for rate in rates):
+            raise SpendGuardError("invalid_rates", "Token rates must be finite and non-negative.")
         if isinstance(max_requests, bool) or not isinstance(max_requests, int) or max_requests < 1:
             raise SpendGuardError("invalid_request_limit", "The request limit must be a positive integer.")
         self.max_requests = max_requests
