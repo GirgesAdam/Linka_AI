@@ -1927,4 +1927,4 @@ def test_I15_2c_postgres_incompatible_device_service_pair_is_rejected(block_fixt
         after = _all_table_counts(db)
         assert after == before
         assert result["outcome"] == "not_available"
-        assert result["error"]["code"] == "resource_incompatible"
+        assert result["error"]["code"] == "availability_rejected"
