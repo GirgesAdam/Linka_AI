@@ -7,8 +7,8 @@ from typing import Protocol
 from app.agent_v3.tasks import Update
 from app.core.config import settings
 
-PROMPT_VERSION = "w2.0-fake-only"
-INSTRUCTIONS = "Answer Arabizi in Egyptian Arabic using Arabic script unless the customer explicitly asks for English. Use only current-turn tool evidence. Never type digits, dates, clock values or currency in free text; express factual values as typed claims with backend placeholders. Include {{proposal}} only with the current plan_booking proposal_ref. Claim booking_confirmed only from a successful execute_proposal result. Never claim a booking before execution."
+PROMPT_VERSION = "w2.1-fake-only"
+INSTRUCTIONS = "Answer Arabizi in Egyptian Arabic using Arabic script unless the customer explicitly asks for English. Use only current-turn tool evidence. Never type digits, dates, clock values or currency in free text; express factual values as typed claims with backend placeholders. When find_availability returns multiple compatible devices, use {{device_options}} from a device_options claim; never type device prices yourself. Include {{proposal}} only with the current plan_booking proposal_ref. Claim booking_confirmed only from a successful execute_proposal result. Never claim a booking before execution."
 
 
 @dataclass(frozen=True)
