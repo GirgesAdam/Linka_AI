@@ -1714,13 +1714,13 @@ def test_I15_2c_postgres_ad_hoc_doctor_leave_removes_slots(block_fixture):
 
 @pytest.mark.skip(
     reason=(
-        "UNVERIFIED: no current room/shared-resource occupancy model or booking-engine "
-        "query was identified; do not invent a storage convention."
+        "UNVERIFIED: no room inventory/occupancy model or booking-engine query "
+        "was identified; do not invent a storage convention."
     )
 )
-def test_I15_2c_postgres_room_and_shared_resource_conflicts_remove_slots(block_fixture):
+def test_I15_2c_postgres_room_occupancy_conflicts_remove_slots(block_fixture):
     _require_postgres()
-    raise AssertionError("Owner must identify the authoritative room/shared-resource source before this test is enabled.")
+    raise AssertionError("Owner must identify the authoritative room-occupancy source before this test is enabled.")
 
 
 def test_I15_2c_postgres_read_only_adapter_never_autoflushes_pending_session_rows(block_fixture):
@@ -1970,3 +1970,49 @@ def test_I15_2c_postgres_doctor_device_weekday_exclusion_removes_candidate(block
         assert result["outcome"] == "not_available"
         assert result["data"]["dynamic_windows"] == []
         assert result["error"]["code"] == "resource_incompatible"
+
+
+def test_I15_2c_postgres_shared_service_category_resource_block_removes_slots(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        category_block = AvailabilityBlock(
+            workspace_id=block_fixture.workspace_id,
+            branch_id=block_fixture.branch_a_id,
+            start_at=_at(day, 13),
+            end_at=_at(day, 14),
+            scope="selected_resources",
+            reason="synthetic shared dermatology resource",
+        )
+        db.add(category_block)
+        db.flush()
+        db.add(
+            AvailabilityBlockTarget(
+                workspace_id=block_fixture.workspace_id,
+                availability_block_id=category_block.id,
+                target_key="dermatology",
+            )
+        )
+        db.commit()
+
+        before = _all_table_counts(db)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            date_range={
+                "start_date": day.isoformat(),
+                "end_date": day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _all_table_counts(db)
+        assert after == before
+        assert result["outcome"] == "ok"
+        assert all(
+            not (window["start_local"] <= "13:00" < window["end_local"])
+            for window in result["data"]["dynamic_windows"]
+        )
