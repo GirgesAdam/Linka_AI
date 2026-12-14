@@ -25,3 +25,14 @@ In summary: the Agent may report verified per-service package coverage and answe
 The same amendment records the confirmed reception UI/API gap for assigning an already-owned package to an existing primary appointment or an already-created additional-service line. These are required staff-only implementation items.
 
 This amendment does not edit the Business Logic v1.7 source. Where its scope decisions conflict with older OD wording or the earlier 18-tool contract, this dated owner amendment governs V3. The detailed architecture, contract, traceability and pilot updates remain follow-on work.
+
+
+## BL-A12 — Multi-service booking requires one common doctor | 14 December 2026
+
+- **Authority:** Explicit owner selection of option A on 14 December 2026.
+- **Decision:** All services requested for one visit must be represented by one Appointment record and assigned to one doctor who is eligible and available for every requested service.
+- **No common doctor:** If no single doctor can perform all requested services, the Agent must hand off the complete request to reception. It must not split the request into consecutive appointments, create a visit group, or silently substitute a doctor.
+- **Service validation:** Validate and quote each requested service independently before presenting the complete proposal. Execute all approved service items as one atomic appointment operation.
+- **Supersedes for Agent V3:** The multi-doctor consecutive-appointment behavior in OD-14 and OD-22. Reception may coordinate a different arrangement manually outside the Agent flow.
+- **Unchanged:** Multi-service booking remains in scope. A single appointment is not permission to bypass service, doctor, device, branch, time, availability, approval, tenant or idempotency checks.
+- **Source handling:** Business Logic v1.7 remains unchanged; this dated owner amendment controls the V3 Agent behavior.
