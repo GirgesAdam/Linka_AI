@@ -1359,6 +1359,7 @@ def test_I15_2c_postgres_service_buffers_and_existing_appointments_remove_slots(
     _require_postgres()
     with SessionLocal() as db:
         service = db.get(Service, block_fixture.service_id)
+        service.buffer_before_minutes = 30
         service.buffer_after_minutes = 30
         day = block_fixture.booking_date
         appointment = Appointment(
@@ -1399,11 +1400,7 @@ def test_I15_2c_postgres_service_buffers_and_existing_appointments_remove_slots(
         assert after == before
         windows = result["data"]["dynamic_windows"]
         assert all(
-            not (window["start_local"] <= "12:00" < window["end_local"])
-            for window in windows
-        )
-        assert all(
-            not (window["start_local"] <= "11:00" < window["end_local"])
+            window["end_local"] <= "11:30" or window["start_local"] >= "13:30"
             for window in windows
         )
 
