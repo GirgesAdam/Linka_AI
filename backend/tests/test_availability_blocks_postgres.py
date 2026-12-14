@@ -1578,7 +1578,6 @@ def test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_refe
             requested_date={
                 "kind": "relative",
                 "offset_days": 1,
-                "relative_to": "appointment",
             },
             doctor_id=block_fixture.doctor_id,
             active_reschedule_reference_kind="appointment",
