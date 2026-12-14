@@ -263,7 +263,7 @@ None for W2. Keep PR #382 as a draft; do not merge, deploy or activate a clinic 
 - **PR:** #384, draft, stacked on #383.
 - **Base SHA:** `85aa8e0c4550bbc012bb43a8855e3901370269b5`.
 - **WP3 implementation head before this handoff checkpoint:** `e39481d2a74a067fccece0e636526de095e63b73`.
-- Added `backend/app/agent_v3/audio_ingress.py`? No: the actual module is `backend/app/services/audio_ingress.py`; it defines the channel-level adapter contract and deterministic fake direct-audio and transcription adapters.
+- Added `backend/app/services/audio_ingress.py`, which defines the channel-level adapter contract and deterministic fake direct-audio and transcription adapters.
 - Added a fake-only injection seam to Meta media persistence. A successful transcript becomes text on the original inbound row, preserving the provider message ID and existing patient/conversation identity. The event returns to the normal `received` path; no second inbound message is created.
 - Failed, unavailable or critically ambiguous transcription is handed to reception. A reliable transcript/caption is retained when available. Audio with an unsupported image keeps the text and routes the attachment to reception without interpreting it.
 - Raw audio bytes are excluded from repr and are not persisted to messages, event payloads or handoff context. The production webhook still passes no adapter, so the live path remains unchanged and handoff-only.
