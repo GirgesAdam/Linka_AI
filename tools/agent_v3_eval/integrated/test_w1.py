@@ -102,10 +102,11 @@ def chat(monkeypatch, request):
                 db.get(Patient, c.patient_id).status = "blocked"
                 db.commit()
             before = changes(db)
+            h.before = before
             yield h
             db.expire_all()
             if not getattr(h, "allow_business_writes", False):
-                assert changes(db) == before
+                assert changes(db) == h.before
                 assert (
                     db.scalar(
                         select(func.count())
@@ -218,7 +219,7 @@ def test_A2_period(chat):
         == "ok"
     )
     assert chat.model.contexts[0]["messages"][-1]["text"] == "بالليل"
-    assert chat.sink.messages[-1] == "متاح الساعة 20:00"
+    assert chat.sink.messages[-1] == "متاح الساعة ٢٠:٠٠"
 
 
 def test_A3_side_question(chat):
@@ -247,16 +248,19 @@ def test_A5_handoff(chat):
     assert chat.send("عايز أكلم حد", handoff(), Reply("تم الحجز")) == "handoff"
     chat.handoffs = 1
     assert chat.sink.messages == ["تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
-    contexts_before = len(chat.model.contexts)
+    previous_model = chat.model
+    contexts_before = len(previous_model.contexts)
     assert chat.send("ألو", chat.quote, Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "suppressed"
     assert chat.sink.messages == ["تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
-    assert len(chat.model.contexts) == contexts_before
+    assert len(previous_model.contexts) == contexts_before
+    assert not chat.model.contexts
 
 
 def test_A5_handoff_ack_uses_english_conversation_language(chat):
     patient = chat.db.get(Patient, chat.c.patient_id)
     patient.preferred_language = "en"
     chat.db.flush()
+    chat.before = changes(chat.db)
     assert chat.send("I want to speak to someone", handoff(), Reply("Booking confirmed")) == "handoff"
     chat.handoffs = 1
     assert chat.sink.messages == ["A member of our team will follow up with you shortly."]
@@ -289,6 +293,8 @@ def test_A7_expiry(chat):
         set(CONTRACTS)
         - {
             HANDOFF,
+            "plan_booking",
+            "execute_proposal",
             "quote_services",
             "get_customer_context",
             "find_availability",
