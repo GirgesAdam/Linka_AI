@@ -287,6 +287,7 @@ def test_dispatch_gate_runs_before_provider_claim() -> None:
     append = claim.index("claimed.append(")
     assert gate < append
 
+
 def test_v3_dispatch_requires_backend_provenance_runtime_readiness_and_allowlist(monkeypatch) -> None:
     workspace_id = uuid4()
     reply = _message(in_reply=True, agent_runtime_version="v3")
