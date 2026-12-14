@@ -7,14 +7,18 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 
 import app.api.routes.booking as booking_routes
+from app.agent_v3.availability_adapter import find_availability_v3
+from app.database.base import Base
 from app.api.dependencies.security import WorkspaceAccess, get_workspace_reader
 from app.database.session import SessionLocal, engine
 from app.models.appointment import Appointment
 from app.models.availability_block import AvailabilityBlock
+from app.models.availability_block_service import AvailabilityBlockService
+from app.models.availability_block_target import AvailabilityBlockTarget
 from app.models.booking_settings import BookingSettings
 from app.models.branch import Branch
 from app.models.clinic_integration import ClinicIntegration
@@ -1008,3 +1012,511 @@ def test_closed_branch_day_rejects_direct_block_creation(block_fixture: BlockFix
             )
         assert error.value.status_code == 422
         assert "working-hours interval" in str(error.value.detail)
+
+
+def _workspace_table_counts(db, workspace_id: UUID) -> dict[str, int]:
+    """Count every tenant-scoped table before/after a read-only adapter call."""
+    counts = {}
+    for table in Base.metadata.tables.values():
+        if "workspace_id" not in table.c:
+            continue
+        counts[table.name] = db.execute(
+            select(func.count()).select_from(table).where(table.c.workspace_id == workspace_id)
+        ).scalar_one()
+    return counts
+
+
+def _ensure_branch_and_doctor_hours(
+    db, fixture: BlockFixture, branch_id: UUID, days: list[date], start: time, end: time
+) -> None:
+    for day in days:
+        branch_exists = db.scalar(
+            select(BranchWorkingHour.id).where(
+                BranchWorkingHour.workspace_id == fixture.workspace_id,
+                BranchWorkingHour.branch_id == branch_id,
+                BranchWorkingHour.weekday == day.weekday(),
+                BranchWorkingHour.start_time == start,
+                BranchWorkingHour.end_time == end,
+            )
+        )
+        if branch_exists is None:
+            db.add(
+                BranchWorkingHour(
+                    workspace_id=fixture.workspace_id,
+                    branch_id=branch_id,
+                    weekday=day.weekday(),
+                    start_time=start,
+                    end_time=end,
+                )
+            )
+        doctor_exists = db.scalar(
+            select(DoctorWorkingHour.id).where(
+                DoctorWorkingHour.workspace_id == fixture.workspace_id,
+                DoctorWorkingHour.doctor_id == fixture.doctor_id,
+                DoctorWorkingHour.branch_id == branch_id,
+                DoctorWorkingHour.weekday == day.weekday(),
+                DoctorWorkingHour.start_time == start,
+                DoctorWorkingHour.end_time == end,
+            )
+        )
+        if doctor_exists is None:
+            db.add(
+                DoctorWorkingHour(
+                    workspace_id=fixture.workspace_id,
+                    doctor_id=fixture.doctor_id,
+                    branch_id=branch_id,
+                    weekday=day.weekday(),
+                    start_time=start,
+                    end_time=end,
+                )
+            )
+
+
+def _v3_availability(
+    db,
+    fixture: BlockFixture,
+    *,
+    branch_id: UUID | None,
+    service_id: UUID,
+    requested_date: date | None = None,
+    requested_time=None,
+    date_range=None,
+    doctor_id: UUID | None = None,
+    laser_device_key: str | None = None,
+    device_ref: str | None = None,
+):
+    workspace = db.get(Workspace, fixture.workspace_id)
+    branch_ref = (
+        "branch_fixture_a"
+        if branch_id == fixture.branch_a_id
+        else "branch_fixture_b" if branch_id == fixture.branch_b_id else None
+    )
+    return find_availability_v3(
+        db,
+        workspace,
+        service_id=service_id,
+        service_ref="service_fixture",
+        branch_id=branch_id,
+        branch_ref=branch_ref,
+        requested_date=requested_date,
+        requested_time=requested_time,
+        date_range=date_range,
+        now=datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC),
+        doctor_id=doctor_id,
+        doctor_ref_by_id={fixture.doctor_id: "doctor_fixture"},
+        laser_device_key=laser_device_key,
+        device_ref=device_ref,
+    )
+
+
+def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        branch = db.get(Branch, block_fixture.branch_a_id)
+        doctor_hours = db.scalars(
+            select(DoctorWorkingHour).where(
+                DoctorWorkingHour.workspace_id == block_fixture.workspace_id,
+                DoctorWorkingHour.doctor_id == block_fixture.doctor_id,
+                DoctorWorkingHour.branch_id == block_fixture.branch_a_id,
+                DoctorWorkingHour.weekday == day.weekday(),
+            )
+        ).all()
+        branch_hours = db.scalars(
+            select(BranchWorkingHour).where(
+                BranchWorkingHour.workspace_id == block_fixture.workspace_id,
+                BranchWorkingHour.branch_id == block_fixture.branch_a_id,
+                BranchWorkingHour.weekday == day.weekday(),
+            )
+        ).all()
+        for row in [*doctor_hours, *branch_hours]:
+            row.start_time = time(10)
+            row.end_time = time(22)
+        db.commit()
+
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        exact = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date=day,
+            requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"},
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert exact["outcome"] == "ok"
+        assert exact["data"]["resolution"] == {
+            "status": "resolved",
+            "candidate_times": ["20:00"],
+            "resolved_time": "20:00",
+        }
+        assert exact["data"]["exact_slot_available"] is True
+        assert exact["data"]["exact_slot"]["local_start"] == "20:00"
+        assert exact["data"]["dynamic_windows"] == []
+
+        # Open both periods, but block the morning slot. The resolver must ask
+        # AM/PM before consulting inventory; one free period cannot disambiguate.
+        for row in [*doctor_hours, *branch_hours]:
+            row.start_time = time(8)
+            row.end_time = time(21)
+        morning_block = AvailabilityBlock(
+            workspace_id=block_fixture.workspace_id,
+            branch_id=block_fixture.branch_a_id,
+            start_at=_at(day, 8),
+            end_at=_at(day, 9),
+            scope="selected_services",
+            reason="synthetic morning capacity control",
+        )
+        db.add(morning_block)
+        db.flush()
+        db.add(
+            AvailabilityBlockService(
+                workspace_id=block_fixture.workspace_id,
+                availability_block_id=morning_block.id,
+                service_id=block_fixture.service_id,
+            )
+        )
+        db.commit()
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        clarified = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date=day,
+            requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"},
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert clarified["outcome"] == "needs_clarification"
+        assert clarified["data"]["resolution"]["status"] == "clarify_period"
+        assert clarified["data"]["resolution"]["candidate_times"] == ["08:00", "20:00"]
+
+        # Explicit AM is not silently changed to PM. The result includes this
+        # branch/date's hours and does not run a slot lookup.
+        for row in [*doctor_hours, *branch_hours]:
+            row.start_time = time(10)
+            row.end_time = time(22)
+        db.commit()
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        morning = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date=day,
+            requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "am"},
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert morning["outcome"] == "not_available"
+        assert morning["data"]["resolution"]["status"] == "outside_hours"
+        assert morning["data"]["branch_hours"] == [
+            {"start_local": "10:00", "end_local": "22:00"}
+        ]
+
+        # An occupied explicit PM slot returns other windows for the same date;
+        # it never switches the requested clock to 08:00.
+        appointment = Appointment(
+            workspace_id=block_fixture.workspace_id,
+            patient_id=block_fixture.patient_id,
+            branch_id=block_fixture.branch_a_id,
+            doctor_id=block_fixture.doctor_id,
+            doctor_assignment_known=True,
+            is_quick_booking=False,
+            service_id=block_fixture.service_id,
+            status="confirmed",
+            source="staff",
+            start_at=_at(day, 20),
+            end_at=_at(day, 21),
+            busy_start_at=_at(day, 20),
+            busy_end_at=_at(day, 21),
+            duration_minutes=60,
+            price_minor=100_000,
+            currency="EGP",
+        )
+        db.add(appointment)
+        db.commit()
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        busy_pm = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date=day,
+            requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "pm"},
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert busy_pm["outcome"] == "ok"
+        assert busy_pm["data"]["resolution"]["resolved_time"] == "20:00"
+        assert busy_pm["data"]["exact_slot_available"] is False
+        assert busy_pm["data"]["exact_slot"] is None
+        assert all(window["start_local"] != "08:00" for window in busy_pm["data"]["dynamic_windows"])
+
+
+def test_I15_2b_postgres_three_day_windows_are_merged_and_grouped(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        days = [block_fixture.booking_date + timedelta(days=offset) for offset in range(3)]
+        _ensure_branch_and_doctor_hours(
+            db, block_fixture, block_fixture.branch_a_id, days, time(9), time(18)
+        )
+        db.commit()
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            date_range={
+                "start_date": days[0].isoformat(),
+                "end_date": days[-1].isoformat(),
+                "max_days": 3,
+                "cursor": None,
+            },
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert result["outcome"] == "ok"
+        windows = result["data"]["dynamic_windows"]
+        assert len({row["local_date"] for row in windows}) == 3
+        assert [row["local_date"] for row in windows] == [day.isoformat() for day in days]
+        assert all(row["start_local"] == "09:00" and row["end_local"] == "18:00" for row in windows)
+        assert all(row["available_slot_count"] > 1 for row in windows)
+        assert result["data"]["next_cursor"] is None
+        assert "nearest" not in result["data"]
+
+
+def test_I15_2b_postgres_empty_date_range_returns_explicit_none(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        empty_day = block_fixture.booking_date + timedelta(days=1)
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            date_range={
+                "start_date": empty_day.isoformat(),
+                "end_date": empty_day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert result["outcome"] == "not_available"
+        assert result["data"]["dynamic_windows"] == []
+        assert result["error"]["code"] == "no_availability"
+
+
+def test_I15_2c_postgres_service_buffers_and_existing_appointments_remove_slots(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        service = db.get(Service, block_fixture.service_id)
+        service.buffer_after_minutes = 30
+        day = block_fixture.booking_date
+        appointment = Appointment(
+            workspace_id=block_fixture.workspace_id,
+            patient_id=block_fixture.patient_id,
+            branch_id=block_fixture.branch_a_id,
+            doctor_id=block_fixture.doctor_id,
+            doctor_assignment_known=True,
+            is_quick_booking=False,
+            service_id=block_fixture.service_id,
+            status="confirmed",
+            source="staff",
+            start_at=_at(day, 12),
+            end_at=_at(day, 13),
+            busy_start_at=_at(day, 12),
+            busy_end_at=_at(day, 13),
+            duration_minutes=60,
+            price_minor=100_000,
+            currency="EGP",
+        )
+        db.add(appointment)
+        db.commit()
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            date_range={
+                "start_date": day.isoformat(),
+                "end_date": day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        windows = result["data"]["dynamic_windows"]
+        assert all(
+            not (window["start_local"] <= "12:00" < window["end_local"])
+            for window in windows
+        )
+        assert all(
+            not (window["start_local"] <= "11:00" < window["end_local"])
+            for window in windows
+        )
+
+
+def test_I15_2c_postgres_device_resource_block_is_respected(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        device_block = AvailabilityBlock(
+            workspace_id=block_fixture.workspace_id,
+            branch_id=block_fixture.branch_a_id,
+            start_at=_at(day, 13),
+            end_at=_at(day, 14),
+            scope="selected_resources",
+            reason="synthetic device maintenance",
+        )
+        db.add(device_block)
+        db.flush()
+        db.add(
+            AvailabilityBlockTarget(
+                workspace_id=block_fixture.workspace_id,
+                availability_block_id=device_block.id,
+                target_key=f"device:{block_fixture.device_a_key}",
+            )
+        )
+        db.commit()
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.laser_service_id,
+            date_range={
+                "start_date": day.isoformat(),
+                "end_date": day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            doctor_id=block_fixture.doctor_id,
+            laser_device_key=block_fixture.device_a_key,
+            device_ref="device_fixture_a",
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert result["outcome"] == "ok"
+        assert all(
+            not (window["start_local"] <= "13:00" < window["end_local"])
+            for window in result["data"]["dynamic_windows"]
+        )
+
+
+def test_I15_2c_postgres_tenant_isolation_rejects_crossed_branch_service_and_doctor_refs(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        other_workspace_id = db.get(Branch, block_fixture.other_branch_id).workspace_id
+        other_service = Service(
+            workspace_id=other_workspace_id,
+            name="Other tenant service",
+            slug=f"other-tenant-service-{uuid4().hex}",
+            category="dermatology",
+            operational_category="dermatology",
+            duration_minutes=30,
+            price_minor=50_000,
+            currency="EGP",
+        )
+        other_staff = Staff(
+            workspace_id=other_workspace_id,
+            first_name="Other",
+            last_name="Doctor",
+            email=f"other-doctor-{uuid4().hex}@example.test",
+        )
+        db.add_all([other_service, other_staff])
+        db.flush()
+        other_doctor = Doctor(
+            workspace_id=other_workspace_id,
+            staff_id=other_staff.id,
+            specialization="Dermatology",
+            booking_enabled=True,
+        )
+        db.add(other_doctor)
+        db.commit()
+
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        crossed_branch = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.other_branch_id,
+            service_id=block_fixture.service_id,
+            requested_date=block_fixture.booking_date,
+            requested_time="18:00",
+        )
+        crossed_service = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=other_service.id,
+            requested_date=block_fixture.booking_date,
+            requested_time="18:00",
+        )
+        crossed_doctor = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date=block_fixture.booking_date,
+            requested_time="18:00",
+            doctor_id=other_doctor.id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert crossed_branch["outcome"] == "not_found"
+        assert crossed_service["outcome"] == "not_found"
+        assert crossed_doctor["outcome"] == "not_found"
+
+
+def test_LT_03_postgres_multiple_branches_without_selection_never_merge_hours(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        branch_a_hours = db.scalars(
+            select(BranchWorkingHour).where(
+                BranchWorkingHour.workspace_id == block_fixture.workspace_id,
+                BranchWorkingHour.branch_id == block_fixture.branch_a_id,
+                BranchWorkingHour.weekday == day.weekday(),
+            )
+        ).all()
+        branch_b_hours = db.scalars(
+            select(BranchWorkingHour).where(
+                BranchWorkingHour.workspace_id == block_fixture.workspace_id,
+                BranchWorkingHour.branch_id == block_fixture.branch_b_id,
+                BranchWorkingHour.weekday == day.weekday(),
+            )
+        ).all()
+        for row in branch_a_hours:
+            row.start_time, row.end_time = time(10), time(22)
+        for row in branch_b_hours:
+            row.start_time, row.end_time = time(8), time(21)
+        db.commit()
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=None,
+            service_id=block_fixture.service_id,
+            requested_date=day,
+            requested_time={"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"},
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert result["outcome"] == "needs_clarification"
+        assert result["data"]["resolution"]["status"] == "needs_branch"
+        assert result["data"]["resolution"]["candidate_times"] == ["08:00", "20:00"]
