@@ -5,7 +5,6 @@ import io
 import json
 import sys
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from tools.agent_v3_eval.integrated import run_pilot
@@ -92,19 +91,9 @@ class IntegratedPilotManifestTests(unittest.TestCase):
         self.assertEqual(summary["cases"], 24)
 
     def test_live_runner_requires_explicit_owner_and_environment_confirmations(self):
-        required = {
-            "LINKA_MUSE_EVAL": "1",
-            "LINKA_MUSE_ENVIRONMENT": "muse-eval",
-            "LINKA_MUSE_OWNER_APPROVED": "1",
-            "LINKA_MUSE_CONTRACTS_REVIEWED": "1",
-            "LINKA_MUSE_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
-            "LINKA_MUSE_LIVE_API_CONFIRMED": "1",
-            "LINKA_MUSE_SYNTHETIC_ONLY": "1",
-        }
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaisesRegex(run_pilot.PilotError, "protected_manual_workflow_required"):
                 run_pilot.validate_live_gate()
-        self.assertEqual(required["LINKA_MUSE_OWNER_APPROVED"], "1")
 
 
 if __name__ == "__main__":
