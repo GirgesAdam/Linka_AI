@@ -86,7 +86,7 @@ Arabizi/English equivalence is tested only at the typed-contract boundary. No mo
 
 `find_availability.requested_date` accepts a typed relative offset. The model supplies only the offset; the backend receives the active reschedule anchor kind/date from trusted task state. If the appointment/alternative reference is absent, the adapter returns `needs_date` and does not fall back to today. PostgreSQL coverage: `test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_reference`.
 
-A four-date PostgreSQL test now verifies the 3-date page boundary and cursor continuation with the same injected `now`: `test_I15_2b_postgres_window_pagination_advances_by_three_dates`.
+A four-date PostgreSQL test verifies the 3-date page boundary and cursor continuation even when injected `now` advances by one minute between pages: `test_I15_2b_postgres_window_pagination_advances_by_three_dates`. The cursor digest is based on search scope and verified result groups, not the changing wall-clock timestamp.
 
 
 ### Explicitly skipped I15.2(c) acceptance dependencies
@@ -105,9 +105,16 @@ A four-date PostgreSQL test now verifies the 3-date page boundary and cursor con
 - `test_I15_2c_postgres_read_only_adapter_never_autoflushes_pending_session_rows` proves the adapter does not flush unrelated pending session work.
 - `_all_table_counts` snapshots every mapped table across all workspaces before/after each adapter call, not only the current tenant's rows.
 - The empty-range test now asserts an explicit widen-date-range question.
-- Two tests remain intentionally skipped/unverified for missing authoritative doctor-leave and room/shared-resource sources.
+- Two tests remain intentionally skipped/unverified for missing authoritative dated doctor-leave and room-occupancy sources. Shared service-category resource blocks are supported and tested.
 
 
 ### Device selection boundary
 
 The current booking engine requires an explicit compatible `laser_device_key` for device-required services and does not enumerate candidates itself. The adapter now returns `needs_clarification/device_required` when no device is selected, covered by `test_I15_2c_postgres_device_required_without_selection_requests_clarification`. Owner decision: keep asking for a device or authorize a separately scoped compatible-device enumeration. Incompatible service/device pairs and existing device conflicts are tested independently.
+
+
+### Final availability-boundary corrections
+
+- The time resolver now returns only branch-hours-valid candidates when one AM/PM interpretation is resolved. When both interpretations fit, it still asks the customer; inventory never chooses the period.
+- The existing booking engine includes the end of a working interval as a possible start. Without changing the shared booking service or V2 behavior, the V3 adapter now filters any candidate whose complete service interval does not fit inside one branch interval and one doctor interval. The PostgreSQL tests for branch windows and doctor windows assert the resulting end boundaries.
+- Exact clock parsing rejects `24:00` as an appointment start and rejects non-integer hour/minute components. `24:00` remains available only as an interval boundary helper where applicable.
