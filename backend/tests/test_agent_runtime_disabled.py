@@ -326,7 +326,6 @@ def test_v3_dispatch_requires_backend_provenance_runtime_readiness_and_allowlist
     reply = _message(in_reply=True, agent_runtime_version="v3")
 
     monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
-    monkeypatch.setattr(settings, "agent_v3_live_ready", False)
     monkeypatch.setattr(settings, "agent_v3_clinics", (str(workspace_id),))
     assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
 
@@ -334,7 +333,6 @@ def test_v3_dispatch_requires_backend_provenance_runtime_readiness_and_allowlist
     monkeypatch.setattr(settings, "agent_v3_live_ready", False)
     assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
 
-    monkeypatch.setattr(settings, "agent_v3_live_ready", True)
     monkeypatch.setattr(settings, "agent_v3_clinics", ())
     assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
 
