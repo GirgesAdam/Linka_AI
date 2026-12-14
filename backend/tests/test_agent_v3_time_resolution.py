@@ -132,6 +132,17 @@ class AgentV3TimeResolutionTests(unittest.TestCase):
             )
         )
 
+    def test_LT_11_relative_reschedule_date_can_use_alternative_reference(self):
+        now = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
+        result = resolve_relative_date(
+            2,
+            now=now,
+            timezone_name="Africa/Cairo",
+            relative_to="alternative",
+            reference_date=date(2026, 12, 22),
+        )
+        self.assertEqual(result, date(2026, 12, 24))
+
     def test_LT_11_relative_reschedule_date_uses_appointment_reference(self):
         now = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
         result = resolve_relative_date(
