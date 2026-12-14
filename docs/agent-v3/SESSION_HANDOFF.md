@@ -94,3 +94,14 @@ A four-date PostgreSQL test now verifies the 3-date page boundary and cursor con
 - `test_I15_2c_postgres_ad_hoc_doctor_leave_removes_slots` is skipped/unverified: `DoctorAvailabilityWindow` is deprecated and no current ad hoc leave source is consumed by booking availability.
 - `test_I15_2c_postgres_room_and_shared_resource_conflicts_remove_slots` is skipped/unverified: no authoritative room/shared-resource source was identified.
 - Owner questions are recorded in `DELIVERY_PLAN.md`. Do not claim either criterion passes until the authoritative source is identified and the test is enabled.
+
+
+### Additional PostgreSQL evidence added
+
+- `test_I15_2b_postgres_branch_timezone_controls_window_local_dates` verifies branch timezone takes precedence over workspace timezone.
+- `test_I15_2c_postgres_doctor_working_hours_constrain_branch_windows` and `test_I15_2c_postgres_doctor_without_service_eligibility_has_no_windows` verify doctor hours and service eligibility.
+- `test_I15_2c_postgres_doctor_device_weekday_exclusion_removes_candidate` verifies the existing OD-08 weekday/device exclusion.
+- `test_I15_2c_postgres_read_only_adapter_never_autoflushes_pending_session_rows` proves the adapter does not flush unrelated pending session work.
+- `_all_table_counts` snapshots every mapped table across all workspaces before/after each adapter call, not only the current tenant's rows.
+- The empty-range test now asserts an explicit widen-date-range question.
+- Two tests remain intentionally skipped/unverified for missing authoritative doctor-leave and room/shared-resource sources.
