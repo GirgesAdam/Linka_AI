@@ -1087,32 +1087,46 @@ def _v3_availability(
     doctor_id: UUID | None = None,
     laser_device_key: str | None = None,
     device_ref: str | None = None,
+    branch_ref_override: str | None = None,
+    service_ref_override: str | None = None,
+    doctor_ref_override: str | None = None,
     active_reschedule: bool = False,
     active_reschedule_reference_date: date | None = None,
     active_reschedule_reference_kind: str | None = None,
     now: datetime | None = None,
 ):
     workspace = db.get(Workspace, fixture.workspace_id)
-    branch_ref = (
-        "branch_fixture_a"
-        if branch_id == fixture.branch_a_id
-        else "branch_fixture_b" if branch_id == fixture.branch_b_id else None
-    )
+    branch_refs = {
+        fixture.branch_a_id: "branch_fixture_a",
+        fixture.branch_b_id: "branch_fixture_b",
+    }
+    service_refs = {
+        fixture.service_id: "service_fixture",
+        fixture.other_service_id: "other_service_fixture",
+        fixture.slimming_service_id: "slimming_service_fixture",
+        fixture.laser_service_id: "laser_service_fixture",
+    }
+    branch_ref = branch_ref_override or branch_refs.get(branch_id)
+    service_ref = service_ref_override or service_refs.get(service_id, "service_fixture")
     return find_availability_v3(
         db,
         workspace,
         service_id=service_id,
-        service_ref="service_fixture",
+        service_ref=service_ref,
         branch_id=branch_id,
         branch_ref=branch_ref,
+        branch_ref_by_id=branch_refs,
+        service_ref_by_id=service_refs,
         requested_date=requested_date,
         requested_time=requested_time,
         date_range=date_range,
         now=now or datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC),
         doctor_id=doctor_id,
+        doctor_ref=doctor_ref_override,
         doctor_ref_by_id={fixture.doctor_id: "doctor_fixture"},
         laser_device_key=laser_device_key,
         device_ref=device_ref,
+        device_key_by_ref=({device_ref: laser_device_key} if device_ref and laser_device_key else None),
         active_reschedule=active_reschedule,
         active_reschedule_reference_date=active_reschedule_reference_date,
         active_reschedule_reference_kind=active_reschedule_reference_kind,
@@ -1646,3 +1660,45 @@ def test_I15_2b_postgres_window_pagination_advances_by_three_dates(block_fixture
             days[3].isoformat()
         ]
         assert second["data"]["next_cursor"] is None
+
+
+def test_I15_2c_postgres_crossed_branch_service_and_doctor_refs_are_rejected(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        crossed_branch = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date=block_fixture.booking_date,
+            requested_time="18:00",
+            branch_ref_override="branch_fixture_b",
+        )
+        crossed_service = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date=block_fixture.booking_date,
+            requested_time="18:00",
+            service_ref_override="other_service_fixture",
+        )
+        crossed_doctor = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date=block_fixture.booking_date,
+            requested_time="18:00",
+            doctor_id=block_fixture.doctor_id,
+            doctor_ref_override="doctor_other",
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert crossed_branch["outcome"] == "not_found"
+        assert crossed_branch["error"]["code"] == "branch_ref_mismatch"
+        assert crossed_service["outcome"] == "not_found"
+        assert crossed_service["error"]["code"] == "service_ref_mismatch"
+        assert crossed_doctor["outcome"] == "not_found"
+        assert crossed_doctor["error"]["code"] == "doctor_ref_mismatch"
