@@ -523,22 +523,22 @@ def prepare_case_fixture(
             )
         )
 
-        doctor_services = db.scalars(
-            select(DoctorService).where(
+        service_doctors = db.scalars(
+            select(DoctorService.doctor_id).where(
                 DoctorService.workspace_id == workspace.id,
                 DoctorService.service_id == service.id,
             )
         ).all()
-        doctor_ids = {item.doctor_id for item in doctor_services}
         doctor_hours = db.scalars(
             select(DoctorWorkingHour).where(
                 DoctorWorkingHour.workspace_id == workspace.id,
                 DoctorWorkingHour.branch_id == branch.id,
                 DoctorWorkingHour.weekday == 3,
-                DoctorWorkingHour.doctor_id.in_(doctor_ids),
+                DoctorWorkingHour.doctor_id.in_(service_doctors),
             )
         ).all()
-        if not doctor_ids or not doctor_hours:
+        doctor_ids = {hour.doctor_id for hour in doctor_hours}
+        if not doctor_ids:
             raise PilotError("synthetic_doctor_hours_missing")
         for hour in doctor_hours:
             db.delete(hour)
