@@ -330,6 +330,7 @@ class ScriptedBackend:
             if isinstance(raw, dict) and raw.get("kind") in {"before", "after"}:
                 times = tuple(window_starts(times, raw))
                 resolved_time = raw["anchor"]
+                exact_available = None
             else:
                 resolved_time = raw if isinstance(raw, str) else None
                 if resolved_time is not None:
