@@ -856,7 +856,6 @@ def test_demo_reply_test_reactive_dispatch_enters_real_claim_path(transport_case
     # Only a backend-tagged V3 reply in an allow-listed test workspace may pass.
     _set_demo_mode(transport_case, reply_test=True)
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
-    monkeypatch.setattr(settings, "agent_v3_live_ready", True)
     monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
     created = _add_demo_dispatch(transport_case, reactive=True)
     created.message.metadata_json = {
@@ -1032,13 +1031,11 @@ def test_wp2_legacy_v1_v2_replies_are_blocked_in_every_runtime_mode_including_qu
     # Queue a legacy reply while the runtime is disabled, then simulate a V3
     # cutover before dispatch. The persisted message still lacks V3 provenance.
     monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
-    monkeypatch.setattr(settings, "agent_v3_live_ready", False)
     monkeypatch.setattr(settings, "agent_v3_clinics", ())
     queued_before_cutover = _add_demo_dispatch(transport_case, reactive=True)
     assert queued_before_cutover.message.in_reply_to_message_id is not None
 
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
-    monkeypatch.setattr(settings, "agent_v3_live_ready", True)
     monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
     assert channels.claim_dispatches(
         transport_case.db,
@@ -1057,7 +1054,6 @@ def test_wp2_valid_v3_provenance_is_allowed_only_when_enabled_and_allowlisted(
 ):
     _set_demo_mode(transport_case, reply_test=True)
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
-    monkeypatch.setattr(settings, "agent_v3_live_ready", True)
     monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
 
     allowed = _add_demo_dispatch(transport_case, reactive=True)
@@ -1102,7 +1098,6 @@ def test_wp2_staff_replies_are_not_blocked_by_the_agent_provenance_gate(
 ):
     _set_demo_mode(transport_case, reply_test=True)
     monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
-    monkeypatch.setattr(settings, "agent_v3_live_ready", False)
     created = _add_demo_dispatch(transport_case, reactive=True)
     created.message.sender_type = "staff"
     created.message.metadata_json = {"source": "staff_inbox"}
@@ -1129,7 +1124,6 @@ def test_wp2_automation_templates_and_attendance_confirmation_remain_sendable(
     transport_case.channel.config_json = config
     transport_case.db.commit()
     monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
-    monkeypatch.setattr(settings, "agent_v3_live_ready", False)
     monkeypatch.setattr(settings, "agent_v3_clinics", ())
 
     automation = _add_demo_dispatch(transport_case, reactive=False)
@@ -1171,7 +1165,6 @@ def test_demo_idle_then_reactive_reply_is_seen_on_next_tick(transport_case, monk
     # Transport mechanics require an explicitly allow-listed V3-provenance reply.
     _set_demo_mode(transport_case, reply_test=True)
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
-    monkeypatch.setattr(settings, "agent_v3_live_ready", True)
     monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
     first = transport.run_meta_transport_tick(transport_case.db)
     assert first["connections_skipped_preflight"] == 1
