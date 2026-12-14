@@ -531,6 +531,7 @@ def run_case(
             "category": case["category"],
             "language": case["language"],
             "expected": case.get("expected", {}),
+            "fixture": case.get("fixture", {}),
             "turns": [],
             "critical_failures": [],
             "mechanical_checks": {},
@@ -630,6 +631,12 @@ def run_case(
             case_record["handoff_delta"] = handoff_delta
             case_record["package_usage_delta"] = package_usage_delta
             case_record["payment_transaction_delta"] = payment_delta
+            case_record["db_assertions"] = {
+                "appointment_write_delta": appointment_delta,
+                "handoff_delta": handoff_delta,
+                "package_usage_delta": package_usage_delta,
+                "payment_transaction_delta": payment_delta,
+            }
             case_record["usage"] = runner.all_usage
             case_record["estimated_standard_rate_cost_usd"] = str(
                 sum(
@@ -670,6 +677,8 @@ def run_case(
                 if foreign_marker
                 else None
             )
+            if len(case_record["turns"]) < 2:
+                case_record.setdefault("mechanical_failures", []).append("not_multi_turn")
             if required_missing:
                 case_record.setdefault("mechanical_failures", []).append("required_tool_missing")
             if forbidden_present:
@@ -725,10 +734,10 @@ def run_case(
                 case_record["mechanical_result"] = "failed"
             else:
                 case_record["mechanical_result"] = (
-                "mechanical_checks_need_review"
-                if case_record.get("mechanical_failures")
-                else "completed_for_human_review"
-            )
+                    "mechanical_checks_need_review"
+                    if case_record.get("mechanical_failures")
+                    else "completed_for_human_review"
+                )
             return case_record
         except Exception as exc:
             case_record["mechanical_result"] = "stopped"
@@ -887,6 +896,22 @@ def main() -> int:
             for trace in case.get("runtime_call_traces", [])
             for call in trace.get("calls", [])
         )
+        report["critical_failure_count"] = sum(
+            len(case.get("critical_failures", [])) for case in report["cases"]
+        )
+        report["mechanical_failure_count"] = sum(
+            len(case.get("mechanical_failures", [])) for case in report["cases"]
+        )
+        report["tool_argument_validation"] = {
+            "validated_calls": sum(
+                int(case.get("tool_argument_validation", {}).get("validated_calls", 0))
+                for case in report["cases"]
+            ),
+            "total_calls": sum(
+                int(case.get("tool_argument_validation", {}).get("total_calls", 0))
+                for case in report["cases"]
+            ),
+        }
         report["status"] = (
             "stopped_for_review"
             if report.get("stopped")
