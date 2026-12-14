@@ -61,15 +61,16 @@
       "category": "catalog_freshness",
       "language": "en",
       "patient_language": "en",
-      "initial_message": "What is the current price for laser hair removal at the Nasr City branch?",
+      "initial_message": "I saw an old flyer showing EGP 1,200. Please check the current catalog price for laser hair removal at the Nasr City branch.",
       "fixture": {
-        "price_override_minor": 145000
+        "price_override_minor": 145000,
+        "stale_customer_reference_minor": 120000
       },
       "actions": [
         {
           "when": "always",
           "kind": "send",
-          "message": "Is that the current approved clinic price?"
+          "message": "Is that the current catalog price, rather than the old flyer price?"
         }
       ],
       "expected": {

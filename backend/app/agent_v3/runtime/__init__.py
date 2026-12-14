@@ -225,6 +225,13 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             now=now,
                         )
                         if rendered is None:
+                            calls.append(
+                                dict(
+                                    name="grounding_regeneration",
+                                    result="attempted",
+                                    reason=GROUNDING_REJECTION_REASON,
+                                )
+                            )
                             retry_context = deepcopy(context)
                             retry_context["grounding_rejection_reason"] = GROUNDING_REJECTION_REASON
                             try:

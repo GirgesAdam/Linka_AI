@@ -437,6 +437,7 @@ class MuseGateway:
                     "arguments": arguments,
                     "request_id": data.get("id"),
                     "call_id": call_id,
+                    "schema_validated": True,
                 }
             )
             return Call(name, arguments, call_id)
