@@ -28,6 +28,14 @@ The approval record above is historical. The revised draft suspends the scripted
 
 The owner clarified UX-01 for Arabizi messages. Reply in natural Egyptian Arabic using Arabic script by default. Use Arabizi on explicit request. Evaluate both behaviors and changes of preference within a conversation.
 
+## Owner-approved V3 scope overrides — 14 December 2026
+
+The dated owner amendment [OWNER_SCOPE_AMENDMENT_2026-12-14.md](OWNER_SCOPE_AMENDMENT_2026-12-14.md), together with [BL_AMENDMENTS.md](BL_AMENDMENTS.md), is controlling wherever this baseline specification conflicts with the approved 14 December scope.
+
+**Multi-service rule (option A, explicitly confirmed):** one Appointment record, one doctor eligible and available for every requested service, and all requested services validated and quoted independently before one atomic booking. If no common doctor exists, hand off the whole request to reception. Agent V3 must not create consecutive appointments or a visit group and must not silently substitute a doctor. This supersedes the multi-doctor consecutive-appointment behavior in OD-14 and OD-22 for Agent V3. The original Business Logic source is not edited.
+
+The same dated amendment supersedes the earlier 18-tool target, historical/workload doctor ranking, Agent lifecycle-write tools, Agent package/Pulse billing writes, proactive AI follow-ups and the earlier audio-path bakeoff. Until the follow-on contract and traceability updates are complete, baseline tables below that show those superseded behaviors are historical source context, not the implementation target.
+
 ## Sources, authority order and research findings
 
 When sources disagree, the higher one wins: Business Logic v1.7, then owner decisions, then approved ADRs, then Engineering Plan v1.0, then existing code, then external references. External research shapes *how* V3 is built. It never changes *what* Linka does.
