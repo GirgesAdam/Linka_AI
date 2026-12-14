@@ -98,8 +98,9 @@ class MuseGatewayTests(unittest.TestCase):
         guard = SpendGuard("0.10")
         gateway = self.make_gateway(transport, guard)
 
-        with self.assertRaisesRegex(MuseGatewayError, "isolated_eval_required"):
+        with self.assertRaises(MuseGatewayError) as raised:
             gateway.step({"language": "ar"}, [])
+        self.assertEqual(raised.exception.code, "isolated_eval_required")
 
         self.assertEqual(transport.payloads, [])
         self.assertEqual(guard.snapshot()["reserved_cost_usd"], "0")
@@ -318,8 +319,9 @@ class MuseGatewayTests(unittest.TestCase):
             first.reservation_id,
             {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 10},
         )
-        with self.assertRaisesRegex(SpendGuardError, "request_limit"):
+        with self.assertRaises(SpendGuardError) as raised:
             guard.reserve(max_input_tokens=100, max_output_tokens=100)
+        self.assertEqual(raised.exception.code, "request_limit")
 
 
     def test_grounding_retry_replays_the_updated_context_without_repeating_tools(self):

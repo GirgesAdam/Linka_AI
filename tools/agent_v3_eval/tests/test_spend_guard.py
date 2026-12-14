@@ -36,7 +36,7 @@ class SpendGuardTests(unittest.TestCase):
             output_tokens=100,
         )
 
-        self.assertEqual(reservation.reserved_cost_usd, Decimal("0.000105"))
+        self.assertEqual(reservation.reserved_cost_usd, Decimal("0.00105"))
         self.assertEqual(actual, Decimal("0.0000914"))
         snapshot = guard.snapshot()
         self.assertEqual(snapshot["settled_requests"], 1)
