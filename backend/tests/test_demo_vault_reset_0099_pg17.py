@@ -243,13 +243,18 @@ def _snapshot(engine, workspace_id) -> dict:
     tables = _workspace_tables()
     with Session(engine) as db:
         for name, table in sorted(tables.items()):
-            if name in {"v3_booking_proposals", "v3_booking_proposal_displays"}:
+            if name in {
+                "v3_tasks",
+                "v3_runs",
+                "v3_booking_proposals",
+                "v3_booking_proposal_displays",
+            }:
                 present = db.scalar(
                     text("SELECT to_regclass(:table_name)"),
                     {"table_name": f"public.{name}"},
                 )
                 if present is None:
-                    # This rehearsal deliberately stays at 0099, before W2 exists.
+                    # This rehearsal deliberately stays at 0099, before W1/W2 agent tables exist.
                     continue
             rows = db.execute(select(table).where(table.c.workspace_id == workspace_id)).mappings()
             result[name] = sorted(
