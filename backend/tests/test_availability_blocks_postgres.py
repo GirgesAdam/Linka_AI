@@ -33,13 +33,13 @@ from app.models.user import User
 from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
-from app.services.booking import calculate_availability
 from app.schemas.booking import (
     AppointmentCreate,
     AppointmentReschedule,
     AvailabilityBlockCreate,
     QuickAppointmentCreate,
 )
+from app.services.booking import calculate_availability
 
 
 @dataclass(frozen=True)
