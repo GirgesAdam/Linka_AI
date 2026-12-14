@@ -1,12 +1,12 @@
 """Typed, current-turn evidence renderer for Agent V3 replies."""
 
-from collections import Counter
 import hashlib
 import json
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-import re
 
 from sqlalchemy import select
 
