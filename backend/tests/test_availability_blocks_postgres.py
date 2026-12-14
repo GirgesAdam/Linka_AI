@@ -2016,3 +2016,28 @@ def test_I15_2c_postgres_shared_service_category_resource_block_removes_slots(bl
             not (window["start_local"] <= "13:00" < window["end_local"])
             for window in result["data"]["dynamic_windows"]
         )
+
+
+def test_I15_2c_postgres_device_required_without_selection_requests_clarification(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        before = _all_table_counts(db)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.laser_service_id,
+            date_range={
+                "start_date": day.isoformat(),
+                "end_date": day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _all_table_counts(db)
+        assert after == before
+        assert result["outcome"] == "needs_clarification"
+        assert result["error"]["code"] == "device_required"
+        assert result["customer_visible"]["next_question"] == "Which compatible device should I check?"
