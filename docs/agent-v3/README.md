@@ -81,7 +81,7 @@ A default runner invocation only validates and prints the manifest summary; it m
 
 **Hard gates:**
 - The eight W2-exposed contracts must be reviewed against the real domain adapters. Set `phase3_w2_status=approved_for_phase3` and list all eight exact names in `phase3_w2_approved_tools`; the global 18-tool document status may remain draft while the other ten tools are unimplemented. These subset fields are currently absent, so the gateway and workflow preflight fail closed.
-- A live run requires a separately entered positive spend ceiling, with a technical maximum of USD 4.50 and a 160-request cap. There is no default or inherited budget.
+- A live run requires a separately entered positive spend ceiling, with a technical maximum of USD 4.50 and a 240-request cap. There is no default or inherited budget.
 - The pilot is synthetic-only, text-only, and limited to the eight W2-supported tools. Audio remains unselected; all A2 voice/media acceptance rows remain `not_implemented`.
 - Every case is isolated in a rollback-only PostgreSQL transaction. The report separates understanding, system enforcement and reply quality; human review remains mandatory.
 - This corrective 24-case sample does not authorize the 90-conversation pilot, 600-case scripted backend, transactional S2, production deployment or clinic activation.

@@ -18,7 +18,7 @@
     "handoff_to_reception"
   ],
   "unsupported_tools_exposed": false,
-  "max_requests": 160,
+  "max_requests": 240,
   "max_input_tokens_per_request": 30000,
   "max_output_tokens_per_request": 256,
   "max_spend_ceiling_usd": 4.5,
