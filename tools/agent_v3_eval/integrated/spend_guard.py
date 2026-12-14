@@ -68,7 +68,7 @@ class SpendGuard:
         self.max_requests = max_requests
 
         self._reservations: dict[str, _ReservationState] = {}
-        self._settled_cost_usd = Decimal("0")
+        self._settled_cost_usd = Decimal(0)
         self._settled_usage: list[dict[str, int | str]] = []
 
     @staticmethod
@@ -101,7 +101,7 @@ class SpendGuard:
     def reserved_cost_usd(self) -> Decimal:
         return sum(
             (state.reserved_cost_usd for state in self._reservations.values()),
-            Decimal("0"),
+            Decimal(0),
         )
 
     @property

@@ -41,6 +41,7 @@ from app.services.agent_runtime import run_v3_test_turn
 
 from sqlalchemy import create_engine, desc, func, select
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session
 
 from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
@@ -120,7 +121,7 @@ def validate_isolated_database() -> None:
         raise PilotError("environment_must_be_test")
     try:
         url = make_url(settings.database_url)
-    except Exception as exc:
+    except (ArgumentError, TypeError, ValueError) as exc:
         raise PilotError("invalid_database_url") from exc
     if (
         url.host not in {"127.0.0.1", "localhost"}
