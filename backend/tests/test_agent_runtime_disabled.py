@@ -288,6 +288,39 @@ def test_dispatch_gate_runs_before_provider_claim() -> None:
     assert gate < append
 
 
+def test_v3_runtime_stamps_outbound_provenance_in_backend() -> None:
+    from app.agent_v3.runtime import _outbound_message
+
+    class FakeDb:
+        message = None
+
+        def add(self, message):
+            self.message = message
+
+        def flush(self):
+            return None
+
+    db = FakeDb()
+    workspace = SimpleNamespace(id=uuid4())
+    conversation = SimpleNamespace(id=uuid4())
+    inbound = SimpleNamespace(id=uuid4())
+    message = _outbound_message(
+        db,
+        workspace=workspace,
+        conversation=conversation,
+        inbound=inbound,
+        now=datetime.now(UTC),
+        content="grounded reply",
+        metadata={"source": "agent_v3_test_sink"},
+    )
+
+    assert message is db.message
+    assert message.metadata_json == {
+        "source": "agent_v3_test_sink",
+        "agent_runtime_version": "v3",
+    }
+
+
 def test_v3_dispatch_requires_backend_provenance_runtime_readiness_and_allowlist(monkeypatch) -> None:
     workspace_id = uuid4()
     reply = _message(in_reply=True, agent_runtime_version="v3")
