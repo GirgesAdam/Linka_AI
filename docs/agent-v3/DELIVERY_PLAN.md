@@ -77,3 +77,11 @@ The current booking engine supports branch working hours, doctor weekly hours an
 
 
 Relative-date anchoring is backend-owned: the model sends only a typed offset. The active reschedule context supplies whether the reference is the appointment or the selected alternative, plus its date. Missing reference is a clarification, never a fallback to today. This is covered by the LT-11 PostgreSQL adapter test.
+
+
+### Explicit owner questions — unresolved I15.2(c) sources
+
+1. **Ad hoc doctor leave:** `DoctorAvailabilityWindow` is marked deprecated and the current `calculate_availability` path does not consume it. The existing `DoctorLaserWeekdayExclusion` is limited to weekday/device exclusions and is not a dated leave calendar. Which authoritative current source represents a doctor's dated leave?
+2. **Rooms/shared resources:** the reviewed model and booking-engine path expose no authoritative room/shared-resource occupancy source. Which existing table/service owns those conflicts? Do not add a guessed table or treat device blocks as room occupancy.
+
+Both corresponding PostgreSQL tests are intentionally marked skipped/unverified until the owner answers. Weekly doctor working hours, device blocks and existing appointments are tested separately and are not substitutes.
