@@ -282,7 +282,7 @@ After the WP3 handoff checkpoint, the unchanged code at head `ef26d21399171ddd8a
 
 ## WP4 — integrated Muse pilot preparation (14 December 2026)
 
-- **Draft branch:** `feat/v3-integrated-muse-pilot`, stacked on WP3 PR #384 at base `ef26d21399171ddd8aa4c143df7a7a028e41720e`.
+- **Draft branch:** `feat/v3-integrated-muse-pilot-final`, stacked on WP3 PR #384 at base `ef26d21399171ddd8aa4c143df7a7a028e41720e`.
 - **Scope:** prepare the 24-conversation corrective integrated pilot required by the acceptance plan. This is not the 90-conversation pilot and does not authorize the 600-case scripted backend, S2 transactions, voice selection or clinic activation.
 - Added `backend/app/agent_v3/model_gateway` Muse Ember 1.1 Responses client with the eight W2-supported tools only, strict schema validation, low reasoning effort, `store=false`, encrypted-reasoning inclusion and stateless replay of reasoning/function-call/function-call-output items.
 - The gateway now replays an updated trusted context when the runtime requests one grounding regeneration. Tool-call records retain validated arguments for the synthetic evaluation report.
@@ -294,7 +294,7 @@ After the WP3 handoff checkpoint, the unchanged code at head `ef26d21399171ddd8a
 - Added `SpendGuard`: no implicit spend ceiling, worst-case per-request reservation, maximum 240 requests and hard technical ceiling of USD 4.50. A live run still requires a separately entered positive owner-approved ceiling; no budget has been assumed or used.
 - Added manual-only workflow `.github/workflows/agent-v3-integrated-muse-pilot.yml`, main-branch-only, with explicit owner/contract/environment/live-call/synthetic-only confirmations and GitHub Environment `muse-eval`. The environment's required-reviewer configuration has not been verified; this remains a blocker.
 - Default runner invocation is a no-network manifest check. The workflow was not dispatched, Muse was not called, and no model credential was accessed.
-- **Current verification:** CI for WP4 is pending until draft PR #385 is opened. No live run is authorized. The workflow preflight will fail closed while contracts remain draft.
+- **Current verification:** CI for WP4 is pending until replacement draft PR #386 is opened. No live run is authorized. The workflow preflight will fail closed while contracts remain draft.
 
 ### WP4 blockers before any paid dispatch
 
