@@ -1,5 +1,8 @@
 # W2 tool review for the synthetic Muse pilot
 
+> **Historical W2 review — not current contract approval:** This document describes the previous eight-tool subset of the 18-tool draft and the old package auto-use/session-reservation assumptions. It is evidence for the W2 vertical slice only. The 14 December owner amendment and V3_TOOL_SURFACE_TARGET_13.json control the amended target; the old pilot must not be dispatched.
+
+
 ## ملخص لصاحب المشروع
 
 - الموافقة تخص تجربة نصية من 24 محادثة ببيانات تجريبية فقط.
@@ -71,3 +74,12 @@ The [#383 transport tests](../../backend/tests/test_whatsapp_transport_egress_db
 - [ ] Accept manual consent and privacy review for the synthetic sample.
 - [ ] Verify the protected environment reviewer and separate dispatch approval.
 - [ ] Approve this PR only for the 24-case pilot. Production, W3 and the 600-case run remain gated.
+
+## Supersession notice — owner scope reset | 14 December 2026
+
+This review describes the prior eight-tool W2 subset of the 18-tool contract. It is historical evidence for the W2 single-service vertical slice only; it is not approval for the amended 13-tool target or a current Muse dispatch.
+
+Its package auto-coverage/session reservation assumptions, single-service limitation, and prior lifecycle/tool boundaries are superseded. Under the owner-approved scope, reception owns package assignment and every entitlement/financial write; Agent booking creates one Appointment with one common doctor and no PackageUsage/PulseUsage/payment/refund writes. The Agent may list appointments and confirm attendance only. Reschedule, cancellation, existing-service changes, package purchases and proactive follow-ups go to staff. Voice Path B is selected.
+
+The 13-tool target is in V3_TOOL_SURFACE_TARGET_13.json. The old wp4_integrated_pilot_24.json and current runner must not be dispatched. WP-13 and WP-ACCEPTANCE must update contracts, runtime, runner and tests together.
+

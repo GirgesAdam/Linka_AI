@@ -58,20 +58,22 @@ Linka does **not** use keyword/regex routing as a substitute for semantic unders
 
 ## AI clinic agent — V3 in development
 
-**Current runtime state (2026-12-13):** V1 is retired; V2 is frozen and unchanged; customer-facing AI-agent replies are disabled. Agent V3 has passed the isolated four-request Muse API compatibility probe (4/4) using synthetic fixtures, but the 90-conversation pilot has not started. V3 is not active in Production. The current architecture, acceptance register and approval gates are indexed in [the Agent V3 documentation](docs/agent-v3/README.md) and [live status](docs/agent-v3/STATUS.md).
+**Current runtime state (2026-12-14):** V1 is retired, V2 is frozen and unchanged, and customer-facing AI-agent replies remain disabled. The current W2 runtime exposes eight handlers from an earlier 18-tool contract. The owner-approved target is now 13 tools, but the amended contract/runtime is not implemented. V3 is not active in Production. The historical four-request Muse compatibility probe (4/4) does not establish acceptance of the amended scope. A revised 24-case synthetic pilot is prepared as a planning artifact only and is not runnable until the 13-tool runtime and related work are implemented. See the [Agent V3 documentation hub](docs/agent-v3/README.md) and [live status](docs/agent-v3/STATUS.md).
 
-The intended agent experience is designed to use verified clinic capabilities instead of generating plausible but unverified answers. Its target workflows include:
+The intended Agent experience uses verified clinic capabilities instead of generating plausible but unverified answers. Under the current owner-approved scope, its target workflows include:
 
-- service, price and clinic-information questions;
-- doctor discovery and real availability;
-- appointment booking, rescheduling and cancellation;
-- appointment and patient history;
-- package information and package-aware booking;
-- customer requests and human handoff;
-- grounded follow-ups across multi-turn conversations.
+- service, price and clinic-information questions using current catalog facts;
+- doctor discovery and verified availability;
+- new appointment booking, including multiple services in one Appointment with one common eligible/available doctor;
+- appointment and patient history, plus explicit attendance confirmation;
+- read-only customer package/Pulse information and per-service package-coverage facts;
+- non-medical support requests, request-status lookup and reception handoff;
+- voice-note transcription through Muse Voice Transcribe followed by the same Muse Ember 1.1 reasoning agent;
+- multi-turn continuity with one active execution task per conversation.
 
-These are target product capabilities, not a claim that customer-facing AI replies are currently enabled. V3 structured output will be validated against strict contracts before deterministic execution.
+The Agent does **not** select billing methods, assign/consume package or Pulse entitlements, purchase packages, collect payments, issue refunds or settle accounts. Reception owns those operations. If a multi-service request has no single common eligible/available doctor, the Agent hands off the complete request; it does not split the visit or create consecutive appointments. Rescheduling, cancellation and changes to existing appointments are reception-owned. Proactive follow-ups are staff-owned; approved appointment reminders/confirmations continue through the existing template automation. Images, video, documents and stickers are handed to reception.
 
+These are target capabilities, not a claim that customer-facing AI replies are enabled or that the amended runtime has passed acceptance. The current documentation-only PR #390 records the scope and implementation plan; it is not merged and does not authorize provider calls, spend, deployment or clinic activation.
 ## Deterministic booking engine
 
 Availability is calculated from clinic state, including:
