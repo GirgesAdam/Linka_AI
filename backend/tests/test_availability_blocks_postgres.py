@@ -1649,7 +1649,7 @@ def test_I15_2b_postgres_window_pagination_advances_by_three_dates(block_fixture
             service_id=block_fixture.service_id,
             date_range={**date_range, "cursor": cursor},
             doctor_id=block_fixture.doctor_id,
-            now=fixed_now,
+            now=fixed_now + timedelta(minutes=1),
         )
         after = _all_table_counts(db)
         assert after == before
