@@ -32,7 +32,7 @@ on:
         description: "Explicitly approved hard USD ceiling for this run (0.00 disables the job; maximum 4.50)."
         required: true
         type: string
-        default: "0.00"
+        default: "1.00"
 
 permissions:
   contents: read
