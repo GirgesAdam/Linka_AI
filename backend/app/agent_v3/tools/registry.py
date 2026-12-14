@@ -12,8 +12,9 @@ from sqlalchemy.exc import IntegrityError
 from app.agent_v3.context import ref
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
+from app.core.config import settings
+from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.appointment import Appointment
-from app.models.agent_v3_proposal import V3BookingProposal
 from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice
 from app.models.doctor import Doctor
@@ -23,15 +24,17 @@ from app.models.patient import Patient
 from app.models.patient_package import PatientPackage
 from app.models.service import Service
 from app.models.staff import Staff
-from app.services.booking import resolve_timezone
-from app.services.device_resolution import compatible_devices, device_reference
 from app.services.appointment_creation import create_appointment_operation
 from app.services.appointment_operations import AppointmentOperationError
+from app.services.booking import resolve_timezone
 from app.services.campaign_attribution import record_direct_campaign_booking_conversion
-from app.services.device_resolution import compatible_devices
+from app.services.device_resolution import compatible_devices, device_reference
 from app.services.handoffs import create_handoff
-from app.services.patient_packages import PackageOperationError, list_patient_packages, validate_package_for_booking
-from app.core.config import settings
+from app.services.patient_packages import (
+    PackageOperationError,
+    list_patient_packages,
+    validate_package_for_booking,
+)
 
 CONTRACTS = {t["name"]: t for t in load_contracts()["tools"]}
 READ = {
@@ -696,7 +699,8 @@ class Gate:
             service = self.resolve("service", terms["service_ref"])
             branch = self.resolve("branch", terms["branch_ref"])
             doctor = self.resolve("doctor", terms["doctor_ref"])
-            device = self.resolve("device", terms["device_ref"]) if terms["device_ref"] is not None else None
+            if terms["device_ref"] is not None:
+                self.resolve("device", terms["device_ref"])
         except KeyError:
             proposal.status = "conflict"
             return envelope(None, "conflict", error_code="resource_changed")
@@ -798,7 +802,7 @@ class Gate:
         if self.inbound is None:
             return envelope(None, "conflict", error_code="inbound_context_missing")
         idempotency_key = "v3:" + hashlib.sha256(
-            f"{self.inbound.id}:{proposal_ref}".encode("utf-8")
+            f"{self.inbound.id}:{proposal_ref}".encode()
         ).hexdigest()
         appointment_start = datetime.fromisoformat(terms["start_at"])
         try:
