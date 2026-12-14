@@ -194,9 +194,13 @@ class ScriptedBackend:
         if tool_name == "find_availability":
             raw = arguments["requested_time"]
             date_for_resolution = arguments["requested_date"]
-            if date_for_resolution is None and arguments.get("date_range") is not None:
-                date_for_resolution = arguments["date_range"]["start_date"]
             anchor_query = isinstance(raw, dict) and raw.get("kind") in {"before", "after"}
+            if (
+                date_for_resolution is None
+                and arguments.get("date_range") is not None
+                and (raw is None or anchor_query)
+            ):
+                date_for_resolution = arguments["date_range"]["start_date"]
             expression = raw.get("anchor") if anchor_query else raw
             schedule = self.state.schedule
             if schedule is None or schedule.branch != arguments["branch_ref"]:
