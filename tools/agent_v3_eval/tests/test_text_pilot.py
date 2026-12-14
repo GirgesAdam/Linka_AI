@@ -73,12 +73,7 @@ class TextPilotTests(unittest.TestCase):
                     data = result["data"]
                     if name == "plan_booking":
                         proposal = data["proposal"]["proposal_ref"]
-                        summary = data["proposal"]["customer_visible_summary"]
-                        for fact in ("2026-12-17", "18:00", "2500", "الليزر"):
-                            self.assertIn(fact, summary)
-                        if key == "P01":
-                            self.assertIn("المعادي", summary)
-                            self.assertIn("سلمى", summary)
+                        self.assertNotIn("customer_visible_summary", data["proposal"])
                     if name == "find_availability":
                         self.assertEqual(data["exact_slot_available"], key != "P13")
                     if name == "search_clinic_knowledge" and key == "P02":
