@@ -2,6 +2,10 @@
 
 **Architecture status:** owner-approved 2026-12-13. ADR-003..ADR-012 Accepted; ADR-001 and ADR-002 Conditional pending Phase 3 evidence.
 
+## Delivery review in English
+
+Start with [the delivery plan and decision log](DELIVERY_PLAN.md), [slice work packages](BUILD_WORK_PACKAGES.md) and [acceptance and conversation quality](ACCEPTANCE_PLAN.md). See [current evidence](STATUS.md) for the completed ten-conversation smoke and remaining gates.
+
 ## Canonical source of truth
 
 The source documents under [`source/`](source/) define the authoritative product and engineering inputs:
@@ -17,6 +21,8 @@ All requested architecture review corrections are integrated inline in that file
 | File | Purpose |
 | --- | --- |
 | `STATUS.md` | Live phase, PR, CI, evaluation and approval status. |
+| `BL_AMENDMENTS.md` | Explicit owner amendments to Business Logic v1.7; the source handover remains unchanged. |
+| `SESSION_HANDOFF.md` | Current verified branch/PR state, work-package progress and resume instructions. |
 | `traceability.csv` | All 318 Business Logic v1.7 acceptance tests are in scope and mapped to a V3 capability. The 13 voice/media cases (F-T01..F-T12, E-T25) are not deferred; they remain `not_implemented` until verified evidence exists. |
 | `PHASE3_MUSE_COMPATIBILITY.md` | Evidence from the four-request synthetic Muse compatibility probe. It proves only the tested API operations, not full 18-tool agent quality or architecture acceptance. |
 | `PHASE3_PILOT_MATRIX.md` | Preparation-only 90-conversation pilot design; it does not authorize a live run. |
@@ -45,13 +51,17 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 
 ## Delivery gates
 
-See [the current checkpoint and merge plan](STATUS.md). #387 prepares a 24-conversation text pilot on W2. Review the eight tool contracts and protected environment before requesting one authorized dispatch. W3 requires a reviewed report and explicit Go. Keep the six-clip audio decision and the 600-conversation evaluation separate.
+The integrated Muse pilot was required before Phase 4. W1 and W2 proceeded with FakeModel first. This is a gate deviation. #383 implemented dispatch safeguards and #384 added fake audio ingress. #387 prepared the 24-case text pilot. It has not run on Muse. No W3 before the owner reviews the report and explicitly gives Go. The six-clip audio decision, 600-case benchmark and ADR-001/002 acceptance remain separate.
+
+Eight of 18 tools have runtime handlers. `get_customer_context`, `search_clinic_knowledge`, `quote_services`, `find_availability`, `list_appointments`, `plan_booking`, `execute_proposal`, `handoff_to_reception`. The other ten remain blocked. Booking notifications, consecutive visit planning and full doctor ranking are outstanding. The [acceptance register](traceability.csv) has 318 unique cases, 20 `evidence_fake_model` and 298 `not_implemented`. All 13 audio/media cases remain unpassed. No integrated acceptance is claimed.
+
+See [live PRs and owner gates](STATUS.md).
 
 ## Traceability evidence status
 
 - `evidence_fake_model` records partial synthetic coverage only. References point to functions in `tools/agent_v3_eval/integrated/test_w1.py` on #382 and its CI run. No integrated acceptance is implied.
 - `not_implemented`: the acceptance behavior has not yet been verified on its real supported path; no pass is claimed.
-- `evidence_fake_model`: preliminary FakeModel-only evidence. It is not an integrated Muse pass.
+
 - `evidence_fake_audio`: preliminary fake-adapter evidence only. It is not OD-13 acceptance evidence.
 - `passed`: use only after the applicable end-to-end acceptance path has been verified and reviewed.
 
