@@ -1900,4 +1900,4 @@ def test_I15_2c_postgres_doctor_without_service_eligibility_has_no_windows(block
         assert after == before
         assert result["outcome"] == "not_available"
         assert result["data"]["dynamic_windows"] == []
-        assert result["error"]["code"] == "no_availability"
+        assert result["error"]["code"] == "resource_incompatible"
