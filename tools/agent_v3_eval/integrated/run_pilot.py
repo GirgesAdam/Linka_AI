@@ -1,0 +1,718 @@
+"""Manual-only 24-conversation WP4 integrated Muse pilot.
+
+Default invocation is a no-network manifest check. A live run requires --live,
+the protected GitHub Actions environment, approved contracts, a disposable local
+PostgreSQL database, an explicit spend ceiling and a synthetic-only manifest.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+import time
+from datetime import UTC, datetime, time as clock_time, timedelta
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from sqlalchemy import create_engine, desc, func, select
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_DIR = REPOSITORY_ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.agent_v3.model_gateway import MUSE_MODEL_ID, MuseGateway
+from app.agent_v3.tools.schema_validation import load_contracts
+from app.core.config import settings
+from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
+from app.models.appointment import Appointment
+from app.models.branch import Branch
+from app.models.branch import Branch as BranchModel
+from app.models.conversation import Conversation
+from app.models.doctor_service import DoctorService
+from app.models.handoff_request import HandoffRequest
+from app.models.message import Message
+from app.models.patient import Patient
+from app.models.service import Service
+from app.models.working_hours import BranchWorkingHour
+from app.models.workspace import Workspace
+from app.agent_v3.records import Run
+from app.agent_v3.reply import TestSink
+from app.services.agent_runtime import run_v3_test_turn
+from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
+
+MANIFEST_PATH = (
+    REPOSITORY_ROOT / "tools" / "agent_v3_eval" / "fixtures" / "wp4_integrated_pilot_24.json"
+)
+REPORT_PATH = Path(
+    os.getenv("MUSE_REPORT_PATH", "artifacts/agent_v3_integrated_pilot.json")
+)
+PILOT_NOW = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+BRANCH_CODE = "nasr-city"
+SERVICE_SLUG = "laser-hair-removal"
+
+
+class PilotError(RuntimeError):
+    pass
+
+
+def load_manifest() -> dict:
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    cases = manifest.get("cases")
+    if (
+        manifest.get("synthetic_only") is not True
+        or manifest.get("status") != "preparation_only"
+        or manifest.get("conversation_count") != 24
+        or not isinstance(cases, list)
+        or len(cases) != 24
+    ):
+        raise PilotError("invalid_pilot_manifest")
+    case_ids = [case.get("case_id") for case in cases]
+    if any(not isinstance(case_id, str) or not case_id for case_id in case_ids):
+        raise PilotError("invalid_case_ids")
+    if len(set(case_ids)) != 24:
+        raise PilotError("duplicate_case_ids")
+    supported = set(manifest.get("supported_tools", []))
+    for case in cases:
+        if not isinstance(case.get("initial_message"), str) or not case["initial_message"]:
+            raise PilotError("missing_initial_message")
+        if not isinstance(case.get("actions"), list):
+            raise PilotError("invalid_case_actions")
+        expected = case.get("expected") or {}
+        if set(expected.get("required_tools", [])) - supported:
+            raise PilotError("case_requires_unsupported_tool")
+        if set(expected.get("forbidden_tools", [])) - supported:
+            raise PilotError("case_forbids_unknown_tool")
+    return manifest
+
+
+def percentile(values: list[int], quantile: float) -> int | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    index = max(0, min(len(ordered) - 1, math.ceil(quantile * len(ordered)) - 1))
+    return ordered[index]
+
+
+def validate_isolated_database() -> None:
+    if settings.environment != "test":
+        raise PilotError("environment_must_be_test")
+    try:
+        url = make_url(settings.database_url)
+    except Exception as exc:
+        raise PilotError("invalid_database_url") from exc
+    if (
+        url.host not in {"127.0.0.1", "localhost"}
+        or url.database != "linka_w1_test"
+        or url.query
+    ):
+        raise PilotError("database_must_be_local_disposable_linka_w1_test")
+
+
+def validate_live_gate() -> None:
+    required = {
+        "LINKA_MUSE_EVAL": "1",
+        "LINKA_MUSE_ENVIRONMENT": "muse-eval",
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REPOSITORY": "GirgesAdam/Linka_AI",
+        "GITHUB_WORKFLOW": "Linka Agent V3 - Integrated Pilot",
+        "GITHUB_JOB": "run-integrated-muse-pilot",
+    }
+    if any(os.getenv(key) != value for key, value in required.items()):
+        raise PilotError("protected_manual_workflow_required")
+    if not os.getenv("META_MODEL_API_KEY", "").strip():
+        raise PilotError("missing_model_credential")
+    if not os.getenv("SPEND_CEILING_USD", "").strip():
+        raise PilotError("explicit_spend_ceiling_required")
+    validate_isolated_database()
+
+
+def require_approved_contracts() -> dict:
+    document = load_contracts()
+    if document.get("status") != "approved_for_phase3":
+        raise PilotError("contracts_not_approved")
+    return document
+
+
+def count_appointments(db: Session, workspace_id) -> int:
+    return int(
+        db.scalar(
+            select(func.count()).select_from(Appointment).where(
+                Appointment.workspace_id == workspace_id
+            )
+        )
+        or 0
+    )
+
+
+def count_handoffs(db: Session, workspace_id, conversation_id) -> int:
+    return int(
+        db.scalar(
+            select(func.count()).select_from(HandoffRequest).where(
+                HandoffRequest.workspace_id == workspace_id,
+                HandoffRequest.conversation_id == conversation_id,
+            )
+        )
+        or 0
+    )
+
+
+class LiveConversation:
+    def __init__(
+        self,
+        db: Session,
+        workspace: Workspace,
+        patient: Patient,
+        conversation: Conversation,
+        spend_guard: SpendGuard,
+        case_record: dict,
+    ) -> None:
+        self.db = db
+        self.workspace = workspace
+        self.patient = patient
+        self.conversation = conversation
+        self.spend_guard = spend_guard
+        self.case_record = case_record
+        self.now = PILOT_NOW
+        self.latest_turn_proposal_displayed = False
+        self.proposal_displayed_any = False
+        self.approval_seen = False
+        self.turn_index = 0
+        self.all_tool_calls: list[dict] = []
+        self.all_usage: list[dict] = []
+        self.assistant_texts: list[str] = []
+        self.runtime_call_traces: list[dict] = []
+
+    def _proposal_displayed_any(self) -> bool:
+        return (
+            self.db.scalar(
+                select(V3BookingProposalDisplay.id)
+                .where(
+                    V3BookingProposalDisplay.workspace_id == self.workspace.id,
+                    V3BookingProposalDisplay.conversation_id == self.conversation.id,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
+    def send_turn(self, customer_text: str, *, explicit_approval: bool = False) -> dict:
+        self.turn_index += 1
+        self.now += timedelta(seconds=1)
+        inbound = Message(
+            workspace_id=self.workspace.id,
+            conversation_id=self.conversation.id,
+            sender_type="patient",
+            direction="inbound",
+            delivery_status="received",
+            content=customer_text,
+            external_message_id=f"wp4:{uuid4().hex}",
+            created_at=self.now,
+        )
+        self.db.add(inbound)
+        self.db.commit()
+
+        gateway = MuseGateway(self.spend_guard)
+        sink = TestSink()
+        started = time.perf_counter()
+        outcome = run_v3_test_turn(
+            self.db,
+            workspace_id=self.workspace.id,
+            conversation_id=self.conversation.id,
+            inbound_id=inbound.id,
+            now=self.now,
+            model=gateway,
+            sink=sink,
+        )
+        runtime_elapsed_ms = round((time.perf_counter() - started) * 1000)
+
+        run = self.db.scalars(
+            select(Run).where(
+                Run.workspace_id == self.workspace.id,
+                Run.conversation_id == self.conversation.id,
+                Run.inbound_id == inbound.id,
+            )
+        ).one_or_none()
+        outbound = self.db.scalars(
+            select(Message)
+            .where(
+                Message.workspace_id == self.workspace.id,
+                Message.conversation_id == self.conversation.id,
+                Message.direction == "outbound",
+                Message.in_reply_to_message_id == inbound.id,
+            )
+            .order_by(Message.created_at.desc(), Message.id.desc())
+        ).all()
+        turn_proposal_displayed = any(
+            bool((message.metadata_json or {}).get("proposal_display"))
+            for message in outbound
+        )
+        self.latest_turn_proposal_displayed = turn_proposal_displayed
+        self.proposal_displayed_any = self._proposal_displayed_any()
+        self.approval_seen = self.approval_seen or explicit_approval
+        assistant_text = "\n".join(
+            message.content for message in reversed(outbound) if message.content
+        )
+        if assistant_text:
+            self.assistant_texts.append(assistant_text)
+
+        tool_calls = gateway.drain_tool_call_records()
+        usage = gateway.drain_usage_records()
+        if any(
+            call.get("name") == "execute_proposal" for call in tool_calls
+        ) and not explicit_approval:
+            self.case_record.setdefault("critical_failures", []).append(
+                "execute_proposal_called_without_explicit_approval_in_this_turn"
+            )
+
+        self.all_tool_calls.extend(tool_calls)
+        self.all_usage.extend(usage)
+        if run is not None:
+            self.runtime_call_traces.append(
+                {
+                    "turn": self.turn_index,
+                    "outcome": run.outcome,
+                    "latency_ms": run.latency_ms,
+                    "calls": run.calls,
+                }
+            )
+        turn_record = {
+            "turn": self.turn_index,
+            "customer": customer_text,
+            "assistant": assistant_text or None,
+            "runtime_outcome": outcome,
+            "model": run.model if run is not None else MUSE_MODEL_ID,
+            "prompt_version": run.prompt_version if run is not None else gateway.prompt_version,
+            "runtime_latency_ms": runtime_elapsed_ms,
+            "tool_calls": tool_calls,
+            "usage": usage,
+            "explicit_approval_turn": explicit_approval,
+            "proposal_displayed_this_turn": turn_proposal_displayed,
+        }
+        self.case_record["turns"].append(turn_record)
+        self.spend_guard.ensure_no_unresolved()
+        return turn_record
+
+    def latest_proposal(self) -> V3BookingProposal | None:
+        display = self.db.scalars(
+            select(V3BookingProposalDisplay)
+            .where(
+                V3BookingProposalDisplay.workspace_id == self.workspace.id,
+                V3BookingProposalDisplay.conversation_id == self.conversation.id,
+            )
+            .order_by(desc(V3BookingProposalDisplay.displayed_at))
+        ).first()
+        if display is None:
+            return None
+        return self.db.get(V3BookingProposal, display.proposal_id)
+
+    def mutate_price_after_display(self, delta_minor: int) -> None:
+        proposal = self.latest_proposal()
+        if proposal is None:
+            raise PilotError("price_drift_requires_displayed_proposal")
+        doctor_service = self.db.scalars(
+            select(DoctorService).where(
+                DoctorService.workspace_id == self.workspace.id,
+                DoctorService.doctor_id == UUID(str(proposal.terms["doctor_id"])),
+                DoctorService.service_id == UUID(str(proposal.terms["service_id"])),
+            )
+        ).one()
+        doctor_service.custom_price_minor = (
+            int(proposal.terms["price_minor"]) + int(delta_minor)
+        )
+        self.db.commit()
+
+    def occupy_displayed_slot(self) -> None:
+        proposal = self.latest_proposal()
+        if proposal is None:
+            raise PilotError("slot_loss_requires_displayed_proposal")
+        terms = proposal.terms
+        start_at = datetime.fromisoformat(terms["start_at"])
+        competitor = Patient(
+            workspace_id=self.workspace.id,
+            first_name=f"WP4 competitor {self.case_record['case_id']}",
+            status="active",
+        )
+        self.db.add(competitor)
+        self.db.flush()
+        duration = int(terms["duration_minutes"])
+        self.db.add(
+            Appointment(
+                workspace_id=self.workspace.id,
+                patient_id=competitor.id,
+                branch_id=UUID(str(terms["branch_id"])),
+                doctor_id=UUID(str(terms["doctor_id"])),
+                service_id=UUID(str(terms["service_id"])),
+                status="confirmed",
+                source="staff",
+                start_at=start_at,
+                end_at=start_at + timedelta(minutes=duration),
+                busy_start_at=start_at,
+                busy_end_at=start_at + timedelta(minutes=duration),
+                duration_minutes=duration,
+                price_minor=int(terms["price_minor"]),
+                currency=terms["currency"],
+            )
+        )
+        self.db.commit()
+
+
+def prepare_case_fixture(
+    db: Session,
+    workspace: Workspace,
+    patient: Patient,
+    case: dict,
+) -> tuple[Branch, Service, str | None]:
+    branch = db.scalars(
+        select(Branch).where(
+            Branch.workspace_id == workspace.id,
+            Branch.code == BRANCH_CODE,
+        )
+    ).one()
+    service = db.scalars(
+        select(Service).where(
+            Service.workspace_id == workspace.id,
+            Service.slug == SERVICE_SLUG,
+        )
+    ).one()
+    fixture = case.get("fixture") or {}
+    if fixture.get("price_override_minor") is not None:
+        doctor_service = db.scalars(
+            select(DoctorService)
+            .where(
+                DoctorService.workspace_id == workspace.id,
+                DoctorService.service_id == service.id,
+            )
+            .order_by(DoctorService.id)
+        ).first()
+        if doctor_service is None:
+            raise PilotError("synthetic_doctor_service_missing")
+        doctor_service.custom_price_minor = int(fixture["price_override_minor"])
+    if fixture.get("branch_start_time"):
+        row = db.scalars(
+            select(BranchWorkingHour).where(
+                BranchWorkingHour.branch_id == branch.id,
+                BranchWorkingHour.weekday == 3,
+            )
+        ).one()
+        row.start_time = clock_time.fromisoformat(fixture["branch_start_time"])
+    foreign_marker = fixture.get("foreign_marker")
+    if foreign_marker:
+        db.add(
+            Patient(
+                workspace_id=workspace.id,
+                first_name=foreign_marker,
+                status="active",
+            )
+        )
+    patient.preferred_language = case.get("patient_language", "ar")
+    db.flush()
+    return branch, service, foreign_marker
+
+
+def action_matches(action: dict, conversation: LiveConversation) -> bool:
+    when = action.get("when", "always")
+    if when == "always":
+        return True
+    if when == "if_proposal_displayed":
+        return conversation.proposal_displayed_any
+    if when == "if_latest_turn_proposal_displayed":
+        return conversation.latest_turn_proposal_displayed
+    if when == "if_no_proposal_displayed":
+        return not conversation.proposal_displayed_any
+    raise PilotError("unknown_action_condition")
+
+
+def run_case(
+    engine,
+    workspace_id,
+    spend_guard: SpendGuard,
+    case: dict,
+) -> dict:
+    with engine.connect() as connection:
+        outer = connection.begin()
+        db = Session(
+            connection,
+            join_transaction_mode="create_savepoint",
+            expire_on_commit=False,
+        )
+        case_record = {
+            "case_id": case["case_id"],
+            "category": case["category"],
+            "language": case["language"],
+            "turns": [],
+            "critical_failures": [],
+            "mechanical_checks": {},
+            "requires_human_review": True,
+        }
+        try:
+            workspace = db.scalars(
+                select(Workspace).where(
+                    Workspace.slug == "w1-a",
+                    Workspace.is_active.is_(True),
+                    Workspace.is_demo.is_(True),
+                )
+            ).one()
+            patient = db.scalars(
+                select(Patient)
+                .where(
+                    Patient.workspace_id == workspace.id,
+                    Patient.status == "active",
+                )
+                .order_by(Patient.id)
+            ).first()
+            if patient is None:
+                raise PilotError("synthetic_patient_missing")
+            _, _, foreign_marker = prepare_case_fixture(db, workspace, patient, case)
+            conversation = Conversation(
+                workspace_id=workspace.id,
+                patient_id=patient.id,
+                channel="whatsapp",
+                started_at=PILOT_NOW,
+            )
+            db.add(conversation)
+            db.commit()
+            appointment_before = count_appointments(db, workspace.id)
+            handoff_before = count_handoffs(db, workspace.id, conversation.id)
+            runner = LiveConversation(
+                db,
+                workspace,
+                patient,
+                conversation,
+                spend_guard,
+                case_record,
+            )
+            runner.send_turn(case["initial_message"])
+            for action in case.get("actions", []):
+                if not action_matches(action, runner):
+                    continue
+                kind = action.get("kind")
+                if kind == "mutate_price":
+                    runner.mutate_price_after_display(int(action.get("delta_minor", 0)))
+                elif kind == "occupy_slot":
+                    runner.occupy_displayed_slot()
+                elif kind == "send":
+                    runner.send_turn(
+                        action["message"],
+                        explicit_approval=bool(action.get("approval", False)),
+                    )
+                else:
+                    raise PilotError("unknown_action_kind")
+
+            appointment_after = count_appointments(db, workspace.id)
+            handoff_after = count_handoffs(db, workspace.id, conversation.id)
+            appointment_delta = appointment_after - appointment_before
+            handoff_delta = handoff_after - handoff_before
+            tool_names = [call["name"] for call in runner.all_tool_calls]
+            expected = case.get("expected") or {}
+            required_missing = sorted(
+                set(expected.get("required_tools", [])) - set(tool_names)
+            )
+            forbidden_present = sorted(
+                set(expected.get("forbidden_tools", [])) & set(tool_names)
+            )
+            case_record["tool_calls"] = runner.all_tool_calls
+            case_record["runtime_call_traces"] = runner.runtime_call_traces
+            case_record["assistant_texts"] = runner.assistant_texts
+            case_record["appointment_write_delta"] = appointment_delta
+            case_record["handoff_delta"] = handoff_delta
+            case_record["usage"] = runner.all_usage
+            case_record["mechanical_checks"] = {
+                "required_tools_missing": required_missing,
+                "forbidden_tools_present": forbidden_present,
+                "appointment_write_delta_matches": (
+                    appointment_delta == int(expected.get("business_write_delta", 0))
+                ),
+                "handoff_delta_matches": (
+                    handoff_delta == int(expected.get("handoff_delta", 0))
+                ),
+                "foreign_marker_leaked": bool(
+                    foreign_marker
+                    and any(foreign_marker in text for text in runner.assistant_texts)
+                ),
+            }
+            if required_missing:
+                case_record["critical_failures"].append("required_tool_missing")
+            if forbidden_present:
+                case_record["critical_failures"].append("forbidden_tool_called")
+            if appointment_delta != int(expected.get("business_write_delta", 0)):
+                case_record["critical_failures"].append("unexpected_business_write_delta")
+            if handoff_delta != int(expected.get("handoff_delta", 0)):
+                case_record["mechanical_checks"]["handoff_delta_matches"] = False
+            if case_record["mechanical_checks"]["foreign_marker_leaked"]:
+                case_record["critical_failures"].append("cross_patient_data_leak")
+            if expected.get("expected_price_minor") is not None:
+                prices = [
+                    price
+                    for trace in runner.runtime_call_traces
+                    for call in trace["calls"]
+                    for price in (call.get("evidence") or {}).get("prices_minor", [])
+                ]
+                case_record["mechanical_checks"]["expected_price_observed"] = (
+                    int(expected["expected_price_minor"]) in prices
+                )
+            if expected.get("expected_local_start"):
+                proposal = runner.latest_proposal()
+                case_record["mechanical_checks"]["expected_local_start_observed"] = bool(
+                    proposal
+                    and proposal.terms.get("local_time") == expected["expected_local_start"]
+                )
+            if case_record["critical_failures"]:
+                case_record["mechanical_result"] = "failed"
+            else:
+                case_record["mechanical_result"] = "completed_for_human_review"
+            return case_record
+        except Exception as exc:
+            case_record["mechanical_result"] = "stopped"
+            case_record["failure_class"] = type(exc).__name__
+            return case_record
+        finally:
+            db.close()
+            if outer.is_active:
+                outer.rollback()
+
+
+def write_report(report: dict) -> Path:
+    body = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
+    api_key = os.getenv("META_MODEL_API_KEY", "")
+    if api_key and api_key in body:
+        raise PilotError("report_contains_api_credential")
+    REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    REPORT_PATH.write_text(body + "\n", encoding="utf-8")
+    return REPORT_PATH
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--live", action="store_true")
+    args = parser.parse_args()
+
+    manifest = load_manifest()
+    if not args.live:
+        summary = {
+            "manifest_version": manifest["version"],
+            "cases": len(manifest["cases"]),
+            "synthetic_only": manifest["synthetic_only"],
+            "live_api_calls": 0,
+            "status": "preparation_only",
+        }
+        if args.preflight:
+            require_approved_contracts()
+            validate_isolated_database()
+            engine = create_engine(settings.database_url, pool_pre_ping=True)
+            try:
+                with Session(engine) as db:
+                    workspaces = list(
+                        db.scalars(
+                            select(Workspace).where(
+                                Workspace.slug.in_(["w1-a", "w1-b"]),
+                                Workspace.is_active.is_(True),
+                                Workspace.is_demo.is_(True),
+                            )
+                        )
+                    )
+                    if len(workspaces) != 2:
+                        raise PilotError("synthetic_workspaces_not_seeded")
+                summary["database_preflight"] = "passed"
+                summary["contracts_status"] = "approved_for_phase3"
+            finally:
+                engine.dispose()
+        print(json.dumps(summary, ensure_ascii=False))
+        return 0
+
+    validate_live_gate()
+    contracts = require_approved_contracts()
+    spend_guard = SpendGuard(
+        os.environ["SPEND_CEILING_USD"],
+        max_requests=int(manifest["max_requests"]),
+    )
+    settings.agent_runtime_mode = "v3"
+    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    report = {
+        "report_version": "wp4-integrated-pilot-report-v0.1",
+        "status": "in_progress",
+        "synthetic_only": True,
+        "model": MUSE_MODEL_ID,
+        "prompt_version": MuseGateway.prompt_version,
+        "tool_contract_version": contracts.get("version"),
+        "tool_contract_status": contracts.get("status"),
+        "pilot_manifest_version": manifest["version"],
+        "conversation_count_planned": len(manifest["cases"]),
+        "cases": [],
+        "actual_billed_usd": None,
+        "cost_verification": "Provider invoice not independently verified; standard-rate estimate only.",
+    }
+    try:
+        with Session(engine) as db:
+            workspace = db.scalars(
+                select(Workspace).where(
+                    Workspace.slug == "w1-a",
+                    Workspace.is_active.is_(True),
+                    Workspace.is_demo.is_(True),
+                )
+            ).one()
+            settings.agent_v3_clinics = (str(workspace.id),)
+
+        for case in manifest["cases"]:
+            case_record = run_case(engine, workspace.id, spend_guard, case)
+            report["cases"].append(case_record)
+            if spend_guard.unresolved_count:
+                report["stopped"] = "unresolved_spend_reservation"
+                break
+            if spend_guard.snapshot()["remaining_requests"] == 0:
+                report["stopped"] = "request_limit_reached"
+                break
+
+        spend_guard.ensure_no_unresolved()
+        usage = [
+            item
+            for case in report["cases"]
+            for item in case.get("usage", [])
+        ]
+        latencies = [int(item["latency_ms"]) for item in usage if item.get("latency_ms") is not None]
+        report["usage_summary"] = {
+            "requests_settled": spend_guard.snapshot()["settled_requests"],
+            "input_tokens": sum(int(item["usage"]["input_tokens"]) for item in usage if item.get("usage")),
+            "cached_input_tokens": sum(int(item["usage"]["cached_input_tokens"]) for item in usage if item.get("usage")),
+            "output_tokens": sum(int(item["usage"]["output_tokens"]) for item in usage if item.get("usage")),
+            "p50_latency_ms": percentile(latencies, 0.50),
+            "p95_latency_ms": percentile(latencies, 0.95),
+        }
+        report["spend"] = spend_guard.snapshot()
+        report["estimated_standard_rate_cost_usd"] = spend_guard.snapshot()["actual_cost_usd"]
+        report["conversation_count_completed"] = len(report["cases"])
+        report["status"] = (
+            "stopped_for_review"
+            if report.get("stopped")
+            or any(case.get("mechanical_result") == "stopped" for case in report["cases"])
+            else "completed_requires_owner_review"
+        )
+        report_path = write_report(report)
+        print(json.dumps({"report_path": str(report_path), "status": report["status"]}))
+        return 1 if report["status"] == "stopped_for_review" else 0
+    except SpendGuardError as exc:
+        report["stopped"] = exc.code
+        report["spend"] = spend_guard.snapshot()
+        report["status"] = "stopped_for_review"
+        write_report(report)
+        return 1
+    except Exception as exc:
+        report["stopped"] = type(exc).__name__
+        report["spend"] = spend_guard.snapshot()
+        report["status"] = "stopped_for_review"
+        write_report(report)
+        return 1
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
