@@ -88,3 +88,6 @@ Both corresponding PostgreSQL tests are intentionally marked skipped/unverified 
 
 
 3. **Device-required services without a selected device:** the current `calculate_availability` engine requires a concrete `laser_device_key`; it does not enumerate all compatible devices when the customer has not selected one. The adapter returns `needs_clarification/device_required` rather than misreporting no availability. Should the future caller ask the customer to select a compatible device, or should a separately approved adapter enumerate all compatible devices? The current behavior is fail-closed and read-only.
+
+
+4. **"Nearest" request to concrete date range:** the owner decision removes the `nearest` mode and defines “أقرب معاد” as a normal window query starting from branch-local today, bounded by `max_days`. The v0.3 tool schema currently requires concrete ISO `start_date`/`end_date` values. This implementation assumes the caller derives those dates from the selected branch timezone and injected `now`. Confirm whether that caller is the orchestration layer or whether the adapter should accept a typed relative date range. Do not reintroduce a `nearest` mode or individual-start ranking.
