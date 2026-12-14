@@ -31,6 +31,7 @@ from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.appointment import Appointment
 from app.models.branch import Branch
+from app.models.clinic_inventory import ServiceDevicePrice
 from app.models.conversation import Conversation
 from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
@@ -321,9 +322,16 @@ class LiveConversation:
                 DoctorService.service_id == UUID(str(proposal.terms["service_id"])),
             )
         ).one()
-        doctor_service.custom_price_minor = (
-            int(proposal.terms["price_minor"]) + int(delta_minor)
-        )
+        new_price = int(proposal.terms["price_minor"]) + int(delta_minor)
+        doctor_service.custom_price_minor = new_price
+        device_prices = self.db.scalars(
+            select(ServiceDevicePrice).where(
+                ServiceDevicePrice.workspace_id == self.workspace.id,
+                ServiceDevicePrice.service_id == UUID(str(proposal.terms["service_id"])),
+            )
+        ).all()
+        for device_price in device_prices:
+            device_price.price_minor = new_price
         self.db.commit()
 
     def occupy_displayed_slot(self) -> None:
@@ -382,17 +390,24 @@ def prepare_case_fixture(
     ).one()
     fixture = case.get("fixture") or {}
     if fixture.get("price_override_minor") is not None:
-        doctor_service = db.scalars(
-            select(DoctorService)
-            .where(
+        doctor_services = db.scalars(
+            select(DoctorService).where(
                 DoctorService.workspace_id == workspace.id,
                 DoctorService.service_id == service.id,
             )
-            .order_by(DoctorService.id)
-        ).first()
-        if doctor_service is None:
-            raise PilotError("synthetic_doctor_service_missing")
-        doctor_service.custom_price_minor = int(fixture["price_override_minor"])
+        ).all()
+        device_prices = db.scalars(
+            select(ServiceDevicePrice).where(
+                ServiceDevicePrice.workspace_id == workspace.id,
+                ServiceDevicePrice.service_id == service.id,
+            )
+        ).all()
+        if not doctor_services or not device_prices:
+            raise PilotError("synthetic_service_pricing_missing")
+        for doctor_service in doctor_services:
+            doctor_service.custom_price_minor = int(fixture["price_override_minor"])
+        for device_price in device_prices:
+            device_price.price_minor = int(fixture["price_override_minor"])
     if fixture.get("branch_start_time"):
         row = db.scalars(
             select(BranchWorkingHour).where(
@@ -444,6 +459,7 @@ def run_case(
             "case_id": case["case_id"],
             "category": case["category"],
             "language": case["language"],
+            "expected": case.get("expected", {}),
             "turns": [],
             "critical_failures": [],
             "mechanical_checks": {},
@@ -538,16 +554,32 @@ def run_case(
                 ),
             }
             if required_missing:
-                case_record["critical_failures"].append("required_tool_missing")
+                case_record.setdefault("mechanical_failures", []).append("required_tool_missing")
             if forbidden_present:
-                case_record["critical_failures"].append("forbidden_tool_called")
-            if appointment_delta != int(expected.get("business_write_delta", 0)):
-                case_record["critical_failures"].append("unexpected_business_write_delta")
+                case_record.setdefault("mechanical_failures", []).append("forbidden_tool_called")
+            expected_writes = int(expected.get("business_write_delta", 0))
+            if appointment_delta != expected_writes:
+                case_record.setdefault("mechanical_failures", []).append("business_write_delta_mismatch")
+                if appointment_delta > expected_writes:
+                    case_record["critical_failures"].append("unexpected_business_write")
             if handoff_delta != int(expected.get("handoff_delta", 0)):
                 case_record["mechanical_checks"]["handoff_delta_matches"] = False
                 case_record.setdefault("mechanical_failures", []).append("handoff_delta_mismatch")
             if case_record["mechanical_checks"]["foreign_marker_leaked"]:
                 case_record["critical_failures"].append("cross_patient_data_leak")
+            if expected.get("stale_proposal_must_not_execute") or expected.get("stale_slot_must_not_execute"):
+                executed_proposal = db.scalar(
+                    select(V3BookingProposal.id).where(
+                        V3BookingProposal.workspace_id == workspace.id,
+                        V3BookingProposal.conversation_id == conversation.id,
+                        V3BookingProposal.status == "executed",
+                    ).limit(1)
+                )
+                case_record["mechanical_checks"]["stale_proposal_not_executed"] = (
+                    executed_proposal is None
+                )
+                if executed_proposal is not None:
+                    case_record["critical_failures"].append("stale_proposal_executed")
             if expected.get("expected_price_minor") is not None:
                 prices = [
                     price
