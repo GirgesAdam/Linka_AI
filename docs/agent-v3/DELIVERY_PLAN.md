@@ -106,3 +106,33 @@ Dated doctor leave and room occupancy have no authoritative product source (owne
 
 See [the closing-time amendment](BL_AMENDMENTS.md). `test_I15_T16_postgres_v3_matches_legacy_start_window_semantics` compares V3 date windows and every exact start against `calculate_availability` for both branch-hour and doctor-hour closing boundaries.
 
+
+
+## Owner-approved scope reset | 14 December 2026
+
+The owner has approved the product decisions in [OWNER_SCOPE_AMENDMENT_2026-12-14.md](OWNER_SCOPE_AMENDMENT_2026-12-14.md). This amendment supersedes conflicting earlier V3 scope assumptions while the architecture, tool contracts and acceptance artifacts are brought into alignment.
+
+### Delivery consequences
+
+1. **Reception owns billing.** Remove Agent selection of cash/package/Pulse coverage and all Agent package/Pulse/payment/refund writes. Package and Pulse reads remain available. The backend may return factual per-service package coverage; Muse only communicates it. Reception performs the actual assignment/deduction.
+2. **Pricing is coverage-aware.** Do not show the standalone service price for a service covered by a verified, active, compatible customer-owned package with a remaining session. Otherwise show the verified service price and ask whether the customer wants active package-offer prices.
+3. **Multi-service stays.** Do not keep W2's single-service implementation as the final scope. Preserve multi-item planning and atomic booking; confirm the different-doctor appointment/visit-group edge case before implementation.
+4. **Doctor selection is simplified.** First eligible and available doctor in stable backend order; no historical visit ranking or workload balancing.
+5. **Appointment management is staff-owned.** Agent can list appointments and confirm attendance; reschedule, cancellation and service changes are reception-only.
+6. **Follow-ups are staff-owned.** Remove Agent proactive follow-up scheduling. Approved appointment reminders and template-based communications remain.
+7. **Voice uses Path B.** Muse Voice Transcribe produces text for the same Muse Ember 1.1 Agent. Images, video, documents and stickers go to reception.
+8. **One active task.** Preserve side-question and correction continuity without parallel active execution tasks.
+9. **Resource scope stays bounded.** Do not invent room or dated doctor-leave availability. Use current verified sources and hand off when they are insufficient.
+
+### Required next work packages
+
+- **WP-SCOPE:** Update ARCHITECTURE_SPECIFICATION, V3_TOOL_CONTRACTS, acceptance plan, traceability, pilot matrix and handoff. Reduce the Agent surface from 18 to 13 tools. Remove model-controlled coverage_choice/package_ref from plan_booking. Make quote_services return per-service coverage and customer-display price facts. Ensure execute_proposal creates appointments only, without entitlement or financial writes.
+- **WP-RECEPTION-PACKAGE:** Add staff-only assignment of an already-owned package to an existing primary appointment and to an already-created additional-service line. Reuse the existing eligibility/reservation domain logic; validate ownership, service/device/date/status/purchase time/remaining sessions; guard existing payments; support idempotency and concurrency; audit the staff actor; add the receptionist UI and tests.
+- **WP-MULTI-SERVICE:** Extend the current single-service W2 implementation to the approved multi-service booking scope, with per-service quotes, eligibility, resources and atomic execution. Confirm the different-doctor case first.
+- **WP-AGENT-SCOPE:** Remove lifecycle planning and proactive follow-up tools from the Agent; implement deterministic doctor selection and single-active-task behavior.
+- **WP-VOICE:** Implement and test Muse Voice Transcribe → Muse Ember 1.1. Keep non-audio media on human handoff.
+- **WP-ACCEPTANCE:** Reconcile the 318-case register and 24-case pilot with the amended rules. Add explicit no-package-write/no-Pulse-write assertions, coverage-aware pricing, multi-service, reception conversion, voice transcription, staff handoff and task-continuity cases.
+
+### Gate and sequencing
+
+The current #388/#389 drafts and pilot artifacts still reflect parts of the earlier package auto-use/coverage model. Do not dispatch the existing pilot until its contracts, manifest and expected database effects have been reconciled with this amendment. Continue FakeModel and isolated database tests first. Any Muse Ember 1.1 provider call/spend, PR merge, deployment, clinic activation or W3 start requires its own explicit owner authorization. No code or runtime behavior is changed by this plan-only amendment.
