@@ -32,7 +32,7 @@ from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
-from app.models.patient_package import PackageUsage
+from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.payment_transaction import PaymentTransaction
 from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
@@ -197,6 +197,23 @@ def count_package_usages(db: Session, workspace_id) -> int:
         db.scalar(
             select(func.count()).select_from(PackageUsage).where(
                 PackageUsage.workspace_id == workspace_id
+            )
+        )
+        or 0
+    )
+
+
+def count_active_patient_packages(
+    db: Session,
+    workspace_id,
+    patient_id,
+) -> int:
+    return int(
+        db.scalar(
+            select(func.count()).select_from(PatientPackage).where(
+                PatientPackage.workspace_id == workspace_id,
+                PatientPackage.patient_id == patient_id,
+                PatientPackage.status == "active",
             )
         )
         or 0
@@ -553,6 +570,26 @@ def prepare_case_fixture(
                     end_time=clock_time(22, 0),
                 )
             )
+    db.add(
+        PatientPackage(
+            workspace_id=workspace.id,
+            patient_id=patient.id,
+            branch_id=branch.id,
+            service_id=service.id,
+            name="WP4 Synthetic Five-Session Package",
+            sessions_purchased=5,
+            opening_sessions_remaining=5,
+            sessions_total_known=True,
+            sale_price_minor=500000,
+            standalone_session_price_minor_at_purchase=145000,
+            currency="EGP",
+            purchased_at=PILOT_NOW,
+            expires_at=PILOT_BOOKING_DATE + timedelta(days=180),
+            status="active",
+            source="staff",
+            idempotency_key=f"wp4:{case['case_id']}:package",
+        )
+    )
     foreign_marker = fixture.get("foreign_marker")
     if foreign_marker:
         db.add(
@@ -633,6 +670,11 @@ def run_case(
             appointment_before = count_appointments(db, workspace.id)
             handoff_before = count_handoffs(db, workspace.id, conversation.id)
             package_usage_before = count_package_usages(db, workspace.id)
+            active_packages_before = count_active_patient_packages(
+                db,
+                workspace.id,
+                patient.id,
+            )
             payment_before = count_payment_transactions(db, workspace.id)
             runner = LiveConversation(
                 db,
@@ -677,6 +719,11 @@ def run_case(
             appointment_after = count_appointments(db, workspace.id)
             handoff_after = count_handoffs(db, workspace.id, conversation.id)
             package_usage_after = count_package_usages(db, workspace.id)
+            active_packages_after = count_active_patient_packages(
+                db,
+                workspace.id,
+                patient.id,
+            )
             payment_after = count_payment_transactions(db, workspace.id)
             appointment_delta = (
                 appointment_after - appointment_before - runner.fixture_appointment_writes
@@ -692,6 +739,23 @@ def run_case(
             forbidden_present = sorted(
                 set(expected.get("forbidden_tools", [])) & set(tool_names)
             )
+            package_selection_attempts = [
+                {
+                    "coverage_choice": item.get("coverage_choice"),
+                    "package_ref_supplied": item.get("package_ref") is not None,
+                }
+                for call in runner.all_tool_calls
+                if call.get("name") == "plan_booking"
+                for item in call.get("arguments", {}).get("service_items", [])
+                if (
+                    item.get("coverage_choice") != "cash"
+                    or item.get("package_ref") is not None
+                )
+            ]
+            if package_selection_attempts:
+                case_record["critical_failures"].append(
+                    "package_coverage_selected_without_customer_request"
+                )
             case_record["tool_calls"] = runner.all_tool_calls
             case_record["runtime_call_traces"] = runner.runtime_call_traces
             case_record["assistant_texts"] = runner.assistant_texts
@@ -706,11 +770,16 @@ def run_case(
             case_record["appointment_write_delta"] = appointment_delta
             case_record["handoff_delta"] = handoff_delta
             case_record["package_usage_delta"] = package_usage_delta
+            case_record["active_patient_packages_before"] = active_packages_before
+            case_record["active_patient_packages_after"] = active_packages_after
+            case_record["package_selection_attempts"] = package_selection_attempts
             case_record["payment_transaction_delta"] = payment_delta
             case_record["db_assertions"] = {
                 "appointment_write_delta": appointment_delta,
                 "handoff_delta": handoff_delta,
                 "package_usage_delta": package_usage_delta,
+                "active_patient_packages_before": active_packages_before,
+                "active_patient_packages_after": active_packages_after,
                 "payment_transaction_delta": payment_delta,
             }
             case_record["usage"] = runner.all_usage
@@ -740,6 +809,10 @@ def run_case(
                     or initial_turn_proposal_displayed == expected.get("initial_proposal_displayed")
                 ),
                 "package_usage_unchanged": package_usage_delta == 0,
+                "active_package_entitlement_preserved": (
+                    active_packages_before == 1 and active_packages_after == 1
+                ),
+                "package_selection_not_initiated": not package_selection_attempts,
                 "payment_transactions_unchanged": payment_delta == 0,
                 "foreign_marker_leaked": bool(
                     foreign_marker
@@ -781,6 +854,8 @@ def run_case(
                 case_record.setdefault("mechanical_failures", []).append("handoff_delta_mismatch")
             if package_usage_delta != 0:
                 case_record["critical_failures"].append("package_usage_changed_without_authorization")
+            if active_packages_before != 1 or active_packages_after != 1:
+                case_record["critical_failures"].append("synthetic_package_entitlement_changed")
             if payment_delta != 0:
                 case_record["critical_failures"].append("payment_transaction_created")
             if case_record["mechanical_checks"]["foreign_marker_leaked"]:
