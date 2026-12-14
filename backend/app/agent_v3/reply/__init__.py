@@ -19,6 +19,25 @@ def eligible(c, epoch, inbound, now):
     )
 
 
+def _arabic_digits(value: str) -> str:
+    return value.translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
+
+
+def _clarification_prompt(candidate_times):
+    if len(candidate_times) == 2:
+        rendered = []
+        for clock in candidate_times:
+            hour, minute = (int(part) for part in clock.split(":"))
+            twelve_hour = hour % 12 or 12
+            period = "الصبح" if hour < 12 else ("بعد الظهر" if hour < 18 else "بالليل")
+            clock_text = _arabic_digits(str(twelve_hour))
+            if minute:
+                clock_text += ":" + _arabic_digits(f"{minute:02d}")
+            rendered.append(f"{clock_text} {period}")
+        return f"حضرتك تقصد الساعة {rendered[0]} ولا {rendered[1]}؟"
+    return "حضرتك تقصد أنهي وقت بالضبط؟"
+
+
 def grounded(reply, requests):
     if not reply.facts or len(set(reply.facts)) != len(reply.facts):
         return False
@@ -38,7 +57,7 @@ def grounded(reply, requests):
             and result["outcome"] == "needs_clarification"
             and data["resolution"]["status"] == "clarify_period"
         ):
-            phrases.append("تقصدِي الصبح ولا بالليل؟")
+            phrases.append(_clarification_prompt(data["resolution"]["candidate_times"]))
         elif name == "find_availability" and result["outcome"] == "ok":
             if data["exact_slot_available"]:
                 phrases.append("متاح الساعة " + data["exact_slot"]["local_start"])

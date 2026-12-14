@@ -150,3 +150,8 @@ The owner explicitly decided that branch and doctor end times are the last allow
 - PostgreSQL parity test: `test_I15_T16_postgres_v3_matches_legacy_start_window_semantics` compares V3 windows and exact-slot starts against `calculate_availability`, including the closing-time start for branch and doctor schedules.
 - Exact appointment display uses `slot.start_at`, not `busy_start_at`, so a service buffer cannot shift the customer's displayed appointment time.
 - Exact clock parsing continues to reject `24:00` as an appointment start and non-integer hour/minute components.
+
+
+### Owner-delegated clarification wording (14 December 2026)
+
+Ambiguous AM/PM questions use the neutral `حضرتك` form, never a feminine default. The eight o'clock example is exactly: `حضرتك تقصد الساعة ٨ الصبح ولا ٨ بالليل؟`. The backend derives both candidate clocks from the typed availability result and renders the wording; the model does not infer a period.

@@ -11,3 +11,14 @@
 **Unchanged constraints:** Service buffers still participate in overlap checks against existing appointments, devices and availability blocks. The complete buffered interval does not need to fit inside the branch or doctor working-hours interval. No legacy booking-engine semantics, V2 consumers or production schema were changed by this decision.
 
 **Verification:** `test_I15_T16_postgres_v3_matches_legacy_start_window_semantics` compares V3 date windows and exact-slot starts with `calculate_availability` for both branch-hour and doctor-hour boundaries.
+
+
+## 2026-12-14 — Neutral AM/PM clarification
+
+**Status:** Owner-delegated wording decision.
+
+**Decision:** Use the neutral `حضرتك` form, with no feminine default. The eight o'clock clarification is exactly `حضرتك تقصد الساعة ٨ الصبح ولا ٨ بالليل؟`.
+
+**Effect:** The backend formats the two verified candidate times from the current availability result. The model does not invent or infer AM/PM.
+
+**Verification:** `test_LT_01` and `test_LT_02` period-clarification cases in `tools/agent_v3_eval/integrated/test_w1.py`.

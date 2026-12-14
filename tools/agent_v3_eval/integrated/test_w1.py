@@ -23,7 +23,7 @@ from tools.agent_v3_eval.integrated import ConversationRunner
 from tools.agent_v3_eval.integrated.seed import isolated
 
 PRICE = "الجلسة بـ1500 جنيه"
-ASK = "تقصدِي الصبح ولا بالليل؟"
+ASK = "حضرتك تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
 EIGHT = "عايزة أحجز ليزر الخميس الساعة ٨"
 SEARCH = Call(
     "search_clinic_knowledge",
