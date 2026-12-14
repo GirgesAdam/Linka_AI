@@ -126,6 +126,8 @@ CLEAR_TABLES = frozenset({
     "onboarding_ai_sessions",
     "v3_booking_proposal_displays",
     "v3_booking_proposals",
+    "v3_runs",
+    "v3_tasks",
 })
 
 CYCLE_NULL_COLUMNS = {
