@@ -1197,11 +1197,10 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
-    from sqlalchemy import delete
-
     from app.agent_v3.reply import TestSink
     from app.models.activity_event import ActivityEvent
     from app.services.agent_runtime import run_v3_test_turn
+    from sqlalchemy import delete
 
     engine = create_engine(settings.database_url)
     isolated(engine)
@@ -1259,12 +1258,12 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                     Reply("الموعد متاح.", update=Update(source=0)),
                 ) == "ok"
 
-                def display(ctx, results):
+                def display(ctx, results, conversation_id=conversation.id, workspace_id=workspace.id):
                     proposal = db.scalars(
                         select(V3BookingProposal)
                         .where(
-                            V3BookingProposal.workspace_id == workspace.id,
-                            V3BookingProposal.conversation_id == conversation.id,
+                            V3BookingProposal.workspace_id == workspace_id,
+                            V3BookingProposal.conversation_id == conversation_id,
                         )
                         .order_by(V3BookingProposal.created_at.desc())
                         .limit(1)
