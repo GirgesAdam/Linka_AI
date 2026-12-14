@@ -174,7 +174,7 @@ class TimeContractTests(unittest.TestCase):
         proposal_ref = sim.execute("plan_booking", args)["data"]["proposal"]["proposal_ref"]
         sim.display_proposal(proposal_ref)
         self.assertFalse(sim.correct_proposal_time(proposal_ref, original))
-        self.assertFalse(sim.state.proposals[proposal_ref]["superseded"])
+        self.assertFalse(sim.state.proposals[proposal_ref].get("superseded", False))
         sim.add_customer_message("msg_yes")
         sim.approve_proposal(proposal_ref, "msg_yes")
         self.assertTrue(sim.correct_proposal_time(proposal_ref, {**EIGHT, "hour": 9, "period": "pm"}))
