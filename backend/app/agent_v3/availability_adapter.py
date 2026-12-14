@@ -10,7 +10,7 @@ import json
 import re
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
-from typing import Mapping, Sequence
+from typing import Literal, Mapping, Sequence
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -325,6 +325,7 @@ def find_availability_v3(
     device_ref: str | None = None,
     exclude_appointment_id: UUID | None = None,
     active_reschedule_reference_date: date | None = None,
+    active_reschedule_reference_kind: Literal["appointment", "alternative"] | None = None,
 ) -> dict[str, object]:
     """Resolve a typed time request and read verified availability.
 
@@ -382,6 +383,7 @@ def find_availability_v3(
                 requested_date,
                 now=now,
                 timezone_name=timezone_name,
+                active_reschedule_reference_kind=active_reschedule_reference_kind,
                 active_reschedule_reference_date=active_reschedule_reference_date,
             )
         except (ValueError, TypeError) as exc:
