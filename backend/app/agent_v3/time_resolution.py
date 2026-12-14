@@ -1,0 +1,403 @@
+"""Pure, deterministic V3 time semantics.
+
+This module deliberately has no database imports and never reads the wall clock.
+Callers must supply the branch-local schedule, date, timezone and current instant.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, timezone
+from hashlib import sha256
+import json
+from typing import Literal, Mapping, Sequence
+from zoneinfo import ZoneInfo
+
+TimePeriod = Literal["am", "pm", "unspecified"]
+ResolutionStatus = Literal[
+    "resolved", "clarify_period", "outside_hours", "needs_date", "needs_branch"
+]
+RelativeDateAnchor = Literal["today", "appointment", "alternative"]
+
+
+@dataclass(frozen=True)
+class ExactTimeExpression:
+    """A customer-stated clock, not a backend-selected appointment slot."""
+
+    hour: int
+    minute: int = 0
+    period: TimePeriod = "unspecified"
+
+    def __post_init__(self) -> None:
+        if isinstance(self.hour, bool) or not 1 <= self.hour <= 12:
+            raise ValueError("hour must be an integer from 1 through 12")
+        if isinstance(self.minute, bool) or not 0 <= self.minute <= 59:
+            raise ValueError("minute must be an integer from 0 through 59")
+        if self.period not in {"am", "pm", "unspecified"}:
+            raise ValueError("period must be am, pm or unspecified")
+
+
+@dataclass(frozen=True)
+class TimeQuery:
+    """An exact clock or a before/after search anchor."""
+
+    kind: Literal["exact", "before", "after"]
+    exact: ExactTimeExpression | None = None
+    anchor: ExactTimeExpression | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind == "exact" and self.exact is None:
+            raise ValueError("exact query requires an exact time expression")
+        if self.kind in {"before", "after"} and self.anchor is None:
+            raise ValueError("before/after query requires an exact anchor")
+
+
+@dataclass(frozen=True)
+class TimeResolution:
+    status: ResolutionStatus
+    candidate_times: tuple[str, ...] = ()
+    resolved_time: str | None = None
+    branch_hours: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class BranchDay:
+    """Synthetic or real branch hours for one local date."""
+
+    branch: str
+    day: str
+    shifts: tuple[tuple[str, str], ...]
+    timezone_name: str = "Africa/Cairo"
+
+    def permits(self, start: str, duration_minutes: int = 1) -> bool:
+        if duration_minutes <= 0:
+            raise ValueError("duration_minutes must be positive")
+        start_minute = clock_minute(start)
+        finish = start_minute + duration_minutes
+        return any(
+            clock_minute(left) <= start_minute and finish <= clock_minute(right)
+            for left, right in self.shifts
+        )
+
+
+def clock_minute(value: str) -> int:
+    """Convert a strict local HH:MM clock (or 24:00 boundary) to minutes."""
+
+    if value == "24:00":
+        return 24 * 60
+    parsed = time.fromisoformat(value)
+    if parsed.strftime("%H:%M") != value:
+        raise ValueError("clock must use local HH:MM")
+    return parsed.hour * 60 + parsed.minute
+
+
+def _clock_from_minutes(value: int) -> str:
+    normalized = value % (24 * 60)
+    return f"{normalized // 60:02d}:{normalized % 60:02d}"
+
+
+def normalize_eastern_arabic_digits(value: str) -> str:
+    """Normalize numeral glyphs only; this does not interpret customer language."""
+
+    return value.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789"))
+
+
+def parse_exact_time(value: str | Mapping[str, object] | ExactTimeExpression) -> ExactTimeExpression | str:
+    """Accept a typed 12-hour expression or an already explicit 24-hour clock."""
+
+    if isinstance(value, ExactTimeExpression):
+        return value
+    if isinstance(value, str):
+        normalized = normalize_eastern_arabic_digits(value)
+        clock_minute(normalized)
+        return normalized
+    if not isinstance(value, Mapping) or value.get("kind") != "exact":
+        raise ValueError("expected HH:MM or a kind=exact time expression")
+    return ExactTimeExpression(
+        hour=value.get("hour"),  # type: ignore[arg-type]
+        minute=value.get("minute", 0),  # type: ignore[arg-type]
+        period=value.get("period", "unspecified"),  # type: ignore[arg-type]
+    )
+
+
+def candidate_clocks(expression: ExactTimeExpression) -> tuple[str, ...]:
+    """Return only the clock candidates supported by the typed expression.
+
+    Bare 12 retains V2's established noon default. Explicit 12 AM is midnight;
+    explicit 12 PM is noon. For 1–11, an unspecified period retains both choices.
+    """
+
+    minute = expression.minute
+    if expression.hour == 12:
+        if expression.period == "am":
+            return (f"00:{minute:02d}",)
+        return (f"12:{minute:02d}",)
+    if expression.period == "am":
+        return (f"{expression.hour:02d}:{minute:02d}",)
+    if expression.period == "pm":
+        return (f"{expression.hour + 12:02d}:{minute:02d}",)
+    return (
+        f"{expression.hour:02d}:{minute:02d}",
+        f"{expression.hour + 12:02d}:{minute:02d}",
+    )
+
+
+def _hours_contain(candidate: str, intervals: Sequence[tuple[str, str]]) -> bool:
+    minute = clock_minute(candidate)
+    return any(clock_minute(start) <= minute < clock_minute(end) for start, end in intervals)
+
+
+def resolve_time_expression(
+    requested_time: str | Mapping[str, object] | ExactTimeExpression | TimeQuery | None,
+    *,
+    requested_date: date | str | None,
+    branch_id: str | None,
+    branch_hours: Sequence[tuple[str, str]],
+) -> TimeResolution:
+    """Resolve a typed clock against one branch and one local date.
+
+    Availability is intentionally not an input: opening hours resolve AM/PM first;
+    the caller then checks the exact slot against the booking engine.
+    """
+
+    if branch_id is None:
+        return TimeResolution(status="needs_branch")
+    if requested_date is None:
+        if requested_time is None:
+            return TimeResolution(status="needs_date")
+        expression = _expression_for_display(requested_time)
+        return TimeResolution(
+            status="needs_date",
+            candidate_times=() if expression is None else candidate_clocks(expression),
+        )
+    if requested_time is None:
+        return TimeResolution(status="resolved")
+
+    if isinstance(requested_time, TimeQuery):
+        if requested_time.kind == "exact":
+            raw: str | ExactTimeExpression = requested_time.exact  # type: ignore[assignment]
+        else:
+            raw = requested_time.anchor  # type: ignore[assignment]
+    elif isinstance(requested_time, Mapping) and requested_time.get("kind") in {"before", "after"}:
+        anchor = requested_time.get("anchor")
+        raw = parse_exact_time(anchor)  # type: ignore[arg-type]
+    else:
+        raw = parse_exact_time(requested_time)  # type: ignore[arg-type]
+
+    if isinstance(raw, str):
+        if _hours_contain(raw, branch_hours):
+            return TimeResolution(status="resolved", candidate_times=(raw,), resolved_time=raw,
+                                  branch_hours=tuple(branch_hours))
+        return TimeResolution(status="outside_hours", candidate_times=(raw,),
+                              branch_hours=tuple(branch_hours))
+
+    candidates = candidate_clocks(raw)
+    valid = tuple(candidate for candidate in candidates if _hours_contain(candidate, branch_hours))
+    if len(valid) == 1:
+        return TimeResolution(status="resolved", candidate_times=candidates,
+                              resolved_time=valid[0], branch_hours=tuple(branch_hours))
+    if len(valid) == 2:
+        return TimeResolution(status="clarify_period", candidate_times=valid,
+                              branch_hours=tuple(branch_hours))
+    return TimeResolution(status="outside_hours", candidate_times=candidates,
+                          branch_hours=tuple(branch_hours))
+
+
+def _expression_for_display(
+    value: str | Mapping[str, object] | ExactTimeExpression | TimeQuery | None,
+) -> ExactTimeExpression | None:
+    if value is None:
+        return None
+    if isinstance(value, TimeQuery):
+        return value.exact or value.anchor
+    if isinstance(value, Mapping) and value.get("kind") in {"before", "after"}:
+        anchor = value.get("anchor")
+        return parse_exact_time(anchor) if anchor is not None else None  # type: ignore[arg-type]
+    parsed = parse_exact_time(value)  # type: ignore[arg-type]
+    return parsed if isinstance(parsed, ExactTimeExpression) else None
+
+
+def resolve_relative_date(
+    offset_days: int,
+    *,
+    now: datetime,
+    timezone_name: str,
+    relative_to: RelativeDateAnchor = "today",
+    reference_date: date | None = None,
+) -> date:
+    """Resolve a relative date from today or an active reschedule reference.
+
+    LT-11: appointment/alternative-relative dates never fall back to today.
+    """
+
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    if isinstance(offset_days, bool):
+        raise ValueError("offset_days must be an integer")
+    if relative_to == "today":
+        base = now.astimezone(ZoneInfo(timezone_name)).date()
+    elif relative_to in {"appointment", "alternative"}:
+        if reference_date is None:
+            raise ValueError("active reschedule relative date requires its reference date")
+        base = reference_date
+    else:
+        raise ValueError("unsupported relative date anchor")
+    return base + timedelta(days=offset_days)
+
+
+def is_time_correction(
+    previous: str | Mapping[str, object] | ExactTimeExpression | None,
+    latest: str | Mapping[str, object] | ExactTimeExpression | None,
+) -> bool:
+    """A repeated value is not a correction; a different or cleared value is."""
+
+    if previous is None or latest is None:
+        return previous != latest
+    return _expression_key(previous) != _expression_key(latest)
+
+
+def _expression_key(
+    value: str | Mapping[str, object] | ExactTimeExpression,
+) -> tuple[object, ...]:
+    parsed = parse_exact_time(value)
+    if isinstance(parsed, str):
+        return ("24h", parsed)
+    return ("12h", parsed.hour, parsed.minute, parsed.period)
+
+
+def filter_time_starts(
+    starts: Sequence[str],
+    *,
+    kind: Literal["before", "after"] | None = None,
+    anchor: str | None = None,
+) -> list[str]:
+    """Filter already verified starts around a resolved anchor; never ranks nearest."""
+
+    values = sorted(set(starts))
+    if kind is None:
+        return values
+    if anchor is None:
+        raise ValueError("before/after filtering requires a resolved anchor")
+    clock_minute(anchor)
+    if kind == "before":
+        return [value for value in values if value < anchor]
+    if kind == "after":
+        return [value for value in values if value > anchor]
+    raise ValueError("unsupported time filter")
+
+
+def merge_starts_into_windows(
+    local_date: str,
+    starts: Sequence[str],
+    *,
+    duration_minutes: int,
+) -> list[dict[str, object]]:
+    """Merge contiguous synthetic slot intervals into date-grouped windows."""
+
+    if duration_minutes <= 0:
+        raise ValueError("duration_minutes must be positive")
+    unique = sorted(set(starts))
+    windows: list[dict[str, object]] = []
+    for start in unique:
+        start_minute = clock_minute(start)
+        end_minute = start_minute + duration_minutes
+        if windows and start_minute <= clock_minute(str(windows[-1]["end_local"])):
+            windows[-1]["end_local"] = _clock_from_minutes(
+                max(clock_minute(str(windows[-1]["end_local"])), end_minute)
+            )
+            windows[-1]["available_slot_count"] = int(windows[-1]["available_slot_count"]) + 1
+        else:
+            windows.append(
+                {
+                    "local_date": local_date,
+                    "start_local": start,
+                    "end_local": _clock_from_minutes(end_minute),
+                    "available_slot_count": 1,
+                }
+            )
+    return windows
+
+
+def merge_slot_candidates(
+    slots: Sequence[object],
+    *,
+    timezone_name: str,
+) -> dict[str, list[dict[str, object]]]:
+    """Merge real booking-engine slots into contiguous windows grouped by local date."""
+
+    timezone_value = ZoneInfo(timezone_name)
+    by_date: dict[str, list[tuple[datetime, datetime]]] = {}
+    for slot in slots:
+        start_at = getattr(slot, "start_at")
+        end_at = getattr(slot, "end_at")
+        local_start = start_at.astimezone(timezone_value)
+        local_end = end_at.astimezone(timezone_value)
+        local_date = local_start.date().isoformat()
+        by_date.setdefault(local_date, []).append((local_start, local_end))
+
+    grouped: dict[str, list[dict[str, object]]] = {}
+    for local_date, intervals in sorted(by_date.items()):
+        intervals.sort(key=lambda pair: pair[0])
+        windows: list[dict[str, object]] = []
+        seen_starts: set[str] = set()
+        for start_at, end_at in intervals:
+            start = start_at.strftime("%H:%M")
+            end = end_at.strftime("%H:%M")
+            if windows and start_at <= datetime.fromisoformat(
+                f"{local_date}T{windows[-1]['end_local']}"
+            ).replace(tzinfo=timezone_value):
+                previous_end = datetime.fromisoformat(
+                    f"{local_date}T{windows[-1]['end_local']}"
+                ).replace(tzinfo=timezone_value)
+                windows[-1]["end_local"] = max(previous_end, end_at).strftime("%H:%M")
+                if start not in seen_starts:
+                    windows[-1]["available_slot_count"] = int(
+                        windows[-1]["available_slot_count"]
+                    ) + 1
+                    seen_starts.add(start)
+            else:
+                windows.append(
+                    {
+                        "local_date": local_date,
+                        "start_local": start,
+                        "end_local": end,
+                        "available_slot_count": 1,
+                    }
+                )
+                seen_starts.add(start)
+        grouped[local_date] = windows
+    return grouped
+
+
+def resolve_expression(
+    schedule: BranchDay | None,
+    branch: str | None,
+    day: str | None,
+    expression: Mapping[str, object] | ExactTimeExpression | str,
+) -> tuple[str, str | None]:
+    """Compatibility helper for the offline scripted backend."""
+
+    if schedule is None or branch != schedule.branch:
+        return "needs_branch", None
+    if day is None or day != schedule.day:
+        return "needs_date", None
+    result = resolve_time_expression(
+        expression,
+        requested_date=day,
+        branch_id=branch,
+        branch_hours=schedule.shifts,
+    )
+    if result.status == "resolved":
+        return "resolved", result.resolved_time
+    return result.status, None
+
+
+def window_starts(starts: Sequence[str], request: Mapping[str, object]) -> list[str]:
+    """Compatibility helper for the offline simulator; 'nearest' is intentionally removed."""
+
+    kind = request.get("kind")
+    if kind in {"before", "after"}:
+        return filter_time_starts(starts, kind=kind, anchor=str(request.get("anchor") or ""))
+    if kind is None:
+        return sorted(set(starts))
+    raise ValueError("unsupported V3 time-window query")
