@@ -28,7 +28,7 @@ class IntegratedPilotManifestTests(unittest.TestCase):
         languages = {case["language"] for case in self.manifest["cases"]}
         self.assertEqual(languages, {"ar", "en", "arabizi"})
         case_ids = {case["case_id"] for case in self.manifest["cases"]}
-        for case_id in {
+        for case_id in (
             "P01-AR",
             "P01-EN",
             "P04-RESUME-AR",
@@ -42,7 +42,7 @@ class IntegratedPilotManifestTests(unittest.TestCase):
             "REFUSAL-AR",
             "PRICE-DRIFT-EN",
             "SLOT-LOSS-AR",
-        }:
+        ):
             self.assertIn(case_id, case_ids)
 
     def test_all_tool_expectations_are_within_the_real_w2_surface(self):
@@ -91,9 +91,11 @@ class IntegratedPilotManifestTests(unittest.TestCase):
         self.assertEqual(summary["cases"], 24)
 
     def test_live_runner_requires_explicit_owner_and_environment_confirmations(self):
-        with patch.dict("os.environ", {}, clear=True):
-            with self.assertRaisesRegex(run_pilot.PilotError, "protected_manual_workflow_required"):
-                run_pilot.validate_live_gate()
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            self.assertRaisesRegex(run_pilot.PilotError, "protected_manual_workflow_required"),
+        ):
+            run_pilot.validate_live_gate()
 
 
 if __name__ == "__main__":

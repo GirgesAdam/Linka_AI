@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
-
 MAX_CEILING_USD = Decimal("4.50")
 DEFAULT_MAX_REQUESTS = 240
 DEFAULT_INPUT_USD_PER_MILLION = Decimal("0.07")
@@ -55,7 +54,7 @@ class SpendGuard:
 
         if (
             not self.ceiling_usd.is_finite()
-            or not Decimal("0") < self.ceiling_usd <= MAX_CEILING_USD
+            or not Decimal(0) < self.ceiling_usd <= MAX_CEILING_USD
         ):
             raise SpendGuardError(
                 "invalid_ceiling",

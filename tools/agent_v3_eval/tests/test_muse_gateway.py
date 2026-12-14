@@ -13,6 +13,7 @@ from app.agent_v3.model_gateway import (
     Reply,
 )
 from app.agent_v3.tools.schema_validation import load_contracts
+
 from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
 
 
@@ -121,9 +122,11 @@ class MuseGatewayTests(unittest.TestCase):
             guard,
             contract_status="draft_for_domain_adapter_review",
         )
-        with patch.object(gateway, "assert_isolated_eval_environment"):
-            with self.assertRaisesRegex(MuseGatewayError, "contracts_not_approved"):
-                gateway.step({"language": "ar"}, [])
+        with (
+            patch.object(gateway, "assert_isolated_eval_environment"),
+            self.assertRaisesRegex(MuseGatewayError, "contracts_not_approved"),
+        ):
+            gateway.step({"language": "ar"}, [])
 
         self.assertEqual(transport.payloads, [])
         self.assertEqual(guard.snapshot()["reserved_cost_usd"], "0")
@@ -172,9 +175,11 @@ class MuseGatewayTests(unittest.TestCase):
         )
         guard = SpendGuard("0.10")
         gateway = self.make_gateway(transport, guard)
-        with patch.object(gateway, "assert_isolated_eval_environment"):
-            with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
-                gateway.step({"language": "ar"}, [])
+        with (
+            patch.object(gateway, "assert_isolated_eval_environment"),
+            self.assertRaisesRegex(MuseGatewayError, "schema_failure"),
+        ):
+            gateway.step({"language": "ar"}, [])
 
         self.assertEqual(guard.unresolved_count, 0)
         self.assertEqual(guard.snapshot()["settled_requests"], 1)
@@ -189,9 +194,11 @@ class MuseGatewayTests(unittest.TestCase):
         transport = FakeTransport(response(usage=bad_usage))
         guard = SpendGuard("0.10")
         gateway = self.make_gateway(transport, guard)
-        with patch.object(gateway, "assert_isolated_eval_environment"):
-            with self.assertRaisesRegex(MuseGatewayError, "usage_missing"):
-                gateway.step({"language": "ar"}, [])
+        with (
+            patch.object(gateway, "assert_isolated_eval_environment"),
+            self.assertRaisesRegex(MuseGatewayError, "usage_missing"),
+        ):
+            gateway.step({"language": "ar"}, [])
 
         self.assertEqual(guard.unresolved_count, 1)
         with self.assertRaises(SpendGuardError):
@@ -201,9 +208,11 @@ class MuseGatewayTests(unittest.TestCase):
         transport = FakeTransport(error=httpx.TimeoutException("synthetic timeout"))
         guard = SpendGuard("0.10")
         gateway = self.make_gateway(transport, guard)
-        with patch.object(gateway, "assert_isolated_eval_environment"):
-            with self.assertRaisesRegex(MuseGatewayError, "timeout"):
-                gateway.step({"language": "ar"}, [])
+        with (
+            patch.object(gateway, "assert_isolated_eval_environment"),
+            self.assertRaisesRegex(MuseGatewayError, "timeout"),
+        ):
+            gateway.step({"language": "ar"}, [])
 
         self.assertEqual(len(transport.payloads), 1)
         self.assertEqual(guard.unresolved_count, 1)
@@ -222,9 +231,11 @@ class MuseGatewayTests(unittest.TestCase):
                     FakeTransport(response(model=model, status=status)),
                     guard,
                 )
-                with patch.object(gateway, "assert_isolated_eval_environment"):
-                    with self.assertRaisesRegex(MuseGatewayError, expected):
-                        gateway.step({"language": "ar"}, [])
+                with (
+                    patch.object(gateway, "assert_isolated_eval_environment"),
+                    self.assertRaisesRegex(MuseGatewayError, expected),
+                ):
+                    gateway.step({"language": "ar"}, [])
                 self.assertEqual(guard.unresolved_count, 0)
                 self.assertEqual(guard.snapshot()["settled_requests"], 1)
 

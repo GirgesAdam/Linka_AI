@@ -11,15 +11,12 @@ import json
 import math
 import os
 import time
-from datetime import UTC, datetime, time as clock_time, timedelta
+from datetime import UTC, datetime, timedelta
+from datetime import time as clock_time
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
-
-from sqlalchemy import create_engine, desc, func, select
-from sqlalchemy.engine import make_url
-from sqlalchemy.orm import Session
 
 from app.agent_v3.model_gateway import MUSE_MODEL_ID, SUPPORTED_TOOL_NAMES, MuseGateway
 from app.agent_v3.records import Run
@@ -41,6 +38,11 @@ from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour
 from app.models.workspace import Workspace
 from app.services.agent_runtime import run_v3_test_turn
+
+from sqlalchemy import create_engine, desc, func, select
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
+
 from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -647,7 +649,7 @@ def run_case(
             case_record["estimated_standard_rate_cost_usd"] = str(
                 sum(
                     (Decimal(item.get("cost_usd", "0")) for item in runner.all_usage),
-                    Decimal("0"),
+                    Decimal(0),
                 )
             )
             case_record["human_review"] = {
@@ -745,7 +747,7 @@ def run_case(
                     else "completed_for_human_review"
                 )
             return case_record
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fail closed on unexpected DB/runtime errors
             case_record["mechanical_result"] = "stopped"
             case_record["failure_class"] = type(exc).__name__
             return case_record
@@ -934,7 +936,7 @@ def main() -> int:
         report["status"] = "stopped_for_review"
         write_report(report)
         return 1
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - persist a sanitized failure report
         report["stopped"] = type(exc).__name__
         report["spend"] = spend_guard.snapshot()
         report["status"] = "stopped_for_review"
