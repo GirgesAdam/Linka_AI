@@ -105,21 +105,23 @@ def _device_options_text(options, language: str) -> str | None:
         return None
     lines = ["الأجهزة المتوافقة:" if language != "en" else "Compatible devices:"]
     for index, option in enumerate(options, start=1):
-        if (
-            not isinstance(option, dict)
-            or not isinstance(option.get("name"), str)
-            or type(option.get("price_minor")) is not int
-            or not isinstance(option.get("currency"), str)
-        ):
+        if not isinstance(option, dict) or not isinstance(option.get("name"), str):
             return None
-        price = _money(option["price_minor"])
-        if language != "en":
-            number = _arabic_digits(str(index))
-            price = _arabic_digits(price)
-            currency = "جنيه" if option["currency"] == "EGP" else option["currency"]
-            lines.append(f"{number}. {option['name']} — {price} {currency}")
+        price_minor = option.get("price_minor")
+        currency = option.get("currency")
+        if type(price_minor) is int and isinstance(currency, str):
+            price = _money(price_minor)
+            if language != "en":
+                number = _arabic_digits(str(index))
+                price = _arabic_digits(price)
+                rendered_currency = "جنيه" if currency == "EGP" else currency
+                lines.append(f"{number}. {option['name']} — {price} {rendered_currency}")
+            else:
+                lines.append(f"{index}. {option['name']} — {price} {currency}")
+        elif language != "en":
+            lines.append(f"{_arabic_digits(str(index))}. {option['name']}")
         else:
-            lines.append(f"{index}. {option['name']} — {price} {option['currency']}")
+            lines.append(f"{index}. {option['name']}")
     lines.append(
         "حضرتك تفضل أنهي جهاز؟"
         if language != "en"

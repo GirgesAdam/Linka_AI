@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from app.agent_v3.reply import _device_options_text
 from app.agent_v3.tools.registry import TOOL_TIERS, Gate, _strip_price_fields
 from app.agent_v3.tools.schema_validation import EXPECTED_TOOL_NAMES, load_contracts
 
@@ -63,6 +64,18 @@ class ScopeResetContractTests(unittest.TestCase):
         }
         gate.resolve = lambda kind, key: gate.catalog[kind].get(key)
         return gate
+
+    def test_device_options_can_render_without_exposing_prices(self):
+        rendered = _device_options_text(
+            [
+                {"name": "Device A", "device_ref": "device_a"},
+                {"name": "Device B", "device_ref": "device_b"},
+            ],
+            "en",
+        )
+        self.assertIn("Device A", rendered)
+        self.assertIn("Device B", rendered)
+        self.assertNotIn("EGP", rendered)
 
     def test_covered_quote_does_not_return_standalone_price(self):
         gate = self._quote_gate()
