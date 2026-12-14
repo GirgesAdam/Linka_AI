@@ -106,3 +106,8 @@ A four-date PostgreSQL test now verifies the 3-date page boundary and cursor con
 - `_all_table_counts` snapshots every mapped table across all workspaces before/after each adapter call, not only the current tenant's rows.
 - The empty-range test now asserts an explicit widen-date-range question.
 - Two tests remain intentionally skipped/unverified for missing authoritative doctor-leave and room/shared-resource sources.
+
+
+### Device selection boundary
+
+The current booking engine requires an explicit compatible `laser_device_key` for device-required services and does not enumerate candidates itself. The adapter now returns `needs_clarification/device_required` when no device is selected, covered by `test_I15_2c_postgres_device_required_without_selection_requests_clarification`. Owner decision: keep asking for a device or authorize a separately scoped compatible-device enumeration. Incompatible service/device pairs and existing device conflicts are tested independently.
