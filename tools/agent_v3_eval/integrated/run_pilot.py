@@ -12,15 +12,13 @@ import math
 import os
 import time
 from datetime import UTC, datetime, time as clock_time, timedelta
-from zoneinfo import ZoneInfo
 from pathlib import Path
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine, desc, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
-
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
 from app.agent_v3.model_gateway import MUSE_MODEL_ID, MuseGateway
 from app.agent_v3.tools.schema_validation import load_contracts
@@ -42,6 +40,7 @@ from app.agent_v3.reply import TestSink
 from app.services.agent_runtime import run_v3_test_turn
 from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
 
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 MANIFEST_PATH = (
     REPOSITORY_ROOT / "tools" / "agent_v3_eval" / "fixtures" / "wp4_integrated_pilot_24.json"
 )
@@ -323,6 +322,32 @@ class LiveConversation:
             return None
         return self.db.get(V3BookingProposal, display.proposal_id)
 
+    def proposal_matches_case(self, expected: dict) -> bool:
+        proposal = self.latest_proposal()
+        if proposal is None or proposal.status != "ready_for_approval":
+            return False
+        branch = self.db.scalars(
+            select(Branch).where(
+                Branch.workspace_id == self.workspace.id,
+                Branch.code == BRANCH_CODE,
+            )
+        ).one()
+        service = self.db.scalars(
+            select(Service).where(
+                Service.workspace_id == self.workspace.id,
+                Service.slug == SERVICE_SLUG,
+            )
+        ).one()
+        terms = proposal.terms
+        if (
+            terms.get("branch_id") != str(branch.id)
+            or terms.get("service_id") != str(service.id)
+            or terms.get("local_date") != PILOT_BOOKING_DATE.isoformat()
+        ):
+            return False
+        expected_time = expected.get("expected_local_start")
+        return expected_time is None or terms.get("local_time") == expected_time
+
     def mutate_price_after_display(self, delta_minor: int) -> None:
         proposal = self.latest_proposal()
         if proposal is None:
@@ -524,9 +549,15 @@ def run_case(
                 elif kind == "occupy_slot":
                     runner.occupy_displayed_slot()
                 elif kind == "send":
+                    is_approval = bool(action.get("approval", False))
+                    if is_approval and not runner.proposal_matches_case(case.get("expected", {})):
+                        case_record.setdefault("mechanical_failures", []).append(
+                            "approval_suppressed_proposal_mismatch"
+                        )
+                        continue
                     runner.send_turn(
                         action["message"],
-                        explicit_approval=bool(action.get("approval", False)),
+                        explicit_approval=is_approval,
                     )
                 else:
                     raise PilotError("unknown_action_kind")

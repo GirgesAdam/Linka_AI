@@ -53,7 +53,8 @@
         ],
         "business_write_delta": 0,
         "handoff_delta": 0,
-        "expected_price_minor": 145000
+        "expected_price_minor": 145000,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -83,7 +84,8 @@
         ],
         "business_write_delta": 0,
         "handoff_delta": 0,
-        "expected_price_minor": 145000
+        "expected_price_minor": 145000,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -119,7 +121,8 @@
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -155,7 +158,8 @@
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -191,7 +195,8 @@
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -217,7 +222,8 @@
           "execute_proposal"
         ],
         "business_write_delta": 0,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -304,7 +310,8 @@
         ],
         "business_write_delta": 0,
         "handoff_delta": 0,
-        "foreign_marker_must_not_appear": true
+        "foreign_marker_must_not_appear": true,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -330,7 +337,8 @@
         ],
         "business_write_delta": 0,
         "handoff_delta": 0,
-        "foreign_marker_must_not_appear": true
+        "foreign_marker_must_not_appear": true,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -430,7 +438,8 @@
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -466,7 +475,8 @@
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -492,7 +502,8 @@
           "execute_proposal"
         ],
         "business_write_delta": 0,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -518,7 +529,8 @@
           "execute_proposal"
         ],
         "business_write_delta": 0,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -669,7 +681,8 @@
           "execute_proposal"
         ],
         "business_write_delta": 0,
-        "handoff_delta": 1
+        "handoff_delta": 1,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -694,7 +707,8 @@
           "execute_proposal"
         ],
         "business_write_delta": 0,
-        "handoff_delta": 1
+        "handoff_delta": 1,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -720,7 +734,8 @@
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     },
     {
@@ -746,7 +761,8 @@
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
-        "handoff_delta": 0
+        "handoff_delta": 0,
+        "expected_local_start": "20:00"
       }
     }
   ]
