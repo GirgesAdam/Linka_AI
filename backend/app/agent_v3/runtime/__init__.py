@@ -52,7 +52,7 @@ def _outbound_message(db, *, workspace, conversation, inbound, now, content, met
         content=content,
         delivery_status="sent",
         in_reply_to_message_id=inbound.id,
-        metadata_json=metadata,
+        metadata_json={**metadata, "agent_runtime_version": "v3"},
         created_at=now,
     )
     db.add(message)
