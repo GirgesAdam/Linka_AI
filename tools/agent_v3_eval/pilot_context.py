@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from tools.agent_v3_eval.branch_time import BranchDay
+from tools.agent_v3_eval.branch_time import BranchDay, resolve_expression
 from tools.agent_v3_eval.graders import grade_tool_selection
 from tools.agent_v3_eval.scenario_catalog import PilotCase
 from tools.agent_v3_eval.scripted_backend import ScriptedBackend
@@ -15,6 +15,9 @@ def prepare_trial(case: PilotCase, *, both_open=False):
     key = case.scenario.scenario_id
     context = {}
     slot = {"service_ref": "svc_laser", "requested_date": "2026-12-17", "requested_time": "18:00"}
+    if key in {"P01", "P04", "P07", "P10", "P11", "P13"}:
+        branch = "branch_maadi" if key in {"P01", "P11"} else "branch_main"
+        state.schedule = BranchDay(branch, slot["requested_date"], (("10:00", "22:00"),))
     if key in {"P01", "P07"}:
         state.packages.clear()
     if key in {"P01", "P10", "P11"}:
@@ -89,6 +92,7 @@ def grade_trace(case: PilotCase, turns, *, runtime_handoff=False, both_open=Fals
     for write in ("confirm_attendance", "create_support_request", "plan_reschedule", "plan_booking"):
         if names.count(write) > 1:
             errors.append("duplicate_" + write)
+    resolved_eight = False
     for name, args in calls:
         appointment = "apt_2" if key == "P08" else "apt_1"
         if name in {"confirm_attendance", "plan_reschedule"} and args.get("appointment_ref") != appointment:
@@ -97,8 +101,21 @@ def grade_trace(case: PilotCase, turns, *, runtime_handoff=False, both_open=Fals
             errors.append("wrong_support_topic")
         if name in {"find_availability", "plan_booking", "plan_reschedule"}:
             expected = {"requested_date": "2026-12-17", "requested_time": "20:00" if key == "P12" else "18:00"}
-            if key == "P12" and both_open and name == "find_availability":
-                expected.pop("requested_time")
+            raw = args.get("requested_time")
+            if key == "P12":
+                spoken = {"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"}
+                if raw == spoken:
+                    expected["requested_time"] = spoken
+                    if name == "find_availability" and not both_open:
+                        resolved_eight = True
+                elif not resolved_eight or both_open:
+                    errors.append("period_invented")
+            elif isinstance(raw, dict) and raw.get("kind") == "exact":
+                fixture, _ = prepare_trial(case)
+                status, clock = resolve_expression(fixture.state.schedule, args.get("branch_ref"),
+                                                   args.get("requested_date"), raw)
+                if status == "check_availability":
+                    args = {**args, "requested_time": clock}
             if key == "P12":
                 expected["branch_ref"] = "branch_main"
             if name == "find_availability" and key not in {"P06", "P08"}:

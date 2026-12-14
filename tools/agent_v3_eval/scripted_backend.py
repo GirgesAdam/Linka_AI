@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
-from tools.agent_v3_eval.branch_time import BranchDay
+from tools.agent_v3_eval.branch_time import BranchDay, resolve_expression, window_starts
 from tools.agent_v3_eval.schema_validation import load_contracts, validate_instance
 
 
@@ -148,6 +148,10 @@ class ScriptedBackend:
             "approved_at": self.state.now,
         }
 
+    def correct_proposal_time(self, proposal_ref: str) -> None:
+        """Explicit task correction event. Never infer a correction from a side query."""
+        self.state.proposals[proposal_ref]["superseded"] = True
+
     def set_human_owner(self) -> None:
         self.state.owner_type = "staff"
 
@@ -171,6 +175,20 @@ class ScriptedBackend:
             raise ScriptedBackendError(f"Unknown V3 tool: {tool_name}")
         validate_instance(arguments, contract["input_schema"], f"$.{tool_name}.arguments")
         self.tool_calls.append(tool_name)
+
+        if tool_name in {"find_availability", "plan_booking", "plan_reschedule"}:
+            raw = arguments["requested_time"]
+            if not arguments["requested_date"]:
+                return self._failure("needs_clarification", "need_date", "أنهي يوم؟")
+            if isinstance(raw, dict) and raw["kind"] == "exact":
+                status, resolved = resolve_expression(
+                    self.state.schedule, arguments["branch_ref"], arguments["requested_date"], raw)
+                if status == "closed":
+                    return self._failure("not_available", status, "الوقت خارج ساعات العمل.")
+                if status != "check_availability":
+                    prompt = "تقصدي الصبح ولا بالليل؟" if status == "clarify_period" else "حددي الفرع واليوم."
+                    return self._failure("needs_clarification", status, prompt)
+                arguments = {**arguments, "requested_time": resolved}
 
         if tool_name in self.READ_TOOLS:
             result = self._read(tool_name, arguments)
@@ -281,7 +299,22 @@ class ScriptedBackend:
                 if (arguments["branch_ref"], arguments["requested_date"]) != (schedule.branch, schedule.day):
                     return self._failure("needs_clarification", "unknown_schedule", "حدد الفرع والتاريخ.")
                 times = tuple(start for start in times if schedule.permits(start, 30))
-            exact = arguments["requested_time"] in times
+            raw = arguments["requested_time"]
+            query = raw if isinstance(raw, dict) else {"kind": "windows"}
+            if query["kind"] == "range" and query["start"] > query["end"]:
+                return self._failure("needs_clarification", "invalid_range", "حددي الفترة في نفس اليوم.")
+            times = window_starts(times, query)
+            scope = {**arguments, "requested_time": {**query, "cursor": None}, "starts": times}
+            digest = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()[:16]
+            offset = 0
+            if query.get("cursor"):
+                _, previous, page = query["cursor"].split("_")
+                if len(page) > 5 or previous != digest or int(page) * 4 >= len(times):
+                    return self._failure("conflict", "stale_cursor", "يرجى تحديث المواعيد.")
+                offset = int(page) * 4
+            next_cursor = f"page_{digest}_{offset // 4 + 1}" if offset + 4 < len(times) else None
+            exact = raw in times if isinstance(raw, str) else False
+            times = times[offset:offset + 4]
             slot = {
                 "slot_ref": "slot_1",
                 "service_ref": arguments["service_ref"],
@@ -306,7 +339,9 @@ class ScriptedBackend:
                 "ok",
                 {
                     "timezone": "Africa/Cairo",
-                    "exact_slot_available": exact if arguments["requested_time"] else None,
+                    "exact_slot_available": exact if isinstance(raw, str) else None,
+                    "resolved_time": raw if isinstance(raw, str) else None,
+                    "next_cursor": next_cursor,
                     "exact_slot": slot if exact else None,
                     "available_slots": [slot] if exact else [],
                     "dynamic_windows": windows,
@@ -589,6 +624,8 @@ class ScriptedBackend:
             previous["data"]["execution_status"] = "already_executed"
             return previous
 
+        if proposal_record.get("superseded"):
+            return self._failure("conflict", "time_corrected", "راجعي الموعد الجديد قبل التأكيد.")
         proposal_type = proposal_record["summary"]["proposal_type"]
         payload = proposal_record["payload"]
         blocked = self._protected_change(proposal_type, payload)

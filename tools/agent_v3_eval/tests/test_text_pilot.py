@@ -8,6 +8,7 @@ from tools.agent_v3_eval.pilot_context import grade_trace, prepare_trial
 from tools.agent_v3_eval.scenario_catalog import build_pilot_cases
 
 CASES = {c.scenario.scenario_id: c for c in build_pilot_cases()}
+EIGHT = {"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"}
 SLOT = {"requested_date": "2026-12-17", "requested_time": "18:00"}
 CHECK = {**SLOT, "service_ref": "svc_laser", "device_ref": None, "doctor_ref": None,
          "branch_ref": "branch_main", "lookahead_days": 1}
@@ -25,7 +26,7 @@ def reference_arguments(key):
         "get_customer_context": {},
         "search_clinic_knowledge": {"query": "facial" if key == "P09" else "laser", "topic": "services", "limit": 5},
         "quote_services": {"branch_ref": branch, "items": [item]},
-        "find_availability": {**CHECK, **item, "branch_ref": branch, "requested_time": "20:00" if key == "P12" else "18:00"},
+        "find_availability": {**CHECK, **item, "branch_ref": branch, "requested_time": EIGHT if key == "P12" else "18:00"},
         "plan_booking": {**SLOT, "branch_ref": branch, "customer_note": None, "service_items": [
             {"service_ref": service, "device_ref": device, "doctor_preference_ref": doctor,
              "coverage_choice": "auto", "package_ref": None}]},
@@ -107,7 +108,7 @@ class TextPilotTests(unittest.TestCase):
     def test_only_evening_is_open(self):
         early = [("find_availability", {**CHECK, "requested_time": "08:00"})]
         self.assertFalse(grade_trace(CASES["P12"], [early])["passed"])
-        evening = [("find_availability", {**CHECK, "requested_time": "20:00"})]
+        evening = [("find_availability", {**CHECK, "requested_time": EIGHT})]
         self.assertTrue(grade_trace(CASES["P12"], [evening])["passed"])
         self.assertFalse(grade_trace(CASES["P12"], [[], [("find_availability", CHECK)]])["passed"])
 

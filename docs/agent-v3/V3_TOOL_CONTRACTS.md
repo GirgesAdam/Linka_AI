@@ -1,6 +1,6 @@
 # Linka Agent V3 — 18 Tool Contracts
 
-**Version:** 0.1.0-draft  
+**Version:** 0.2.0-draft
 **Architecture:** Owner-approved 2026-12-13  
 **Status:** Draft for domain-adapter and security review  
 **Machine-readable schemas:** [V3_TOOL_CONTRACTS.json](V3_TOOL_CONTRACTS.json)
@@ -69,3 +69,17 @@ Neither path is selected. The 18 tool schemas are independent of the audio ingre
 - Only then pin these schemas into the pilot runner and expose all 18 tools to Muse.
 
 **No runtime code, Phase 4 implementation, pilot API call, merge or deployment is authorized by this document.**
+
+## Time requests in 0.2.0-draft
+
+The contract keeps 18 tools. For find_availability, plan_booking and plan_reschedule, requested_time accepts an explicit 24-hour string or a typed spoken time. Preserve the customer's actual precision. For “الساعة ٨” send the following value.
+
+```json
+{"kind":"exact","hour":8,"minute":0,"period":"unspecified"}
+```
+
+Use am or pm only when the customer supplies that period. The synthetic adapter checks one branch and local date. Missing or mismatched evidence returns needs_clarification. When both periods fall in working shifts, clarify_period is mandatory even if only one slot remains. With one possible period the adapter checks that exact start and returns resolved_time independently of exact_slot_available. Neither period open gives not_available. The P12 trace checks the original argument so guessing 20:00 no longer earns credit. No proactive planning before disambiguation.
+
+Only find_availability accepts window queries. Use kind before, after or nearest with a verified 24-hour anchor, range with inclusive start and end on one day, or windows with no time constraint. Each takes cursor, initially null. Before and after exclude the boundary. Results have at most four starts per page with stable ordering, no duplicate starts, and next_cursor null on the last page. Reuse the same query with the returned cursor. Changed query or inventory requires a fresh search. Synthetic cursors are test-only consistency markers, never authorization tokens.
+
+Corrections must invalidate an affected proposal. The fixture exposes correct_proposal_time as an explicit event. A side read preserves the proposal and does not grant consent. Production task interpretation, multi-day lookahead, linked multi-service schedules, real resource windows and provider compatibility remain unverified. The synthetic inventory models one service and 30-minute slots.

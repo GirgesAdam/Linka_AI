@@ -63,3 +63,7 @@ Preserve the original ten-case report and reviewer annotations. Do not redispatc
 - P12 has an offline both_open control in run_case outside the original 90. It stops for review of the clarification question without injecting a customer answer. Preserve both schedule variants in future live comparisons.
 - The simulator rechecks appointment capacity even without a schedule and compares booking price and per-item package eligibility at execution. Group bookings fail closed pending real transaction support. Package linkage is simulated. No ledger, resource lock or production guarantee follows.
 - Run python -m unittest discover -s tools/agent_v3_eval/tests from repository root. test_diagnostic_controls covers synthetic refusal, changed price, removed coverage, zero balance, occupied slot, paired schedules and fabricated success. Next verify general claim grounding, typed time requests, natural consent and integrated transactions separately.
+
+## Time contract follow-up
+
+The strict 0.2.0-draft schemas now carry an unspecified period through the synthetic tool boundary. [Contract examples](V3_TOOL_CONTRACTS.md) and [regressions](../../tools/agent_v3_eval/tests/test_time_contract.py) cover paired schedules, slot changes, correction and cursor consistency. These checks do not establish language understanding or integrated availability.
