@@ -13,7 +13,7 @@ from app.agent_v3.context import ref
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.models.appointment import Appointment
-from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
+from app.models.agent_v3_proposal import V3BookingProposal
 from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice
 from app.models.doctor import Doctor

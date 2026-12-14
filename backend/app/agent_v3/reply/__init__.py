@@ -1,6 +1,8 @@
 """Typed, current-turn evidence renderer for Agent V3 replies."""
 
 from collections import Counter
+import hashlib
+import json
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -11,7 +13,6 @@ from sqlalchemy import select
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import Claim
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
-from app.models.message import Message
 
 _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 _UNGROUNDED_VALUE = re.compile(
@@ -366,8 +367,8 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
             is not None
         ):
             return None
-        expected_fingerprint = __import__("hashlib").sha256(
-            __import__("json").dumps(
+        expected_fingerprint = hashlib.sha256(
+            json.dumps(
                 proposal.terms, sort_keys=True, separators=(",", ":"), ensure_ascii=False
             ).encode("utf-8")
         ).hexdigest()

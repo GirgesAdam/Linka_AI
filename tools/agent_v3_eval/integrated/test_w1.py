@@ -13,6 +13,7 @@ from app.models.branch import Branch
 from app.models.conversation import Conversation
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
+from app.models.patient import Patient
 from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour
 from app.models.workspace import Workspace
@@ -93,8 +94,6 @@ def chat(monkeypatch, request):
             h.expected_tasks = []
             h.handoffs = 0
             if getattr(request, "param", None) == "blocked":
-                from app.models.patient import Patient
-
                 db.get(Patient, c.patient_id).status = "blocked"
                 db.commit()
             before = changes(db)
