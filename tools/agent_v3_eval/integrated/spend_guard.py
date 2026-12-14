@@ -7,6 +7,7 @@ from uuid import uuid4
 
 
 MAX_CEILING_USD = Decimal("4.50")
+DEFAULT_MAX_REQUESTS = 160
 DEFAULT_INPUT_USD_PER_MILLION = Decimal("0.07")
 DEFAULT_CACHED_INPUT_USD_PER_MILLION = Decimal("0.002")
 DEFAULT_OUTPUT_USD_PER_MILLION = Decimal("0.35")
@@ -42,6 +43,7 @@ class SpendGuard:
         input_usd_per_million: str | Decimal = DEFAULT_INPUT_USD_PER_MILLION,
         cached_input_usd_per_million: str | Decimal = DEFAULT_CACHED_INPUT_USD_PER_MILLION,
         output_usd_per_million: str | Decimal = DEFAULT_OUTPUT_USD_PER_MILLION,
+        max_requests: int = DEFAULT_MAX_REQUESTS,
     ) -> None:
         try:
             self.ceiling_usd = Decimal(str(ceiling_usd))
@@ -58,6 +60,9 @@ class SpendGuard:
             )
         if min(self.input_rate, self.cached_input_rate, self.output_rate) < 0:
             raise SpendGuardError("invalid_rates", "Token rates cannot be negative.")
+        if isinstance(max_requests, bool) or not isinstance(max_requests, int) or max_requests < 1:
+            raise SpendGuardError("invalid_request_limit", "The request limit must be a positive integer.")
+        self.max_requests = max_requests
 
         self._reservations: dict[str, _ReservationState] = {}
         self._settled_cost_usd = Decimal("0")
@@ -115,6 +120,9 @@ class SpendGuard:
             or max_output_tokens <= 0
         ):
             raise SpendGuardError("invalid_reservation", "Token limits must be positive integers.")
+
+        if len(self._settled_usage) + len(self._reservations) >= self.max_requests:
+            raise SpendGuardError("request_limit", "The approved maximum request count has been reached.")
 
         worst_case = self._worst_case_cost(max_input_tokens, max_output_tokens)
         if self._settled_cost_usd + self.reserved_cost_usd + worst_case > self.ceiling_usd:
@@ -204,6 +212,8 @@ class SpendGuard:
             "reserved_cost_usd": str(reserved),
             "remaining_usd": str(self.ceiling_usd - self._settled_cost_usd - reserved),
             "settled_requests": len(self._settled_usage),
+            "max_requests": self.max_requests,
+            "remaining_requests": max(0, self.max_requests - len(self._settled_usage) - len(self._reservations)),
             "unresolved_reservations": [
                 {
                     "reservation_id": reservation_id,

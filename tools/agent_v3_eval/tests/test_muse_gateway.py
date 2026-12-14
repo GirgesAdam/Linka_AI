@@ -41,6 +41,13 @@ def response(*, output=None, usage=None, model=MUSE_MODEL_ID, status="completed"
         else [
             {
                 "id": "fc_synthetic_001",
+                "type": "reasoning",
+                "id": "rs_synthetic_001",
+                "summary": [],
+                "encrypted_content": "synthetic-encrypted-reasoning",
+            },
+            {
+                "id": "fc_synthetic_001",
                 "type": "function_call",
                 "call_id": "call_synthetic_001",
                 "name": "get_customer_context",
@@ -131,7 +138,8 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(guard.snapshot()["settled_requests"], 1)
         usage = gateway.drain_usage_records()
         self.assertEqual(usage[0]["status"], "settled")
-        self.assertEqual(usage[0]["usage"]["total_tokens"] if "total_tokens" in usage[0]["usage"] else 130, 130)
+        self.assertEqual(usage[0]["usage"]["input_tokens"], 100)
+        self.assertEqual(usage[0]["usage"]["output_tokens"], 30)
         calls = gateway.drain_tool_call_records()
         self.assertEqual(calls[0]["name"], "get_customer_context")
         self.assertEqual(calls[0]["arguments"], {})
@@ -140,6 +148,12 @@ class MuseGatewayTests(unittest.TestCase):
         transport = FakeTransport(
             response(
                 output=[
+                    {
+                        "type": "reasoning",
+                        "id": "rs_bad",
+                        "summary": [],
+                        "encrypted_content": "synthetic-encrypted-reasoning",
+                    },
                     {
                         "type": "function_call",
                         "call_id": "call_bad",
@@ -231,6 +245,63 @@ class MuseGatewayTests(unittest.TestCase):
         parsed = MuseGateway._parse_reply(payload, [{"outcome": "ok"}])
         self.assertIsInstance(parsed, Reply)
         self.assertEqual(parsed.claims[0].source, 0)
+
+
+    def test_stateless_replay_resends_encrypted_reasoning_call_and_tool_output(self):
+        final_reply = {
+            "text": "أهلاً بحضرتك",
+            "claims": [],
+            "update": None,
+            "proposal_ref": None,
+        }
+        first = response()
+        second = response(
+            output=[
+                {
+                    "type": "message",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": json.dumps(final_reply, ensure_ascii=False),
+                        }
+                    ],
+                }
+            ],
+        )
+        transport = FakeTransport()
+        transport.responses = [first, second]
+
+        def sequence(payload):
+            transport.payloads.append(payload)
+            return transport.responses.pop(0)
+
+        guard = SpendGuard("0.10")
+        gateway = self.make_gateway(sequence, guard)
+        tool_result = {"outcome": "ok", "data": {"display_name": "Synthetic Patient"}}
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            action = gateway.step({"language": "ar"}, [])
+            self.assertEqual(action.name, "get_customer_context")
+            reply = gateway.step({"language": "ar"}, [tool_result])
+
+        self.assertIsInstance(reply, Reply)
+        self.assertEqual(len(transport.payloads), 2)
+        replay = transport.payloads[1]["input"]
+        self.assertTrue(any(item.get("type") == "reasoning" for item in replay))
+        self.assertTrue(any(item.get("type") == "function_call" for item in replay))
+        output_item = next(item for item in replay if item.get("type") == "function_call_output")
+        self.assertEqual(output_item["call_id"], "call_synthetic_001")
+        self.assertIn("Synthetic Patient", output_item["output"])
+        self.assertEqual(guard.snapshot()["settled_requests"], 2)
+
+    def test_request_count_cap_stops_before_an_extra_reservation(self):
+        guard = SpendGuard("0.10", max_requests=1)
+        first = guard.reserve(max_input_tokens=100, max_output_tokens=100)
+        guard.settle(
+            first.reservation_id,
+            {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 10},
+        )
+        with self.assertRaisesRegex(SpendGuardError, "request_limit"):
+            guard.reserve(max_input_tokens=100, max_output_tokens=100)
 
     def test_spend_guard_requires_an_explicit_ceiling(self):
         with self.assertRaises(TypeError):
