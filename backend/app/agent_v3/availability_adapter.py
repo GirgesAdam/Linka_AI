@@ -317,6 +317,8 @@ def find_availability_v3(
     service_ref: str,
     branch_id: UUID | None,
     branch_ref: str | None,
+    branch_ref_by_id: Mapping[UUID, str] | None = None,
+    service_ref_by_id: Mapping[UUID, str] | None = None,
     requested_date: date | str | Mapping[str, object] | None,
     requested_time: str | Mapping[str, object] | None,
     date_range: Mapping[str, object] | None,
@@ -326,6 +328,7 @@ def find_availability_v3(
     doctor_ref_by_id: Mapping[UUID, str] | None = None,
     laser_device_key: str | None = None,
     device_ref: str | None = None,
+    device_key_by_ref: Mapping[str, str] | None = None,
     exclude_appointment_id: UUID | None = None,
     active_reschedule: bool = False,
     active_reschedule_reference_date: date | None = None,
@@ -361,6 +364,49 @@ def find_availability_v3(
             resolution=resolution,
             error_code=code,
             summary="The requested clinic resource could not be verified in this workspace.",
+        )
+
+    if service_ref_by_id is None or service_ref_by_id.get(service.id) != service_ref:
+        return _envelope(
+            "not_found",
+            timezone_name=getattr(workspace, "timezone", "UTC") or "UTC",
+            resolution=TimeResolution(status="needs_branch"),
+            error_code="service_ref_mismatch",
+            summary="The service reference does not identify the selected workspace service.",
+        )
+    if branch is not None and branch_ref is not None and (
+        branch_ref_by_id is None or branch_ref_by_id.get(branch.id) != branch_ref
+    ):
+        return _envelope(
+            "not_found",
+            timezone_name=getattr(workspace, "timezone", "UTC") or "UTC",
+            resolution=TimeResolution(status="needs_branch"),
+            error_code="branch_ref_mismatch",
+            summary="The branch reference does not identify the selected workspace branch.",
+        )
+    if doctor_ref is not None and (
+        doctor_id is None
+        or doctor_ref_by_id is None
+        or doctor_ref_by_id.get(doctor_id) != doctor_ref
+    ):
+        return _envelope(
+            "not_found",
+            timezone_name=getattr(workspace, "timezone", "UTC") or "UTC",
+            resolution=TimeResolution(status="needs_branch"),
+            error_code="doctor_ref_mismatch",
+            summary="The doctor reference does not identify the selected workspace doctor.",
+        )
+    if device_ref is not None and (
+        laser_device_key is None
+        or device_key_by_ref is None
+        or device_key_by_ref.get(device_ref) != laser_device_key
+    ):
+        return _envelope(
+            "not_found",
+            timezone_name=getattr(workspace, "timezone", "UTC") or "UTC",
+            resolution=TimeResolution(status="needs_branch"),
+            error_code="device_ref_mismatch",
+            summary="The device reference does not identify the selected compatible device.",
         )
 
     if branch is None:
