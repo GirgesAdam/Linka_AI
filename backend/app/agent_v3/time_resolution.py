@@ -254,12 +254,14 @@ def resolve_requested_date(
     *,
     now: datetime,
     timezone_name: str,
+    active_reschedule_reference_kind: Literal["appointment", "alternative"] | None = None,
     active_reschedule_reference_date: date | None = None,
 ) -> date | None:
     """Resolve an absolute or typed relative local date.
 
-    Relative appointment/alternative dates require the active task's reference
-    date. They never silently fall back to today's date.
+    The model supplies only the relative offset. Active task context supplies the
+    appointment/alternative anchor; if that reference is missing, resolution fails
+    instead of falling back to today's date.
     """
 
     if value is None:
@@ -273,11 +275,9 @@ def resolve_requested_date(
     if not isinstance(value, Mapping) or value.get("kind") != "relative":
         raise ValueError("requested_date must be an ISO date or a typed relative date")
     offset_days = value.get("offset_days")
-    relative_to = value.get("relative_to")
     if isinstance(offset_days, bool) or not isinstance(offset_days, int):
         raise ValueError("relative date offset_days must be an integer")
-    if relative_to not in {"today", "appointment", "alternative"}:
-        raise ValueError("relative date must identify its anchor")
+    relative_to = active_reschedule_reference_kind or "today"
     return resolve_relative_date(
         offset_days,
         now=now,
