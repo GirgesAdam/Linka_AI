@@ -351,13 +351,11 @@ class ScriptedBackend:
                 times = tuple(window_starts(times, raw))
                 resolved_time = raw["anchor"]
                 exact_available = None
+                exact = False
             else:
                 resolved_time = raw if isinstance(raw, str) else None
-                if resolved_time is not None:
-                    exact_available = resolved_time in times
-                else:
-                    exact_available = None
-            exact = resolved_time in times if resolved_time is not None else False
+                exact_available = resolved_time in times if resolved_time is not None else None
+                exact = resolved_time in times if resolved_time is not None else False
             slot = {
                 "slot_ref": "slot_1",
                 "service_ref": arguments["service_ref"],
