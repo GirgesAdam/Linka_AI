@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Linka Agent V3 — Tool Contracts",
-  "version": "0.2.0-draft",
+  "version": "0.3.0-draft",
   "status": "draft_for_domain_adapter_review",
   "architecture_approval": "Owner-approved 2026-12-13. ADR-003..ADR-012 Accepted; ADR-001/ADR-002 Conditional pending Phase 3 evidence.",
   "scope": "Proposed strict model-facing input and result JSON Schemas for the 18 tools in the approved V3 architecture. Not an implementation and not permission to execute tools.",
@@ -1097,104 +1097,98 @@
                     "type": "string",
                     "enum": [
                       "before",
-                      "after",
-                      "nearest"
+                      "after"
                     ]
                   },
                   "anchor": {
-                    "type": "string",
-                    "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-                  },
-                  "cursor": {
-                    "anyOf": [
-                      {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
                         "type": "string",
-                        "pattern": "^page_[a-f0-9]{16}_[1-9][0-9]*$"
+                        "enum": [
+                          "exact"
+                        ]
                       },
-                      {
-                        "type": "null"
+                      "hour": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 12
+                      },
+                      "minute": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 59
+                      },
+                      "period": {
+                        "type": "string",
+                        "enum": [
+                          "am",
+                          "pm",
+                          "unspecified"
+                        ]
                       }
-                    ]
+                    },
+                    "required": [
+                      "kind",
+                      "hour",
+                      "minute",
+                      "period"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
                   "kind",
-                  "anchor",
-                  "cursor"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "range"
-                    ]
-                  },
-                  "start": {
-                    "type": "string",
-                    "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-                  },
-                  "end": {
-                    "type": "string",
-                    "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-                  },
-                  "cursor": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^page_[a-f0-9]{16}_[1-9][0-9]*$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "kind",
-                  "start",
-                  "end",
-                  "cursor"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "windows"
-                    ]
-                  },
-                  "cursor": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^page_[a-f0-9]{16}_[1-9][0-9]*$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "kind",
-                  "cursor"
+                  "anchor"
                 ],
                 "additionalProperties": false
               }
             ],
-            "description": "Use HH:MM only for an explicit 24-hour clock or verified resolution. For a spoken 12-hour time send kind exact with hour, minute and period unspecified unless AM/PM was stated. Never guess."
+            "description": "Send the typed spoken clock as kind=exact. HH:MM is permitted only for an explicit 24-hour clock or a backend-resolved value. before/after anchors use the same typed exact expression. Never infer AM/PM from free time."
           },
-          "lookahead_days": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 14
+          "date_range": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "start_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "end_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "max_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  },
+                  "cursor": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^page_[a-f0-9]{16}_[1-9][0-9]*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "start_date",
+                  "end_date",
+                  "max_days",
+                  "cursor"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bounded local-date range for windows. max_days is at most 7. Pages contain at most 3 dates; cursor advances by date."
           }
         },
         "required": [
@@ -1204,7 +1198,7 @@
           "doctor_ref",
           "requested_date",
           "requested_time",
-          "lookahead_days"
+          "date_range"
         ],
         "additionalProperties": false
       },
@@ -1299,6 +1293,12 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "branch_ref": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 64,
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                           }
                         },
                         "required": [
@@ -1310,7 +1310,8 @@
                           "duration_minutes",
                           "price_minor",
                           "currency",
-                          "device_ref"
+                          "device_ref",
+                          "branch_ref"
                         ],
                         "additionalProperties": false
                       },
@@ -1375,6 +1376,12 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "branch_ref": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         }
                       },
                       "required": [
@@ -1386,7 +1393,8 @@
                         "duration_minutes",
                         "price_minor",
                         "currency",
-                        "device_ref"
+                        "device_ref",
+                        "branch_ref"
                       ],
                       "additionalProperties": false
                     },
@@ -1437,16 +1445,69 @@
                       }
                     ]
                   },
-                  "resolved_time": {
-                    "anyOf": [
-                      {
+                  "resolution": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
                         "type": "string",
-                        "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                        "enum": [
+                          "resolved",
+                          "clarify_period",
+                          "outside_hours",
+                          "needs_date",
+                          "needs_branch"
+                        ]
                       },
-                      {
-                        "type": "null"
+                      "candidate_times": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                        },
+                        "minItems": 0,
+                        "maxItems": 2
+                      },
+                      "resolved_time": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
-                    ]
+                    },
+                    "required": [
+                      "status",
+                      "candidate_times",
+                      "resolved_time"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "branch_hours": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "start_local": {
+                          "type": "string",
+                          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                        },
+                        "end_local": {
+                          "type": "string",
+                          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                        }
+                      },
+                      "required": [
+                        "start_local",
+                        "end_local"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 14
                   }
                 },
                 "required": [
@@ -1456,7 +1517,8 @@
                   "available_slots",
                   "dynamic_windows",
                   "next_cursor",
-                  "resolved_time"
+                  "resolution",
+                  "branch_hours"
                 ],
                 "additionalProperties": false
               },
@@ -2782,7 +2844,7 @@
                 "type": "null"
               }
             ],
-            "description": "Use HH:MM only for an explicit 24-hour clock or verified resolution. For a spoken 12-hour time send kind exact with hour, minute and period unspecified unless AM/PM was stated. Never guess."
+            "description": "Use HH:MM only for an explicit 24-hour clock or a backend-resolved value. Spoken hours remain typed with their period; never guess."
           },
           "customer_note": {
             "anyOf": [
@@ -2866,11 +2928,6 @@
                           }
                         ]
                       },
-                      "customer_visible_summary": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1200
-                      },
                       "approval_required": {
                         "type": "boolean"
                       },
@@ -2890,7 +2947,6 @@
                       "proposal_type",
                       "proposal_status",
                       "expires_at",
-                      "customer_visible_summary",
                       "approval_required",
                       "warnings"
                     ],
@@ -3069,9 +3125,12 @@
                   "period"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
             ],
-            "description": "Use HH:MM only for an explicit 24-hour clock or verified resolution. For a spoken 12-hour time send kind exact with hour, minute and period unspecified unless AM/PM was stated. Never guess."
+            "description": "Use HH:MM only for an explicit 24-hour clock or a backend-resolved value. Spoken hours remain typed with their period; never guess."
           },
           "branch_ref": {
             "anyOf": [
@@ -3182,11 +3241,6 @@
                           }
                         ]
                       },
-                      "customer_visible_summary": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1200
-                      },
                       "approval_required": {
                         "type": "boolean"
                       },
@@ -3206,7 +3260,6 @@
                       "proposal_type",
                       "proposal_status",
                       "expires_at",
-                      "customer_visible_summary",
                       "approval_required",
                       "warnings"
                     ],
@@ -3492,11 +3545,6 @@
                           }
                         ]
                       },
-                      "customer_visible_summary": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1200
-                      },
                       "approval_required": {
                         "type": "boolean"
                       },
@@ -3516,7 +3564,6 @@
                       "proposal_type",
                       "proposal_status",
                       "expires_at",
-                      "customer_visible_summary",
                       "approval_required",
                       "warnings"
                     ],
@@ -3729,11 +3776,6 @@
                           }
                         ]
                       },
-                      "customer_visible_summary": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1200
-                      },
                       "approval_required": {
                         "type": "boolean"
                       },
@@ -3753,7 +3795,6 @@
                       "proposal_type",
                       "proposal_status",
                       "expires_at",
-                      "customer_visible_summary",
                       "approval_required",
                       "warnings"
                     ],
@@ -3976,11 +4017,6 @@
                           }
                         ]
                       },
-                      "customer_visible_summary": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1200
-                      },
                       "approval_required": {
                         "type": "boolean"
                       },
@@ -4000,7 +4036,6 @@
                       "proposal_type",
                       "proposal_status",
                       "expires_at",
-                      "customer_visible_summary",
                       "approval_required",
                       "warnings"
                     ],
