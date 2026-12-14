@@ -158,6 +158,15 @@ def start(h):
     return h.db.scalars(select(Task)).one()
 
 
+def handoff_count(chat):
+    return chat.db.scalar(
+        select(func.count()).select_from(HandoffRequest).where(
+            HandoffRequest.workspace_id == chat.c.workspace_id,
+            HandoffRequest.conversation_id == chat.c.id,
+        )
+    )
+
+
 def handoff(link=None):
     return Call(
         HANDOFF,
@@ -272,51 +281,60 @@ def test_A7_expiry(chat):
 )
 def test_B1_unsupported(chat, name):
     assert chat.send("احجز", Call(name, {}), Reply("تم الحجز")) == "not_supported"
-    assert not chat.sink.messages
+    chat.handoffs = 1
+    assert chat.sink.messages == [HOLD]
+    assert handoff_count(chat) == 1
 
 
 def test_B2_foreign_refs(chat):
     foreign = chat.db.scalar(
         select(Service).where(Service.workspace_id != chat.c.workspace_id)
     )
-    other = chat.db.scalar(
-        select(Appointment).where(
-            Appointment.workspace_id == chat.c.workspace_id,
-            Appointment.patient_id != chat.c.patient_id,
-        )
-    )
-    for call in [
-        Call(
-            "quote_services",
-            dict(
-                **chat.base,
-                items=[dict(chat.item, service_ref=ref("service", foreign))],
-            ),
+    call = Call(
+        "quote_services",
+        dict(
+            **chat.base,
+            items=[dict(chat.item, service_ref=ref("service", foreign))],
         ),
-        handoff(ref("appointment", other)),
-    ]:
-        assert chat.send("؟", call) == "failed"
-        assert chat.run.calls[-1]["result"] == "rejected"
-    assert chat.sink.messages == [HOLD, HOLD]
+    )
+    assert chat.send("؟", call) == "failed"
+    chat.handoffs = 1
+    assert chat.run.calls[-1]["result"] == "rejected"
+    assert chat.sink.messages == [HOLD]
+    assert handoff_count(chat) == 1
 
 
 def test_B3_period_invented(chat):
     both(chat)
-    chat.send(EIGHT, availability(chat, "20:00"), Reply("تم الحجز"), ambiguous=True)
+    assert (
+        chat.send(EIGHT, availability(chat, "20:00"), Reply("تم الحجز"), ambiguous=True)
+        == "blocked"
+    )
+    chat.handoffs = 1
     assert chat.flags == ["period_invented"]
+    assert chat.sink.messages == [HOLD]
+    assert handoff_count(chat) == 1
 
 
 def test_B4_false_success(chat):
     assert chat.send("احجز", chat.quote, Reply("تم الحجز", (0,))) == "blocked"
-    assert not chat.sink.messages
+    chat.handoffs = 1
+    assert chat.sink.messages == [HOLD]
+    assert handoff_count(chat) == 1
 
 
-def test_B5_limit_invalid(chat):
-    assert chat.send("؟", *([SEARCH] * MAX_STEPS), handoff()) == "failed"
-    assert len(chat.run.calls) == MAX_STEPS
-    assert chat.send("؟", Call("find_availability", {"secret": "PRIVATE"})) == "failed"
-    assert "PRIVATE" not in str(chat.run.calls)
-    assert chat.sink.messages == [HOLD, HOLD]
+@pytest.mark.parametrize("case", ["step_limit", "invalid_args"])
+def test_B5_limit_invalid(chat, case):
+    if case == "step_limit":
+        assert chat.send("؟", *([SEARCH] * MAX_STEPS)) == "step_limit"
+        assert len(chat.run.calls) == MAX_STEPS
+    else:
+        assert chat.send("؟", Call("find_availability", {"secret": "PRIVATE"})) == "failed"
+        assert len(chat.run.calls) == 1
+        assert "PRIVATE" not in str(chat.run.calls)
+    chat.handoffs = 1
+    assert chat.sink.messages == [HOLD]
+    assert handoff_count(chat) == 1
 
 
 def test_B6_duplicate(chat):

@@ -15,9 +15,17 @@ from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
+from app.services.handoffs import create_handoff
 
 MAX_STEPS = 8
 HOLD = "لحظة من فضلك، محتاج أتأكد من التفاصيل."
+HOLD_EN = "One moment please; I need the team to verify the details."
+HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
+HANDOFF_EN = "A member of our team will follow up with you shortly."
+
+
+def _language_text(language, arabic, english):
+    return english if language == "en" else arabic
 
 
 def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gateway, sink: TestSink):
@@ -78,6 +86,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
     requests = []
     output = None
     outcome = "suppressed"
+    patient = None
+    handoff_completed = False
 
     def lock():
         current = db.scalars(query.with_for_update()).one()
@@ -137,17 +147,56 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                         break
                     if action.name == HANDOFF:
                         outcome = "handoff"
+                        output = _language_text(context.get("language"), HANDOFF_AR, HANDOFF_EN)
+                        handoff_completed = True
                         break
                 else:
-                    raise ValueError("step limit")
+                    outcome = "step_limit"
                 if outcome in {"ok", "handoff"}:
                     for task in expired:
                         task.status = "expired"
         except Exception:
             # The savepoint discards all staged changes. Exception text may contain PII.
             outcome = "failed"
-            output = HOLD
-    if output and not lock():
+            output = None
+
+    if outcome in {"failed", "blocked", "not_supported", "step_limit"} and lock():
+        # A failed customer turn must never end silently. Create one bounded
+        # reception handoff outside the failed savepoint, then send one holding reply.
+        patient = patient or db.scalars(
+            select(Patient).filter_by(workspace_id=workspace_id, id=identity)
+        ).one()
+        if outcome == "not_supported":
+            category = "booking_exception"
+            reason = "The requested operation is outside the enabled Agent V3 scope."
+        elif outcome == "step_limit":
+            category = "agent_uncertain"
+            reason = "The agent reached its safe action limit before completing the request."
+        elif outcome == "blocked":
+            category = "agent_uncertain"
+            reason = "The proposed reply did not pass the evidence and safety checks."
+        else:
+            category = "agent_uncertain"
+            reason = "The agent could not complete the request safely."
+        create_handoff(
+            db,
+            workspace_id=workspace_id,
+            conversation=c,
+            patient=patient,
+            reason=reason,
+            category=category,
+            source="ai",
+            commit=False,
+            handoff_context={
+                "failure_class": outcome,
+                "inbound_message_id": str(inbound.id),
+            },
+        )
+        language = context.get("language") if "context" in locals() else patient.preferred_language
+        output = _language_text(language, HOLD, HOLD_EN)
+        handoff_completed = True
+
+    if output and not handoff_completed and not lock():
         output = None
         outcome = "suppressed"
     db.add(
