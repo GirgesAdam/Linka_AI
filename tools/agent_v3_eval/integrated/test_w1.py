@@ -276,7 +276,7 @@ def test_A6_two_intents(chat):
         )
         == "ok"
     )
-    assert chat.sink.messages == [PRICE + "، متاح الساعة 20:00"]
+    assert chat.sink.messages == ["1500 جنيه، متاح الساعة ٢٠:٠٠"]
 
 
 def test_A7_expiry(chat):
