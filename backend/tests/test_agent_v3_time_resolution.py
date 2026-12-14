@@ -1,9 +1,8 @@
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 import unittest
 
 from app.agent_v3.time_resolution import (
-    BranchDay,
     ExactTimeExpression,
     filter_time_starts,
     is_time_correction,
@@ -145,7 +144,6 @@ class AgentV3TimeResolutionTests(unittest.TestCase):
         self.assertEqual(result, date(2026, 12, 21))
 
     def test_I15_2a_before_after_anchors_are_typed_and_never_rank_nearest(self):
-        anchor = ExactTimeExpression(5, 0, "unspecified")
         before = resolve_time_expression(
             {"kind": "before", "anchor": {"kind": "exact", "hour": 5, "minute": 0, "period": "pm"}},
             requested_date=date(2026, 12, 17),
