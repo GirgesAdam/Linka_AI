@@ -95,3 +95,7 @@ Both corresponding PostgreSQL tests are intentionally marked skipped/unverified 
 ## Resource backlog
 
 Dated doctor leave and room occupancy have no authoritative product source (owner review, 14 December 2026). Revisit the two inapplicable tests when a source exists. Use weekly hours, targeted availability blocks and existing appointments today. Device compatibility uses active clinic inventory and service pricing. Each device's schedule is checked in the selected branch.
+
+### Accepted end-of-hours divergence
+
+The owner accepted I15.2(e) / I15-T16 for V3 on 14 December. The complete busy interval including both buffers must fit a single interval in each of the branch and doctor schedules. Legacy cd14070 permits a start at closing time (test_booking_start_window_semantics.py). Preserve that engine and its V2 consumers.

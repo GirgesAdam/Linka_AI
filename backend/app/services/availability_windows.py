@@ -232,7 +232,7 @@ def _slot_to_contract(
     doctor_ref: str | None,
     doctor_ref_by_id: Mapping[UUID, str] | None,
 ) -> dict[str, object]:
-    local_start = slot.start_at.astimezone(ZoneInfo(timezone_name))
+    local_start = slot.busy_start_at.astimezone(ZoneInfo(timezone_name))
     resolved_doctor_ref = (
         doctor_ref
         if doctor_ref is not None
@@ -359,8 +359,8 @@ def _filter_slots_within_working_hours(
     timezone_value = ZoneInfo(timezone_name)
     valid: list[object] = []
     for slot in slots:
-        local_start = slot.start_at.astimezone(timezone_value)
-        local_end = slot.end_at.astimezone(timezone_value)
+        local_start = slot.busy_start_at.astimezone(timezone_value)
+        local_end = slot.busy_end_at.astimezone(timezone_value)
         if local_start.date() != booking_date or local_end.date() != booking_date:
             continue
         start_clock = local_start.timetz().replace(tzinfo=None)
