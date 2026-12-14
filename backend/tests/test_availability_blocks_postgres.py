@@ -1800,3 +1800,41 @@ def test_I15_2c_postgres_doctor_working_hours_constrain_branch_windows(block_fix
             window["start_local"] >= "10:00" and window["end_local"] <= "16:00"
             for window in result["data"]["dynamic_windows"]
         )
+
+
+def test_I15_2b_postgres_branch_timezone_controls_window_local_dates(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        workspace = db.get(Workspace, block_fixture.workspace_id)
+        branch = db.get(Branch, block_fixture.branch_a_id)
+        workspace.timezone = "Africa/Cairo"
+        branch.timezone = "Asia/Riyadh"
+        _ensure_branch_and_doctor_hours(
+            db, block_fixture, block_fixture.branch_a_id, [day], time(9), time(18)
+        )
+        db.commit()
+
+        before = _all_table_counts(db)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            date_range={
+                "start_date": day.isoformat(),
+                "end_date": day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            doctor_id=block_fixture.doctor_id,
+            now=datetime.combine(day, time(5), tzinfo=UTC),
+        )
+        after = _all_table_counts(db)
+        assert after == before
+        assert result["outcome"] == "ok"
+        assert result["data"]["timezone"] == "Asia/Riyadh"
+        assert result["data"]["dynamic_windows"]
+        assert {window["local_date"] for window in result["data"]["dynamic_windows"]} == {
+            day.isoformat()
+        }
