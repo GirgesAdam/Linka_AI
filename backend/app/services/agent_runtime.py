@@ -9,7 +9,7 @@ reply is created, and there is no fallback to V1, V2 or any other legacy agent.
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
@@ -128,21 +128,27 @@ def is_deterministic_interactive_reply(message: Message) -> bool:
     )
 
 
-def legacy_agent_dispatch_blocked(message: Message) -> bool:
-    """Refuse provider dispatch of any customer-agent output while disabled.
+def legacy_agent_dispatch_blocked(
+    message: Message,
+    *,
+    workspace_id: UUID | str | None = None,
+) -> bool:
+    """Block legacy customer-agent outbounds at dispatch in every runtime mode.
 
-    This is the last line of defence: a reply queued by V1/V2 before shutdown, an
-    agent handoff acknowledgement, or an LLM-written follow-up never reaches the
-    provider. Staff messages, templates from deterministic automations and the
-    attendance-confirmation reply are unaffected.
+    A queued V1/V2 reply remains legacy even if the runtime is later switched to
+    V3. The only conversational AI outbound admitted here must carry a backend-
+    written V3 provenance marker, with V3 explicitly enabled and the workspace
+    present in the V3 allow-list. Staff, deterministic automation templates and
+    the attendance-confirmation quick reply remain outside this agent gate.
     """
-    if agent_runtime_enabled() or message.sender_type != "ai":
+    if message.sender_type != "ai":
         return False
     if is_deterministic_interactive_reply(message):
         return False
+
     metadata = message.metadata_json or {}
-    return bool(
-        message.in_reply_to_message_id is not None
+    is_customer_agent_output = bool(
+        getattr(message, "in_reply_to_message_id", None) is not None
         or metadata.get("in_reply_to_message_id")
         or metadata.get("handoff_ack") is True
         or metadata.get("handoff_continuation") is True
@@ -150,6 +156,17 @@ def legacy_agent_dispatch_blocked(message: Message) -> bool:
         or metadata.get("v2_booking_proposal") is not None
         or metadata.get("agent_run_id")
     )
+    if not is_customer_agent_output:
+        return False
+
+    has_v3_provenance = metadata.get("agent_runtime_version") == "v3"
+    v3_is_enabled_for_workspace = (
+        settings.agent_runtime_mode == "v3"
+        and settings.agent_v3_live_ready
+        and workspace_id is not None
+        and str(workspace_id) in settings.agent_v3_clinics
+    )
+    return not (has_v3_provenance and v3_is_enabled_for_workspace)
 
 
 def run_v3_test_turn(db, *, workspace_id, **turn):
