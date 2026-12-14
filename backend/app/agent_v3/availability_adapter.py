@@ -6,10 +6,10 @@ The adapter only reads. It never creates a proposal, reserves a slot or writes C
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time, timedelta
-from hashlib import sha256
 import json
 import re
+from datetime import UTC, date, datetime, time, timedelta
+from hashlib import sha256
 from typing import Mapping, Sequence
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -343,7 +343,7 @@ def find_availability_v3(
         code = str(exc)
         fallback_tz = getattr(workspace, "timezone", "UTC") or "UTC"
         resolution = TimeResolution(status="needs_branch" if "branch" in code else "needs_date")
-        outcome = "needs_clarification" if code == "branch_not_found_or_cross_tenant" else "not_found"
+        outcome = "not_found"
         return _envelope(
             outcome,
             timezone_name=fallback_tz,
