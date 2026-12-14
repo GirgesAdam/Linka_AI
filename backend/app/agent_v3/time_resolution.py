@@ -262,8 +262,8 @@ def _expression_key(
 ) -> tuple[object, ...]:
     parsed = parse_exact_time(value)
     if isinstance(parsed, str):
-        return ("24h", parsed)
-    return ("12h", parsed.hour, parsed.minute, parsed.period)
+        return ("clocks", (parsed,))
+    return ("clocks", candidate_clocks(parsed))
 
 
 def filter_time_starts(
