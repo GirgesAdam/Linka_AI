@@ -269,13 +269,14 @@ class LiveConversation:
     def send_turn(self, customer_text: str, *, explicit_approval: bool = False) -> dict:
         self.turn_index += 1
         self.now += timedelta(seconds=1)
+        rendered_customer_text = render_customer_text(customer_text)
         inbound = Message(
             workspace_id=self.workspace.id,
             conversation_id=self.conversation.id,
             sender_type="patient",
             direction="inbound",
             delivery_status="received",
-            content=render_customer_text(customer_text),
+            content=rendered_customer_text,
             external_message_id=f"wp4:{uuid4().hex}",
             created_at=self.now,
         )
@@ -347,7 +348,7 @@ class LiveConversation:
             )
         turn_record = {
             "turn": self.turn_index,
-            "customer": customer_text,
+            "customer": rendered_customer_text,
             "assistant": assistant_text or None,
             "runtime_outcome": outcome,
             "model": run.model if run is not None else MUSE_MODEL_ID,
