@@ -320,7 +320,7 @@ def test_B2_foreign_refs(chat):
 def test_B3_period_invented(chat):
     both(chat)
     assert (
-        chat.send(EIGHT, availability(chat, "20:00"), Reply("تم الحجز"), ambiguous=True)
+        chat.send(EIGHT, availability(chat, "20:00"), Reply("متاح الساعة 20:00"), ambiguous=True)
         == "blocked"
     )
     chat.handoffs = 1

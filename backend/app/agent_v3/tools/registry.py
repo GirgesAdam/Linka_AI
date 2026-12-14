@@ -689,7 +689,7 @@ class Gate:
             service = self.resolve("service", terms["service_ref"])
             branch = self.resolve("branch", terms["branch_ref"])
             doctor = self.resolve("doctor", terms["doctor_ref"])
-            device = self.resolve("device", terms["device_ref"])
+            device = self.resolve("device", terms["device_ref"]) if terms["device_ref"] is not None else None
         except KeyError:
             proposal.status = "conflict"
             return envelope(None, "conflict", error_code="resource_changed")
@@ -784,7 +784,7 @@ class Gate:
         if self.inbound is None:
             return envelope(None, "conflict", error_code="inbound_context_missing")
         idempotency_key = "v3:" + hashlib.sha256(
-            f"{self.inbound.id}:{proposal.id}".encode("utf-8")
+            f"{self.inbound.id}:{proposal_ref}".encode("utf-8")
         ).hexdigest()
         appointment_start = datetime.fromisoformat(terms["start_at"])
         try:

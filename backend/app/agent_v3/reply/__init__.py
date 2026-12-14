@@ -1,7 +1,7 @@
 """Typed, current-turn evidence renderer for Agent V3 replies."""
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 import re
@@ -39,7 +39,7 @@ HANDOFF_EN = "A member of our team will follow up with you shortly."
 @dataclass
 class TestSink:
     __test__ = False
-    messages: list[str]
+    messages: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -323,8 +323,6 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         if value is None:
             return None
         replacements[placeholder] = value
-        if proposal is not None and claim.kind != "booking_confirmed":
-            proposal_to_display = proposal
         if confirmation is not None:
             confirmation_proposal = confirmation
         suppress = suppress or already_confirmed
@@ -380,6 +378,9 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         )
         proposal_to_display = proposal
     elif proposal_placeholder in reply.text:
+        return None
+
+    if proposal_to_display is not None and confirmation_proposal is not None:
         return None
 
     found = Counter(_PLACEHOLDER.findall(reply.text))

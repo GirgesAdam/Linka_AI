@@ -1,16 +1,25 @@
-"""Synchronous W1 boundary. Caller provides a dedicated session and persisted inbound."""
+"""Synchronous W2 boundary. Caller provides a dedicated session and persisted inbound."""
 
 from copy import deepcopy
 from time import monotonic
 
 from sqlalchemy import select, text
 
-from app.agent_v3.context import build
+from app.agent_v3.context import build, ref
 from app.agent_v3.model_gateway import PROMPT_VERSION, Call, FakeModel, Gateway, Reply
 from app.agent_v3.records import Run, summarize
-from app.agent_v3.reply import TestSink, eligible, grounded
+from app.agent_v3.reply import (
+    HANDOFF_AR,
+    HANDOFF_EN,
+    HOLD,
+    HOLD_EN,
+    TestSink,
+    eligible,
+    render_reply,
+)
 from app.agent_v3.tasks import Update, apply_update
 from app.agent_v3.tools.registry import CONTRACTS, HANDOFF, Gate
+from app.models.agent_v3_proposal import V3BookingProposalDisplay
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.patient import Patient
@@ -18,14 +27,92 @@ from app.models.workspace import Workspace
 from app.services.handoffs import create_handoff
 
 MAX_STEPS = 8
-HOLD = "لحظة من فضلك، محتاج أتأكد من التفاصيل."
-HOLD_EN = "One moment please; I need the team to verify the details."
-HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
-HANDOFF_EN = "A member of our team will follow up with you shortly."
+GROUNDING_REJECTION_REASON = (
+    "The previous reply included an ungrounded value or a claim without a supporting "
+    "current-turn tool result. Retry once using only typed claims and their exact "
+    "backend placeholders; do not type digits, dates, times or currency in free text."
+)
+
+
+class GroundingRejected(ValueError):
+    """The single permitted regeneration did not produce a grounded reply."""
 
 
 def _language_text(language, arabic, english):
     return english if language == "en" else arabic
+
+
+def _outbound_message(db, *, workspace, conversation, inbound, now, content, metadata):
+    message = Message(
+        workspace_id=workspace.id,
+        conversation_id=conversation.id,
+        patient_id=conversation.patient_id,
+        sender_type="ai",
+        direction="outbound",
+        message_type="text",
+        content=content,
+        delivery_status="sent",
+        in_reply_to_message_id=inbound.id,
+        metadata_json=metadata,
+        created_at=now,
+    )
+    db.add(message)
+    db.flush()
+    return message
+
+
+def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendered):
+    if rendered.suppress:
+        return
+    if rendered.proposal_to_display is not None:
+        proposal = rendered.proposal_to_display
+        message = _outbound_message(
+            db,
+            workspace=workspace,
+            conversation=conversation,
+            inbound=inbound,
+            now=now,
+            content=rendered.text,
+            metadata={
+                "source": "agent_v3_test_sink",
+                "proposal_display": {
+                    "proposal_ref": ref("proposal", proposal),
+                    "fingerprint": proposal.fingerprint,
+                },
+            },
+        )
+        db.add(
+            V3BookingProposalDisplay(
+                workspace_id=workspace.id,
+                conversation_id=conversation.id,
+                proposal_id=proposal.id,
+                message_id=message.id,
+                proposal_fingerprint=proposal.fingerprint,
+                displayed_at=now,
+            )
+        )
+        db.flush()
+    if rendered.confirmation_proposal is not None:
+        proposal = rendered.confirmation_proposal
+        if proposal.confirmation_message_id is not None:
+            return
+        message = _outbound_message(
+            db,
+            workspace=workspace,
+            conversation=conversation,
+            inbound=inbound,
+            now=now,
+            content=rendered.text,
+            metadata={
+                "source": "agent_v3_test_sink",
+                "booking_confirmation": {
+                    "proposal_ref": ref("proposal", proposal),
+                    "fingerprint": proposal.fingerprint,
+                },
+            },
+        )
+        proposal.confirmation_message_id = message.id
+        db.flush()
 
 
 def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gateway, sink: TestSink):
@@ -87,6 +174,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
     output = None
     outcome = "suppressed"
     patient = None
+    context = None
     handoff_completed = False
 
     def lock():
@@ -106,23 +194,67 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         try:
             with db.begin_nested():
                 context, patient, active, expired = build(db, c, inbound, now)
-                gate = Gate(db, workspace, c, patient, now)
+                gate = Gate(db, workspace, c, patient, now, inbound=inbound)
                 for _ in range(MAX_STEPS):
                     action = model.step(deepcopy(context), deepcopy([r for _, _, r in requests]))
                     if isinstance(action, Reply):
-                        if not grounded(action, requests):
-                            outcome = "blocked"
-                            break
+                        # Ownership is checked before interpreting or rendering a reply;
+                        # staff takeover and duplicate inbound remain silent.
                         if not lock():
                             break
+                        rendered = render_reply(
+                            action,
+                            requests,
+                            db,
+                            workspace=workspace,
+                            conversation=c,
+                            patient=patient,
+                            inbound=inbound,
+                            now=now,
+                        )
+                        if rendered is None:
+                            retry_context = deepcopy(context)
+                            retry_context["grounding_rejection_reason"] = GROUNDING_REJECTION_REASON
+                            try:
+                                regenerated = model.step(
+                                    retry_context,
+                                    deepcopy([r for _, _, r in requests]),
+                                )
+                            except Exception as exc:
+                                raise GroundingRejected from exc
+                            if not isinstance(regenerated, Reply):
+                                raise GroundingRejected
+                            action = regenerated
+                            rendered = render_reply(
+                                action,
+                                requests,
+                                db,
+                                workspace=workspace,
+                                conversation=c,
+                                patient=patient,
+                                inbound=inbound,
+                                now=now,
+                            )
+                            if rendered is None:
+                                raise GroundingRejected
                         if action.update is not None:
                             if not isinstance(action.update, Update):
-                                raise ValueError("invalid task")
-                            if action.update.source not in action.facts:
-                                raise ValueError("task must reference a grounded result")
+                                raise ValueError("invalid task update")
                             apply_update(db, c, action.update, active, requests, now)
-                        outcome = "ok"
-                        output = action.text
+                        if rendered.suppress:
+                            outcome = "suppressed"
+                            output = None
+                        else:
+                            _record_rendered_reply(
+                                db,
+                                workspace=workspace,
+                                conversation=c,
+                                inbound=inbound,
+                                now=now,
+                                rendered=rendered,
+                            )
+                            outcome = "ok"
+                            output = rendered.text
                         break
                     if not isinstance(action, Call) or action.name not in CONTRACTS:
                         raise ValueError("unknown action")
@@ -145,6 +277,9 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                     if result["outcome"] == "not_supported":
                         outcome = "not_supported"
                         break
+                    if result["outcome"] in {"failed", "blocked", "handoff_required"}:
+                        outcome = "failed" if result["outcome"] == "failed" else "blocked"
+                        break
                     if action.name == HANDOFF:
                         outcome = "handoff"
                         output = _language_text(context.get("language"), HANDOFF_AR, HANDOFF_EN)
@@ -155,10 +290,19 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                 if outcome in {"ok", "handoff"}:
                     for task in expired:
                         task.status = "expired"
+        except GroundingRejected:
+            outcome = "blocked"
+            output = None
+            for call in calls:
+                if call["name"] == "execute_proposal" and call["result"] == "ok":
+                    call["result"] = "rolled_back"
         except Exception:
             # The savepoint discards all staged changes. Exception text may contain PII.
             outcome = "failed"
             output = None
+            for call in calls:
+                if call["name"] == "execute_proposal" and call["result"] == "ok":
+                    call["result"] = "rolled_back"
 
     if outcome in {"failed", "blocked", "not_supported", "step_limit"} and lock():
         # A failed customer turn must never end silently. Create one bounded
@@ -192,8 +336,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                 "inbound_message_id": str(inbound.id),
             },
         )
-        language = context.get("language") if "context" in locals() else patient.preferred_language
-        output = _language_text(language, HOLD, HOLD_EN)
+        output = _language_text(context.get("language") if context else patient.preferred_language, HOLD, HOLD_EN)
         handoff_completed = True
 
     if output and not handoff_completed and not lock():
