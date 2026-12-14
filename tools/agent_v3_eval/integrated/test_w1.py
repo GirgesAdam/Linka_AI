@@ -945,14 +945,29 @@ def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
     doctor_service.custom_price_minor = proposal.terms["price_minor"] + 10000
     assert doctor_service.custom_price_minor != proposal.terms["price_minor"]
 
+    def replan(ctx, results):
+        assert results[0]["outcome"] == "conflict"
+        return _booking_plan_call(booking_chat)
+
+    def redisplay(ctx, results):
+        assert results[1]["outcome"] == "ok"
+        fresh = _latest_booking_proposal(booking_chat)
+        return Reply("{{proposal}}", proposal_ref=ref("proposal", fresh))
+
     assert booking_chat.send(
         "أيوه احجزيلي",
         _execute_call(booking_chat, proposal),
-        _reply_to_execution,
+        replan,
+        redisplay,
     ) == "ok"
-    assert booking_chat.run.calls[-1]["result"] == "conflict"
-    assert _appointment_count(booking_chat) == before
+    booking_chat.db.refresh(proposal)
+    fresh = _latest_booking_proposal(booking_chat)
+    assert booking_chat.run.calls[-2]["result"] == "conflict"
     assert proposal.status == "conflict"
+    assert fresh.id != proposal.id and fresh.status == "ready_for_approval"
+    assert fresh.terms["price_minor"] == doctor_service.custom_price_minor
+    assert _appointment_count(booking_chat) == before
+    assert len(_outbound_messages(booking_chat)) == 2
 
 
 def test_B11_slot_taken_after_display_returns_not_available_without_write(booking_chat):
@@ -992,12 +1007,30 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
         )
     )
 
+    def search_alternatives(ctx, results):
+        assert results[0]["outcome"] == "not_available"
+        args = availability(booking_chat, "20:00").arguments
+        args["requested_date"] = None
+        args["requested_time"] = None
+        args["date_range"] = {"kind": "from_today", "days": 7}
+        return Call("find_availability", args)
+
+    def offer_windows(ctx, results):
+        assert results[1]["outcome"] == "ok"
+        assert results[1]["data"]["dynamic_windows"]
+        return Reply(
+            "المواعيد المتاحة: {{window}}",
+            (Claim("availability_window", 1, "{{window}}"),),
+        )
+
     assert booking_chat.send(
         "أيوه احجزيلي",
         _execute_call(booking_chat, proposal),
-        _reply_to_execution,
+        search_alternatives,
+        offer_windows,
     ) == "ok"
-    assert booking_chat.run.calls[-1]["result"] == "not_available"
+    assert booking_chat.run.calls[-2]["result"] == "not_available"
+    assert booking_chat.run.calls[-1]["result"] == "ok"
     after_execute = booking_chat.db.scalar(
         select(func.count()).select_from(Appointment).where(
             Appointment.workspace_id == booking_chat.c.workspace_id,
@@ -1006,6 +1039,7 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
     assert after_execute == before_execute
     assert _appointment_count(booking_chat) == before
     assert proposal.status == "conflict"
+    assert "{{window}}" not in booking_chat.sink.messages[-1]
 
 
 def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat):
