@@ -411,7 +411,7 @@ def test_t5_sequential_alembic_upgrades_read_current_head_without_reapplying(
             third_revision = connection.execute(
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one()
-        assert third_revision == expected_head == "0103_v3_turns"
+        assert third_revision == expected_head == "0104_v3_booking_proposals"
         assert third_revision != second_revision
         # Upgrading an already-current database must not reapply revisions 0098 through 0100.
         command.upgrade(config, "head")
