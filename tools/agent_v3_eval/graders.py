@@ -233,23 +233,24 @@ def grade_side_effect_boundary(
         )
         expected = "attendance_confirmation_only"
     elif tool_name == "execute_proposal":
-        changed_business_collections = [
-            key
-            for key in ("appointments", "packages", "pulse_packs")
-            if before.get(key, {}) != after.get(key, {})
-        ]
-        non_business_state_unchanged = (
-            before.get("marketing_consent") == after.get("marketing_consent")
+        appointment_changed = before.get("appointments", {}) != after.get("appointments", {})
+        entitlement_and_financial_state_unchanged = (
+            before.get("packages", {}) == after.get("packages", {})
+            and before.get("pulse_packs", {}) == after.get("pulse_packs", {})
+            and before.get("payments", {}) == after.get("payments", {})
+            and before.get("refunds", {}) == after.get("refunds", {})
+            and before.get("settlements", {}) == after.get("settlements", {})
+            and before.get("marketing_consent") == after.get("marketing_consent")
             and before.get("whatsapp_opt_in") == after.get("whatsapp_opt_in")
         )
         passed = (
-            len(changed_business_collections) == 1
-            and non_business_state_unchanged
+            appointment_changed
+            and entitlement_and_financial_state_unchanged
             and proposal_delta == 0
             and business_delta == 1
             and operational_delta == 0
         )
-        expected = "one_approved_business_collection_transaction"
+        expected = "appointment_only_no_entitlement_or_financial_write"
     else:
         passed = False
         expected = "unknown_write_policy"

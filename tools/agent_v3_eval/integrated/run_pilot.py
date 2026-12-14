@@ -50,6 +50,18 @@ from tools.agent_v3_eval.integrated.spend_guard import (
 )
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+LEGACY_W2_TOOL_NAMES = frozenset(
+    {
+        "get_customer_context",
+        "search_clinic_knowledge",
+        "quote_services",
+        "find_availability",
+        "list_appointments",
+        "plan_booking",
+        "execute_proposal",
+        "handoff_to_reception",
+    }
+)
 
 MANIFEST_PATH = (
     REPOSITORY_ROOT / "tools" / "agent_v3_eval" / "fixtures" / "wp4_integrated_pilot_24.json"
@@ -88,8 +100,8 @@ def load_manifest() -> dict:
     if len(set(case_ids)) != 24:
         raise PilotError("duplicate_case_ids")
     supported = set(manifest.get("supported_tools", []))
-    if supported != SUPPORTED_TOOL_NAMES:
-        raise PilotError("manifest_tool_surface_mismatch")
+    if supported != LEGACY_W2_TOOL_NAMES:
+        raise PilotError("historical_w2_manifest_tool_surface_mismatch")
     max_requests = manifest.get("max_requests")
     if (
         isinstance(max_requests, bool)
@@ -172,16 +184,17 @@ def validate_live_gate() -> None:
 
 def require_approved_contracts() -> dict:
     document = load_contracts()
-    approved_tools = document.get("phase3_w2_approved_tools")
+    authorization = document.get("pilot_authorization") or {}
+    approved_tools = authorization.get("approved_tools")
     if (
-        document.get("phase3_w2_status") != "approved_for_phase3"
+        authorization.get("status") != "approved_for_phase3"
         or not isinstance(approved_tools, list)
         or not all(isinstance(name, str) for name in approved_tools)
         or len(approved_tools) != len(SUPPORTED_TOOL_NAMES)
         or set(approved_tools) != SUPPORTED_TOOL_NAMES
     ):
         raise PilotError("contracts_not_approved")
-    return document
+    raise PilotError("historical_w2_runner_not_compatible_with_scope_reset")
 
 
 def count_appointments(db: Session, workspace_id) -> int:
@@ -1004,8 +1017,8 @@ def main() -> int:
         "workflow_commit_sha": os.getenv("GITHUB_SHA"),
         "workflow_actor": os.getenv("GITHUB_ACTOR"),
         "tool_contract_version": contracts.get("version"),
-        "tool_contract_status": contracts.get("phase3_w2_status", "draft_for_domain_adapter_review"),
-        "tool_contract_approved_tools": sorted(contracts.get("phase3_w2_approved_tools", [])),
+        "tool_contract_status": (contracts.get("pilot_authorization") or {}).get("status", "pending_owner_authorization"),
+        "tool_contract_approved_tools": sorted((contracts.get("pilot_authorization") or {}).get("approved_tools", [])),
         "pilot_manifest_version": manifest["version"],
         "conversation_count_planned": len(manifest["cases"]),
         "voice_path": "not_selected",

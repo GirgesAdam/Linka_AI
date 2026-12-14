@@ -36,6 +36,36 @@ def load_tasks(db, c, now):
     return rows, expired
 
 
+def _pause_other_open_tasks(db, c, *, keep_task_id, now):
+    other_tasks = db.scalars(
+        select(Task)
+        .where(
+            Task.workspace_id == c.workspace_id,
+            Task.conversation_id == c.id,
+            Task.status == "open",
+        )
+        .with_for_update()
+    ).all()
+    for other in other_tasks:
+        if keep_task_id is not None and other.id == keep_task_id:
+            continue
+        other.status = "paused"
+        other.last_activity = now
+        proposals = db.scalars(
+            select(V3BookingProposal)
+            .where(
+                V3BookingProposal.workspace_id == c.workspace_id,
+                V3BookingProposal.conversation_id == c.id,
+                V3BookingProposal.task_id == other.id,
+                V3BookingProposal.status == "ready_for_approval",
+            )
+            .with_for_update()
+        ).all()
+        for existing in proposals:
+            existing.status = "superseded"
+            existing.superseded_at = now
+
+
 def apply_update(db, c, proposal, active, requests, now):
     name, args, result = requests[proposal.source]
     if name != "find_availability" or result["outcome"] not in {
@@ -47,9 +77,12 @@ def apply_update(db, c, proposal, active, requests, now):
         raise ValueError("invalid task source")
     if proposal.task_ref is not None:
         task = active[proposal.task_ref]
+        if proposal.status == "open":
+            _pause_other_open_tasks(db, c, keep_task_id=task.id, now=now)
     else:
         if proposal.status != "open":
             raise ValueError("new task must be open")
+        _pause_other_open_tasks(db, c, keep_task_id=None, now=now)
         task = Task(workspace_id=c.workspace_id, conversation_id=c.id, goal=proposal.goal)
         db.add(task)
     new_entities = {k: v for k, v in args.items() if k.endswith("_ref") and v is not None}

@@ -129,10 +129,20 @@ def _device_options_text(options, language: str) -> str | None:
 
 
 def _coverage_label(terms: dict, language: str) -> str:
-    if terms.get("coverage") == "covered":
-        name = terms.get("package_name") or ("الباقة" if language != "en" else "the package")
-        return f"مغطاة بالباقة: {name}" if language != "en" else f"Covered by package: {name}"
-    return "دفع مباشر" if language != "en" else "Self-pay"
+    coverage = terms.get("coverage")
+    if coverage == "covered":
+        return (
+            "مغطاة بباقة سارية، والريسبشن هيخصم الجلسة من الباقة عند الزيارة"
+            if language != "en"
+            else "Covered by your package; reception will deduct the session at your visit"
+        )
+    if coverage == "unknown":
+        return (
+            "تغطية الباقة تحتاج تأكيد الريسبشن"
+            if language != "en"
+            else "Reception needs to verify package eligibility"
+        )
+    return "غير مغطاة بباقة سارية" if language != "en" else "Not covered by an active package"
 
 
 def _proposal_block(terms: dict, language: str) -> str:
@@ -222,7 +232,12 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
     if claim.kind == "price":
         if name == "quote_services" and result["outcome"] == "ok":
             quotes = data.get("quotes") or []
-            if len(quotes) != 1 or quotes[0].get("currency") != "EGP":
+            if (
+                len(quotes) != 1
+                or quotes[0].get("currency") != "EGP"
+                or quotes[0].get("package_coverage") == "covered"
+                or quotes[0].get("price_minor") is None
+            ):
                 return None, None, None, False
             return f"{_money(quotes[0]['price_minor'])} جنيه", None, None, False
         if name == "plan_booking":
@@ -240,6 +255,40 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
                 else f"{_money(terms['customer_due_minor'])} {terms.get('currency', 'EGP')}"
             )
             return value, proposal, None, False
+        return None, None, None, False
+
+    if claim.kind == "coverage" and name == "quote_services" and result["outcome"] == "ok":
+        quotes = data.get("quotes") or []
+        if len(quotes) != 1:
+            return None, None, None, False
+        coverage = quotes[0].get("package_coverage")
+        if coverage == "covered":
+            return (
+                "مغطاة بباقة، والريسبشن هيخصم الجلسة من الباقة عند الزيارة"
+                if language != "en"
+                else "Covered by your package; reception will deduct the session at your visit",
+                None,
+                None,
+                False,
+            )
+        if coverage == "unknown":
+            return (
+                "تغطية الباقة تحتاج تأكيد الريسبشن"
+                if language != "en"
+                else "Reception needs to verify package eligibility",
+                None,
+                None,
+                False,
+            )
+        if coverage == "not_covered":
+            return (
+                "غير مغطاة بباقة سارية"
+                if language != "en"
+                else "Not covered by an active package",
+                None,
+                None,
+                False,
+            )
         return None, None, None, False
 
     if claim.kind == "time_clarification":
