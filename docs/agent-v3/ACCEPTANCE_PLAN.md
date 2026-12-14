@@ -136,3 +136,17 @@ The following tests are required for the v0.3.0-draft implementation. Test evide
 
 **Not applicable in the current product (see DELIVERY_PLAN resource backlog).** the current booking engine has no identified first-class ad hoc doctor-leave source or room/shared-resource occupancy source. The `DoctorAvailabilityWindow` model is explicitly deprecated and is not used for current scheduling; `DoctorLaserWeekdayExclusion` is a device/weekday exclusion, not dated leave. Weekly doctor hours, appointment conflicts and device-resource blocks are tested separately; they are not substitutes for those missing sources. Arabizi/English equivalence tests assert the expected typed object only; no model/provider call is made, so extraction quality remains unverified. The v0.3 adapter uses `calculate_availability` for both exact and window reads because the existing `find_exact_slot` helper does not accept an injected `now`.
 
+
+
+## Owner-approved multi-service rule — 14 December 2026
+
+The owner selected option A. Apply this target to Agent V3 acceptance; it supersedes OD-14/OD-22 consecutive multi-doctor behavior for the Agent:
+
+- Two or more requested services with one common eligible and available doctor: quote and validate each service independently, present all services in one proposal, and create exactly one Appointment containing all approved service items.
+- No single doctor eligible and available for every requested service: hand off the complete request to reception. Create no appointment, no partial service booking, and no visit group.
+- A doctor specified by the customer who cannot perform every requested service: do not silently substitute or split; hand off the complete request.
+- A failed validation or execution for any service: no partial appointment or partial service item may remain.
+- Verify one approval covers the exact complete service list, doctor, slot and price/coverage facts presented.
+- Assert idempotent retries do not create duplicate appointments or service items.
+
+Add these cases to the traceability register and revised pilot manifest during WP-SCOPE/WP-ACCEPTANCE. This section records the acceptance target; it does not claim that the cases are implemented or passed.
