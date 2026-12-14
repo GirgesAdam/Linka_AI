@@ -21,7 +21,7 @@ from sqlalchemy import create_engine, desc, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from app.agent_v3.model_gateway import MUSE_MODEL_ID, MuseGateway
+from app.agent_v3.model_gateway import MUSE_MODEL_ID, SUPPORTED_TOOL_NAMES, MuseGateway
 from app.agent_v3.records import Run
 from app.agent_v3.reply import TestSink
 from app.agent_v3.tools.schema_validation import load_contracts
@@ -160,16 +160,7 @@ def require_approved_contracts() -> dict:
     approved_tools = set(document.get("phase3_w2_approved_tools", []))
     if (
         document.get("phase3_w2_status") != "approved_for_phase3"
-        or not {
-            "get_customer_context",
-            "search_clinic_knowledge",
-            "quote_services",
-            "find_availability",
-            "list_appointments",
-            "plan_booking",
-            "execute_proposal",
-            "handoff_to_reception",
-        }.issubset(approved_tools)
+        or not SUPPORTED_TOOL_NAMES.issubset(approved_tools)
     ):
         raise PilotError("contracts_not_approved")
     return document
