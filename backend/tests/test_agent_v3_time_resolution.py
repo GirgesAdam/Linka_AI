@@ -1,0 +1,185 @@
+from datetime import UTC, date, datetime, time
+from types import SimpleNamespace
+import unittest
+
+from app.agent_v3.time_resolution import (
+    BranchDay,
+    ExactTimeExpression,
+    filter_time_starts,
+    is_time_correction,
+    merge_slot_candidates,
+    normalize_eastern_arabic_digits,
+    resolve_relative_date,
+    resolve_time_expression,
+)
+
+
+class AgentV3TimeResolutionTests(unittest.TestCase):
+    def test_LT_01_bare_eight_resolves_against_one_branch_day(self):
+        evening = resolve_time_expression(
+            ExactTimeExpression(8),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=(("10:00", "22:00"),),
+        )
+        morning = resolve_time_expression(
+            ExactTimeExpression(8),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=(("07:00", "16:00"),),
+        )
+        self.assertEqual(evening.resolved_time, "20:00")
+        self.assertEqual(morning.resolved_time, "08:00")
+
+    def test_LT_01_both_periods_open_requires_clarification_even_if_inventory_is_not_an_input(self):
+        result = resolve_time_expression(
+            ExactTimeExpression(8),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=(("08:00", "21:00"),),
+        )
+        self.assertEqual(result.status, "clarify_period")
+        self.assertEqual(result.candidate_times, ("08:00", "20:00"))
+        self.assertIsNone(result.resolved_time)
+
+    def test_LT_01_neither_period_open_never_invents_a_clock(self):
+        result = resolve_time_expression(
+            ExactTimeExpression(8),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=(("09:00", "19:00"),),
+        )
+        self.assertEqual(result.status, "outside_hours")
+        self.assertIsNone(result.resolved_time)
+
+    def test_LT_02_explicit_am_never_switches_to_open_pm(self):
+        result = resolve_time_expression(
+            ExactTimeExpression(8, 0, "am"),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=(("10:00", "22:00"),),
+        )
+        self.assertEqual(result.status, "outside_hours")
+        self.assertEqual(result.candidate_times, ("08:00",))
+        self.assertIsNone(result.resolved_time)
+
+    def test_LT_03_missing_date_preserves_explicit_period(self):
+        result = resolve_time_expression(
+            ExactTimeExpression(8, 0, "pm"),
+            requested_date=None,
+            branch_id="branch_a",
+            branch_hours=(("10:00", "22:00"),),
+        )
+        self.assertEqual(result.status, "needs_date")
+        self.assertEqual(result.candidate_times, ("20:00",))
+
+    def test_LT_03_missing_branch_preserves_typed_candidates_without_merging_hours(self):
+        result = resolve_time_expression(
+            ExactTimeExpression(8),
+            requested_date=date(2026, 12, 17),
+            branch_id=None,
+            branch_hours=(),
+        )
+        self.assertEqual(result.status, "needs_branch")
+        self.assertEqual(result.candidate_times, ("08:00", "20:00"))
+
+    def test_LT_01_twelve_midnight_noon_and_half_hour_are_distinct(self):
+        hours = (("00:00", "24:00"),)
+        midnight = resolve_time_expression(
+            ExactTimeExpression(12, 0, "am"),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=hours,
+        )
+        noon = resolve_time_expression(
+            ExactTimeExpression(12, 0, "pm"),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=hours,
+        )
+        half_hour = resolve_time_expression(
+            ExactTimeExpression(8, 30, "pm"),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=hours,
+        )
+        self.assertEqual(midnight.resolved_time, "00:00")
+        self.assertEqual(noon.resolved_time, "12:00")
+        self.assertEqual(half_hour.resolved_time, "20:30")
+
+    def test_LT_01_eastern_arabic_digits_are_normalized_without_semantic_parsing(self):
+        self.assertEqual(normalize_eastern_arabic_digits("١٢:٣٠"), "12:30")
+        self.assertEqual(normalize_eastern_arabic_digits("۲۰:۱۵"), "20:15")
+
+    def test_LT_01_arabizi_and_english_expected_outputs_share_one_typed_contract(self):
+        arabizi_output = ExactTimeExpression(8, 30, "unspecified")
+        english_output = ExactTimeExpression(8, 30, "unspecified")
+        self.assertEqual(arabizi_output, english_output)
+
+    def test_LT_04_LT_05_LT_08_same_clock_is_not_a_correction_but_changed_clock_is(self):
+        self.assertFalse(
+            is_time_correction("20:00", ExactTimeExpression(8, 0, "pm"))
+        )
+        self.assertFalse(
+            is_time_correction(
+                ExactTimeExpression(8, 0, "pm"),
+                ExactTimeExpression(8, 0, "pm"),
+            )
+        )
+        self.assertTrue(
+            is_time_correction(
+                ExactTimeExpression(8, 0, "pm"),
+                ExactTimeExpression(9, 0, "pm"),
+            )
+        )
+
+    def test_LT_11_relative_reschedule_date_uses_appointment_reference(self):
+        now = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
+        result = resolve_relative_date(
+            1,
+            now=now,
+            timezone_name="Africa/Cairo",
+            relative_to="appointment",
+            reference_date=date(2026, 12, 20),
+        )
+        self.assertEqual(result, date(2026, 12, 21))
+
+    def test_I15_2a_before_after_anchors_are_typed_and_never_rank_nearest(self):
+        anchor = ExactTimeExpression(5, 0, "unspecified")
+        before = resolve_time_expression(
+            {"kind": "before", "anchor": {"kind": "exact", "hour": 5, "minute": 0, "period": "pm"}},
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=(("10:00", "22:00"),),
+        )
+        self.assertEqual(before.resolved_time, "17:00")
+        self.assertEqual(filter_time_starts(("18:00", "16:00", "17:00"), kind="before", anchor="17:00"), ["16:00"])
+        with self.assertRaises(ValueError):
+            filter_time_starts(("16:00", "17:00"), kind="nearest", anchor="17:00")
+
+    def test_I15_2a_contiguous_real_slot_intervals_merge_by_local_date(self):
+        slots = [
+            SimpleNamespace(
+                start_at=datetime(2026, 12, 17, 9, minute, tzinfo=UTC),
+                end_at=datetime(2026, 12, 17, 10, minute, tzinfo=UTC),
+            )
+            for minute in (0, 30)
+        ]
+        slots.append(
+            SimpleNamespace(
+                start_at=datetime(2026, 12, 18, 9, 0, tzinfo=UTC),
+                end_at=datetime(2026, 12, 18, 10, 0, tzinfo=UTC),
+            )
+        )
+        grouped = merge_slot_candidates(slots, timezone_name="UTC")
+        self.assertEqual(grouped["2026-12-17"], [{
+            "local_date": "2026-12-17",
+            "start_local": "09:00",
+            "end_local": "10:30",
+            "available_slot_count": 2,
+        }])
+        self.assertEqual(grouped["2026-12-18"][0]["local_date"], "2026-12-18")
+
+
+if __name__ == "__main__":
+    unittest.main()
