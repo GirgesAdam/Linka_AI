@@ -1,13 +1,13 @@
 # Linka Agent V3 — 18 Tool Contracts
 
-**Version:** 0.2.0-draft
+**Version:** 0.3.0-draft
 **Architecture:** Owner-approved 2026-12-13  
 **Status:** Draft for domain-adapter and security review  
 **Machine-readable schemas:** [V3_TOOL_CONTRACTS.json](V3_TOOL_CONTRACTS.json)
 
 ## Purpose and boundary
 
-This file explains the model-facing contracts. The JSON file contains strict input and result schemas for all 18 tools. On a non-success outcome, the result envelope returns data=null and a typed error; successful outcomes return the tool-specific data object. These are proposed adapter contracts, not implemented runtime functions and not permission to execute them. They must be reconciled against exact Pydantic models, service preconditions, transaction boundaries, authorization and tests before the schemas are frozen for the Muse pilot.
+This file explains the model-facing contracts. The JSON file contains strict input and result schemas for all 18 tools. The result envelope carries a typed outcome and error; find_availability may return its structured resolution and branch-hours evidence with a clarification or outside-hours outcome. These are adapter contracts, not permission to execute a booking or any write path. They must be reconciled against exact Pydantic models, service preconditions, transaction boundaries, authorization and tests before the schemas are frozen for a future pilot.
 
 The 18-tool surface and risk tiers are approved in Architecture Specification. ADR-003..ADR-012 are Accepted; ADR-001 and ADR-002 remain Conditional pending Phase 3 evidence.
 
@@ -70,16 +70,50 @@ Neither path is selected. The 18 tool schemas are independent of the audio ingre
 
 **No runtime code, Phase 4 implementation, pilot API call, merge or deployment is authorized by this document.**
 
-## Time requests in 0.2.0-draft
+## Time and availability requests in 0.3.0-draft
 
-The contract keeps 18 tools. For find_availability, plan_booking and plan_reschedule, requested_time accepts an explicit 24-hour string or a typed spoken time. Preserve the customer's actual precision. For “الساعة ٨” send the following value.
+The contract still contains exactly 18 tools. The model extracts the customer's time expression; the backend resolves it against one selected branch and one local date. Availability is checked only after the period is resolved. The resolver does not inspect inventory to choose AM/PM.
+
+For `find_availability`, `plan_booking` and `plan_reschedule`, `requested_time` accepts:
+- An `HH:MM` string only for an explicit 24-hour clock or a value already resolved by the backend.
+- A typed spoken clock: `{ "kind": "exact", "hour": 8, "minute": 0, "period": "unspecified" }`.
+- `null` when the customer has not stated a time.
+
+A before/after query carries the same typed expression as its anchor, for example:
 
 ```json
-{"kind":"exact","hour":8,"minute":0,"period":"unspecified"}
+{
+  "kind": "after",
+  "anchor": { "kind": "exact", "hour": 5, "minute": 0, "period": "unspecified" }
+}
 ```
 
-Use am or pm only when the customer supplies that period. The synthetic adapter checks one branch and local date. Missing or mismatched evidence returns needs_clarification. When both periods fall in working shifts, clarify_period is mandatory even if only one slot remains. With one possible period the adapter checks that exact start and returns resolved_time independently of exact_slot_available. Neither period open gives not_available. The P12 trace checks the original argument so guessing 20:00 no longer earns credit. No proactive planning before disambiguation.
+Do not send a guessed `17:00` for “after 5”. The backend resolves the anchor separately for each requested local date. If the period remains ambiguous on a date, it returns `clarify_period` and both supported clock candidates. A missing date returns `needs_date` while preserving the typed period. A missing branch returns `needs_branch`; hours from separate branches are never combined.
 
-Only find_availability accepts window queries. Use kind before, after or nearest with a verified 24-hour anchor, range with inclusive start and end on one day, or windows with no time constraint. Each takes cursor, initially null. Before and after exclude the boundary. Results have at most four starts per page with stable ordering, no duplicate starts, and next_cursor null on the last page. Reuse the same query with the returned cursor. Changed query or inventory requires a fresh search. Synthetic cursors are test-only consistency markers, never authorization tokens.
+The `resolution` result is exactly `{status, candidate_times, resolved_time}`, with status `resolved`, `clarify_period`, `outside_hours`, `needs_date` or `needs_branch`. An `outside_hours` response includes that date's branch hours. Explicit AM/PM is never switched to the opposite period. Bare 12 retains the existing V2 noon convention; explicit 12 AM is midnight and explicit 12 PM is noon.
 
-Corrections must invalidate an affected proposal. The fixture exposes correct_proposal_time as an explicit event. A side read preserves the proposal and does not grant consent. Production task interpretation, multi-day lookahead, linked multi-service schedules, real resource windows and provider compatibility remain unverified. The synthetic inventory models one service and 30-minute slots.
+### Exact-slot-first policy
+
+1. Resolve the requested time against the selected branch's working hours for the requested local date.
+2. Check the exact requested slot first using the existing read-only booking availability engine.
+3. If available, return only that exact start, including its doctor, branch, device when relevant, duration and price. Do not return generic windows.
+4. If the exact slot is busy, return verified dynamic windows for the requested date or supplied bounded date range. Never switch to the other AM/PM candidate.
+5. If no availability exists, return an explicit empty result and ask the customer to widen the search. Never invent a slot.
+
+With no time stated, return dynamic windows grouped by local date. Windows are merged contiguous intervals, not a list of individual slot starts. The `available_slot_count` counts distinct available starts in that interval.
+
+### Date ranges and pagination
+
+A window query uses `date_range = {start_date, end_date, max_days, cursor}`. `max_days` is at most 7. Each result page contains at most 3 dates; the cursor advances by date and is invalidated when its search scope or verified inventory changes. “Nearest appointment” is represented as a window query starting today and ending within the seven-day bound. There is no `nearest` time mode and no “nearest N individual times” output.
+
+### Approval and correction
+
+An available time or selected option is not approval. The availability adapter is read-only and cannot create a proposal, reserve a slot, or write appointment, package, ledger, CRM, handoff or outbound records. The plan_* output schemas no longer include `customer_visible_summary`; the future backend renderer must derive customer-visible proposal text from typed fields. That renderer is out of scope here.
+
+A changed customer time invalidates conflicting derived options and proposals; repeating the same time does not. An unavailable correction never falls back to the old time. A relative date during an active reschedule is anchored to the referenced appointment or alternative, not today. The Arabizi default remains natural Egyptian Arabic in Arabic script; English input receives English, unless the customer explicitly asks for Arabizi.
+
+### Current engine limits (not assumed as passed)
+
+The adapter passes an injected aware `now` to `booking.calculate_availability` and supplies service buffers. It reuses the current engine's branch hours, doctor weekly hours and eligibility, existing appointment conflicts, device conflicts and branch/service/resource blocks. It deliberately does not alter V2 or the shared booking engine. The current engine has no identified first-class source for ad hoc doctor leave or room/shared-resource occupancy; those acceptance points remain unverified and must not be represented as supported. The existing `find_exact_slot` helper does not accept an injected `now`, so the adapter uses `calculate_availability` for exact and window reads to keep the request deterministic.
+
+The Arabizi/English examples and language choice describe the typed model input expected by the backend. This offline task does not run Muse or prove model extraction quality. No provider workflow, paid call, proposal write, live transaction, merge or deployment is authorized by these contracts.
