@@ -1086,6 +1086,7 @@ def _v3_availability(
     device_ref: str | None = None,
     active_reschedule_reference_date: date | None = None,
     active_reschedule_reference_kind: str | None = None,
+    now: datetime | None = None,
 ):
     workspace = db.get(Workspace, fixture.workspace_id)
     branch_ref = (
@@ -1103,7 +1104,7 @@ def _v3_availability(
         requested_date=requested_date,
         requested_time=requested_time,
         date_range=date_range,
-        now=datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC),
+        now=now or datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC),
         doctor_id=doctor_id,
         doctor_ref_by_id={fixture.doctor_id: "doctor_fixture"},
         laser_device_key=laser_device_key,
@@ -1587,3 +1588,54 @@ def test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_refe
         assert missing_reference["outcome"] == "needs_clarification"
         assert missing_reference["data"]["resolution"]["status"] == "needs_date"
         assert missing_reference["error"]["code"] == "relative_date_needs_reference"
+
+
+def test_I15_2b_postgres_window_pagination_advances_by_three_dates(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        days = [block_fixture.booking_date + timedelta(days=offset) for offset in range(4)]
+        _ensure_branch_and_doctor_hours(
+            db, block_fixture, block_fixture.branch_a_id, days, time(9), time(18)
+        )
+        db.commit()
+        fixed_now = datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC)
+        date_range = {
+            "start_date": days[0].isoformat(),
+            "end_date": days[-1].isoformat(),
+            "max_days": 4,
+            "cursor": None,
+        }
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        first = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            date_range=date_range,
+            doctor_id=block_fixture.doctor_id,
+            now=fixed_now,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert [row["local_date"] for row in first["data"]["dynamic_windows"]] == [
+            day.isoformat() for day in days[:3]
+        ]
+        cursor = first["data"]["next_cursor"]
+        assert cursor is not None
+
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        second = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            date_range={**date_range, "cursor": cursor},
+            doctor_id=block_fixture.doctor_id,
+            now=fixed_now,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert [row["local_date"] for row in second["data"]["dynamic_windows"]] == [
+            days[3].isoformat()
+        ]
+        assert second["data"]["next_cursor"] is None
