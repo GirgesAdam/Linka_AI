@@ -1011,10 +1011,10 @@ def test_wp2_legacy_v1_v2_replies_are_blocked_in_every_runtime_mode_including_qu
         monkeypatch.setattr(settings, "agent_runtime_mode", mode)
         created = _add_demo_dispatch(transport_case, reactive=True)
         monkeypatch.setattr(
-        settings,
-        "agent_v3_clinics",
-        (str(transport_case.workspace.id),),
-    )
+            settings,
+            "agent_v3_clinics",
+            (str(transport_case.workspace.id),),
+        )
         assert channels.claim_dispatches(
             transport_case.db,
             connection=transport_case.channel,
