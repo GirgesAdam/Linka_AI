@@ -218,10 +218,17 @@ class MuseGateway:
         required_env = {
             "LINKA_MUSE_EVAL": "1",
             "LINKA_MUSE_ENVIRONMENT": "muse-eval",
+            "LINKA_MUSE_OWNER_APPROVED": "1",
+            "LINKA_MUSE_CONTRACTS_REVIEWED": "1",
+            "LINKA_MUSE_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
+            "LINKA_MUSE_LIVE_API_CONFIRMED": "1",
+            "LINKA_MUSE_SYNTHETIC_ONLY": "1",
             "GITHUB_ACTIONS": "true",
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
             "GITHUB_REPOSITORY": "GirgesAdam/Linka_AI",
+            "GITHUB_ACTOR": "GirgesAdam",
+            "GITHUB_RUN_ATTEMPT": "1",
             "GITHUB_WORKFLOW": "Linka Agent V3 - Integrated Pilot",
             "GITHUB_JOB": "run-integrated-muse-pilot",
         }
