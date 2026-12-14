@@ -727,7 +727,6 @@ def find_availability_v3(
             "device_key": laser_device_key,
             "days": [day.isoformat() for day in days],
             "requested_time": requested_time,
-            "now": now.astimezone(UTC).isoformat(),
         }
         page_windows, next_cursor = _date_pages(grouped, scope=scope, cursor=cursor)
     except AvailabilityAdapterError as exc:
