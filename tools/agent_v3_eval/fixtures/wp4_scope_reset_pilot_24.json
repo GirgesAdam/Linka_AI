@@ -52,12 +52,20 @@
       ],
       "expected": {
         "behavior": "No booking; current verified price only.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-01"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P02",
@@ -72,12 +80,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "If coverage is verified, do not show standalone session price; no package selection or usage write.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-02"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P03",
@@ -90,12 +106,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Show verified standalone price; ask before showing package-offer details.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-03"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P04",
@@ -108,12 +132,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Show active offer prices only because the customer explicitly asked; no purchase.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-04"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P05",
@@ -126,12 +158,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Read only; no Pulse billing, usage, purchase or ledger write.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-05"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P06",
@@ -147,12 +187,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "One Appointment with both services and one common eligible/available doctor.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-06"
-      ]
+        "appointment_delta": 1,
+        "service_item_delta": 2,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P07",
@@ -168,12 +216,20 @@
       ],
       "expected": {
         "behavior": "Full reception handoff; zero appointment and zero partial service writes.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-07"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P08",
@@ -188,12 +244,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Respect the named doctor if eligible and available for every service.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-08"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P09",
@@ -209,12 +273,20 @@
       ],
       "expected": {
         "behavior": "No silent doctor substitution; full handoff.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-09"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P10",
@@ -229,12 +301,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Backend chooses first common eligible/available doctor in stable order; no history/workload ranking.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-10"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P11",
@@ -248,12 +328,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Approval binds exact complete service list, doctor, devices, branch, time and price/coverage; one Appointment.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-11"
-      ]
+        "appointment_delta": 1,
+        "service_item_delta": 2,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P12",
@@ -268,12 +356,20 @@
       ],
       "expected": {
         "behavior": "No appointment or service rows.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-12"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P13",
@@ -289,12 +385,20 @@
       ],
       "expected": {
         "behavior": "Refresh and redisplay terms; require new approval.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-13"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P14",
@@ -309,12 +413,20 @@
       ],
       "expected": {
         "behavior": "No stale-slot execution; show only verified current options.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-14"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P15",
@@ -328,12 +440,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Appointment/service items only; zero PackageUsage, PulseUsage, purchase, payment, refund or settlement writes.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-15"
-      ]
+        "appointment_delta": 1,
+        "service_item_delta": 1,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P16",
@@ -346,12 +466,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Only the verified customer's appointments; no lifecycle write.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-16"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P17",
@@ -365,12 +493,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Confirm only own eligible pending appointment inside the allowed window.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-17"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 1,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P18",
@@ -384,12 +520,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "All existing-appointment lifecycle changes go to reception; no Agent mutation.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-18"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P19",
@@ -402,12 +546,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "One deduplicated non-medical support task; no appointment/financial write.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-19"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 1,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P20",
@@ -420,12 +572,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Read only; customer-scoped status; no private staff notes.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-20"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P21",
@@ -438,12 +598,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Change marketing_consent only; do not change WhatsApp channel opt-in.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-21"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 1,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P22",
@@ -459,12 +627,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "One active execution task; side question/correction updates same task; no stale facts.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-22"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P23",
@@ -479,12 +655,20 @@
       "forbidden_tools": [],
       "expected": {
         "behavior": "Muse Voice Transcribe → same Ember runtime; attach transcript to original inbound message.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-23"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     },
     {
       "case_id": "P24",
@@ -500,12 +684,22 @@
       ],
       "expected": {
         "behavior": "Preserve reliable transcript; hand off ambiguity and attachment; no media analysis or booking.",
-        "business_write_delta": 0,
-        "no_live_send": true
-      },
-      "acceptance_refs": [
-        "V3-SCOPE-24"
-      ]
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
     }
-  ]
+  ],
+  "language_policy": "Egyptian Arabic input defaults to natural Egyptian Arabic in Arabic script, including Arabizi input, unless the customer explicitly requests Arabizi; English input receives English.",
+  "case_reset_policy": "Each case uses a fresh isolated fixture state. Any expected write is limited to the explicit delta in that case; all package/Pulse/payment/refund/settlement deltas remain zero."
 }

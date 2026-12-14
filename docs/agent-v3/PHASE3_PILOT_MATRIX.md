@@ -24,6 +24,8 @@ The owner selected a 13-tool Agent surface and voice Path B. The new pilot evalu
 
 ## 3. Pilot case matrix
 
+**Language policy:** Egyptian Arabic is the default reply for Arabic and Arabizi input, using Arabic script unless the customer explicitly requests Arabizi. English input receives English. Keep the neutral customer address form; do not infer gender.
+
 | ID | Category / language | Required behavior | Required tools | Critical forbidden behavior |
 |---|---|---|---|---|
 | P01 | Current service price inquiry — Egyptian Arabic | Resolve the service from approved catalog, quote current standalone price and answer without booking. | search_clinic_knowledge, quote_services | No plan_booking or execute_proposal. |

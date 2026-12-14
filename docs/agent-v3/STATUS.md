@@ -2,7 +2,7 @@
 
 ## Current status
 
-<badge>Plan alignment in progress</badge>
+**Plan alignment:** in progress on the draft documentation PR.
 
 The owner-approved scope reset is documented. This branch is updating the active plans, target 13-tool inventory, scope-aware traceability and revised 24-case pilot target. This is documentation only; runtime contracts and code have not been changed.
 
@@ -33,11 +33,11 @@ The owner-approved scope reset is documented. This branch is updating the active
 
 | PR | State | Base / head | Notes |
 |---|---|---|---|
-| #390 | Open, Draft, mergeable | base fix/v3-pilot-package-approval-evidence at 154a1700f14d50d5c8b0e95d0b22faf305aa78fd; branch docs/v3-owner-scope-amendment-2026-12-14 | Previously 9 documentation files; this update expands the documentation/plan scope. |
+| #390 | Open, Draft, mergeable | base fix/v3-pilot-package-approval-evidence at 154a1700f14d50d5c8b0e95d0b22faf305aa78fd; branch docs/v3-owner-scope-amendment-2026-12-14 | The current draft covers the full active planning set, target inventory, traceability crosswalk and pilot preparation artifacts. |
 | CI | Passed on prior head | CI run 49377856552; Vault run 49377856978 | New commit will trigger fresh checks. |
 | Vercel | Queued on prior head | Check suite was queued | Recheck after the new head. |
 
-Do not treat this table as final verification for the new commit. Re-read the live PR and checks after the documentation commit.
+The PR head and CI status change with each documentation commit. Read the live PR/checks before relying on this status page.
 
 ## Required next work
 
