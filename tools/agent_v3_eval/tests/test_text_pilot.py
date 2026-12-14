@@ -11,7 +11,7 @@ CASES = {c.scenario.scenario_id: c for c in build_pilot_cases()}
 EIGHT = {"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"}
 SLOT = {"requested_date": "2026-12-17", "requested_time": "18:00"}
 CHECK = {**SLOT, "service_ref": "svc_laser", "device_ref": None, "doctor_ref": None,
-         "branch_ref": "branch_main", "lookahead_days": 1}
+         "branch_ref": "branch_main", "date_range": None}
 MOVE = {**SLOT, "appointment_ref": "apt_1", "branch_ref": None, "doctor_preference_ref": None, "reason": None}
 
 
