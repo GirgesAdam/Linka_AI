@@ -1,6 +1,6 @@
 """Allowlisted trace fields only. Never store model arguments, free text or exceptions."""
 
-from app.models.agent_v3_run import Run
+from app.models.agent_v3_run import Run as Run
 
 
 def summarize(name, result):
