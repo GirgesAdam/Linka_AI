@@ -1007,7 +1007,11 @@ def test_wp2_legacy_v1_v2_replies_are_blocked_in_every_runtime_mode_including_qu
         monkeypatch.setattr(settings, "agent_runtime_mode", mode)
         monkeypatch.setattr(settings, "agent_v3_live_ready", ready)
         created = _add_demo_dispatch(transport_case, reactive=True)
-        monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
+        monkeypatch.setattr(
+        settings,
+        "agent_v3_clinics",
+        (str(transport_case.workspace.id),),
+    )
         assert channels.claim_dispatches(
             transport_case.db,
             connection=transport_case.channel,
@@ -1042,7 +1046,7 @@ def test_wp2_legacy_v1_v2_replies_are_blocked_in_every_runtime_mode_including_qu
     assert queued_before_cutover.message.delivery_status == "cancelled"
 
 
-def test_WP2_valid_v3_provenance_is_allowed_only_when_enabled_and_allowlisted(
+def test_wp2_valid_v3_provenance_is_allowed_only_when_enabled_and_allowlisted(
     transport_case, monkeypatch
 ):
     _set_demo_mode(transport_case, reply_test=True)
@@ -1087,7 +1091,7 @@ def test_WP2_valid_v3_provenance_is_allowed_only_when_enabled_and_allowlisted(
     assert denied.message.delivery_status == "cancelled"
 
 
-def test_WP2_staff_replies_are_not_blocked_by_the_agent_provenance_gate(
+def test_wp2_staff_replies_are_not_blocked_by_the_agent_provenance_gate(
     transport_case, monkeypatch
 ):
     _set_demo_mode(transport_case, reply_test=True)
@@ -1110,7 +1114,7 @@ def test_WP2_staff_replies_are_not_blocked_by_the_agent_provenance_gate(
     assert created.dispatch.status == "processing"
 
 
-def test_WP2_automation_templates_and_attendance_confirmation_remain_sendable(
+def test_wp2_automation_templates_and_attendance_confirmation_remain_sendable(
     transport_case, monkeypatch
 ):
     transport_case.workspace.is_demo = False
