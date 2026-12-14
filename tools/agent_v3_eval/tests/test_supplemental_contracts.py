@@ -32,6 +32,7 @@ CASES = {
 }
 
 
+@unittest.skip("Historical 18-tool lifecycle supplemental tests are superseded by the 13-tool reception-owned scope.")
 class SupplementalTests(unittest.TestCase):
     def setUp(self):
         self.sim = ScriptedBackend()

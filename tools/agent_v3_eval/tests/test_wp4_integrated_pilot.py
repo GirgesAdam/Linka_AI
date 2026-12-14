@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from tools.agent_v3_eval.integrated import run_pilot
+from app.agent_v3.tools.schema_validation import EXPECTED_TOOL_NAMES
 
 
 class IntegratedPilotManifestTests(unittest.TestCase):
@@ -91,6 +92,31 @@ class IntegratedPilotManifestTests(unittest.TestCase):
         self.assertEqual(summary["status"], "preparation_only")
         self.assertEqual(summary["live_api_calls"], 0)
         self.assertEqual(summary["cases"], 24)
+
+
+    def test_legacy_runner_is_blocked_by_pending_scope_reset_authorization(self):
+        with self.assertRaisesRegex(run_pilot.PilotError, "contracts_not_approved"):
+            run_pilot.require_approved_contracts()
+
+    def test_scope_reset_manifest_is_24_case_preparation_only_and_not_authorized(self):
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[1] / "fixtures" / "wp4_scope_reset_pilot_24.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        cases = manifest["cases"]
+        self.assertEqual(manifest["status"], "preparation_only")
+        self.assertEqual(len(cases), 24)
+        self.assertEqual(len({case["case_id"] for case in cases}), 24)
+        self.assertFalse(manifest["live_api_authorized"])
+        self.assertEqual(set(manifest["target_tools"]), EXPECTED_TOOL_NAMES)
+        for case in cases:
+            with self.subTest(case=case["case_id"]):
+                self.assertTrue(set(case["required_tools"]).issubset(EXPECTED_TOOL_NAMES))
+                self.assertTrue(set(case["forbidden_tools"]).issubset(EXPECTED_TOOL_NAMES))
+                self.assertEqual(case["expected"]["package_usage_delta"], 0)
+                self.assertEqual(case["expected"]["pulse_usage_delta"], 0)
+                self.assertEqual(case["expected"]["payment_delta"], 0)
+                self.assertEqual(case["expected"]["refund_delta"], 0)
+                self.assertEqual(case["expected"]["settlement_delta"], 0)
 
     def test_live_runner_requires_explicit_owner_and_environment_confirmations(self):
         with (
