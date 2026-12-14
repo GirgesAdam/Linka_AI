@@ -59,15 +59,16 @@ def _clock(value: time) -> str:
 def _branch_hours(
     db: Session, workspace_id: UUID, branch_id: UUID, day: date
 ) -> tuple[tuple[str, str], ...]:
-    rows = list(
-        db.scalars(
-            select(BranchWorkingHour).where(
-                BranchWorkingHour.workspace_id == workspace_id,
-                BranchWorkingHour.branch_id == branch_id,
-                BranchWorkingHour.weekday == day.weekday(),
-            ).order_by(BranchWorkingHour.start_time, BranchWorkingHour.end_time)
+    with db.no_autoflush:
+        rows = list(
+            db.scalars(
+                select(BranchWorkingHour).where(
+                    BranchWorkingHour.workspace_id == workspace_id,
+                    BranchWorkingHour.branch_id == branch_id,
+                    BranchWorkingHour.weekday == day.weekday(),
+                ).order_by(BranchWorkingHour.start_time, BranchWorkingHour.end_time)
+            )
         )
-    )
     return tuple((_clock(row.start_time), _clock(row.end_time)) for row in rows)
 
 
@@ -75,25 +76,27 @@ def _select_branch(
     db: Session, workspace, branch_id: UUID | None
 ) -> Branch | None:
     if branch_id is not None:
-        branch = db.scalar(
-            select(Branch).where(
-                Branch.id == branch_id,
-                Branch.workspace_id == workspace.id,
-                Branch.is_active.is_(True),
+        with db.no_autoflush:
+            branch = db.scalar(
+                select(Branch).where(
+                    Branch.id == branch_id,
+                    Branch.workspace_id == workspace.id,
+                    Branch.is_active.is_(True),
+                )
             )
-        )
         if branch is None:
             raise AvailabilityAdapterError("branch_not_found_or_cross_tenant")
         return branch
 
-    branches = list(
-        db.scalars(
-            select(Branch).where(
-                Branch.workspace_id == workspace.id,
-                Branch.is_active.is_(True),
-            ).order_by(Branch.id)
+    with db.no_autoflush:
+        branches = list(
+            db.scalars(
+                select(Branch).where(
+                    Branch.workspace_id == workspace.id,
+                    Branch.is_active.is_(True),
+                ).order_by(Branch.id)
+            )
         )
-    )
     if len(branches) == 1:
         return branches[0]
     # Multiple branches are not collapsed into one synthetic schedule. The active
@@ -102,13 +105,14 @@ def _select_branch(
 
 
 def _validate_service(db: Session, workspace, service_id: UUID) -> Service:
-    service = db.scalar(
-        select(Service).where(
-            Service.id == service_id,
-            Service.workspace_id == workspace.id,
-            Service.is_active.is_(True),
+    with db.no_autoflush:
+        service = db.scalar(
+            select(Service).where(
+                Service.id == service_id,
+                Service.workspace_id == workspace.id,
+                Service.is_active.is_(True),
+            )
         )
-    )
     if service is None:
         raise AvailabilityAdapterError("service_not_found_or_cross_tenant")
     return service
@@ -117,14 +121,15 @@ def _validate_service(db: Session, workspace, service_id: UUID) -> Service:
 def _validate_doctor(db: Session, workspace, doctor_id: UUID | None) -> None:
     if doctor_id is None:
         return
-    doctor = db.scalar(
-        select(Doctor).where(
-            Doctor.id == doctor_id,
-            Doctor.workspace_id == workspace.id,
-            Doctor.is_active.is_(True),
-            Doctor.booking_enabled.is_(True),
+    with db.no_autoflush:
+        doctor = db.scalar(
+            select(Doctor).where(
+                Doctor.id == doctor_id,
+                Doctor.workspace_id == workspace.id,
+                Doctor.is_active.is_(True),
+                Doctor.booking_enabled.is_(True),
+            )
         )
-    )
     if doctor is None:
         raise AvailabilityAdapterError("doctor_not_found_or_cross_tenant")
 
@@ -293,21 +298,22 @@ def _calculate_day(
     now: datetime,
     exclude_appointment_id: UUID | None,
 ):
-    return calculate_availability(
-        db=db,
-        workspace=workspace,
-        branch_id=branch.id,
-        service_id=service.id,
-        booking_date=booking_date,
-        doctor_id=doctor_id,
-        exclude_appointment_id=exclude_appointment_id,
-        now=now.astimezone(UTC),
-        preloaded_branch=branch,
-        preloaded_service=service,
-        laser_device_key=laser_device_key,
-        busy_before_override=timedelta(minutes=max(int(service.buffer_before_minutes or 0), 0)),
-        busy_after_override=timedelta(minutes=max(int(service.buffer_after_minutes or 0), 0)),
-    )
+    with db.no_autoflush:
+        return calculate_availability(
+            db=db,
+            workspace=workspace,
+            branch_id=branch.id,
+            service_id=service.id,
+            booking_date=booking_date,
+            doctor_id=doctor_id,
+            exclude_appointment_id=exclude_appointment_id,
+            now=now.astimezone(UTC),
+            preloaded_branch=branch,
+            preloaded_service=service,
+            laser_device_key=laser_device_key,
+            busy_before_override=timedelta(minutes=max(int(service.buffer_before_minutes or 0), 0)),
+            busy_after_override=timedelta(minutes=max(int(service.buffer_after_minutes or 0), 0)),
+        )
 
 
 def find_availability_v3(
