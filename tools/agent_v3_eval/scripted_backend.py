@@ -255,7 +255,7 @@ class ScriptedBackend:
                         "الوقت خارج ساعات عمل الفرع."
                         if result.status == "outside_hours"
                         else (
-                            "تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
+                            "الوقت يحتمل فترتين ضمن ساعات عمل الفرع؛ يلزم توضيح الصباح أو المساء."
                             if result.status == "clarify_period"
                             else "حدد الفرع واليوم."
                         )
@@ -288,7 +288,7 @@ class ScriptedBackend:
                     return self._failure("not_available", status, "الوقت خارج ساعات العمل.")
                 if status != "resolved":
                     prompt = (
-                        "تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
+                        "الوقت يحتمل فترتين ضمن ساعات عمل الفرع؛ يلزم توضيح الصباح أو المساء."
                         if status == "clarify_period"
                         else "حدد الفرع واليوم."
                     )
