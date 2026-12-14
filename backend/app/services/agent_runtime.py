@@ -162,7 +162,6 @@ def legacy_agent_dispatch_blocked(
     has_v3_provenance = metadata.get("agent_runtime_version") == "v3"
     v3_is_enabled_for_workspace = (
         settings.agent_runtime_mode == "v3"
-        and settings.agent_v3_live_ready
         and workspace_id is not None
         and str(workspace_id) in settings.agent_v3_clinics
     )
