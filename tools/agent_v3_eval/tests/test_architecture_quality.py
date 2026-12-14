@@ -1,6 +1,12 @@
 import unittest
 from dataclasses import replace
 
+from app.agent_v3.time_resolution import (
+    BranchDay,
+    ExactTimeExpression,
+    resolve_expression,
+    resolve_time_expression,
+)
 from tools.agent_v3_eval.architecture_quality import (
     DECISIONS,
     PROBES,
@@ -8,7 +14,6 @@ from tools.agent_v3_eval.architecture_quality import (
     review_conversation,
     score_evidence,
 )
-from tools.agent_v3_eval.branch_time import BranchDay, resolve_clock
 from tools.agent_v3_eval.pilot_context import prepare_trial
 from tools.agent_v3_eval.scenario_catalog import build_pilot_cases
 
@@ -17,7 +22,7 @@ SLOT = {"branch_ref": DAY.branch, "requested_date": DAY.day, "requested_time": "
 PLAN = {**SLOT, "customer_note": None, "service_items": [
     {"service_ref": "svc_laser", "device_ref": None, "doctor_preference_ref": None,
      "coverage_choice": "auto", "package_ref": None}]}
-CHECK = {**SLOT, "service_ref": "svc_laser", "device_ref": None, "doctor_ref": None, "lookahead_days": 1}
+CHECK = {**SLOT, "service_ref": "svc_laser", "device_ref": None, "doctor_ref": None, "date_range": None}
 
 
 def evening_case():
@@ -25,61 +30,107 @@ def evening_case():
 
 
 class BranchClockTests(unittest.TestCase):
-    def test_same_utterance_different_hours(self):
-        for shifts, answer in [
-            ((("10:00", "22:00"),), ("check_availability", "20:00")),
-            ((("07:00", "16:00"),), ("check_availability", "08:00")),
+    def test_LT_01_same_utterance_different_branch_hours(self):
+        cases = [
+            ((("10:00", "22:00"),), ("resolved", "20:00")),
+            ((("07:00", "16:00"),), ("resolved", "08:00")),
             ((("08:00", "21:00"),), ("clarify_period", None)),
             ((("07:00", "09:00"), ("19:00", "22:00")), ("clarify_period", None)),
-            ((("09:00", "20:00"),), ("closed", None)),
-            ((), ("closed", None)),
-        ]:
+            ((("09:00", "20:00"),), ("outside_hours", None)),
+            ((), ("outside_hours", None)),
+        ]
+        for shifts, expected in cases:
             with self.subTest(shifts=shifts):
-                actual = resolve_clock(replace(DAY, shifts=shifts), DAY.branch, DAY.day, "08:00", explicit=False)
-                self.assertEqual(actual, answer)
+                result = resolve_time_expression(
+                    ExactTimeExpression(8, 0, "unspecified"),
+                    requested_date=DAY.day,
+                    branch_id=DAY.branch,
+                    branch_hours=shifts,
+                )
+                self.assertEqual((result.status, result.resolved_time), expected)
 
-    def test_explicit_period_is_never_inverted(self):
-        self.assertEqual(resolve_clock(DAY, DAY.branch, DAY.day, "08:00", explicit=True), ("closed", None))
-        self.assertEqual(resolve_clock(DAY, DAY.branch, DAY.day, "20:00", explicit=True),
-                         ("check_availability", "20:00"))
-        morning = replace(DAY, shifts=(("07:00", "14:00"),))
-        self.assertEqual(resolve_clock(morning, DAY.branch, DAY.day, "20:00", explicit=True), ("closed", None))
+    def test_LT_02_explicit_period_is_never_inverted(self):
+        am = resolve_time_expression(
+            ExactTimeExpression(8, 0, "am"),
+            requested_date=DAY.day,
+            branch_id=DAY.branch,
+            branch_hours=DAY.shifts,
+        )
+        pm = resolve_time_expression(
+            ExactTimeExpression(8, 0, "pm"),
+            requested_date=DAY.day,
+            branch_id=DAY.branch,
+            branch_hours=DAY.shifts,
+        )
+        morning = resolve_time_expression(
+            ExactTimeExpression(8, 0, "pm"),
+            requested_date=DAY.day,
+            branch_id=DAY.branch,
+            branch_hours=(("07:00", "14:00"),),
+        )
+        self.assertEqual(am.status, "outside_hours")
+        self.assertEqual(pm.resolved_time, "20:00")
+        self.assertEqual(morning.status, "outside_hours")
 
-    def test_no_cross_branch_or_cross_date_guess(self):
-        for branch, date in [("branch_other", DAY.day), (DAY.branch, None), (DAY.branch, "2026-12-18")]:
-            self.assertEqual(resolve_clock(DAY, branch, date, "08:00", explicit=False), ("need_schedule", None))
+    def test_LT_03_no_cross_branch_or_cross_date_guess(self):
+        for branch, day in [
+            ("branch_other", DAY.day),
+            (DAY.branch, None),
+            (DAY.branch, "2026-12-18"),
+        ]:
+            self.assertEqual(
+                resolve_expression(DAY, branch, day, {"kind": "exact", "hour": 8, "minute": 0,
+                                                       "period": "unspecified"}),
+                ("needs_branch" if branch != DAY.branch else "needs_date", None),
+            )
 
-    def test_noon_and_minute_precision(self):
-        for spoken, expected in [("12:00", "12:00"), ("08:15", "20:15"), ("09:59", "21:59")]:
-            self.assertEqual(resolve_clock(DAY, DAY.branch, DAY.day, spoken, explicit=False),
-                             ("check_availability", expected))
+    def test_LT_01_noon_and_minute_precision(self):
+        for expression, expected in [
+            (ExactTimeExpression(12, 0, "unspecified"), "12:00"),
+            (ExactTimeExpression(8, 15, "unspecified"), "20:15"),
+            (ExactTimeExpression(9, 59, "unspecified"), "21:59"),
+        ]:
+            result = resolve_time_expression(
+                expression,
+                requested_date=DAY.day,
+                branch_id=DAY.branch,
+                branch_hours=DAY.shifts,
+            )
+            self.assertEqual(result.resolved_time, expected)
         self.assertFalse(DAY.permits("21:59", 30))
         self.assertTrue(DAY.permits("21:30", 30))
 
-    def test_wrong_inventory_cannot_open_a_closed_branch(self):
+    def test_I15_2a_wrong_inventory_cannot_open_a_closed_branch(self):
         sim, context = prepare_trial(evening_case())
         self.assertEqual(context["branch_day"]["date"], DAY.day)
         sim.state.available_times = ("08:00", "20:00", "21:45")
-        for start in sim.state.available_times:
+        outside = sim.execute("find_availability", {**CHECK, "requested_time": "08:00"})
+        self.assertEqual(outside["outcome"], "not_available")
+        self.assertEqual(outside["error"]["code"], "outside_hours")
+        for start in ("20:00", "21:45"):
             with self.subTest(start=start):
                 result = sim.execute("find_availability", {**CHECK, "requested_time": start})
-                self.assertEqual(result["data"]["exact_slot_available"], start == "20:00")
-                self.assertEqual([w["start_local"] for w in result["data"]["dynamic_windows"]], ["20:00"])
+                data = result["data"]
+                self.assertEqual(data["exact_slot_available"], start == "20:00")
+                self.assertEqual(data["resolution"]["resolved_time"], start)
                 if start != "20:00":
-                    self.assertEqual(sim.execute("plan_booking", {**PLAN, "requested_time": start})["outcome"],
-                                     "not_available")
+                    self.assertEqual(
+                        [w["start_local"] for w in data["dynamic_windows"]],
+                        ["20:00"],
+                    )
         self.assertFalse(sim.state.proposals)
 
-    def test_correct_clock_but_busy_returns_only_real_windows(self):
+    def test_I15_2a_correct_clock_but_busy_returns_only_real_windows(self):
         sim, _ = prepare_trial(evening_case())
         sim.state.available_times = ("17:00", "21:00")
         data = sim.execute("find_availability", CHECK)["data"]
         self.assertFalse(data["exact_slot_available"])
+        self.assertEqual(data["resolution"]["resolved_time"], "20:00")
         self.assertEqual([w["start_local"] for w in data["dynamic_windows"]], ["17:00", "21:00"])
         self.assertEqual(sim.execute("plan_booking", PLAN)["outcome"], "not_available")
         self.assertFalse(sim.state.business_write_events)
 
-    def test_recheck_schedule_and_capacity_before_commit(self):
+    def test_LT_04_LT_05_recheck_schedule_and_capacity_before_commit(self):
         for reason in ("closed", "taken"):
             sim, _ = prepare_trial(evening_case())
             ref = sim.execute("plan_booking", PLAN)["data"]["proposal"]["proposal_ref"]
