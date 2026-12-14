@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import ast
 import inspect
-import unittest
 import textwrap
+import unittest
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch

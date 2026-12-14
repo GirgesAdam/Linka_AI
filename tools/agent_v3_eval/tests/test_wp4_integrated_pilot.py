@@ -104,7 +104,7 @@ class IntegratedPilotManifestTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[1] / "fixtures" / "wp4_scope_reset_pilot_24.json"
         manifest = json.loads(path.read_text(encoding="utf-8"))
         cases = manifest["cases"]
-        self.assertEqual(manifest["status"], "preparation_only")
+        self.assertEqual(manifest["status"], "scope_reset_preparation_only_not_runnable")
         self.assertEqual(len(cases), 24)
         self.assertEqual(len({case["case_id"] for case in cases}), 24)
         self.assertFalse(manifest["live_api_authorized"])
