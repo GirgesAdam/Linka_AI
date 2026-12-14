@@ -21,6 +21,8 @@ All requested architecture review corrections are integrated inline in that file
 | File | Purpose |
 | --- | --- |
 | `STATUS.md` | Live phase, PR, CI, evaluation and approval status. |
+| `BL_AMENDMENTS.md` | Explicit owner amendments to Business Logic v1.7; the source handover remains unchanged. |
+| `SESSION_HANDOFF.md` | Current verified branch/PR state, work-package progress and resume instructions. |
 | `traceability.csv` | All 318 Business Logic v1.7 acceptance tests are in scope and mapped to a V3 capability. The 13 voice/media cases (F-T01..F-T12, E-T25) are not deferred; they remain `not_implemented` until verified evidence exists. |
 | `PHASE3_MUSE_COMPATIBILITY.md` | Evidence from the four-request synthetic Muse compatibility probe. It proves only the tested API operations, not full 18-tool agent quality or architecture acceptance. |
 | `PHASE3_PILOT_MATRIX.md` | Preparation-only 90-conversation pilot design; it does not authorize a live run. |
@@ -55,8 +57,9 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 4. Approve the isolated GitHub Actions `muse-eval` workflow, environment protection and owner-approved spend guard using Meta's published standard rates.
 5. Suspend the old scripted pilot. Review the offline controls, then run only explicitly scoped and funded diagnostics.
 6. Report actual usage, cost status, tool accuracy and reviewed transcripts. No automatic escalation.
-7. Authorize S0 and S1 individually. Test real reads and isolated proposal records before transactional work.
-8. Review provisional suitability after S1. Build integrated regression evidence with S2–S4 in isolation. Require owner acceptance of ADR-001 and ADR-002 before release.
+7. W1/W2 are implemented on Draft PRs with FakeModel only. Complete WP2 dispatch protection and WP3 fake audio ingress before any next slice.
+8. Prepare and, only after separate owner approval, run the integrated Muse pilot on the W2 runtime. P01/P04/P12/P14 are paired controls inside that pilot, not a separate simulator experiment.
+9. No W3/S3 until WP2/WP3 are complete and the owner reviews the integrated pilot report and explicitly gives Go. Require owner acceptance of ADR-001 and ADR-002 before release.
 9. Verify the integrated candidate against all 318 criteria, the architecture probes and the agreed consistency bar before release review.
 
 No PR merge, production deployment, V3 clinic activation, Phase 4 implementation or modification/import of frozen V2 is authorized by the compatibility probe or documentation updates.
