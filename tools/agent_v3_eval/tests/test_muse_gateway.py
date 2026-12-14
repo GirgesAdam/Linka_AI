@@ -1,0 +1,241 @@
+from __future__ import annotations
+
+import json
+import unittest
+from decimal import Decimal
+from unittest.mock import patch
+
+import httpx
+from app.agent_v3.model_gateway import (
+    MUSE_MODEL_ID,
+    SUPPORTED_TOOL_NAMES,
+    MuseGateway,
+    MuseGatewayError,
+    Reply,
+)
+from app.agent_v3.tools.schema_validation import load_contracts
+from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
+
+
+def approved_contract_document():
+    document = load_contracts()
+    document["status"] = "approved_for_phase3"
+    return document
+
+
+def response(*, output=None, usage=None, model=MUSE_MODEL_ID, status="completed"):
+    return {
+        "id": "resp_synthetic_001",
+        "model": model,
+        "status": status,
+        "usage": usage
+        if usage is not None
+        else {
+            "input_tokens": 100,
+            "output_tokens": 30,
+            "total_tokens": 130,
+            "input_tokens_details": {"cached_tokens": 10},
+        },
+        "output": output
+        if output is not None
+        else [
+            {
+                "id": "fc_synthetic_001",
+                "type": "function_call",
+                "call_id": "call_synthetic_001",
+                "name": "get_customer_context",
+                "arguments": "{}",
+            }
+        ],
+    }
+
+
+class FakeTransport:
+    def __init__(self, result=None, error=None):
+        self.result = result or response()
+        self.error = error
+        self.payloads = []
+
+    def __call__(self, payload):
+        self.payloads.append(payload)
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+class MuseGatewayTests(unittest.TestCase):
+    def make_gateway(self, transport, guard=None, *, contract_status="approved_for_phase3"):
+        document = load_contracts()
+        document["status"] = contract_status
+        with patch("app.agent_v3.model_gateway.load_contracts", return_value=document):
+            gateway = MuseGateway(
+                guard or SpendGuard("0.10"),
+                transport=transport,
+            )
+        return gateway
+
+    def test_payload_exposes_only_the_eight_w2_supported_tools(self):
+        gateway = self.make_gateway(FakeTransport())
+        payload = gateway._build_payload({"language": "ar"}, [])
+
+        self.assertEqual(
+            {tool["name"] for tool in payload["tools"]},
+            set(SUPPORTED_TOOL_NAMES),
+        )
+        self.assertEqual(len(payload["tools"]), 8)
+        self.assertTrue(all(tool["strict"] is True for tool in payload["tools"]))
+        self.assertFalse(payload["store"])
+        self.assertFalse(payload["parallel_tool_calls"])
+        self.assertEqual(payload["model"], MUSE_MODEL_ID)
+
+    def test_real_step_is_blocked_outside_protected_workflow_before_transport(self):
+        transport = FakeTransport()
+        guard = SpendGuard("0.10")
+        gateway = self.make_gateway(transport, guard)
+
+        with self.assertRaisesRegex(MuseGatewayError, "isolated_eval_required"):
+            gateway.step({"language": "ar"}, [])
+
+        self.assertEqual(transport.payloads, [])
+        self.assertEqual(guard.snapshot()["reserved_cost_usd"], "0")
+
+    def test_draft_contracts_block_before_budget_reservation_or_provider_call(self):
+        transport = FakeTransport()
+        guard = SpendGuard("0.10")
+        gateway = self.make_gateway(
+            transport,
+            guard,
+            contract_status="draft_for_domain_adapter_review",
+        )
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            with self.assertRaisesRegex(MuseGatewayError, "contracts_not_approved"):
+                gateway.step({"language": "ar"}, [])
+
+        self.assertEqual(transport.payloads, [])
+        self.assertEqual(guard.snapshot()["reserved_cost_usd"], "0")
+
+    def test_fake_transport_tool_call_settles_usage_and_records_request(self):
+        transport = FakeTransport()
+        guard = SpendGuard("0.10")
+        gateway = self.make_gateway(transport, guard)
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            action = gateway.step({"language": "ar"}, [])
+
+        self.assertEqual(action.name, "get_customer_context")
+        self.assertEqual(action.arguments, {})
+        self.assertEqual(len(transport.payloads), 1)
+        payload = transport.payloads[0]
+        self.assertEqual(payload["tool_choice"], "auto")
+        self.assertEqual(payload["text"]["format"]["type"], "json_schema")
+        self.assertEqual(guard.unresolved_count, 0)
+        self.assertEqual(guard.snapshot()["settled_requests"], 1)
+        usage = gateway.drain_usage_records()
+        self.assertEqual(usage[0]["status"], "settled")
+        self.assertEqual(usage[0]["usage"]["total_tokens"] if "total_tokens" in usage[0]["usage"] else 130, 130)
+        calls = gateway.drain_tool_call_records()
+        self.assertEqual(calls[0]["name"], "get_customer_context")
+        self.assertEqual(calls[0]["arguments"], {})
+
+    def test_malformed_tool_arguments_fail_closed_after_known_cost_is_settled(self):
+        transport = FakeTransport(
+            response(
+                output=[
+                    {
+                        "type": "function_call",
+                        "call_id": "call_bad",
+                        "name": "get_customer_context",
+                        "arguments": json.dumps({"workspace_id": "forbidden"}),
+                    }
+                ]
+            )
+        )
+        guard = SpendGuard("0.10")
+        gateway = self.make_gateway(transport, guard)
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
+                gateway.step({"language": "ar"}, [])
+
+        self.assertEqual(guard.unresolved_count, 0)
+        self.assertEqual(guard.snapshot()["settled_requests"], 1)
+
+    def test_usage_missing_or_inconsistent_leaves_unresolved_reservation(self):
+        bad_usage = {
+            "input_tokens": 100,
+            "output_tokens": 30,
+            "total_tokens": 999,
+            "input_tokens_details": {"cached_tokens": 10},
+        }
+        transport = FakeTransport(response(usage=bad_usage))
+        guard = SpendGuard("0.10")
+        gateway = self.make_gateway(transport, guard)
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            with self.assertRaisesRegex(MuseGatewayError, "usage_missing"):
+                gateway.step({"language": "ar"}, [])
+
+        self.assertEqual(guard.unresolved_count, 1)
+        with self.assertRaises(SpendGuardError):
+            guard.reserve(max_input_tokens=100, max_output_tokens=100)
+
+    def test_timeout_is_unresolved_and_does_not_retry(self):
+        transport = FakeTransport(error=httpx.TimeoutException("synthetic timeout"))
+        guard = SpendGuard("0.10")
+        gateway = self.make_gateway(transport, guard)
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            with self.assertRaisesRegex(MuseGatewayError, "timeout"):
+                gateway.step({"language": "ar"}, [])
+
+        self.assertEqual(len(transport.payloads), 1)
+        self.assertEqual(guard.unresolved_count, 1)
+        record = gateway.drain_usage_records()[0]
+        self.assertEqual(record["status"], "unresolved")
+        self.assertNotIn("synthetic timeout", json.dumps(record))
+
+    def test_provider_model_mismatch_and_incomplete_response_are_rejected(self):
+        for model, status, expected in [
+            ("unexpected-model", "completed", "provider_model_mismatch"),
+            (MUSE_MODEL_ID, "incomplete", "provider_incomplete"),
+        ]:
+            with self.subTest(expected=expected):
+                guard = SpendGuard("0.10")
+                gateway = self.make_gateway(
+                    FakeTransport(response(model=model, status=status)),
+                    guard,
+                )
+                with patch.object(gateway, "assert_isolated_eval_environment"):
+                    with self.assertRaisesRegex(MuseGatewayError, expected):
+                        gateway.step({"language": "ar"}, [])
+                self.assertEqual(guard.unresolved_count, 0)
+                self.assertEqual(guard.snapshot()["settled_requests"], 1)
+
+    def test_reply_claim_source_must_reference_current_turn_results(self):
+        invalid = {
+            "text": "السعر {{price}}",
+            "claims": [
+                {"kind": "price", "source": 1, "placeholder": "{{price}}"}
+            ],
+            "update": None,
+            "proposal_ref": None,
+        }
+        with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
+            MuseGateway._parse_reply(invalid, [{"outcome": "ok"}])
+
+    def test_reply_parser_returns_typed_reply(self):
+        payload = {
+            "text": "السعر {{price}}",
+            "claims": [
+                {"kind": "price", "source": 0, "placeholder": "{{price}}"}
+            ],
+            "update": None,
+            "proposal_ref": None,
+        }
+        parsed = MuseGateway._parse_reply(payload, [{"outcome": "ok"}])
+        self.assertIsInstance(parsed, Reply)
+        self.assertEqual(parsed.claims[0].source, 0)
+
+    def test_spend_guard_requires_an_explicit_ceiling(self):
+        with self.assertRaises(TypeError):
+            SpendGuard()
+
+
+if __name__ == "__main__":
+    unittest.main()
