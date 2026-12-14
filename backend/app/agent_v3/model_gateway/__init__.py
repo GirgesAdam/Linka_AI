@@ -1,13 +1,13 @@
 """Model gateway contracts and the guarded Muse Ember 1.1 Responses client."""
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 import json
 import os
 import re
 import sys
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
