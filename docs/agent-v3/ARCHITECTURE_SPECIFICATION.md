@@ -2,7 +2,7 @@
 
 **Source export:** 2026-12-12 · **Revision:** 2026-12-13 · **Status:** **Owner-approved architecture** (2026-12-13); Phase 3 evidence gates remain open.
 
-This is the single canonical full architecture specification mirrored from the supplied Claude export. All requested corrections are integrated directly into the relevant sections below. There is no separate architecture addendum: this document is the source of truth for the V3 architecture and approval boundaries. The original Claude artifact is retained only as source provenance, not as a competing live specification. The owner explicitly approved this corrected architecture on 2026-12-13; ADR-003..ADR-012 are Accepted and ADR-001/ADR-002 remain Conditional on Phase 3 evidence.
+This is the canonical architecture specification mirrored from the supplied Claude export. The owner-approved [14 December scope amendment](OWNER_SCOPE_AMENDMENT_2026-12-14.md) is a dated controlling override for the product and tool-scope decisions it identifies; the original source export remains unchanged. Until the follow-on contract and architecture updates are complete, conflicting 18-tool, automatic package-use and lifecycle assumptions below are historical baseline text and must not be used to dispatch the pilot. The single-agent architecture and Muse Ember 1.1 reasoning model remain. ADR-003..ADR-012 remain accepted subject to the dated scope amendment; ADR-001/ADR-002 remain conditional on revised Phase 3 evidence.
 
 ## Summary and approval record
 
@@ -12,7 +12,7 @@ V3 lives in a new package, `backend/app/agent_v3/`, and imports nothing from `ag
 
 The design covers all 28 owner decisions (OD-01..OD-27 and OD-08a) and all 318 documented acceptance tests in Business Logic v1.7. All 318 are in scope, including the 13 voice/media tests governed by OD-13; incoming voice notes must be converted to text and interpreted, while unsupported non-audio media is handed to reception. The approved evaluation compares experimental native Muse Ember 1.1 audio input with a separate Muse Voice Transcribe → Muse Ember path; neither path is selected until technical, dialect-quality, privacy and cost evaluation is complete. Meta's model chooser specifically recommends Muse Spark 1.2 or Voice Transcribe for audio understanding, so direct Ember audio must first pass a synthetic-only compatibility check. Three domain policies that V3 needs do not exist outside V2 today: doctor selection, branch selection and dynamic availability windows. They are built as new deterministic modules, not as prompt text.
 
-**Owner approval — recorded 2026-12-13:**
+**Owner approval — recorded 2026-12-13 (architecture baseline; amended by the 14 December 2026 scope decision):**
 
 1. The owner approved the corrected runtime architecture, the 18-tool contract model, write categories, authorization boundaries and risk tiers.
 2. ADR-003..ADR-012 are **Accepted**. ADR-001 (single-agent/tool-set reliability) and ADR-002 (Muse model gateway) remain **Conditional** until Phase 3 evidence is reviewed and accepted.
