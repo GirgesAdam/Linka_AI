@@ -92,7 +92,8 @@ A four-date PostgreSQL test now verifies the 3-date page boundary and cursor con
 ### Explicitly skipped I15.2(c) acceptance dependencies
 
 - `test_I15_2c_postgres_ad_hoc_doctor_leave_removes_slots` is skipped/unverified: `DoctorAvailabilityWindow` is deprecated and no current ad hoc leave source is consumed by booking availability.
-- `test_I15_2c_postgres_room_and_shared_resource_conflicts_remove_slots` is skipped/unverified: no authoritative room/shared-resource source was identified.
+- `test_I15_2c_postgres_shared_service_category_resource_block_removes_slots` covers the existing category-wide shared resource block path.
+- `test_I15_2c_postgres_room_occupancy_conflicts_remove_slots` is skipped/unverified: no authoritative room inventory/occupancy source was identified.
 - Owner questions are recorded in `DELIVERY_PLAN.md`. Do not claim either criterion passes until the authoritative source is identified and the test is enabled.
 
 
