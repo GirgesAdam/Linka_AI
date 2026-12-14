@@ -10,7 +10,8 @@ import json
 import re
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
-from typing import Literal, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
