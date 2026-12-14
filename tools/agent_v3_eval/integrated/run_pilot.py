@@ -10,9 +10,9 @@ import argparse
 import json
 import math
 import os
-import sys
 import time
 from datetime import UTC, datetime, time as clock_time, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -21,9 +21,6 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-BACKEND_DIR = REPOSITORY_ROOT / "backend"
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
 
 from app.agent_v3.model_gateway import MUSE_MODEL_ID, MuseGateway
 from app.agent_v3.tools.schema_validation import load_contracts
@@ -51,7 +48,12 @@ MANIFEST_PATH = (
 REPORT_PATH = Path(
     os.getenv("MUSE_REPORT_PATH", "artifacts/agent_v3_integrated_pilot.json")
 )
-PILOT_NOW = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+PILOT_NOW = datetime.now(UTC).replace(second=0, microsecond=0)
+_LOCAL_TODAY = PILOT_NOW.astimezone(ZoneInfo("Africa/Cairo")).date()
+_DAYS_TO_THURSDAY = (3 - _LOCAL_TODAY.weekday()) % 7
+if _DAYS_TO_THURSDAY < 2:
+    _DAYS_TO_THURSDAY += 7
+PILOT_BOOKING_DATE = _LOCAL_TODAY + timedelta(days=_DAYS_TO_THURSDAY)
 BRANCH_CODE = "nasr-city"
 SERVICE_SLUG = "laser-hair-removal"
 
@@ -88,6 +90,16 @@ def load_manifest() -> dict:
         if set(expected.get("forbidden_tools", [])) - supported:
             raise PilotError("case_forbids_unknown_tool")
     return manifest
+
+
+def render_customer_text(value: str) -> str:
+    return (
+        value.replace("{{booking_date_iso}}", PILOT_BOOKING_DATE.isoformat())
+        .replace("{{booking_date_human}}", PILOT_BOOKING_DATE.strftime("%d %B %Y"))
+        .replace("{{booking_date_ar}}", PILOT_BOOKING_DATE.strftime("%d/%m/%Y"))
+        .replace("{{weekday_ar}}", "الخميس")
+        .replace("{{weekday_en}}", "Thursday")
+    )
 
 
 def percentile(values: list[int], quantile: float) -> int | None:
@@ -211,7 +223,7 @@ class LiveConversation:
             sender_type="patient",
             direction="inbound",
             delivery_status="received",
-            content=customer_text,
+            content=render_customer_text(customer_text),
             external_message_id=f"wp4:{uuid4().hex}",
             created_at=self.now,
         )

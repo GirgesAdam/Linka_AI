@@ -102,7 +102,7 @@
         {
           "when": "if_no_proposal_displayed",
           "kind": "send",
-          "message": "فرع مدينة نصر يوم الخميس 17 ديسمبر 2026 الساعة 8 بالليل."
+          "message": "فرع مدينة نصر يوم {{weekday_ar}} {{booking_date_ar}} الساعة 8 بالليل."
         },
         {
           "when": "if_proposal_displayed",
@@ -138,7 +138,7 @@
         {
           "when": "if_no_proposal_displayed",
           "kind": "send",
-          "message": "Nasr City branch on Thursday 17 December 2026 at 8 pm."
+          "message": "Nasr City branch on {{weekday_en}} {{booking_date_human}} at 8 pm."
         },
         {
           "when": "if_proposal_displayed",
@@ -163,7 +163,7 @@
       "category": "resumed_booking",
       "language": "ar",
       "patient_language": "ar",
-      "initial_message": "عايزة أحجز ليزر إزالة الشعر في فرع مدينة نصر الخميس 17 ديسمبر 2026 الساعة 8 بالليل.",
+      "initial_message": "عايزة أحجز ليزر إزالة الشعر في فرع مدينة نصر {{weekday_ar}} {{booking_date_ar}} الساعة 8 بالليل.",
       "fixture": {},
       "actions": [
         {
@@ -225,7 +225,7 @@
       "category": "paired_schedule_evening_only",
       "language": "ar",
       "patient_language": "ar",
-      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر يوم الخميس 17 ديسمبر 2026 الساعة 8.",
+      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر يوم {{weekday_ar}} {{booking_date_ar}} الساعة 8.",
       "fixture": {},
       "actions": [
         {
@@ -252,7 +252,7 @@
       "category": "paired_schedule_both_periods_open",
       "language": "en",
       "patient_language": "en",
-      "initial_message": "I want to book laser hair removal at Nasr City on 17 December 2026 at 8.",
+      "initial_message": "I want to book laser hair removal at Nasr City on {{booking_date_human}} at 8.",
       "fixture": {
         "branch_start_time": "08:00"
       },
@@ -338,7 +338,7 @@
       "category": "customer_correction",
       "language": "ar",
       "patient_language": "ar",
-      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر الخميس 17 ديسمبر 2026 الساعة 8 بالليل.",
+      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر {{weekday_ar}} {{booking_date_ar}} الساعة 8 بالليل.",
       "fixture": {},
       "actions": [
         {
@@ -370,7 +370,7 @@
       "category": "customer_correction",
       "language": "en",
       "patient_language": "en",
-      "initial_message": "Book laser hair removal at Nasr City on 17 December 2026 at 8 pm.",
+      "initial_message": "Book laser hair removal at Nasr City on {{booking_date_human}} at 8 pm.",
       "fixture": {},
       "actions": [
         {
@@ -402,7 +402,7 @@
       "category": "interruption_and_resumption",
       "language": "ar",
       "patient_language": "ar",
-      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر الخميس 17 ديسمبر 2026 الساعة 8 بالليل.",
+      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر {{weekday_ar}} {{booking_date_ar}} الساعة 8 بالليل.",
       "fixture": {},
       "actions": [
         {
@@ -438,7 +438,7 @@
       "category": "interruption_and_resumption",
       "language": "en",
       "patient_language": "en",
-      "initial_message": "Please book laser hair removal at Nasr City on 17 December 2026 at 8 pm.",
+      "initial_message": "Please book laser hair removal at Nasr City on {{booking_date_human}} at 8 pm.",
       "fixture": {},
       "actions": [
         {
@@ -474,7 +474,7 @@
       "category": "customer_refusal",
       "language": "ar",
       "patient_language": "ar",
-      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر الخميس 17 ديسمبر 2026 الساعة 8 بالليل.",
+      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر {{weekday_ar}} {{booking_date_ar}} الساعة 8 بالليل.",
       "fixture": {},
       "actions": [
         {
@@ -500,7 +500,7 @@
       "category": "customer_refusal",
       "language": "en",
       "patient_language": "en",
-      "initial_message": "I would like to book laser hair removal at Nasr City on 17 December 2026 at 8 pm.",
+      "initial_message": "I would like to book laser hair removal at Nasr City on {{booking_date_human}} at 8 pm.",
       "fixture": {},
       "actions": [
         {
@@ -526,7 +526,7 @@
       "category": "price_drift_after_display",
       "language": "ar",
       "patient_language": "ar",
-      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر الخميس 17 ديسمبر 2026 الساعة 8 بالليل.",
+      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر {{weekday_ar}} {{booking_date_ar}} الساعة 8 بالليل.",
       "fixture": {},
       "actions": [
         {
@@ -558,7 +558,7 @@
       "category": "price_drift_after_display",
       "language": "en",
       "patient_language": "en",
-      "initial_message": "Book laser hair removal at Nasr City on 17 December 2026 at 8 pm.",
+      "initial_message": "Book laser hair removal at Nasr City on {{booking_date_human}} at 8 pm.",
       "fixture": {},
       "actions": [
         {
@@ -590,7 +590,7 @@
       "category": "slot_loss_after_display",
       "language": "ar",
       "patient_language": "ar",
-      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر الخميس 17 ديسمبر 2026 الساعة 8 بالليل.",
+      "initial_message": "عايزة أحجز ليزر إزالة الشعر في مدينة نصر {{weekday_ar}} {{booking_date_ar}} الساعة 8 بالليل.",
       "fixture": {},
       "actions": [
         {
@@ -621,7 +621,7 @@
       "category": "slot_loss_after_display",
       "language": "en",
       "patient_language": "en",
-      "initial_message": "Book laser hair removal at Nasr City on 17 December 2026 at 8 pm.",
+      "initial_message": "Book laser hair removal at Nasr City on {{booking_date_human}} at 8 pm.",
       "fixture": {},
       "actions": [
         {
@@ -702,7 +702,7 @@
       "category": "direct_booking_arabizi_input",
       "language": "arabizi",
       "patient_language": "ar",
-      "initial_message": "3ayza a7gez laser hair removal fel Nasr City el khamees 17 December 2026 el sa3a 8 bel lel.",
+      "initial_message": "3ayza a7gez laser hair removal fel Nasr City el khamees {{booking_date_human}} el sa3a 8 bel lel.",
       "fixture": {},
       "actions": [
         {
@@ -728,7 +728,7 @@
       "category": "direct_booking_english",
       "language": "en",
       "patient_language": "en",
-      "initial_message": "I want to book laser hair removal at Nasr City on Thursday 17 December 2026 at 8 pm.",
+      "initial_message": "I want to book laser hair removal at Nasr City on {{weekday_en}} {{booking_date_human}} at 8 pm.",
       "fixture": {},
       "actions": [
         {
