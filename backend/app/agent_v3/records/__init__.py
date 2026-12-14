@@ -1,41 +1,6 @@
 """Allowlisted trace fields only. Never store model arguments, free text or exceptions."""
 
-from uuid import UUID
-
-from sqlalchemy import ForeignKeyConstraint, JSON, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
-
-from app.database.base import Base, UUIDPrimaryKeyMixin
-
-
-class Run(UUIDPrimaryKeyMixin, Base):
-    __tablename__ = "v3_runs"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["workspace_id", "conversation_id"],
-            ["conversations.workspace_id", "conversations.id"],
-            ondelete="CASCADE",
-        ),
-        ForeignKeyConstraint(
-            ["inbound_id"],
-            ["messages.id"],
-            ondelete="CASCADE",
-        ),
-        UniqueConstraint(
-            "workspace_id",
-            "conversation_id",
-            "inbound_id",
-            name="uq_v3_turn",
-        ),
-    )
-    workspace_id: Mapped[UUID]
-    conversation_id: Mapped[UUID]
-    inbound_id: Mapped[UUID]
-    model: Mapped[str]
-    prompt_version: Mapped[str]
-    calls: Mapped[list] = mapped_column(JSON)
-    latency_ms: Mapped[int]
-    outcome: Mapped[str]
+from app.models.agent_v3_run import Run
 
 
 def summarize(name, result):
