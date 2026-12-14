@@ -673,6 +673,14 @@ class Gate:
                 error_code="proposal_expired",
                 summary="The proposal expired. Prepare and display fresh terms before requesting approval again.",
             )
+        if _fingerprint(proposal.terms) != proposal.fingerprint:
+            proposal.status = "conflict"
+            return envelope(
+                None,
+                "conflict",
+                error_code="proposal_terms_changed",
+                summary="The immutable proposal terms no longer match their recorded fingerprint.",
+            )
 
         current_conversation = self.db.scalars(
             select(type(self.c))
@@ -680,6 +688,7 @@ class Gate:
                 type(self.c).workspace_id == self.workspace.id,
                 type(self.c).id == self.c.id,
             )
+            .execution_options(populate_existing=True)
             .with_for_update()
         ).one()
         current_patient = self.db.scalar(
