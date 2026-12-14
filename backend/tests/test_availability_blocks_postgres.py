@@ -1901,3 +1901,30 @@ def test_I15_2c_postgres_doctor_without_service_eligibility_has_no_windows(block
         assert result["outcome"] == "not_available"
         assert result["data"]["dynamic_windows"] == []
         assert result["error"]["code"] == "resource_incompatible"
+
+
+def test_I15_2c_postgres_incompatible_device_service_pair_is_rejected(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        before = _all_table_counts(db)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date=day,
+            requested_time=None,
+            date_range={
+                "start_date": day.isoformat(),
+                "end_date": day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            laser_device_key=block_fixture.device_a_key,
+            device_ref="device_fixture_a",
+        )
+        after = _all_table_counts(db)
+        assert after == before
+        assert result["outcome"] == "not_available"
+        assert result["error"]["code"] == "resource_incompatible"
