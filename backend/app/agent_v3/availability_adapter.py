@@ -324,6 +324,7 @@ def find_availability_v3(
     laser_device_key: str | None = None,
     device_ref: str | None = None,
     exclude_appointment_id: UUID | None = None,
+    active_reschedule: bool = False,
     active_reschedule_reference_date: date | None = None,
     active_reschedule_reference_kind: Literal["appointment", "alternative"] | None = None,
 ) -> dict[str, object]:
@@ -383,6 +384,7 @@ def find_availability_v3(
                 requested_date,
                 now=now,
                 timezone_name=timezone_name,
+                active_reschedule=active_reschedule,
                 active_reschedule_reference_kind=active_reschedule_reference_kind,
                 active_reschedule_reference_date=active_reschedule_reference_date,
             )
