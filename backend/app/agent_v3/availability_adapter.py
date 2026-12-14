@@ -744,6 +744,7 @@ def find_availability_v3(
             exact_slot_available=exact_slot_available,
             error_code="no_availability",
             summary="No verified availability was found in the requested date range. Nothing was reserved.",
+            next_question="Would you like me to widen the date range?",
         )
     return _envelope(
         "ok",
