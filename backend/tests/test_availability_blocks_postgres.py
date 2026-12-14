@@ -1084,6 +1084,7 @@ def _v3_availability(
     doctor_id: UUID | None = None,
     laser_device_key: str | None = None,
     device_ref: str | None = None,
+    active_reschedule_reference_date: date | None = None,
 ):
     workspace = db.get(Workspace, fixture.workspace_id)
     branch_ref = (
@@ -1106,6 +1107,7 @@ def _v3_availability(
         doctor_ref_by_id={fixture.doctor_id: "doctor_fixture"},
         laser_device_key=laser_device_key,
         device_ref=device_ref,
+        active_reschedule_reference_date=active_reschedule_reference_date,
     )
 
 
@@ -1533,3 +1535,53 @@ def test_LT_03_postgres_multiple_branches_without_selection_never_merge_hours(bl
         assert result["outcome"] == "needs_clarification"
         assert result["data"]["resolution"]["status"] == "needs_branch"
         assert result["data"]["resolution"]["candidate_times"] == ["08:00", "20:00"]
+
+
+def test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_reference(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        reference_day = block_fixture.booking_date
+        target_day = reference_day + timedelta(days=1)
+        _ensure_branch_and_doctor_hours(
+            db, block_fixture, block_fixture.branch_a_id, [target_day], time(9), time(18)
+        )
+        db.commit()
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date={
+                "kind": "relative",
+                "offset_days": 1,
+                "relative_to": "appointment",
+            },
+            active_reschedule_reference_date=reference_day,
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert result["outcome"] == "ok"
+        assert {window["local_date"] for window in result["data"]["dynamic_windows"]} == {
+            target_day.isoformat()
+        }
+
+        before = _workspace_table_counts(db, block_fixture.workspace_id)
+        missing_reference = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            requested_date={
+                "kind": "relative",
+                "offset_days": 1,
+                "relative_to": "appointment",
+            },
+            doctor_id=block_fixture.doctor_id,
+        )
+        after = _workspace_table_counts(db, block_fixture.workspace_id)
+        assert after == before
+        assert missing_reference["outcome"] == "needs_clarification"
+        assert missing_reference["data"]["resolution"]["status"] == "needs_date"
+        assert missing_reference["error"]["code"] == "relative_date_needs_reference"
