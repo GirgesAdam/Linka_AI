@@ -1085,6 +1085,7 @@ def _v3_availability(
     laser_device_key: str | None = None,
     device_ref: str | None = None,
     active_reschedule_reference_date: date | None = None,
+    active_reschedule_reference_kind: str | None = None,
 ):
     workspace = db.get(Workspace, fixture.workspace_id)
     branch_ref = (
@@ -1108,6 +1109,7 @@ def _v3_availability(
         laser_device_key=laser_device_key,
         device_ref=device_ref,
         active_reschedule_reference_date=active_reschedule_reference_date,
+        active_reschedule_reference_kind=active_reschedule_reference_kind,
     )
 
 
@@ -1555,9 +1557,9 @@ def test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_refe
             requested_date={
                 "kind": "relative",
                 "offset_days": 1,
-                "relative_to": "appointment",
             },
             active_reschedule_reference_date=reference_day,
+            active_reschedule_reference_kind="appointment",
             doctor_id=block_fixture.doctor_id,
         )
         after = _workspace_table_counts(db, block_fixture.workspace_id)
@@ -1579,6 +1581,7 @@ def test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_refe
                 "relative_to": "appointment",
             },
             doctor_id=block_fixture.doctor_id,
+            active_reschedule_reference_kind="appointment",
         )
         after = _workspace_table_counts(db, block_fixture.workspace_id)
         assert after == before
