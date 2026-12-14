@@ -9,20 +9,35 @@ Engineering review updated 14 December 2026. The earlier approval record remains
 | 0 Investigation | Done | Phase 0 report: https://claude.ai/artifact/FrhQRUM3bJ6bpFn8seiiUq |
 | 1 Legacy closure | Done, in Production | PR #367 merged as `f75198553d05`; V1 removed, V2 frozen, customer-facing AI-agent replies disabled. |
 | 2 Architecture | **Approved 2026-12-13** | Owner approved the corrected canonical specification. ADR-003..ADR-012 Accepted; ADR-001 (single-agent/tool-set reliability) and ADR-002 (Muse model gateway) remain Conditional pending Phase 3 evidence and owner acceptance. |
-| 3 Muse compatibility and benchmark | **4/4 compatibility and ten text conversations completed** | [Run 49144832139](https://github.com/GirgesAdam/Linka_AI/actions/runs/49144832139) completed 10/10 with 6/10 strict tool traces. The 90 and 600 have not run. No audio path selected. Contracts remain drafts pending integration tests. |
-| 4 Vertical slices 0–4 | Not started | Revised proposal following independent review. Diagnostics before S0, integrated pilot before S2, transactional regression before final acceptance. |
-| 5 Verification | Not started | All 318 Business Logic v1.7 tests are in scope, including the 13 voice/media cases. None is counted as passed without automated or recorded evidence; the OD-13 audio path is not yet implemented or evaluated. |
+| 3 Muse compatibility and benchmark | **Compatibility and ten-conversation smoke complete; integrated W2-runtime pilot NOT RUN** | [Run 49144832139](https://github.com/GirgesAdam/Linka_AI/actions/runs/49144832139): 10 synthetic conversations, 39 Muse requests, 6/10 strict tool traces. The integrated Muse pilot required before Phase 4 was missed: W1/W2 were implemented with FakeModel first. Record this as a gate deviation, not a pass. The 90 and 600 have not run. |
+| 4 Vertical slices 0–4 | **In progress on Draft PRs #381/#382; gate deviation recorded** | W1 (#381) combines S0 runtime foundation and S1 read/planning subset. W2 (#382) delivers part of S2 booking. Both use isolated PostgreSQL, FakeModel and TestSink only. S0 work packages 0.2 dispatch safeguard and 0.5 audio seam remain open. No W3 until WP2/WP3 and owner Go after the integrated Muse pilot report. |
+| 5 Verification | Not started | All 318 Business Logic v1.7 cases remain in scope, including 13 voice/media cases. W1/W2 FakeModel evidence is not integrated Muse evidence and must not be marked passed. The traceability register is still stale at 318/318 not_implemented; WP5 will add evidence_fake_model references without passing them. |
 | 6 Release readiness | Not started | No V3 Production activation; per-clinic allow-list remains empty by default. |
 | 7 V2 removal | Not started | Requires V3 success in Production and separate owner approval. |
 
+## Actual state, 14 December 2026
+
+**Gate deviation — not a pass:** the approved architecture required Muse evaluation before Phase 4. The integrated Muse pilot has not run. W1 and W2 were implemented and tested with FakeModel only before that gate was satisfied.
+
+- **W1 / #381:** initial S0 runtime foundation plus an S1 read/planning subset; open Draft, stacked on #380. PostgreSQL acceptance is FakeModel-only.
+- **W2 / #382:** part of S2, including single-service booking plan, immutable proposal/display evidence, approval-bound execution, campaign attribution and idempotent appointment creation; open Draft, stacked on #381. Acceptance A1–A12 and B1–B17 pass on isolated PostgreSQL with FakeModel and TestSink only.
+- **Open S0:** 0.2 permanent message-provenance dispatch safeguard and 0.5 fake audio-ingress seam.
+- **Open S1/S2:** get_package_status, get_request_status, booking notifications, visit_planning for consecutive appointments and full doctor_selection ranking. W2 does validate package eligibility/coverage within booking planning, but does not expose get_package_status. Its planner rejects multi-service requests and does not implement visit_planning or the full doctor-history ranking policy.
+- **Runtime-supported tools: 8/18:** get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, plan_booking, execute_proposal, handoff_to_reception. The remaining ten are contract-only in the current W2 runtime and are not pilot-supported.
+- **MuseGateway is still a stub.** No real Muse request has driven the W2 runtime. The historical 10-conversation smoke (6/10 strict traces) is the only live model evidence.
+- **Next gate:** finish WP2 and WP3, prepare WP4's integrated Muse pilot on the W2 runtime, obtain the required owner approvals before dispatch, then present the pilot report for owner review. No W3/S3 work before an explicit owner Go.
+
+See [Business Logic amendments](BL_AMENDMENTS.md) for the 14 December owner decision that a booking may start exactly at closing and finish after closing. The Business Logic v1.7 source file remains unchanged.
 ## Canonical documents
 
 - [Full architecture specification](ARCHITECTURE_SPECIFICATION.md) — sole V3 architecture source of truth; owner-approved 2026-12-13.
-- [Traceability register](traceability.csv) — 318 test rows; all 318 in scope, including 13 voice/media cases, all currently `not_implemented`.
+- [Traceability register](traceability.csv) — 318 test rows remain in scope. The current 318/318 `not_implemented` snapshot is stale against W1/W2 FakeModel tests; WP5 will add `evidence_fake_model` references, never `passed`.
 - [Muse compatibility evidence](PHASE3_MUSE_COMPATIBILITY.md) — four-request synthetic API probe.
 - [Phase 3 pilot matrix](PHASE3_PILOT_MATRIX.md) — preparation-only mapping of 15 pilot categories to traceability evidence and readiness gates; it does not authorize a live pilot.
 - [Source document review](SOURCE_DOCUMENT_REVIEW.md) — review of owner-supplied Business Logic v1.7 and Engineering Plan v1.0, including OD-13 correction, audio-provider research and domain-interface inventory.
 - [18 tool contracts](V3_TOOL_CONTRACTS.md) and [machine-readable schemas](V3_TOOL_CONTRACTS.json) — strict draft input/result schemas for all 18 tools, pending exact adapter review.
+- [Business Logic owner amendments](BL_AMENDMENTS.md) — explicit amendments only; source Business Logic v1.7 remains unchanged.
+- [Session handoff](SESSION_HANDOFF.md) — verified stack state, gates and resume instructions.
 - [Documentation index](../README.md).
 
 There is no separate architecture addendum. The corrections are integrated into the canonical specification.
@@ -55,42 +70,45 @@ This proves the tested API operations only. It does not prove complete 18-tool a
 
 ## Pull request status
 
-| PR | Scope | Current state | Boundary |
-| --- | --- | --- | --- |
-| [#368](https://github.com/GirgesAdam/Linka_AI/pull/368) | Canonical architecture, traceability, documentation index and repository hygiene | Merged 2026-12-13 as documentation-only change (`915722c782afb4b232e58d16ba1870a52b84a1fb`) | Documentation-only; the corrected architecture was separately approved by the owner on 2026-12-13. |
-| [#369](https://github.com/GirgesAdam/Linka_AI/pull/369) | Runtime-off inbound reception handoff, no holding message | Merged 2026-12-13 (`39515de1cd20012696eb053e15290b154d3087b6`) | Separate runtime-off change; production service checks are successful. |
-| [#370](https://github.com/GirgesAdam/Linka_AI/pull/370) | Isolated Muse Ember 1.1 compatibility probe | Merged 2026-12-13 | Four-request API compatibility proof only; not the 90-case pilot. |
-| [#366](https://github.com/GirgesAdam/Linka_AI/pull/366) | Permanent legacy-reply dispatch safeguard | Open / Draft; stale branch, backend CI failure on its current head | Keep open until Slice 0 implements the safeguard and all four required test groups pass. |
-| [#371](https://github.com/GirgesAdam/Linka_AI/pull/371) | Documentation follow-up recording PR #368 merge | Open | Documentation-only; no architecture approval or pilot authorization. |
-| [#372](https://github.com/GirgesAdam/Linka_AI/pull/372), [#373](https://github.com/GirgesAdam/Linka_AI/pull/373), [#375](https://github.com/GirgesAdam/Linka_AI/pull/375), [#376](https://github.com/GirgesAdam/Linka_AI/pull/376), [#377](https://github.com/GirgesAdam/Linka_AI/pull/377) | Pilot preparation, contracts, six-audio design, scenarios, one-shot smoke | Merged through [37e1a11](https://github.com/GirgesAdam/Linka_AI/commit/37e1a1105d1e629188ca058da38344035d1e2419) | The ten-conversation smoke is complete. Do not re-dispatch it. |
-| [#374](https://github.com/GirgesAdam/Linka_AI/pull/374) | Codex continuity and smoke record | Draft | Check session handoff when resuming. |
-| [#378](https://github.com/GirgesAdam/Linka_AI/pull/378) | Offline quality ledger and schedule controls | Draft | Offline repair at b684d5b passed 97 local tests. Corrections cover approval, changed booking terms and paired schedules. No integrated acceptance claim. |
+Live GitHub state checked 14 December 2026. SHAs are abbreviated for readability; links resolve to each PR's current checks.
 
+| PR | Scope | Live state (base → head) | Latest CI / Vault | Boundary |
+| --- | --- | --- | --- | --- |
+| [#366](https://github.com/GirgesAdam/Linka_AI/pull/366) | Permanent legacy-reply dispatch safeguard | Open / Draft; 3010e59 → 03a538f | [CI failed](https://github.com/GirgesAdam/Linka_AI/actions/runs/48935047512); [Vault passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/48935047557) | Stale branch. WP2 rebuilds only the unique dispatch safeguard on the W2 base; do not merge or close #366. |
+| [#371](https://github.com/GirgesAdam/Linka_AI/pull/371) | Documentation follow-up recording #368 merge | Open / Ready (not Draft); 915722c → 919772e | [CI passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49072770338); [Vault passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49072770329) | Superseded documentation follow-up; WP5 recommends closure, owner decides. |
+| [#374](https://github.com/GirgesAdam/Linka_AI/pull/374) | Codex continuity and smoke record | Open / Draft; 39515de → 38c51d4 | [CI passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49180150756); [Vault passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49180150890) | Continuity record is superseded by the maintained SESSION_HANDOFF on the stack; WP5 recommends closure, owner decides. |
+| [#378](https://github.com/GirgesAdam/Linka_AI/pull/378) | Offline quality ledger and schedule controls | Open / Draft; 37e1a11 → 95b6ef1 | [CI passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49187596705); [Vault passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49187596791) | No integrated Muse acceptance claimed. |
+| [#379](https://github.com/GirgesAdam/Linka_AI/pull/379) | Delivery order, work packages and acceptance evidence | Open / Draft; 37e1a11 → docs/v3-delivery-plan-review | [Prior-head CI passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49180007791); [prior-head Vault passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49180007820) | This PR realigns the gates and records the W1/W2 deviation. New checks must be read after the WP1 commit. |
+| [#380](https://github.com/GirgesAdam/Linka_AI/pull/380) | V3 time contract and deterministic availability | Open / Draft; 95b6ef1 → 2c1e00f | [CI passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49197176141); [Vault passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49197176107) | Keep stacked until W5; no merge. |
+| [#381](https://github.com/GirgesAdam/Linka_AI/pull/381) | W1 isolated runtime and PostgreSQL suites | Open / Draft; 2c1e00f → 90ec7d7 | [CI passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49200255812); [Vault passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49200255825) | W1 FakeModel-only evidence; S0 0.2 and 0.5 remain open. Keep stacked. |
+| [#382](https://github.com/GirgesAdam/Linka_AI/pull/382) | W2 single-service booking end-to-end | Open / Draft; 90ec7d7 → 246c5e9 | [CI passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49215890756); [Vault passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49215890759) | W2 partial S2; FakeModel/TestSink only. Keep stacked. |
 ### Delivery documentation snapshot
 
-[Draft #379](https://github.com/GirgesAdam/Linka_AI/pull/379) on `docs/v3-delivery-plan-review` from `37e1a1105d1e629188ca058da38344035d1e2419`. The owner requested the English edition on 14 December 2026. The original source documents and customer-language fixtures are preserved. See [live checks](https://github.com/GirgesAdam/Linka_AI/pull/379/checks) for current head and CI. No merge or deploy.
-
-Three English documents covering delivery, build work packages and acceptance accompany README, architecture and status updates. The owner's UX-01 clarification and delegated test/build order are recorded. Source originals and acceptance statuses are unchanged. Local self-review passed 79/79 via `python -m unittest discover -s tools/agent_v3_eval/tests`, relative link and table checks, contract and coverage inventory checks, and whitespace validation. The pilot workflow, reviewer protection, audio selection, assessment thresholds and integrated evidence remain open.
-
+[Draft #379](https://github.com/GirgesAdam/Linka_AI/pull/379) on docs/v3-delivery-plan-review, based on main 37e1a1105d1e629188ca058da38344035d1e2419. Main already equals the PR base; no rebase or merge was needed. The WP1 update adds the actual W1/W2 state, explicitly records the missed Muse-before-Phase-4 gate, replaces separate controlled text diagnostics with the integrated W2-runtime Muse pilot, and records the closing-time amendment. The prior-head CI and Vault runs passed; the new head must be checked after this commit.
 Always use the live PR head and its checks for a current decision; this status file is a snapshot and must be refreshed when PR or workflow states change.
 
 ## Phase 3 sequence and gates
 
-The [delivery review](DELIVERY_PLAN.md) records the delegated sequencing decision and the owner’s Arabizi clarification. The [build packages](BUILD_WORK_PACKAGES.md) and [acceptance plan](ACCEPTANCE_PLAN.md) describe proposed work. The baseline at 37e1a11 passed 79 offline evaluation tests. No integrated V3 runtime exists at that revision.
+The historical [ten-conversation smoke](https://github.com/GirgesAdam/Linka_AI/actions/runs/49144832139) used 39 Muse requests and passed 6/10 strict tool traces. Preserve that result; do not rerun it. It is not the integrated W2-runtime pilot.
 
-1. The smoke used 39 Muse requests. USD 0.009160206 is a standard-rate estimate. Actual invoiced cost is unknown. The owner approved USD 5 combined for the ten and the pilot. Preserve a USD 4.50 ceiling for the 90. The 600 has no spending authorization.
-2. Review #378, separate fixture wording from verified facts, reconcile the 15 scenarios, review the [domain gaps](PHASE3_CONTRACT_REVIEW.md) and freeze the simulator contracts for evaluation. Runtime adapter verification remains a separate slice obligation.
-3. Last environment check recorded main-only branches and no required reviewer. Verify the owner reviewer, manual workflow, spend guard and budget scope before further provider calls. Establish paired audio evidence and owner path selection before P01 voice trials.
-4. Suspend the old scripted 90 and 600 sequence. No transfer of budget to diagnostics. Review the independent findings and replay tests in #378 before a new run.
-5. Use the scripted backend only for diagnostic checks. Move decisive testing to the isolated integrated runtime, including real database effects.
+1. W1 (#381) and W2 (#382) now exist as stacked Draft PRs, tested with FakeModel and TestSink on isolated PostgreSQL. This is backend/runtime evidence only. It does not satisfy the Muse-before-Phase-4 gate.
+2. Complete WP2: permanent dispatch-time provenance protection with all four required PostgreSQL test groups. Keep #366 open pending owner decision.
+3. Complete WP3: fake audio-ingress seam and tests; no live audio provider and no audio-path selection.
+4. Prepare WP4: real MuseGateway and the integrated 24–30 conversation W2-runtime pilot workflow, with paired P01/P04/P12/P14 controls inside the pilot. Prove the complete pilot offline with FakeModel replay and a fake spend meter. Do not dispatch it.
+5. Stop for explicit owner approvals: required reviewer on muse-eval, workflow PR merge approval, spend ceiling approval and one manual dispatch. Only after the authorized run, submit the report for owner review.
+6. **No W3/S3 appointment-management work until WP2 and WP3 are complete and the owner has reviewed the WP4 pilot report and explicitly given Go.** This corrective pilot does not erase the historical gate deviation.
+7. Keep the 600-conversation run and final ADR-001/ADR-002 acceptance separate, with their own budget, integrated evidence and explicit Go.
 
+No step authorizes a Railway change, Production secret change, clinic activation, WhatsApp send or PR merge.
 ## Approval boundary
 
-- PR #368, #369 and #370 have been merged as recorded above; those merges do not constitute final architecture approval.
-- The corrected architecture was explicitly approved on 2026-12-13. ADR-003..ADR-012 are Accepted; ADR-001 and ADR-002 remain Conditional pending Phase 3 evidence and owner acceptance.
-- No 90-case pilot or 600-case benchmark has been run. Native Ember audio input and Voice Transcribe → Ember remain candidates for paired evaluation.
-- No Phase 4 implementation, including Slice 0, is authorized.
-- No Phase 3 work may change Railway Production, Production secrets, clinic configuration or V3 activation.
+- PR #368, #369 and #370 are merged as recorded above; those merges do not constitute final ADR-001/ADR-002 acceptance.
+- W1 (#381) and W2 (#382) are open Drafts and have passing CI/Vault runs on their recorded heads. They use FakeModel/TestSink only and remain unmerged.
+- The integrated Muse pilot on the W2 runtime has **not run**. The required Muse-before-Phase-4 gate was missed; this is a recorded deviation, not a pass.
+- WP2 dispatch protection and WP3 fake audio ingress are the immediate build tasks. WP4 is preparation only; no provider call is authorized by this documentation.
+- No W3/S3 work until WP2 and WP3 pass and the owner reviews the integrated Muse pilot report and gives Go.
+- No 600-conversation benchmark or final ADR-001/ADR-002 acceptance without separate budget and owner Go.
+- No Railway variable, Production secret, deployment, clinic configuration or V3 activation change. No paid provider dispatch.
 - Frozen V2 must not be modified or imported by V3.
 
 V2 remains unchanged.
