@@ -1442,7 +1442,7 @@
                         },
                         "available_slot_count": {
                           "type": "integer",
-                          "minimum": 0
+                          "minimum": 1
                         }
                       },
                       "required": [
@@ -1454,7 +1454,8 @@
                       "additionalProperties": false
                     },
                     "minItems": 0,
-                    "maxItems": 30
+                    "maxItems": 100,
+                    "description": "Merged contiguous availability intervals grouped by local_date. Never one item per slot and never a nearest-N ranking. A page contains at most 3 dates."
                   },
                   "next_cursor": {
                     "anyOf": [
@@ -1465,7 +1466,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Date-page cursor. It advances by date, not by individual slot starts."
                   },
                   "resolution": {
                     "type": "object",
@@ -1487,7 +1489,8 @@
                           "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
                         },
                         "minItems": 0,
-                        "maxItems": 2
+                        "maxItems": 2,
+                        "description": "Only clock candidates supported by the customer's typed expression and this branch's hours."
                       },
                       "resolved_time": {
                         "anyOf": [
@@ -1506,7 +1509,8 @@
                       "candidate_times",
                       "resolved_time"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "Backend resolution of the typed customer clock before any exact-slot availability check."
                   },
                   "branch_hours": {
                     "type": "array",
@@ -1529,7 +1533,8 @@
                       "additionalProperties": false
                     },
                     "minItems": 0,
-                    "maxItems": 14
+                    "maxItems": 100,
+                    "description": "Working-hour intervals for the relevant local date; returned with outside_hours."
                   }
                 },
                 "required": [
