@@ -1,0 +1,79 @@
+# Linka Agent V3 delivery plan review
+
+Draft for owner review · Decisions recorded 13 December 2026 · English edition 14 December 2026 · [Reviewed main revision 37e1a11](https://github.com/GirgesAdam/Linka_AI/tree/37e1a1105d1e629188ca058da38344035d1e2419)
+
+**Revision of 14 December 2026 following independent review and live W1/W2 implementation.** Keep one agent and five slices. The integrated Muse pilot required before Phase 4 has not run; W1 and W2 were nevertheless implemented with FakeModel only. Record this as a gate deviation, not a pass. The corrective integrated Muse pilot on the W2 runtime is the next model-evidence gate. No separate 160-trial simulator experiment will run. No new spending, provider dispatch, merge or deployment permission follows.
+
+- [Build work packages, dependencies and exit tests](BUILD_WORK_PACKAGES.md)
+- [Acceptance plan and expected outcomes](ACCEPTANCE_PLAN.md)
+- [Current status and pull requests](STATUS.md) and [acceptance register](traceability.csv)
+
+## Actual state, 14 December 2026
+
+**Gate deviation — not a pass:** the approved architecture placed Muse evaluation before Phase 4. The integrated Muse pilot has not run. W1 and W2 were built and tested first with FakeModel only. Their passing PostgreSQL tests establish deterministic backend/runtime behavior under FakeModel; they do not establish that Muse can select tools, supply correct arguments or produce acceptable customer replies.
+
+- **W1 / PR #381:** combined the initial S0 runtime foundation and S1 read/planning subset. It is an open Draft stacked on #380. Its integrated acceptance coverage is FakeModel-only.
+- **W2 / PR #382:** delivered part of S2: single-service single-appointment plan_booking, immutable proposal/display evidence, approval-bound execute_proposal, atomic appointment creation, idempotency and campaign attribution. Acceptance A1–A12 and B1–B17 pass on isolated PostgreSQL with FakeModel and TestSink only. PR #382 is an open Draft stacked on #381.
+- **S0 still open:** work package 0.2 permanent legacy-dispatch provenance safeguard and 0.5 fake audio-ingress seam. W1's runtime scaffold is not a substitute for either.
+- **S1/S2 still open:** get_package_status, get_request_status, booking notifications, visit_planning for consecutive appointments and full doctor_selection ranking. W2 checks package eligibility/coverage inside booking planning, but it does not expose get_package_status; it supports only one service and does not implement visit_planning or the full doctor-history ranking policy.
+- **Runtime tool support today: 8 of 18.** Implemented handlers: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, plan_booking, execute_proposal and handoff_to_reception. The other ten remain contract entries without an executable W2 handler and must not be treated as pilot-supported.
+- **MuseGateway remains a stub.** No Muse model has driven the W2 runtime. The only live model evidence remains the [historical ten-conversation smoke report](MUSE_SMOKE_49144832139.md): 6/10 strict tool traces. The integrated 24–30 conversation pilot is not run.
+- **Traceability is stale:** all 318 rows still show not_implemented despite W1/W2 FakeModel evidence. WP5 will add evidence_fake_model references without marking any row passed.
+
+**Forward gate:** no W3/S3 appointment-management work until WP2 dispatch protection and WP3 audio-ingress seam are complete, WP4's integrated Muse pilot is prepared and explicitly authorized, the owner reviews its report, and the owner gives Go. The pilot is corrective evidence for the next gate; it does not erase the historical Phase 3 → Phase 4 gate deviation.
+
+Owner amendment: [BL_AMENDMENTS.md](BL_AMENDMENTS.md) records the 14 December closing-time decision without changing the Business Logic v1.7 source.
+
+
+## Which documents govern delivery?
+
+1. [Business Logic v1.7](source/Linka_V3_Product_Business_Logic_v1.7_FINAL_HANDOVER_AR.md) governs product behavior. Apply all 28 decisions, including OD-08a and OD-27. Consult §0.1 and Appendix I when older wording conflicts. The 318 cases include voice and media tests.
+2. [Engineering Plan v1.0](source/Linka_Agent_V3_Complete_Engineering_Execution_Plan_AR_v1.0.md) defines delivery obligations. Its §16.3 PR numbers are provisional. The [approved specification](ARCHITECTURE_SPECIFICATION.md) defines the current phases and architecture decisions. ADR-001 and ADR-002 still require evidence and owner acceptance of the single agent with 18 tools and the Muse provider.
+3. This review records the delivery order and the owner's UX-01 clarification. The schedule in the specification, index and status page changes in the same draft. Both original source documents remain intact. Implementation, spending and merges each require separate authorization.
+
+## Findings and required evidence
+
+| Finding | Practical risk | Proposed change and proof |
+|---|---|---|
+| The integrated Muse evaluation required before Phase 4 did not run before W1/W2 implementation. W1/W2 backend acceptance used FakeModel only. | Backend correctness does not prove Muse tool selection, argument accuracy or reply quality. | Record the gate deviation. Prepare one 24–30 conversation integrated Muse pilot on the W2 runtime; place P01/P04/P12/P14 paired controls inside that pilot. Do not run a separate simulator diagnostic experiment. |
+| Exact availability and quotes depend on device and clinician facts before booking. | S1 could return the wrong price or a slot with no eligible clinician. | Define read contracts and test candidate eligibility in S1. Keep ranking and booking in S2. Report any unresolved dependency in the S1 results. |
+| A reminder reply can ask a question or request a change. | Unrequested attendance confirmation or a lost task. | Store the outbound message reference and template version early. Test interpretation before any effect. Complete the template lifecycle in S4. |
+| Some services commit internally. Current removal logic rejects every package-backed service. | Partial bookings or rejection of a valid OD-21 case. | Use one outer transaction and real concurrency tests. Add a guarded path for releasing an unused reservation in S3. |
+| The strict trace check passed 6/10. Simulator wording appeared in five replies. | Grading can confuse language problems, simulator defects and tool ordering. | Grade effects, factual support and language separately. Keep the historical score and run controlled comparisons. |
+| Security and observability appear late in the original schedule. | Isolation and duplication defects may survive until the final build. | Introduce isolation and tracing in S0, repeat checks with each new permission and verify the integrated candidate in Phase 5. |
+| Some PR states in the documentation were stale. | A new session might repeat completed work or treat drafts as shipped. | Check live GitHub state on resumption and bind evidence to a revision. Do not rerun the ten-conversation smoke workflow. |
+
+## Crosswalk from the original plan
+
+The middle column refers to §17 phases, followed in parentheses by the provisional PR-V3 numbers from §16.3. Use the current phase labels in new requests. Each work package belongs to its slice's dedicated PR. Agree on any further split separately.
+
+| Current phase | Original scope | Exit evidence |
+|---|---|---|
+| 0 and 1, inventory and legacy shutdown | 0, 1A and 1B (001–002) | Removal and shutdown complete. S0 still needs permanent legacy dispatch protection after V3 activation. |
+| 2, specification | 2 and 3 | Architecture approved. Tool implementation contracts stay in draft pending domain adapter tests. |
+| 3, model suitability | 4 | Compatibility probe and ten-conversation smoke complete (6/10 strict traces). The integrated Muse pilot required before Phase 4 did not run before W1/W2; record this as a gate deviation. WP4 prepares corrective integrated evidence on the W2 runtime before W3. |
+| 4 / S0, foundation | 5 and parts of 6 and 12 (003–010 and 016) | W1 (#381) provides the disabled-by-default runtime foundation with FakeModel, isolation and tracing. 0.2 permanent dispatch protection and 0.5 audio ingress remain open in WP2/WP3. |
+| 4 / S1, reads and planning | 7 and parts of 8 and 10 (011 and parts of 012 and 014) | W1 (#381) delivered a read/planning subset. Runtime-supported tools are listed in Actual state. get_package_status and get_request_status remain unimplemented; package eligibility is used internally by W2 booking planning. |
+| 4 / S2, booking | 8 and 10 (012 and 014) | W2 (#382) delivered a single-service/single-appointment booking path with plan_booking, proposal display/approval, execute_proposal and campaign attribution. It is FakeModel-only and does not satisfy the missed integrated Muse gate. Booking notifications, visit_planning and full doctor_selection ranking remain open. |
+| 4 / S3, appointments | 9 and 10 (013 and 014) | Changes, cancellations and attendance respect visit groups and financial state. |
+| 4 / S4, customer lifecycle | Remaining 6, 10 and 11 (010, 014 and 015) | Templates, complaints, follow-ups, marketing consent and package purchases without payment collection. |
+| 5, integrated verification | 12 and 13 (016 and 017) | Evidence for every acceptance case, consistency and security checks, language evaluation and transcript review. |
+| 6, readiness and activation | 14 and 15 (017) | Readiness report followed by independent deployment, key and single-clinic activation decisions. |
+| 7, V2 removal | 16 | Documented production success and separate permission to remove V2. |
+
+## Decision log
+
+| Decision | Status | Delivery impact |
+|---|---|---|
+| D1 Build order | **Gate realignment, 14 December 2026.** W1/W2 were implemented with FakeModel before the required integrated Muse pilot; this is a recorded gate deviation, not a pass. The former controlled text diagnostics / 160-trial simulator stage is removed. | Complete WP2 dispatch protection and WP3 fake audio seam; prepare one integrated Muse pilot on the W2 runtime in WP4. P01/P04/P12/P14 are paired controls inside that pilot. No W3 until the owner reviews the pilot report and gives Go. Keep the 600-conversation run and final ADR-001/ADR-002 acceptance as separately budgeted and separately authorized gates. |
+| D2 Arabizi replies | Owner decision on 13 December 2026 under UX-01. Reply to “3ayza a7gez” in natural Egyptian Arabic using Arabic script. Use Arabizi on explicit request. | Test the default, explicit requests and mid-conversation switches. Language choice never changes authorization. |
+| D3 Numeric thresholds | Critical errors block progression. Proposed text targets are p95 at most 10 seconds per reply and mean model cost below USD 0.01 per conversation. Neither target authorizes spending. | Measure end-to-end latency and report cost distribution, failures and cached usage. Agree limits and consistency criteria before the decision run. |
+| D4 Open product choices | **Owner decision, 14 December 2026:** booking proposals expire 24 hours after creation; the TTL is configurable. Remaining choices: resumed-booking wording, unambiguous short acknowledgements and emoji. | Enforce the configured 24-hour TTL at execution. Leave the remaining uncertain replies unapproved until separately decided. |
+
+## Working and resuming across sessions
+
+Codex leads implementation and review. When needed, divide engineering responsibilities among domain and transaction work, runtime and contracts, and an independent test and conversation reviewer. Label any review by the implementer as self-review. These are engineering roles. The product continues to use a single agent subject to evaluation.
+
+- Start each PR from an up-to-date dedicated branch. Document the problem, cause, scope, exclusions, files, input and output contracts, and implications for architecture, product decisions, security and migrations. Include added tests, commands, actual results, risks, rollback and deployment state.
+- Before moving on, record the verification date, branch, base and head revisions, CI results, evidence links and untested items. Check deployment history separately from CI. Each slice start, merge, expenditure, deployment and activation requires its own explicit authorization.
+- Update the [continuity PR #374](https://github.com/GirgesAdam/Linka_AI/pull/374) immediately after a material decision, test result or blocker while it remains open. After merge, use the repository handoff record. At the start of a new chat, compare that record with main and open PRs, then resume the first authorized unfinished task. Keep secrets and customer transcripts out of the record.
