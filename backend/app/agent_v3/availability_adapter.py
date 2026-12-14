@@ -353,10 +353,16 @@ def find_availability_v3(
         )
 
     if branch is None:
+        branch_resolution = resolve_time_expression(
+            requested_time,
+            requested_date=requested_day,
+            branch_id=None,
+            branch_hours=(),
+        )
         return _envelope(
             "needs_clarification",
             timezone_name=getattr(workspace, "timezone", "UTC") or "UTC",
-            resolution=TimeResolution(status="needs_branch"),
+            resolution=branch_resolution,
             error_code="branch_required",
             summary="A single branch must be selected; branch hours are never combined.",
             next_question="Which branch would you like?",
