@@ -59,6 +59,8 @@ def sample_value(schema):
         if schema.get("format") == "date-time":
             return "2026-12-13T10:00:00+00:00"
         pattern = schema.get("pattern", "")
+        if "page_[a-f0-9]{16}" in pattern:
+            return "page_aaaaaaaaaaaaaaaa_1"
         if ":[0-5]" in pattern:
             return "10:00"
         if "A-Za-z0-9" in pattern:
