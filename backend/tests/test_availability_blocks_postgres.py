@@ -1838,3 +1838,66 @@ def test_I15_2b_postgres_branch_timezone_controls_window_local_dates(block_fixtu
         assert {window["local_date"] for window in result["data"]["dynamic_windows"]} == {
             day.isoformat()
         }
+
+
+def test_I15_2c_postgres_doctor_without_service_eligibility_has_no_windows(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        _ensure_branch_and_doctor_hours(
+            db, block_fixture, block_fixture.branch_a_id, [day], time(9), time(18)
+        )
+        staff = Staff(
+            workspace_id=block_fixture.workspace_id,
+            first_name="Unassigned",
+            last_name="Doctor",
+            email=f"unassigned-doctor-{uuid4().hex}@example.test",
+        )
+        db.add(staff)
+        db.flush()
+        doctor = Doctor(
+            workspace_id=block_fixture.workspace_id,
+            staff_id=staff.id,
+            specialization="Dermatology",
+            booking_enabled=True,
+        )
+        db.add(doctor)
+        db.flush()
+        db.add(
+            DoctorBranch(
+                workspace_id=block_fixture.workspace_id,
+                doctor_id=doctor.id,
+                branch_id=block_fixture.branch_a_id,
+            )
+        )
+        db.add(
+            DoctorWorkingHour(
+                workspace_id=block_fixture.workspace_id,
+                doctor_id=doctor.id,
+                branch_id=block_fixture.branch_a_id,
+                weekday=day.weekday(),
+                start_time=time(9),
+                end_time=time(18),
+            )
+        )
+        db.commit()
+
+        before = _all_table_counts(db)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            date_range={
+                "start_date": day.isoformat(),
+                "end_date": day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            doctor_id=doctor.id,
+        )
+        after = _all_table_counts(db)
+        assert after == before
+        assert result["outcome"] == "not_available"
+        assert result["data"]["dynamic_windows"] == []
+        assert result["error"]["code"] == "no_availability"
