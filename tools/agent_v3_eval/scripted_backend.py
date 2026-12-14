@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
-from tools.agent_v3_eval.branch_time import BranchDay, resolve_expression, window_starts
+from app.agent_v3.time_resolution import BranchDay, merge_starts_into_windows, resolve_expression, window_starts
 from tools.agent_v3_eval.schema_validation import load_contracts, validate_instance
 
 
@@ -178,17 +178,38 @@ class ScriptedBackend:
 
         if tool_name in {"find_availability", "plan_booking", "plan_reschedule"}:
             raw = arguments["requested_time"]
-            if not arguments["requested_date"]:
+            if tool_name in {"plan_booking", "plan_reschedule"} and not arguments["requested_date"]:
                 return self._failure("needs_clarification", "need_date", "أنهي يوم؟")
-            if isinstance(raw, dict) and raw["kind"] == "exact":
+            if tool_name == "find_availability" and raw is not None and not arguments["requested_date"]:
+                return self._failure("needs_clarification", "need_date", "أنهي يوم؟")
+            anchor_query = isinstance(raw, dict) and raw.get("kind") in {"before", "after"}
+            expression = raw.get("anchor") if anchor_query else raw
+            if expression is not None and (
+                isinstance(expression, str)
+                or isinstance(expression, dict) and expression.get("kind") == "exact"
+            ):
                 status, resolved = resolve_expression(
-                    self.state.schedule, arguments["branch_ref"], arguments["requested_date"], raw)
-                if status == "closed":
-                    return self._failure("not_available", status, "الوقت خارج ساعات العمل.")
-                if status != "check_availability":
-                    prompt = "تقصدي الصبح ولا بالليل؟" if status == "clarify_period" else "حددي الفرع واليوم."
+                    self.state.schedule,
+                    arguments["branch_ref"],
+                    arguments["requested_date"],
+                    expression,
+                )
+                if status == "outside_hours":
+                    return self._failure("not_available", status, "الوقت خارج ساعات عمل الفرع.")
+                if status != "resolved":
+                    prompt = (
+                        "تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
+                        if status == "clarify_period"
+                        else "حدد الفرع واليوم."
+                    )
                     return self._failure("needs_clarification", status, prompt)
-                arguments = {**arguments, "requested_time": resolved}
+                if anchor_query:
+                    arguments = {
+                        **arguments,
+                        "requested_time": {"kind": raw["kind"], "anchor": resolved},
+                    }
+                else:
+                    arguments = {**arguments, "requested_time": resolved}
 
         if tool_name in self.READ_TOOLS:
             result = self._read(tool_name, arguments)
@@ -293,59 +314,75 @@ class ScriptedBackend:
                 "تم حساب السعر والتغطية من بيانات تجريبية.",
             )
         if tool_name == "find_availability":
-            times = self.state.available_times
             schedule = self.state.schedule
+            requested_date = arguments["requested_date"]
+            date_range = arguments["date_range"]
+            if requested_date is None and date_range is not None:
+                requested_date = date_range["start_date"]
             if schedule:
-                if (arguments["branch_ref"], arguments["requested_date"]) != (schedule.branch, schedule.day):
+                if (arguments["branch_ref"], requested_date) != (schedule.branch, schedule.day):
                     return self._failure("needs_clarification", "unknown_schedule", "حدد الفرع والتاريخ.")
-                times = tuple(start for start in times if schedule.permits(start, 30))
             raw = arguments["requested_time"]
-            query = raw if isinstance(raw, dict) else {"kind": "windows"}
-            if query["kind"] == "range" and query["start"] > query["end"]:
-                return self._failure("needs_clarification", "invalid_range", "حددي الفترة في نفس اليوم.")
-            times = window_starts(times, query)
-            scope = {**arguments, "requested_time": {**query, "cursor": None}, "starts": times}
-            digest = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()[:16]
-            offset = 0
-            if query.get("cursor"):
-                _, previous, page = query["cursor"].split("_")
-                if len(page) > 5 or previous != digest or int(page) * 4 >= len(times):
-                    return self._failure("conflict", "stale_cursor", "يرجى تحديث المواعيد.")
-                offset = int(page) * 4
-            next_cursor = f"page_{digest}_{offset // 4 + 1}" if offset + 4 < len(times) else None
-            exact = raw in times if isinstance(raw, str) else False
-            times = times[offset:offset + 4]
+            times = tuple(
+                start for start in self.state.available_times
+                if schedule is None or schedule.permits(start, 30)
+            )
+            if isinstance(raw, dict) and raw.get("kind") in {"before", "after"}:
+                times = tuple(window_starts(times, raw))
+                resolved_time = raw["anchor"]
+            else:
+                resolved_time = raw if isinstance(raw, str) else None
+                if resolved_time is not None:
+                    exact_available = resolved_time in times
+                else:
+                    exact_available = None
+            exact = resolved_time in times if resolved_time is not None else False
             slot = {
                 "slot_ref": "slot_1",
                 "service_ref": arguments["service_ref"],
+                "branch_ref": arguments["branch_ref"],
                 "doctor_ref": arguments["doctor_ref"] or "doctor_1",
-                "local_date": arguments["requested_date"],
-                "local_start": arguments["requested_time"],
+                "local_date": requested_date,
+                "local_start": resolved_time,
                 "duration_minutes": 30,
                 "price_minor": self.state.price_minor,
                 "currency": "EGP",
                 "device_ref": arguments["device_ref"],
             }
-            windows = [
-                {
-                    "local_date": arguments["requested_date"],
-                    "start_local": start,
-                    "end_local": (datetime.strptime(start, "%H:%M") + timedelta(minutes=30)).strftime("%H:%M"),
-                    "available_slot_count": 1,
-                }
-                for start in times
+            windows = [] if exact else merge_starts_into_windows(
+                requested_date,
+                times,
+                duration_minutes=30,
+            )
+            resolution = {
+                "status": "resolved",
+                "candidate_times": [resolved_time] if resolved_time is not None else [],
+                "resolved_time": resolved_time,
+            }
+            branch_hours = [
+                {"start_local": start, "end_local": end}
+                for start, end in (schedule.shifts if schedule else ())
             ]
+            data = {
+                "timezone": "Africa/Cairo",
+                "exact_slot_available": exact_available,
+                "exact_slot": slot if exact else None,
+                "available_slots": [slot] if exact else [],
+                "dynamic_windows": windows,
+                "next_cursor": None,
+                "resolution": resolution,
+                "branch_hours": branch_hours,
+            }
+            if not exact and not windows:
+                return self._result(
+                    "not_available",
+                    data,
+                    "لا توجد مواعيد متاحة في النطاق المطلوب.",
+                    {"code": "no_availability", "message": "لا توجد مواعيد متاحة.", "retryable": False},
+                )
             return self._result(
                 "ok",
-                {
-                    "timezone": "Africa/Cairo",
-                    "exact_slot_available": exact if isinstance(raw, str) else None,
-                    "resolved_time": raw if isinstance(raw, str) else None,
-                    "next_cursor": next_cursor,
-                    "exact_slot": slot if exact else None,
-                    "available_slots": [slot] if exact else [],
-                    "dynamic_windows": windows,
-                },
+                data,
                 "نتيجة توافر تجريبية؛ لا يوجد حجز أو تثبيت للموعد.",
             )
         if tool_name == "list_appointments":
@@ -540,31 +577,13 @@ class ScriptedBackend:
             "plan_package_purchase": "package_purchase",
         }[tool_name]
         warnings = []
-        summary = "يرجى مراجعة تفاصيل الطلب."
-        if tool_name == "plan_booking" and len(arguments["service_items"]) == 1:
-            item = arguments["service_items"][0]
-            if item["service_ref"] == "svc_laser" and not self.state.packages and item["coverage_choice"] == "auto":
-                branch = "المعادي" if arguments["branch_ref"] == "branch_maadi" else "الفرع الرئيسي"
-                doctor = "د. سلمى" if item["doctor_preference_ref"] == "doctor_salma" else "د. منى"
-                summary = (f"إزالة الشعر بالليزر، {branch}، {doctor}، "
-                           f"{arguments['requested_date']} {arguments['requested_time']}، {self.state.price_minor / 100:g} جنيه.")
         if tool_name == "plan_package_purchase":
-            purchase_label = (
-                "باقة Pulse"
-                if arguments["purchase_kind"] == "pulse_pack"
-                else "باقة جلسات"
-            )
-            summary = (
-                f"اقتراح شراء {purchase_label}. لم يتم تحصيل أي مبلغ؛ "
-                "السداد لدى الاستقبال."
-            )
             warnings.append("payment_not_collected")
         proposal = {
             "proposal_ref": proposal_ref,
             "proposal_type": proposal_type,
             "proposal_status": "ready_for_approval",
             "expires_at": (self.state.now + timedelta(minutes=15)).isoformat(),
-            "customer_visible_summary": summary,
             "approval_required": True,
             "warnings": warnings,
         }
