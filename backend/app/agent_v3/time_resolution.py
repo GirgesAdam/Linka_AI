@@ -204,7 +204,7 @@ def resolve_time_expression(
     candidates = candidate_clocks(raw)
     valid = tuple(candidate for candidate in candidates if _hours_contain(candidate, branch_hours))
     if len(valid) == 1:
-        return TimeResolution(status="resolved", candidate_times=candidates,
+        return TimeResolution(status="resolved", candidate_times=valid,
                               resolved_time=valid[0], branch_hours=tuple(branch_hours))
     if len(valid) == 2:
         return TimeResolution(status="clarify_period", candidate_times=valid,
