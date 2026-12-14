@@ -143,8 +143,10 @@ A four-date PostgreSQL test verifies the 3-date page boundary and cursor continu
 The current booking engine requires an explicit compatible `laser_device_key` for device-required services and does not enumerate candidates itself. The adapter now returns `needs_clarification/device_required` when no device is selected, covered by `test_I15_2c_postgres_device_required_without_selection_requests_clarification`. Owner decision: keep asking for a device or authorize a separately scoped compatible-device enumeration. Incompatible service/device pairs and existing device conflicts are tested independently.
 
 
-### Final availability-boundary corrections
+### Owner decision — closing-time start semantics (14 December 2026)
 
-- The time resolver now returns only branch-hours-valid candidates when one AM/PM interpretation is resolved. When both interpretations fit, it still asks the customer; inventory never chooses the period.
-- The existing booking engine includes the end of a working interval as a possible start. Without changing the shared booking service or V2 behavior, the V3 adapter now filters any candidate whose complete service interval does not fit inside one branch interval and one doctor interval. The PostgreSQL tests for branch windows and doctor windows assert the resulting end boundaries.
-- Exact clock parsing rejects `24:00` as an appointment start and rejects non-integer hour/minute components. `24:00` remains available only as an interval boundary helper where applicable.
+The owner explicitly decided that branch and doctor end times are the last allowed appointment start, exactly matching legacy `cd14070` and `test_booking_start_window_semantics.py`. This overrides I15.2(هـ) / I15-T16 for V3; the Business Logic source is not edited. The V3-only full-fit filter was removed. Service buffers still block overlaps with appointments, devices and availability blocks, but do not move the last allowed start earlier.
+
+- PostgreSQL parity test: `test_I15_T16_postgres_v3_matches_legacy_start_window_semantics` compares V3 windows and exact-slot starts against `calculate_availability`, including the closing-time start for branch and doctor schedules.
+- Exact appointment display uses `slot.start_at`, not `busy_start_at`, so a service buffer cannot shift the customer's displayed appointment time.
+- Exact clock parsing continues to reject `24:00` as an appointment start and non-integer hour/minute components.

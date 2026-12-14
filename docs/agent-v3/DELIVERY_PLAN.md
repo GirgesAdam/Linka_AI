@@ -86,6 +86,10 @@ The backend converts `from_today` to a bounded window using the selected branch 
 
 Dated doctor leave and room occupancy have no authoritative product source (owner review, 14 December 2026). Revisit the two inapplicable tests when a source exists. Use weekly hours, targeted availability blocks and existing appointments today. Device compatibility uses active clinic inventory and service pricing. Each device's schedule is checked in the selected branch.
 
-### Accepted end-of-hours divergence
+### Owner decision: last allowed appointment start
 
-The owner accepted I15.2(e) / I15-T16 for V3 on 14 December. The complete busy interval including both buffers must fit a single interval in each of the branch and doctor schedules. Legacy cd14070 permits a start at closing time (test_booking_start_window_semantics.py). Preserve that engine and its V2 consumers.
+**Explicit owner decision, 14 December 2026:** branch and doctor end times are the **last allowed appointment start**, exactly as in legacy commit `cd14070` and `test_booking_start_window_semantics.py`. “Clinics can take a booking at the last minute.”
+
+This amends the earlier V3 divergence and overrides Business Logic I15.2(هـ) / I15-T16 for V3. The Business Logic source file is unchanged. V3 must offer the same appointment start times as `calculate_availability` for identical inputs, including a start exactly at closing. Service buffers remain in force for overlap checks against other appointments, devices and availability blocks; the complete buffered interval does not have to fit inside the branch or doctor working-hours interval. The shared legacy booking engine and its V2 consumers are not modified.
+
+PostgreSQL parity evidence: `test_I15_T16_postgres_v3_matches_legacy_start_window_semantics` compares V3 date windows and every exact start against `calculate_availability` for both branch-hour and doctor-hour closing boundaries.
