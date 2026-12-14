@@ -12,9 +12,8 @@ from sqlalchemy.exc import OperationalError
 
 import app.api.routes.booking as booking_routes
 from app.agent_v3.availability_adapter import find_availability_v3
-from app.services.booking import calculate_availability
-from app.database.base import Base
 from app.api.dependencies.security import WorkspaceAccess, get_workspace_reader
+from app.database.base import Base
 from app.database.session import SessionLocal, engine
 from app.models.appointment import Appointment
 from app.models.availability_block import AvailabilityBlock
