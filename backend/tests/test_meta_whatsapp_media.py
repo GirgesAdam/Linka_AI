@@ -178,7 +178,6 @@ def _persist_fake_audio(
 ):
     from app.models.channel_inbound_event import ChannelInboundEvent
     from app.models.message import Message
-    from app.services.audio_ingress import FakeAudioOutcome
     from app.services.meta_whatsapp_media import MetaMediaInbound
 
     workspace_id = uuid4()
