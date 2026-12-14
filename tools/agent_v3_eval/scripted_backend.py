@@ -272,7 +272,7 @@ class ScriptedBackend:
             raw = arguments["requested_time"]
             if not arguments["requested_date"]:
                 return self._failure("needs_clarification", "need_date", "أنهي يوم؟")
-            if raw is not None:
+            if isinstance(raw, dict):
                 status, resolved = resolve_expression(
                     self.state.schedule,
                     arguments["branch_ref"],
