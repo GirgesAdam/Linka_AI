@@ -66,4 +66,13 @@ Preserve the original ten-case report and reviewer annotations. Do not redispatc
 
 ## Time contract follow-up
 
-The strict 0.2.0-draft schemas now carry an unspecified period through the synthetic tool boundary. [Contract examples](V3_TOOL_CONTRACTS.md) and [regressions](../../tools/agent_v3_eval/tests/test_time_contract.py) cover paired schedules, slot changes, correction and cursor consistency. These checks do not establish language understanding or integrated availability.
+The strict 0.3.0-draft schemas now carry an unspecified period through the synthetic tool boundary. [Contract examples](V3_TOOL_CONTRACTS.md) and [regressions](../../tools/agent_v3_eval/tests/test_time_contract.py) cover paired schedules, slot changes, correction and cursor consistency. These checks do not establish language understanding or integrated availability.
+
+
+## V0.3 time/availability implementation checkpoint | 14 December 2026
+
+The draft contract now preserves spoken clock expressions as typed input and resolves AM/PM against a single branch's local hours before checking availability. Exact slot is checked first; a busy exact slot falls back only to merged date-grouped windows. The 7-day bound, 3-date pages and removal of nearest-N starts are owner-delegated implementation decisions recorded in DELIVERY_PLAN.md.
+
+The read-only adapter reuses booking.calculate_availability with injected now and the existing branch/service/doctor/device/appointment data. It does not change V2 or the shared booking service. Current PostgreSQL tests cover branch hours, exact-first resolution, three-day merged windows, service buffers, existing appointments, device-resource blocks, tenant isolation and row-count stability. Results must remain pending until CI confirms the exact head.
+
+Two acceptance sources were not found in the reviewed engine: ad hoc doctor leave and room/shared-resource occupancy. They remain unverified and require an owner-supplied authoritative source or a separately approved scope. Weekly doctor hours and device-resource blocks do not prove those requirements. Arabizi/English tests verify the typed contract only; no model call was made.
