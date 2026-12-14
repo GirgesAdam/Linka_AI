@@ -1,6 +1,6 @@
 # Linka Agent V3 — build work packages
 
-**Status:** WP-SCOPE was merged through PR #390. WP-13 implementation candidate is committed on `feat/v3-wp13-13-tool-runtime-2026-12-14`; CI/review pending. No provider dispatch, spend, deployment or clinic activation is authorized.  
+**Status:** WP-SCOPE was merged through PR #390. WP-13 draft PR #391 is open on `feat/v3-wp13-13-tool-runtime-2026-12-14`. The first CI run caught three Ruff issues in new tests; fixed in `5b54e53d`, with fresh CI/Vault checks running. No provider dispatch, spend, deployment or clinic activation is authorized.  
 **Controlling scope:** OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md.  
 **Rule:** one Agent V3 reasoning loop, Muse Ember 1.1 only; Voice Transcribe is a separate transcription step.
 

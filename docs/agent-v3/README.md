@@ -1,7 +1,7 @@
 # Linka Agent V3 — documentation hub
 
 **Current authority:** owner-approved scope reset dated 14 December 2026.  
-**Current work:** WP-SCOPE/PR #390 is merged. WP-13 implementation candidate is on `feat/v3-wp13-13-tool-runtime-2026-12-14`; CI/review pending. Provider dispatch and spend remain unauthorized.
+**Current work:** WP-SCOPE/PR #390 is merged. WP-13 draft PR #391 is open on `feat/v3-wp13-13-tool-runtime-2026-12-14`; fresh CI is running. Provider dispatch and spend remain unauthorized.
 
 ## Start here
 

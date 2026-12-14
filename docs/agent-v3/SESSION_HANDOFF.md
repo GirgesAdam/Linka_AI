@@ -29,8 +29,8 @@
 - Scope/plan PR #390 is merged into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 - WP-13 branch: `feat/v3-wp13-13-tool-runtime-2026-12-14`.
 - Candidate commits: contract/gateway/schema loader, production registry/reply/task state, and focused 13-tool tests. Check the live branch head; it will advance with documentation and CI fixes.
-- WP-13 has not yet been opened as a separate draft PR.
-- CI for the new candidate is pending. The previous passing CI belonged to PR #390 and is not WP-13 evidence.
+- WP-13 draft PR #391 is open against `fix/v3-pilot-package-approval-evidence`.
+- The first CI run found three Ruff issues in new tests; they were fixed in commit `5b54e53d`. Fresh CI and Vault Financial PostgreSQL 17.6 are running. The previous passing CI belonged to PR #390 and is not WP-13 evidence.
 
 ## Important implementation boundaries
 

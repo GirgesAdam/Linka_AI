@@ -2,13 +2,13 @@
 
 ## Current checkpoint
 
-<badge color="success">Scope PR #390 merged</badge> <badge color="warning">WP-13 candidate — CI pending</badge>
+**Scope PR #390 merged** | **WP-13 PR #391 open as Draft; CI rerun in progress**
 
 - PR #390 was merged into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 - WP-13 implementation branch: `feat/v3-wp13-13-tool-runtime-2026-12-14`.
-- Latest committed candidate before this documentation update: `06ffe4339b6c193efa7d22ce4b80647158bf8e35`.
-- A separate WP-13 draft PR has not yet been opened.
-- Fresh CI for the WP-13 branch is pending; the previous passing checks belonged to PR #390 and do not validate this implementation.
+- Latest implementation/test commit: `5b54e53d1f0f5bd17c3be55956881714bc7a0a37` (documentation status update follows).
+- [PR #391](https://github.com/GirgesAdam/Linka_AI/pull/391) is open as Draft against `fix/v3-pilot-package-approval-evidence`.
+- Initial CI caught three Ruff issues in new tests; they were fixed in commit `5b54e53d`. Fresh CI and Vault Financial PostgreSQL 17.6 checks are running on that head. The previous passing checks belonged to PR #390 and do not validate this implementation.
 
 ## Implemented in the WP-13 candidate
 

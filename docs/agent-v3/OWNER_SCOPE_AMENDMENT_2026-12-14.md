@@ -204,7 +204,7 @@ Acceptance tests must cover valid conversion, wrong patient, wrong service/devic
 
 ## 6. Explicitly not authorized by this amendment
 
-This amendment authorizes recording the scope and planning the work only. It does not authorize merging any PR, deploying, changing Railway, dispatching a model/provider workflow, spending API budget, changing secrets, enabling a clinic, or beginning W3. Those actions continue to require separate owner authorization.
+This amendment does not itself authorize arbitrary PR merges, provider dispatch/spend, deployment, Railway changes, secret changes, clinic activation or W3. PR #390 was merged only after separate explicit owner approval. WP-13 PR #391 remains a draft and must not be merged without a separate owner decision. Provider dispatch/spend and all production operations require their own explicit owner gate.
 
 ## Documentation alignment checkpoint | 14 December 2026
 

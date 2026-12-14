@@ -1,7 +1,7 @@
 # Linka Agent V3 — authoritative delivery plan
 
 **Revision:** 14 December 2026, owner scope reset consolidated  
-**Status:** Owner scope reset merged through PR #390. WP-13 implementation candidate is committed on `feat/v3-wp13-13-tool-runtime-2026-12-14`; CI/review pending. This plan does not authorize provider dispatch, spend, deployment, clinic activation or W3.  
+**Status:** Owner scope reset merged through PR #390. WP-13 draft PR #391 is open; the first Ruff-only CI failure was fixed in `5b54e53d` and fresh CI/Vault checks are running. This plan does not authorize provider dispatch, spend, deployment, clinic activation or W3.  
 **Current base:** `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 
 Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMENDMENT_2026-12-14.md), [the owner decision log](DECISION_LOG.md), [build work packages](BUILD_WORK_PACKAGES.md), [acceptance plan](ACCEPTANCE_PLAN.md), [the target 13-tool surface](V3_TOOL_SURFACE_TARGET_13.json), [scope-reset traceability](traceability_scope_reset.csv), [the revised 24-case pilot matrix](PHASE3_PILOT_MATRIX.md) and [current status](STATUS.md).
