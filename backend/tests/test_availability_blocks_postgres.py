@@ -1015,14 +1015,17 @@ def test_closed_branch_day_rejects_direct_block_creation(block_fixture: BlockFix
 
 
 def _workspace_table_counts(db, workspace_id: UUID) -> dict[str, int]:
-    """Count every tenant-scoped table before/after a read-only adapter call."""
+    """Count every mapped table before/after a read-only adapter call.
+
+    Tenant-scoped tables are counted for this workspace; global tables are counted
+    in full so an accidental write outside the tenant boundary is also detected.
+    """
     counts = {}
     for table in Base.metadata.tables.values():
-        if "workspace_id" not in table.c:
-            continue
-        counts[table.name] = db.execute(
-            select(func.count()).select_from(table).where(table.c.workspace_id == workspace_id)
-        ).scalar_one()
+        statement = select(func.count()).select_from(table)
+        if "workspace_id" in table.c:
+            statement = statement.where(table.c.workspace_id == workspace_id)
+        counts[table.name] = db.execute(statement).scalar_one()
     return counts
 
 
