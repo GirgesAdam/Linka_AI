@@ -1,6 +1,6 @@
+import unittest
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
-import unittest
 
 from app.agent_v3.time_resolution import (
     ExactTimeExpression,
