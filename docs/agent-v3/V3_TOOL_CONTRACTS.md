@@ -106,7 +106,7 @@ With no time stated, return dynamic windows grouped by local date. Windows are m
 
 ### Date ranges and pagination
 
-A window query uses `date_range = {start_date, end_date, max_days, cursor}`. `max_days` is at most 7. Each result page contains at most 3 dates; the cursor advances by date and is invalidated when its search scope or verified inventory changes. “Nearest appointment” is represented as a window query starting today and ending within the seven-day bound. There is no `nearest` time mode and no “nearest N individual times” output.
+A window query uses `date_range = {start_date, end_date, max_days, cursor}`. `max_days` is at most 7. Each result page contains at most 3 dates; the cursor advances by date and is invalidated when its search scope or verified inventory changes. “Nearest appointment” is represented as a window query starting on branch-local today and ending within the seven-day bound. The caller must supply concrete ISO dates; deriving the range from the selected branch timezone and injected `now` is an orchestration responsibility pending owner confirmation. There is no `nearest` time mode and no “nearest N individual times” output.
 
 ### Approval and correction
 
