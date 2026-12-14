@@ -4,6 +4,19 @@
 
 These are proposed engineering details for the five approved slices. Each slice requires separate authorization. Start each PR by pinning the base revision and input/output examples. Close it after comparing before-and-after state and reviewing the reply. The tables identify when each tool enters the integrated runtime. The current W2 runtime has executable handlers for 8 of the 18 contracted tools only: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, plan_booking, execute_proposal and handoff_to_reception. The other ten are contract-only and must not be treated as implemented or pilot-supported. WP4 runs only supported paths on the real W2 runtime; it is prepared but not dispatched until owner approval.
 
+## Owner-approved scope overrides — 14 December 2026
+
+Apply [OWNER_SCOPE_AMENDMENT_2026-12-14.md](OWNER_SCOPE_AMENDMENT_2026-12-14.md) and [BL_AMENDMENTS.md](BL_AMENDMENTS.md) before implementing the packages below. This dated owner scope supersedes conflicting baseline requirements in this document.
+
+- Final multi-service target: one Appointment record with one common doctor eligible and available for every requested service.
+- If no common doctor exists, hand off the entire request to reception. Do not create consecutive appointments, a visit group, partial bookings or silent doctor substitutions. This supersedes OD-14 and OD-22 for Agent V3.
+- Automatic doctor ranking is the first eligible and available doctor in stable deterministic backend order; do not use historical customer-visit ranking or daily workload ranking.
+- Reception owns package/Pulse assignment and all billing/entitlement writes. The Agent may read and explain verified facts only.
+- The Agent target surface is 13 tools. Appointment rescheduling, cancellation and service changes, and proactive follow-ups are reception/staff work.
+- Voice input follows Muse Voice Transcribe → Muse Ember 1.1. Unsupported non-audio media goes to reception.
+
+The existing W2 single-service transaction is a first vertical slice, not the final approved booking scope. Contract, acceptance and implementation updates are still required; this note does not claim implementation or acceptance.
+
 ## S0 — Disabled-by-default runtime
 
 **Input** is a verified channel message and server-supplied conversation ownership. **Output** is a traceable turn result or a safe handoff. Tests must never book or send messages to real customers.
