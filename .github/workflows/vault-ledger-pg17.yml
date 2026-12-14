@@ -150,7 +150,7 @@ jobs:
       - name: Bootstrap actual pre-0098 schema on both Finance databases
         run: |
           set -euo pipefail
-          test "$(python -m alembic heads)" = "0102_package_branch_vault (head)"
+          test "$(python -m alembic heads)" = "0103_v3_turns (head)"
           DATABASE_URL="$FINANCE_COMPAT_0098_DATABASE_URL" \
             MIGRATION_DATABASE_URL="$FINANCE_COMPAT_0098_DATABASE_URL" \
             python -m alembic upgrade 0097_member_page_permissions

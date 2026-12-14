@@ -27,10 +27,11 @@ BACKEND = Path(__file__).resolve().parent.parent
 REPO = BACKEND.parent
 
 
-def test_runtime_mode_defaults_to_disabled_and_accepts_nothing_else() -> None:
+def test_runtime_mode_defaults_to_disabled_with_empty_allowlist() -> None:
     field = Settings.model_fields["agent_runtime_mode"]
     assert field.default == "disabled"
-    assert field.annotation.__args__ == ("disabled",)
+    assert field.annotation.__args__ == ("disabled", "v3")
+    assert Settings.model_fields["agent_v3_clinics"].default == ()
     assert agent_runtime.agent_runtime_enabled() is False
 
 
@@ -149,12 +150,12 @@ def test_http_route_returns_503_agent_runtime_disabled(monkeypatch) -> None:
 # ------------------------------------------------- no legacy runtime reachable
 
 
-def test_application_import_graph_loads_no_v1_or_v2_runtime() -> None:
+def test_application_import_graph_loads_no_v1_v2_or_v3_runtime() -> None:
     code = (
         "import sys, app.main\n"
         "bad = sorted(m for m in sys.modules if m.startswith(("
         "'app.services.agent_v2', 'app.agents.v2', 'app.services.agent_chat', "
-        "'app.agents.followup_composer')))\n"
+        "'app.agents.followup_composer', 'app.agent_v3')))\n"
         "print(','.join(bad))\n"
     )
     result = subprocess.run(
@@ -344,3 +345,16 @@ def test_due_ai_followup_becomes_staff_task_without_llm_or_send(monkeypatch) -> 
     assert task.execution_mode == "human"
     assert task.status == "pending"
     assert db.commits == 1
+
+
+def test_disabled_channels_never_reach_v3(monkeypatch, handoff_calls):
+    def unexpected(*args, **kwargs):
+        pytest.fail("disabled channel reached V3")
+
+    monkeypatch.setattr(agent_runtime, "run_v3_test_turn", unexpected)
+    for source in ("meta_whatsapp", "channel"):
+        result = agent_runtime.run_agent_for_existing_inbound(db=_RecordingDb(),source=source,**_turn())
+        assert result.reply is None
+    monkeypatch.setattr(agent_runtime.settings, "agent_runtime_mode", "v3")
+    assert not agent_runtime.agent_runtime_enabled()
+    assert agent_runtime.legacy_agent_dispatch_blocked(_message(in_reply=True))

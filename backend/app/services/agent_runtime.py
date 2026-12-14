@@ -2,7 +2,7 @@
 
 Every inbound customer turn (WhatsApp transport, generic channel processing) and
 the dashboard HTTP agent route call this module and nothing else. Until Agent V3
-passes its acceptance gates and the owner approves cutover, the only runtime
+passes its acceptance gates and the owner approves cutover, the only live runtime
 mode is ``disabled``: inbound messages are stored and handed to reception, no AI
 reply is created, and there is no fallback to V1, V2 or any other legacy agent.
 """
@@ -34,7 +34,7 @@ DISABLED_DETAIL = "The customer agent is disabled until Agent V3 passes its acce
 
 def agent_runtime_enabled() -> bool:
     """Whether any customer-agent runtime may create conversational AI replies."""
-    return settings.agent_runtime_mode != RUNTIME_DISABLED
+    return False  # W1 never enables live replies or legacy dispatch.
 
 
 def run_agent_chat(
@@ -150,3 +150,15 @@ def legacy_agent_dispatch_blocked(message: Message) -> bool:
         or metadata.get("v2_booking_proposal") is not None
         or metadata.get("agent_run_id")
     )
+
+
+def run_v3_test_turn(db, *, workspace_id, **turn):
+    """Opt-in W1 test facade. Real channels retain the reception path."""
+    if (settings.agent_runtime_mode != "v3" or settings.environment != "test"
+        or str(workspace_id) not in settings.agent_v3_clinics):
+        return "disabled"
+    url=db.get_bind().engine.url
+    if url.database!="linka_w1_test" or url.host not in ("localhost","127.0.0.1") or url.query:
+        raise RuntimeError("Expected isolated W1 database")
+    from app.agent_v3.runtime import run_turn
+    return run_turn(db,workspace_id=workspace_id,**turn)

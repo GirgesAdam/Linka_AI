@@ -103,7 +103,7 @@ jobs:
           python -m compileall -q .github/scripts/production_migration_0102.py .github/scripts/tests/test_production_migration_0102.py
           python -m unittest discover -s .github/scripts/tests -p "test_production_migration_0102.py" -v
       - name: Verify single Alembic head
-        run: test "$(python -m alembic heads)" = "0102_package_branch_vault (head)"
+        run: test "$(python -m alembic heads)" = "0103_v3_turns (head)"
       - name: Bootstrap Supabase compatibility roles
         env:
           PGPASSWORD: ci_password
@@ -122,6 +122,19 @@ jobs:
           SQL
       - name: Apply migrations on clean PostgreSQL
         run: python -m alembic upgrade head
+      - name: W1 isolated migration round trip and fake conversations
+        env:
+          PGPASSWORD: ci_password
+          PYTHONPATH: .:..
+        run: |
+          createdb -h localhost -U ci_user linka_w1_test
+          export DATABASE_URL="${DATABASE_URL%/*}/linka_w1_test"
+          export MIGRATION_DATABASE_URL="$DATABASE_URL"
+          python -m alembic upgrade head
+          python -m alembic downgrade -1
+          python -m alembic upgrade head
+          python ../tools/agent_v3_eval/integrated/seed.py
+          python -m pytest -q ../tools/agent_v3_eval/integrated tests/test_agent_runtime_disabled.py tests/test_availability_blocks_postgres.py tests/test_agent_v3_time_resolution.py
       - name: Verify 16 appointment product billing regressions on PostgreSQL 17.6
         run: |
           if [ -z "${BILLING_TEST_DATABASE_URL:-}" ]; then

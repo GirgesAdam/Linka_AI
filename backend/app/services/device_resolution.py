@@ -1,4 +1,5 @@
 """OD-08. Inventory is clinic-wide. Availability is evaluated per branch."""
+
 from hashlib import sha256
 
 from sqlalchemy import select
@@ -16,18 +17,25 @@ def compatible_devices(db, service, branch):
     price, device = ServiceDevicePrice, ClinicLaserDevice
     with db.no_autoflush:
         return db.execute(
-            select(device,price).where(
-                device.workspace_id == branch.workspace_id, price.workspace_id == branch.workspace_id,
-                price.service_id == service.id, price.device_key == device.device_key,
-                price.is_active, device.is_active, price.price_minor.is_not(None), price.duration_minutes > 0
-            ).order_by(device.device_key)
+            select(device, price)
+            .where(
+                device.workspace_id == branch.workspace_id,
+                price.workspace_id == branch.workspace_id,
+                price.service_id == service.id,
+                price.device_key == device.device_key,
+                price.is_active,
+                device.is_active,
+                price.price_minor.is_not(None),
+                price.duration_minutes > 0,
+            )
+            .order_by(device.device_key)
         ).all()
 
 
 def choose_device(options, explicit=None, reference=None):
-    keys = [device.device_key for device,_ in options]
+    keys = [device.device_key for device, _ in options]
     if explicit is not None:
         return explicit if explicit in keys else None
     if reference in keys:
         return reference
-    return keys[0] if len(keys)==1 else None
+    return keys[0] if len(keys) == 1 else None
