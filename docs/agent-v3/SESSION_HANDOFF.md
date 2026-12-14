@@ -271,3 +271,36 @@ None for W2. Keep PR #382 as a draft; do not merge, deploy or activate a clinic 
 - **CI:** run [49294331922](https://github.com/GirgesAdam/Linka_AI/actions/runs/49294331922) passed all jobs. Backend passed Ruff, compileall, clean PostgreSQL migrations, W1 isolated migration/fake conversations and the full backend suite; frontend, PostgreSQL read-only attestation, vulnerability audit and Vault Financial PostgreSQL 17.6 also passed.
 - No live provider, media download, audio bakeoff, paid request, WhatsApp send, production DB, secret or Railway setting was used. No merge/deploy/clinic activation.
 - **Next:** WP4 — implement the real Muse Responses gateway and integrated 24-conversation pilot, but prepare only. Do not dispatch the workflow or call Muse until the owner approves the environment, merge and spend ceiling.
+
+
+## WP3 follow-up verification
+
+After the WP3 handoff checkpoint, the unchanged code at head `ef26d21399171ddd8aa4c143df7a7a028e41720e` was re-verified:
+- CI [49296267183](https://github.com/GirgesAdam/Linka_AI/actions/runs/49296267183): frontend, backend, PostgreSQL 17.6 read-only attestation and vulnerability audit all passed.
+- Vault Financial PostgreSQL 17.6 [49296267071](https://github.com/GirgesAdam/Linka_AI/actions/runs/49296267071): passed.
+- PR #384 remains Draft; no merge or live audio path activation.
+
+## WP4 — integrated Muse pilot preparation (14 December 2026)
+
+- **Draft branch:** `feat/v3-integrated-muse-pilot`, stacked on WP3 PR #384 at base `ef26d21399171ddd8aa4c143df7a7a028e41720e`.
+- **Scope:** prepare the 24-conversation corrective integrated pilot required by the acceptance plan. This is not the 90-conversation pilot and does not authorize the 600-case scripted backend, S2 transactions, voice selection or clinic activation.
+- Added `backend/app/agent_v3/model_gateway` Muse Ember 1.1 Responses client with the eight W2-supported tools only, strict schema validation, low reasoning effort, `store=false`, encrypted-reasoning inclusion and stateless replay of reasoning/function-call/function-call-output items.
+- The gateway now replays an updated trusted context when the runtime requests one grounding regeneration. Tool-call records retain validated arguments for the synthetic evaluation report.
+- The V3 runtime accepts MuseGateway only through the isolated test facade, local disposable PostgreSQL and TestSink. Run records carry the real model and prompt identifiers. No channel provider or WhatsApp dispatcher is involved.
+- The gateway refuses live requests unless `V3_TOOL_CONTRACTS.json` is marked `approved_for_phase3`. Current contract status is still `draft_for_domain_adapter_review`; this is a deliberate hard blocker, not an accepted contract.
+- Added a 24-case manifest covering Arabic, Arabizi input and English; P01 current/stale customer-reference pricing; P04 resumed vs inquiry-only; P12 evening-only vs both-periods-open; P14 privacy; correction; interruption/resumption; refusal; price drift; slot loss; handoff and direct booking.
+- The runner branches on actual persisted proposal-display state, suppresses approval unless the displayed proposal matches the synthetic patient, service, branch, date and expected local time, and requires at least two turns per case.
+- Each case uses a fresh outer PostgreSQL transaction rolled back after evidence capture. The report includes tool arguments, token usage, latency, estimated cost, grounding regeneration, handoff rate, appointment/handoff/package-usage/payment DB assertions and separate pending human-review fields for understanding, system enforcement and reply quality.
+- Added `SpendGuard`: no implicit spend ceiling, worst-case per-request reservation, maximum 160 requests and hard technical ceiling of USD 4.50. A live run still requires a separately entered positive owner-approved ceiling; no budget has been assumed or used.
+- Added manual-only workflow `.github/workflows/agent-v3-integrated-muse-pilot.yml`, main-branch-only, with explicit owner/contract/environment/live-call/synthetic-only confirmations and GitHub Environment `muse-eval`. The environment's required-reviewer configuration has not been verified; this remains a blocker.
+- Default runner invocation is a no-network manifest check. The workflow was not dispatched, Muse was not called, and no model credential was accessed.
+- **Current verification:** CI for WP4 is pending until draft PR #385 is opened. No live run is authorized. The workflow preflight will fail closed while contracts remain draft.
+
+### WP4 blockers before any paid dispatch
+
+1. Domain owners must review the eight exposed tool schemas against the exact Pydantic/domain adapters and explicitly change the contract status to `approved_for_phase3`; do not change it merely to unblock the workflow.
+2. Repository Settings must confirm the `muse-eval` environment has required reviewers configured. The workflow's confirmation input is not a substitute for actual environment protection.
+3. The owner must explicitly approve this specific 24-case run and enter a positive spend ceiling no greater than USD 4.50. No previous pilot budget is assumed to transfer.
+4. Run CI and review the synthetic report design first. Even after a successful pilot, human transcript review and a separate explicit Go are still required.
+
+No live provider request, audio download, WhatsApp send, production database, secret, Railway setting, deployment, merge or clinic activation occurred.
