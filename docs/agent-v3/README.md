@@ -65,3 +65,25 @@ No PR merge, production deployment, V3 clinic activation, Phase 4 implementation
 - `passed`: use only after the applicable end-to-end acceptance path has been verified and reviewed.
 
 The `evidence_refs` column in `traceability.csv` records test names that exercise a seam or preparation step. It does not change the acceptance status. In particular, all A2 voice/media rows remain `not_implemented` until an owner-selected real audio path exists and the 13 acceptance cases pass. Fake adapters do not establish transcription quality, provider compatibility, retention compliance or real audio behavior.
+
+
+## WP4 integrated Muse pilot — preparation only
+
+The WP4 runner is a 24-conversation corrective sample using the real Agent V3 W2 runtime, MuseGateway and TestSink against a disposable local PostgreSQL database. It does not use FakeModel as the evaluated model, does not call a channel provider and does not send WhatsApp messages.
+
+- Manifest: `tools/agent_v3_eval/fixtures/wp4_integrated_pilot_24.json`
+- Runner: `tools/agent_v3_eval/integrated/run_pilot.py`
+- Spend guard: `tools/agent_v3_eval/integrated/spend_guard.py`
+- Offline tests: `tools/agent_v3_eval/tests/test_muse_gateway.py`, `test_spend_guard.py`, and `test_wp4_integrated_pilot.py`
+- Manual workflow: `.github/workflows/agent-v3-integrated-muse-pilot.yml`
+
+A default runner invocation only validates and prints the manifest summary; it makes no network request. The protected live workflow is manual-only, main-branch-only, requires explicit owner confirmations, and targets the `muse-eval` GitHub Environment. The environment must be configured with required reviewers in repository Settings before dispatch; a workflow checkbox alone is not protection.
+
+**Hard gates:**
+- The tool contract document must be reviewed against the real domain adapters and explicitly marked `approved_for_phase3`. Its current status is `draft_for_domain_adapter_review`; therefore the gateway and workflow preflight currently fail closed.
+- A live run requires a separately entered positive spend ceiling, with a technical maximum of USD 4.50 and a 160-request cap. There is no default or inherited budget.
+- The pilot is synthetic-only, text-only, and limited to the eight W2-supported tools. Audio remains unselected; all A2 voice/media acceptance rows remain `not_implemented`.
+- Every case is isolated in a rollback-only PostgreSQL transaction. The report separates understanding, system enforcement and reply quality; human review remains mandatory.
+- This corrective 24-case sample does not authorize the 90-conversation pilot, 600-case scripted backend, transactional S2, production deployment or clinic activation.
+
+Do not dispatch the workflow until contract approval, actual GitHub Environment reviewer protection, explicit owner approval and the specific spend ceiling are all in place.
