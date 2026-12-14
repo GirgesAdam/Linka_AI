@@ -8,6 +8,7 @@ from app.agent_v3.model_gateway import Call, Claim, FakeModel, Reply
 from app.core.config import settings
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
+
 from tools.agent_v3_eval.integrated import run_pilot as pilot
 from tools.agent_v3_eval.integrated.seed import isolated
 from tools.agent_v3_eval.integrated.test_w1 import SEARCH, _reply_to_execution, handoff
@@ -55,8 +56,8 @@ def tape(runner, approval):
             workspace_id=runner.workspace.id, slug=pilot.SERVICE_SLUG
         )
     ).one()
-    item = dict(service_ref=ref("service", service), doctor_ref=None, device_ref=None)
-    base = dict(branch_ref=ref("branch", branch))
+    item = {"service_ref": ref("service", service), "doctor_ref": None, "device_ref": None}
+    base = {"branch_ref": ref("branch", branch)}
     if case.startswith(("P01", "P04-INQUIRY")):
         return Tape(
             SEARCH,
