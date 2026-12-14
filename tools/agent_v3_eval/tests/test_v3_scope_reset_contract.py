@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from app.agent_v3.tools.registry import Gate, TOOL_TIERS, _strip_price_fields
+from app.agent_v3.tools.registry import TOOL_TIERS, Gate, _strip_price_fields
 from app.agent_v3.tools.schema_validation import EXPECTED_TOOL_NAMES, load_contracts
 
 
@@ -50,7 +50,7 @@ class ScopeResetContractTests(unittest.TestCase):
             price_minor=12500,
             currency="EGP",
         )
-        gate.db = SimpleNamespace(scalars=lambda _stmt: SimpleNamespace(all=lambda: []))
+        gate.db = SimpleNamespace(scalars=lambda _stmt: SimpleNamespace(all=list))
         gate.workspace = SimpleNamespace(id="workspace-id", timezone="Africa/Cairo")
         gate.patient = SimpleNamespace(id="patient-id")
         gate.now = datetime(2026, 12, 14, 20, 0, tzinfo=UTC)

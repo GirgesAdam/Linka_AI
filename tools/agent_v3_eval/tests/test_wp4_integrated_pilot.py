@@ -7,8 +7,9 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from tools.agent_v3_eval.integrated import run_pilot
 from app.agent_v3.tools.schema_validation import EXPECTED_TOOL_NAMES
+
+from tools.agent_v3_eval.integrated import run_pilot
 
 
 class IntegratedPilotManifestTests(unittest.TestCase):
