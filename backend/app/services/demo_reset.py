@@ -604,23 +604,32 @@ def _reset_demo_workspace(
         raise DemoResetError("Demo canonical seed is malformed.")
 
     tables = _workspace_tables()
-    proposal_tables = {"v3_booking_proposals", "v3_booking_proposal_displays"}
-    proposal_tables_present = {
+    v3_tables = {
+        "v3_tasks",
+        "v3_runs",
+        "v3_booking_proposals",
+        "v3_booking_proposal_displays",
+    }
+    v3_tables_present = {
         name
-        for name in proposal_tables
+        for name in v3_tables
         if db.scalar(text("SELECT to_regclass(:table_name)"), {"table_name": f"public.{name}"})
         is not None
     }
-    if proposal_tables_present and proposal_tables_present != proposal_tables:
+    supported_v3_schema_states = {
+        frozenset(),
+        frozenset({"v3_tasks", "v3_runs"}),
+        frozenset(v3_tables),
+    }
+    if frozenset(v3_tables_present) not in supported_v3_schema_states:
         raise DemoResetError(
-            "Demo reset blocked: V3 booking proposal schema is only partially installed."
+            "Demo reset blocked: V3 task/run/proposal schema is only partially installed."
         )
-    if not proposal_tables_present:
-        # Older supported schemas (including the isolated 0099 Vault rehearsal)
-        # predate W2 and legitimately have neither proposal table.
-        tables = {
-            name: table for name, table in tables.items() if name not in proposal_tables
-        }
+    tables = {
+        name: table
+        for name, table in tables.items()
+        if name not in v3_tables or name in v3_tables_present
+    }
     try:
         vault_available = vault_ledger_schema_available(db)
     except SchemaCapabilityError as exc:
