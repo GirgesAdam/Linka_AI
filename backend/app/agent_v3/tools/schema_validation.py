@@ -9,6 +9,16 @@ from typing import Any
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 CONTRACTS_PATH = REPOSITORY_ROOT / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 
+EXPECTED_TOOL_NAMES = frozenset(
+    {
+        "get_customer_context", "search_clinic_knowledge", "quote_services",
+        "find_availability", "list_appointments", "get_package_status",
+        "get_request_status", "plan_booking", "execute_proposal",
+        "confirm_attendance", "create_support_request",
+        "record_contact_preference", "handoff_to_reception",
+    }
+)
+
 
 class SchemaValidationError(ValueError):
     """Raised when a value does not satisfy the supported strict JSON Schema subset."""
@@ -17,11 +27,11 @@ class SchemaValidationError(ValueError):
 def load_contracts(path: Path = CONTRACTS_PATH) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     tools = payload.get("tools")
-    if not isinstance(tools, list) or len(tools) != 18:
-        raise SchemaValidationError("The V3 contract file must declare exactly 18 tools.")
+    if not isinstance(tools, list) or len(tools) != 13:
+        raise SchemaValidationError("The V3 scope-reset contract must declare exactly 13 tools.")
     names = [item.get("name") for item in tools if isinstance(item, dict)]
-    if len(names) != 18 or len(set(names)) != 18:
-        raise SchemaValidationError("Tool names must be present and unique.")
+    if len(names) != 13 or len(set(names)) != 13 or set(names) != EXPECTED_TOOL_NAMES:
+        raise SchemaValidationError("The V3 contract must contain exactly the 13 owner-approved unique tool names.")
     return payload
 
 
