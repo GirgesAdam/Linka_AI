@@ -1119,7 +1119,7 @@ def _v3_availability(
         requested_date=requested_date,
         requested_time=requested_time,
         date_range=date_range,
-        now=now or datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC),
+        now=now or datetime.combine(fixture.booking_date - timedelta(days=1), time(8), tzinfo=UTC),
         doctor_id=doctor_id,
         doctor_ref=doctor_ref_override,
         doctor_ref_by_id={fixture.doctor_id: "doctor_fixture"},
@@ -1209,7 +1209,7 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
             service_id=block_fixture.service_id,
             booking_date=day,
             doctor_id=block_fixture.doctor_id,
-            now=datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC),
+            now=datetime.combine(day - timedelta(days=1), time(8), tzinfo=UTC),
             preloaded_branch=branch,
             preloaded_service=db.get(Service, block_fixture.service_id),
         )
@@ -1616,7 +1616,7 @@ def test_I15_2b_postgres_window_pagination_advances_by_three_dates(block_fixture
             db, block_fixture, block_fixture.branch_a_id, days, time(9), time(18)
         )
         db.commit()
-        fixed_now = datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC)
+        fixed_now = datetime.combine(days[0] - timedelta(days=1), time(8), tzinfo=UTC)
         date_range = {
             "start_date": days[0].isoformat(),
             "end_date": days[-1].isoformat(),
@@ -1752,7 +1752,7 @@ def test_I15_2c_postgres_read_only_adapter_never_autoflushes_pending_session_row
             requested_date=block_fixture.booking_date,
             requested_time=None,
             date_range=None,
-            now=datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC),
+            now=datetime.combine(block_fixture.booking_date - timedelta(days=1), time(8), tzinfo=UTC),
             doctor_ref_by_id={block_fixture.doctor_id: "doctor_fixture"},
         )
         assert result["outcome"] in {"ok", "not_available"}
