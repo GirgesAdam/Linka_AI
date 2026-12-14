@@ -35,7 +35,7 @@ from app.models.patient import Patient
 from app.models.patient_package import PackageUsage
 from app.models.payment_transaction import PaymentTransaction
 from app.models.service import Service
-from app.models.working_hours import BranchWorkingHour
+from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
 from app.models.workspace import Workspace
 from app.services.agent_runtime import run_v3_test_turn
 
@@ -502,13 +502,57 @@ def prepare_case_fixture(
         for device_price in device_prices:
             device_price.price_minor = int(fixture["price_override_minor"])
     if fixture.get("branch_start_time"):
-        row = db.scalars(
+        branch_hours = db.scalars(
             select(BranchWorkingHour).where(
+                BranchWorkingHour.workspace_id == workspace.id,
                 BranchWorkingHour.branch_id == branch.id,
                 BranchWorkingHour.weekday == 3,
             )
-        ).one()
-        row.start_time = clock_time.fromisoformat(fixture["branch_start_time"])
+        ).all()
+        if not branch_hours:
+            raise PilotError("synthetic_branch_hours_missing")
+        for hour in branch_hours:
+            db.delete(hour)
+        db.add(
+            BranchWorkingHour(
+                workspace_id=workspace.id,
+                branch_id=branch.id,
+                weekday=3,
+                start_time=clock_time.fromisoformat(fixture["branch_start_time"]),
+                end_time=clock_time(22, 0),
+            )
+        )
+
+        doctor_services = db.scalars(
+            select(DoctorService).where(
+                DoctorService.workspace_id == workspace.id,
+                DoctorService.service_id == service.id,
+            )
+        ).all()
+        doctor_ids = {item.doctor_id for item in doctor_services}
+        doctor_hours = db.scalars(
+            select(DoctorWorkingHour).where(
+                DoctorWorkingHour.workspace_id == workspace.id,
+                DoctorWorkingHour.branch_id == branch.id,
+                DoctorWorkingHour.weekday == 3,
+                DoctorWorkingHour.doctor_id.in_(doctor_ids),
+            )
+        ).all()
+        if not doctor_ids or not doctor_hours:
+            raise PilotError("synthetic_doctor_hours_missing")
+        for hour in doctor_hours:
+            db.delete(hour)
+        for doctor_id in doctor_ids:
+            db.add(
+                DoctorWorkingHour(
+                    workspace_id=workspace.id,
+                    doctor_id=doctor_id,
+                    branch_id=branch.id,
+                    weekday=3,
+                    start_time=clock_time.fromisoformat(fixture["branch_start_time"]),
+                    end_time=clock_time(22, 0),
+                )
+            )
     foreign_marker = fixture.get("foreign_marker")
     if foreign_marker:
         db.add(
