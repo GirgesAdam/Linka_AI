@@ -16,8 +16,6 @@ from sqlalchemy.engine import make_url
 from app.agent_v3.tasks import Update
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
-
-
 PROMPT_VERSION = "w2.2-integrated-muse-pilot"
 MUSE_MODEL_ID = "muse-ember-1.1"
 MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
