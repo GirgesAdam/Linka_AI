@@ -38,7 +38,6 @@ from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
 from app.models.workspace import Workspace
 from app.services.agent_runtime import run_v3_test_turn
-
 from sqlalchemy import create_engine, desc, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
