@@ -12,6 +12,7 @@ import json
 import re
 from typing import Mapping, Sequence
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -220,7 +221,7 @@ def _slot_to_contract(
     doctor_ref: str | None,
     doctor_ref_by_id: Mapping[UUID, str] | None,
 ) -> dict[str, object]:
-    local_start = slot.start_at.astimezone(__import__("zoneinfo").ZoneInfo(timezone_name))
+    local_start = slot.start_at.astimezone(ZoneInfo(timezone_name))
     resolved_doctor_ref = (
         doctor_ref
         if doctor_ref is not None
@@ -551,6 +552,12 @@ def find_availability_v3(
                 resolved_anchors[day] = anchor_result.resolved_time
         # A different schedule can resolve the same spoken anchor differently on
         # different days; filtering is applied independently to each local date.
+        unique_anchors = tuple(sorted(set(resolved_anchors.values())))
+        resolution = TimeResolution(
+            status="resolved",
+            candidate_times=unique_anchors,
+            resolved_time=unique_anchors[0] if len(unique_anchors) == 1 else None,
+        )
         if not resolved_anchors:
             first_day = days[0]
             first_hours = _branch_hours(db, workspace.id, branch.id, first_day)
