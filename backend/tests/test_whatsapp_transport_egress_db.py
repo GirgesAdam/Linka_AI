@@ -1007,10 +1007,8 @@ def test_wp2_legacy_v1_v2_replies_are_blocked_in_every_runtime_mode_including_qu
 ):
     _set_demo_mode(transport_case, reply_test=True)
 
-    cases = (("disabled", False), ("v3", False))
-    for mode, ready in cases:
+    for mode in ("disabled", "v3"):
         monkeypatch.setattr(settings, "agent_runtime_mode", mode)
-        monkeypatch.setattr(settings, "agent_v3_live_ready", ready)
         created = _add_demo_dispatch(transport_case, reactive=True)
         monkeypatch.setattr(
         settings,
