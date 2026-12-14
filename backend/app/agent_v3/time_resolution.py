@@ -28,9 +28,9 @@ class ExactTimeExpression:
     period: TimePeriod = "unspecified"
 
     def __post_init__(self) -> None:
-        if isinstance(self.hour, bool) or not 1 <= self.hour <= 12:
+        if isinstance(self.hour, bool) or not isinstance(self.hour, int) or not 1 <= self.hour <= 12:
             raise ValueError("hour must be an integer from 1 through 12")
-        if isinstance(self.minute, bool) or not 0 <= self.minute <= 59:
+        if isinstance(self.minute, bool) or not isinstance(self.minute, int) or not 0 <= self.minute <= 59:
             raise ValueError("minute must be an integer from 0 through 59")
         if self.period not in {"am", "pm", "unspecified"}:
             raise ValueError("period must be am, pm or unspecified")
@@ -109,6 +109,8 @@ def parse_exact_time(value: str | Mapping[str, object] | ExactTimeExpression) ->
     if isinstance(value, str):
         normalized = normalize_eastern_arabic_digits(value)
         clock_minute(normalized)
+        if normalized == "24:00":
+            raise ValueError("24:00 is a day boundary, not an appointment start")
         return normalized
     if not isinstance(value, Mapping) or value.get("kind") != "exact":
         raise ValueError("expected HH:MM or a kind=exact time expression")
@@ -120,10 +122,11 @@ def parse_exact_time(value: str | Mapping[str, object] | ExactTimeExpression) ->
 
 
 def candidate_clocks(expression: ExactTimeExpression) -> tuple[str, ...]:
-    """Return only the clock candidates supported by the typed expression.
+    """Return only clock candidates supported by the typed expression.
 
-    Bare 12 retains V2's established noon default. Explicit 12 AM is midnight;
-    explicit 12 PM is noon. For 1–11, an unspecified period retains both choices.
+    Explicit 12 AM is midnight; explicit 12 PM is noon. Unspecified 12 retains
+    both possibilities and is resolved against this branch's working hours.
+    For 1–11, an unspecified period likewise retains both choices.
     """
 
     minute = expression.minute
@@ -239,7 +242,7 @@ def resolve_relative_date(
 
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
-    if isinstance(offset_days, bool):
+    if isinstance(offset_days, bool) or not isinstance(offset_days, int):
         raise ValueError("offset_days must be an integer")
     if relative_to == "today":
         base = now.astimezone(ZoneInfo(timezone_name)).date()
