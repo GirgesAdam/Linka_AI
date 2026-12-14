@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Literal, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 TimePeriod = Literal["am", "pm", "unspecified"]
@@ -375,8 +376,8 @@ def merge_slot_candidates(
     timezone_value = ZoneInfo(timezone_name)
     by_date: dict[str, list[tuple[datetime, datetime]]] = {}
     for slot in slots:
-        start_at = getattr(slot, "start_at")
-        end_at = getattr(slot, "end_at")
+        start_at = slot.start_at
+        end_at = slot.end_at
         local_start = start_at.astimezone(timezone_value)
         local_end = end_at.astimezone(timezone_value)
         local_date = local_start.date().isoformat()
