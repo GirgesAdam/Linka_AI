@@ -1271,14 +1271,14 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                 )
                 db.add(inbound)
                 db.commit()
-                approval_refs.append(ref("message", inbound))
+                approval_refs.append((inbound.id, ref("message", inbound)))
 
         barrier = Barrier(2)
 
         def execute_one(index):
             conversation_id = conversation_ids[index]
             proposal_ref = proposals[index]
-            approval_ref = approval_refs[index]
+            approval_inbound_id, approval_ref = approval_refs[index]
             sink = TestSink()
 
             def execute(ctx, results):
@@ -1304,7 +1304,7 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                     db,
                     workspace_id=workspace_id,
                     conversation_id=conversation_id,
-                    inbound_id=UUID(approval_refs[index].split("_")[-1]),
+                    inbound_id=approval_inbound_id,
                     now=approval_now,
                     model=FakeModel(execute, reply),
                     sink=sink,
@@ -1313,6 +1313,7 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                     select(Run).where(
                         Run.workspace_id == workspace_id,
                         Run.conversation_id == conversation_id,
+                        Run.inbound_id == approval_inbound_id,
                     )
                 ).one()
                 return outcome, run.calls[0]["result"], sink.messages
