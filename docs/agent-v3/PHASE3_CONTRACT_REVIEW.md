@@ -67,3 +67,12 @@ Before live evaluation, decide on required versus optional tools per task. The g
 ## Audio evidence
 
 inspect_audio_assets expects the six WAV IDs in the active manifest and checks mono PCM16, 16/24 kHz, length, zero samples and duplicate PCM. Use its hashes to bind both paths to identical inputs. Unit-test waveforms are format fixtures only. Human dialect and transcript review, actual synthetic speech, environment protection, hard budget enforcement and explicit paid-run approval remain outstanding. The cost scorer rejects incomplete usage and nonfinite duration. It cannot cap provider spend.
+
+
+## V0.3 time/availability contract follow-up | 14 December 2026
+
+The time contract is advanced to 0.3.0-draft without changing the 18-tool count. The typed expression is resolved against one branch/day; the backend checks the exact slot first and otherwise returns merged date-grouped windows. Date range is bounded to 7 days, pages contain at most 3 dates, and nearest-N starts are removed. Plan tool outputs omit customer_visible_summary. The backend adapter is read-only and injects now into booking.calculate_availability.
+
+The scripted evaluator now delegates time interpretation to backend/app/agent_v3/time_resolution.py. branch_time.py is a compatibility re-export only. Existing P12 paired-schedule and period-invention controls remain. No Muse/provider calls were made.
+
+Current engine gaps remain for ad hoc doctor leave and room/shared-resource occupancy. Mark these acceptance points unverified; do not infer support from weekly doctor hours, device blocks or appointment conflicts. See DELIVERY_PLAN.md and ACCEPTANCE_PLAN.md for the owner questions and test evidence map.
