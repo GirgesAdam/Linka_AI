@@ -283,9 +283,34 @@ def test_non_agent_messages_pass_the_dispatch_gate(message) -> None:
 def test_dispatch_gate_runs_before_provider_claim() -> None:
     source = (BACKEND / "app/services/channels.py").read_text(encoding="utf-8")
     claim = source.split("def claim_dispatches(", 1)[1]
-    gate = claim.index("legacy_agent_dispatch_blocked(message)")
+    gate = claim.index("legacy_agent_dispatch_blocked(message, workspace_id=workspace.id)")
     append = claim.index("claimed.append(")
     assert gate < append
+
+def test_v3_dispatch_requires_backend_provenance_runtime_readiness_and_allowlist(monkeypatch) -> None:
+    workspace_id = uuid4()
+    reply = _message(in_reply=True, agent_runtime_version="v3")
+
+    monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
+    monkeypatch.setattr(settings, "agent_v3_live_ready", False)
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(workspace_id),))
+    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
+
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_live_ready", False)
+    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
+
+    monkeypatch.setattr(settings, "agent_v3_live_ready", True)
+    monkeypatch.setattr(settings, "agent_v3_clinics", ())
+    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
+
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(workspace_id),))
+    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is False
+
+    untagged = _message(in_reply=True)
+    assert agent_runtime.legacy_agent_dispatch_blocked(untagged, workspace_id=workspace_id) is True
+
+
 
 
 # ------------------------------------------------------------- AI follow-ups
