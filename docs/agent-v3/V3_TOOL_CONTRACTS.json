@@ -1053,20 +1053,11 @@
                     "type": "integer",
                     "minimum": -365,
                     "maximum": 365
-                  },
-                  "relative_to": {
-                    "type": "string",
-                    "enum": [
-                      "today",
-                      "appointment",
-                      "alternative"
-                    ]
                   }
                 },
                 "required": [
                   "kind",
-                  "offset_days",
-                  "relative_to"
+                  "offset_days"
                 ],
                 "additionalProperties": false
               },
@@ -1074,7 +1065,7 @@
                 "type": "null"
               }
             ],
-            "description": "An ISO local date or typed relative date. During an active reschedule, relative_to must be appointment or alternative; the backend supplies that task reference date. Never resolve it from today if the reference is missing."
+            "description": "An ISO local date or typed relative date {kind: relative, offset_days}. The backend derives the anchor from trusted active-task context. During an active reschedule it must use the referenced appointment or alternative; if that reference is missing, return needs_date and never fall back to today."
           },
           "requested_time": {
             "anyOf": [
