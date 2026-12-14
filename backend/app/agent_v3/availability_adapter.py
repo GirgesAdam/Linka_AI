@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.agent_v3.time_resolution import (
     TimeResolution,
     merge_slot_candidates,
+    resolve_requested_date,
     resolve_time_expression,
 )
 from app.models.branch import Branch
@@ -313,7 +314,7 @@ def find_availability_v3(
     service_ref: str,
     branch_id: UUID | None,
     branch_ref: str | None,
-    requested_date: date | str | None,
+    requested_date: date | str | Mapping[str, object] | None,
     requested_time: str | Mapping[str, object] | None,
     date_range: Mapping[str, object] | None,
     now: datetime,
@@ -323,6 +324,7 @@ def find_availability_v3(
     laser_device_key: str | None = None,
     device_ref: str | None = None,
     exclude_appointment_id: UUID | None = None,
+    active_reschedule_reference_date: date | None = None,
 ) -> dict[str, object]:
     """Resolve a typed time request and read verified availability.
 
@@ -334,7 +336,11 @@ def find_availability_v3(
 
     if now.tzinfo is None or now.utcoffset() is None:
         raise AvailabilityAdapterError("now_must_be_timezone_aware")
-    requested_day = _as_date(requested_date)
+    requested_day = (
+        _as_date(requested_date)
+        if requested_date is None or isinstance(requested_date, (date, str))
+        else None
+    )
     try:
         branch = _select_branch(db, workspace, branch_id)
         service = _validate_service(db, workspace, service_id)
@@ -370,6 +376,23 @@ def find_availability_v3(
 
     timezone_value = resolve_timezone(workspace, branch)
     timezone_name = timezone_value.key
+    if isinstance(requested_date, Mapping):
+        try:
+            requested_day = resolve_requested_date(
+                requested_date,
+                now=now,
+                timezone_name=timezone_name,
+                active_reschedule_reference_date=active_reschedule_reference_date,
+            )
+        except (ValueError, TypeError) as exc:
+            return _envelope(
+                "needs_clarification",
+                timezone_name=timezone_name,
+                resolution=TimeResolution(status="needs_date"),
+                error_code="relative_date_needs_reference",
+                summary=str(exc),
+                next_question="Which appointment or alternative date should this reschedule be based on?",
+            )
     is_anchor_query = (
         isinstance(requested_time, Mapping)
         and requested_time.get("kind") in {"before", "after"}
