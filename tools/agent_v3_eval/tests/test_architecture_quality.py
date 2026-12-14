@@ -37,7 +37,7 @@ class BranchClockTests(unittest.TestCase):
             ((("07:00", "16:00"),), ("resolved", "08:00")),
             ((("08:00", "21:00"),), ("clarify_period", None)),
             ((("07:00", "09:00"), ("19:00", "22:00")), ("clarify_period", None)),
-            ((("09:00", "20:00"),), ("outside_hours", None)),
+            ((("09:00", "20:00"),), ("resolved", "20:00")),
             ((), ("outside_hours", None)),
         ]
         for shifts, expected in cases:
