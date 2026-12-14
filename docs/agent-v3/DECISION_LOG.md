@@ -42,7 +42,7 @@
 **Decisions:**
 - Reception owns the final billing method and all package/Pulse assignment, reservation, consumption, purchase, payment, refund and settlement writes. The Agent may read and explain customer/package/Pulse facts only.
 - Per-service price display is conditional: hide the standalone price when a backend-verified eligible customer-owned package covers that service; tell the customer it will be deducted at reception. Otherwise show the verified service price and ask whether the customer wants available package prices.
-- Keep multi-service booking. The exact different-doctor behavior (one appointment record versus consecutive appointments in one visit group) must be confirmed before implementation.
+- Keep multi-service booking. **Follow-up owner decision, 14 December 2026: A.** All requested services must be booked in one Appointment record with one doctor eligible and available for every service. If no common doctor exists, hand off the entire request to reception. The Agent must not split the request into consecutive appointments or a visit group. This explicitly supersedes OD-14 and OD-22 for Agent V3.
 - If no doctor is specified, use the first eligible and available doctor in stable deterministic order; remove historical-priority and workload ranking.
 - The Agent may list appointments and confirm attendance. Rescheduling, cancellation and service/doctor/device changes go to reception.
 - No AI-written proactive follow-ups; follow-up work goes to staff. Approved template reminders remain.
