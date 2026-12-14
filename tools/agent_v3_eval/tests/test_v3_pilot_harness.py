@@ -332,6 +332,9 @@ class V3ScriptedBackendTests(unittest.TestCase):
         return result
 
     def test_all_read_tools_have_no_persisted_writes(self):
+        self.state.schedule = BranchDay(
+            "branch_main", "2026-12-20", (("09:00", "22:00"),)
+        )
         inputs = {
             "get_customer_context": {},
             "search_clinic_knowledge": {"query": "laser", "topic": "services", "limit": 5},
