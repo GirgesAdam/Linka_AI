@@ -249,6 +249,44 @@ def resolve_relative_date(
     return base + timedelta(days=offset_days)
 
 
+def resolve_requested_date(
+    value: date | str | Mapping[str, object] | None,
+    *,
+    now: datetime,
+    timezone_name: str,
+    active_reschedule_reference_date: date | None = None,
+) -> date | None:
+    """Resolve an absolute or typed relative local date.
+
+    Relative appointment/alternative dates require the active task's reference
+    date. They never silently fall back to today's date.
+    """
+
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        raise ValueError("datetime is not accepted where a local date is required")
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        return date.fromisoformat(value)
+    if not isinstance(value, Mapping) or value.get("kind") != "relative":
+        raise ValueError("requested_date must be an ISO date or a typed relative date")
+    offset_days = value.get("offset_days")
+    relative_to = value.get("relative_to")
+    if isinstance(offset_days, bool) or not isinstance(offset_days, int):
+        raise ValueError("relative date offset_days must be an integer")
+    if relative_to not in {"today", "appointment", "alternative"}:
+        raise ValueError("relative date must identify its anchor")
+    return resolve_relative_date(
+        offset_days,
+        now=now,
+        timezone_name=timezone_name,
+        relative_to=relative_to,
+        reference_date=active_reschedule_reference_date,
+    )
+
+
 def is_time_correction(
     previous: str | Mapping[str, object] | ExactTimeExpression | None,
     latest: str | Mapping[str, object] | ExactTimeExpression | None,
