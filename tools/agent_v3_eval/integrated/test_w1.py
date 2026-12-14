@@ -240,8 +240,20 @@ def test_A4_correction(chat):
 def test_A5_handoff(chat):
     assert chat.send("عايز أكلم حد", handoff(), Reply("تم الحجز")) == "handoff"
     chat.handoffs = 1
+    assert chat.sink.messages == ["تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
+    contexts_before = len(chat.model.contexts)
     assert chat.send("ألو", chat.quote, Reply(PRICE, (0,))) == "suppressed"
-    assert not chat.sink.messages and not chat.model.contexts
+    assert chat.sink.messages == ["تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
+    assert len(chat.model.contexts) == contexts_before
+
+
+def test_A5_handoff_ack_uses_english_conversation_language(chat):
+    patient = chat.db.get(Patient, chat.c.patient_id)
+    patient.preferred_language = "en"
+    chat.db.flush()
+    assert chat.send("I want to speak to someone", handoff(), Reply("Booking confirmed")) == "handoff"
+    chat.handoffs = 1
+    assert chat.sink.messages == ["A member of our team will follow up with you shortly."]
 
 
 def test_A6_two_intents(chat):
