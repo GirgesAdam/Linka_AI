@@ -35,6 +35,8 @@ _PLACEHOLDERS = {
 
 HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
 HANDOFF_EN = "A member of our team will follow up with you shortly."
+HOLD = "لحظة من فضلك، محتاج أتأكد من التفاصيل."
+HOLD_EN = "Please give me a moment while I verify the details."
 
 
 @dataclass
