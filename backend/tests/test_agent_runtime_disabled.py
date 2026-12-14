@@ -13,7 +13,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.routes import agent as agent_route
-from app.core.config import Settings
+from app.core.config import Settings, settings
 from app.core.whatsapp_booking_actions import (
     ATTENDANCE_CONFIRM_PREFIX,
     RESCHEDULE_PREFIX,
