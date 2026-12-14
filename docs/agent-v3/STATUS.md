@@ -41,3 +41,10 @@ The self-reference uses GitHub's current head and checks. Exact hashes and run I
 Confirm the required reviewer in muse-eval and discard the staged Railway META_MODEL_API_KEY change before rollout. Review the scoped contract PR. Separately authorize one manual dispatch on main with spend_ceiling_usd = 1.00. No other run is authorized. Confirm doctor absence recording, room constraints and additional-service device choice.
 
 See [delivery](DELIVERY_PLAN.md), [acceptance](ACCEPTANCE_PLAN.md), [owner amendments](BL_AMENDMENTS.md), [smoke evidence](MUSE_SMOKE_49144832139.md) and [handoff](SESSION_HANDOFF.md).
+
+
+## Owner scope reset pending contract integration | 14 December 2026
+
+The owner approved a narrower Agent scope and reception-owned billing model. See [OWNER_SCOPE_AMENDMENT_2026-12-14.md](OWNER_SCOPE_AMENDMENT_2026-12-14.md) and [delivery consequences](DELIVERY_PLAN.md#owner-approved-scope-reset--14-december-2026).
+
+The current 18-tool contracts and #388/#389 pilot assumptions have not yet been rewritten to this amendment. The existing 8 runtime handlers and 318-case register describe the pre-amendment implementation state, not the approved target. Do not dispatch the current pilot until its package coverage, price display, multi-service and no-entitlement-write expectations are reconciled. The reception-owned existing-package assignment gap is recorded as a required staff-only work package. No merge, provider call, spend, deployment or W3 is authorized by this status note.
