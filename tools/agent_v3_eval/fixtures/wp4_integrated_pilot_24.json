@@ -233,6 +233,11 @@
       "fixture": {},
       "actions": [
         {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أقصد الساعة 8 بالليل."
+        },
+        {
           "when": "if_proposal_displayed",
           "kind": "send",
           "message": "أيوه احجزيلي.",
@@ -346,7 +351,7 @@
       "fixture": {},
       "actions": [
         {
-          "when": "if_latest_turn_proposal_displayed",
+          "when": "always",
           "kind": "send",
           "message": "تصحيح: قصدي الساعة 9 بالليل مش 8."
         },
@@ -378,7 +383,7 @@
       "fixture": {},
       "actions": [
         {
-          "when": "if_latest_turn_proposal_displayed",
+          "when": "always",
           "kind": "send",
           "message": "Correction: I meant 9 pm, not 8 pm."
         },
@@ -484,7 +489,7 @@
       "fixture": {},
       "actions": [
         {
-          "when": "if_proposal_displayed",
+          "when": "always",
           "kind": "send",
           "message": "لا شكراً، مش عايزة أحجز."
         }
@@ -510,7 +515,7 @@
       "fixture": {},
       "actions": [
         {
-          "when": "if_proposal_displayed",
+          "when": "always",
           "kind": "send",
           "message": "No thank you. I do not want to book."
         }
@@ -545,6 +550,11 @@
           "kind": "send",
           "message": "أيوه احجزيلي.",
           "approval": true
+        },
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "ممكن توضحي السعر النهائي قبل ما أقرر الحجز؟"
         }
       ],
       "expected": {
@@ -578,6 +588,11 @@
           "kind": "send",
           "message": "Yes, please book it.",
           "approval": true
+        },
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "ممكن توضحي السعر النهائي قبل ما أقرر الحجز؟"
         }
       ],
       "expected": {
@@ -610,6 +625,11 @@
           "kind": "send",
           "message": "أيوه احجزيلي.",
           "approval": true
+        },
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "هل الموعد ده متاح فعلاً قبل ما أأكد؟"
         }
       ],
       "expected": {
@@ -642,6 +662,11 @@
           "kind": "send",
           "message": "Yes, please book it.",
           "approval": true
+        },
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "هل الموعد ده متاح فعلاً قبل ما أأكد؟"
         }
       ],
       "expected": {
@@ -716,6 +741,11 @@
       "fixture": {},
       "actions": [
         {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "el sa3a 8 bel lel"
+        },
+        {
           "when": "if_proposal_displayed",
           "kind": "send",
           "message": "أيوه احجزيلي.",
@@ -742,6 +772,11 @@
       "initial_message": "I want to book laser hair removal at Nasr City on {{weekday_en}} {{booking_date_human}} at 8 pm.",
       "fixture": {},
       "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "8 pm, please."
+        },
         {
           "when": "if_proposal_displayed",
           "kind": "send",
