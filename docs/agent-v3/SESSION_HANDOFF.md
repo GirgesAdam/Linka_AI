@@ -1,4 +1,34 @@
-# Linka continuity | 2026-12-13
+# Linka continuity | 2026-12-14
+## W1 | Isolated runtime, 14 December 2026
+
+Stacked on draft #380 at 2c1e00f. Owner-authorized W1 only. Keep draft. No activation, deployment, provider requests, production access, or business transactions. CI uses synthetic data in a separate local PostgreSQL database.
+
+### Evidence
+
+1. Local PASS. All scripts test_A1_price, test_A2_period, test_A3_side_question, test_A4_correction, test_A5_handoff, test_A6_two_intents, test_A7_expiry, test_B1_unsupported, test_B2_foreign_refs, test_B3_period_invented, test_B4_false_success, test_B5_limit_invalid, test_B6_duplicate and test_B7_staff_takeover in test_w1.py, including the twelve unsupported tools. Two workspaces seeded with the repository CLI. The fixture checks task, handoff and outbound rows plus PostgreSQL transaction counters for business tables. B3 is a harness flag.
+2. Local PASS. From backend in an empty disposable linka_w1_test with CI roles, run `python -m alembic upgrade head && python -m alembic downgrade -1 && python -m alembic upgrade head`. Revision 0103_v3_turns. test_vault_schema_after_0103 confirms recognition of the additive revision with existing Vault guards intact.
+3. Local PASS. test_disabled_channels_never_reach_v3 and test_application_import_graph_loads_no_v1_v2_or_v3_runtime. Both live dispatch and the allow-list default to off.
+4. Local PASS. test_muse_disabled. FakeModel and TestSink only.
+5. Local PASS. Run `ruff check backend/app backend/tests backend/alembic tools/agent_v3_eval` and `PYTHONPATH=backend:. python -m unittest discover -s tools/agent_v3_eval/tests` (116). From backend run `PYTHONPATH=.:.. python ../tools/agent_v3_eval/integrated/seed.py` then `PYTHONPATH=.:.. python -m pytest -q ../tools/agent_v3_eval/integrated tests/test_agent_runtime_disabled.py tests/test_availability_blocks_postgres.py tests/test_agent_v3_time_resolution.py` (121 passed, two documented resource skips outside A/B).
+6. Provisional evidence only. A1 tasks (T05, T18, T19), B1 customer and appointment scoping, B2 catalog lookup (part of T53), C1 prices (I18-T02), D2 availability (T16, I15-T16), I1 handoff, X1 blocked patient and cross-scope refs (T44, T46), X2 replay and takeover (T45, D-T16), X3 invalid arguments (T55). Documentation check `git diff 2c1e00f --exit-code -- docs/agent-v3/traceability.csv` passed. No traceability status changes.
+
+### Decisions and limits
+
+See docs/agent-v3/ADR-004-task-writes.md. The reply stub accepts a small set of Egyptian Arabic phrases grounded in current tool results. Language understanding, free-form fluency and Muse performance remain unmeasured. The W1 knowledge reader covers active catalog entries. Policies, comprehensive CRM history and outbound template enrichment remain outside this slice. Runtime task updates reuse validated availability input. A side question leaves the task alone. Expiry is lazy. The original Nasr City hours resolve 8 to 20:00. Only the ambiguity fixture extends Thursday opening to 08:00 within a rolled-back test transaction. No dated leave or room source. Active device catalog is clinic-wide, with availability checked per branch.
+
+W2 proposal: plan_booking, proposal renderer, approval binding, execute_proposal, and the full grounding guard. Owner question before W2: how should an explicit alternate device for an additional service be represented where the current plan_service_change contract always inherits the primary device? No transactional tool enabled here.
+
+[Draft #381](https://github.com/GirgesAdam/Linka_AI/pull/381) · [Current checks for items 1–5](https://github.com/GirgesAdam/Linka_AI/pull/381/checks). Item 6 is a manual mapping. [First W1 CI job](https://github.com/GirgesAdam/Linka_AI/actions/runs/49199964148/job/151354978867) passed the isolated migration and conversation step on 8805037. [Vault](https://github.com/GirgesAdam/Linka_AI/actions/runs/49199964078) passed there. Use the PR body for final head run IDs. Never infer a green head from an earlier run.
+
+### Resume instructions
+
+Start at #381, verify its current head and checks, and retain the draft stack. Do not use a demo account or external service. The two workspaces are seeded only in a new empty linka_w1_test under ENVIRONMENT=test on loopback, using CI-compatible roles and matching DATABASE_URL and MIGRATION_DATABASE_URL. The CI workflow gives the exact sequence. There is no live V3 channel route. Tool execution uses a fixed registry. Only the synthetic facade accepts the fake gateway and TestSink. No V2 import or legacy dispatch change.
+
+---
+
+## Historical checkpoints before W1
+
+The following sections are historical. W1 supersedes the earlier paths, unresolved resource questions and device-selection behavior. Current deterministic modules are services/requested_time.py, services/availability_windows.py and services/device_resolution.py under backend/app.
 
 ## Owner decisions
 

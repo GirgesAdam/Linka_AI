@@ -154,11 +154,15 @@ def legacy_agent_dispatch_blocked(message: Message) -> bool:
 
 def run_v3_test_turn(db, *, workspace_id, **turn):
     """Opt-in W1 test facade. Real channels retain the reception path."""
-    if (settings.agent_runtime_mode != "v3" or settings.environment != "test"
-        or str(workspace_id) not in settings.agent_v3_clinics):
+    if (
+        settings.agent_runtime_mode != "v3"
+        or settings.environment != "test"
+        or str(workspace_id) not in settings.agent_v3_clinics
+    ):
         return "disabled"
-    url=db.get_bind().engine.url
-    if url.database!="linka_w1_test" or url.host not in ("localhost","127.0.0.1") or url.query:
+    url = db.get_bind().engine.url
+    if url.database != "linka_w1_test" or url.host not in ("localhost", "127.0.0.1") or url.query:
         raise RuntimeError("Expected isolated W1 database")
     from app.agent_v3.runtime import run_turn
-    return run_turn(db,workspace_id=workspace_id,**turn)
+
+    return run_turn(db, workspace_id=workspace_id, **turn)

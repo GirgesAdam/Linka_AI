@@ -92,7 +92,9 @@ class Gate:
         name, args = call.name, call.arguments
         contract = CONTRACTS[name]
         if name not in READ and name != HANDOFF:
-            return envelope(None, "not_supported")
+            rejected = envelope(None, "not_supported")
+            validate_instance(rejected, contract["result_schema"])
+            return rejected
         validate_instance(args, contract["input_schema"])
         tier = "safety_handoff" if name == HANDOFF else "read"
         if (

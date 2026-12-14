@@ -1085,6 +1085,7 @@ def _v3_availability(
     date_range=None,
     doctor_id: UUID | None = None,
     laser_device_key: str | None = None,
+    reference_device_key: str | None = None,
     device_ref: str | None = None,
     branch_ref_override: str | None = None,
     service_ref_override: str | None = None,
@@ -1124,6 +1125,7 @@ def _v3_availability(
         doctor_ref=doctor_ref_override,
         doctor_ref_by_id={fixture.doctor_id: "doctor_fixture"},
         laser_device_key=laser_device_key,
+        reference_device_key=reference_device_key,
         device_ref=device_ref,
         device_key_by_ref=({device_ref: laser_device_key} if device_ref and laser_device_key else None),
         active_reschedule=active_reschedule,
@@ -2015,35 +2017,96 @@ def test_relative_range_uses_branch_midnight(block_fixture):
         day = block_fixture.booking_date
         db.get(Branch, block_fixture.branch_a_id).timezone = "Africa/Cairo"
         db.flush()
-        args = dict(branch_id=block_fixture.branch_a_id, service_id=block_fixture.service_id,
-                    now=datetime.combine(day-timedelta(days=1),time(23),tzinfo=UTC))
-        relative = _v3_availability(db, block_fixture, **args,date_range={"kind":"from_today","days":1})
+        args = dict(
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            now=datetime.combine(day - timedelta(days=1), time(23), tzinfo=UTC),
+        )
+        relative = _v3_availability(
+            db, block_fixture, **args, date_range={"kind": "from_today", "days": 1}
+        )
         assert relative["data"]["dynamic_windows"]
-        assert relative == _v3_availability(db, block_fixture, **args,date_range={"start_date":day,"end_date":day,"max_days":1,"cursor":None})
-        for count in (0,8,True):
-            assert _v3_availability(db, block_fixture, **args,date_range={"kind":"from_today","days":count})["error"]["code"] == "invalid_relative_range"
+        assert relative == _v3_availability(
+            db,
+            block_fixture,
+            **args,
+            date_range={"start_date": day, "end_date": day, "max_days": 1, "cursor": None},
+        )
+        for count in (0, 8, True):
+            assert (
+                _v3_availability(
+                    db, block_fixture, **args, date_range={"kind": "from_today", "days": count}
+                )["error"]["code"]
+                == "invalid_relative_range"
+            )
 
-@pytest.mark.parametrize("count", [0,1,2])
-def test_device_selection(block_fixture,count):
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_device_selection(block_fixture, count):
     _require_postgres()
-    f=block_fixture
+    f = block_fixture
     with SessionLocal() as db:
-        devices=db.scalars(select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id==f.workspace_id).order_by(ClinicLaserDevice.device_key)).all()
+        devices = db.scalars(
+            select(ClinicLaserDevice)
+            .where(ClinicLaserDevice.workspace_id == f.workspace_id)
+            .order_by(ClinicLaserDevice.device_key)
+        ).all()
         for device in devices[count:]:
-            device.is_active=False
+            device.is_active = False
         db.flush()
-        args=dict(branch_id=f.branch_a_id,service_id=f.laser_service_id,requested_date=f.booking_date,doctor_id=f.doctor_id)
-        before=_all_table_counts(db)
-        result=_v3_availability(db,f,**args)
-        if count==0:
-            assert result["error"]["code"]=="no_compatible_device"
-        elif count==1:
-            assert result["outcome"]=="ok"
+        args = dict(
+            branch_id=f.branch_a_id,
+            service_id=f.laser_service_id,
+            requested_date=f.booking_date,
+            doctor_id=f.doctor_id,
+        )
+        before = _all_table_counts(db)
+        result = _v3_availability(db, f, **args)
+        if count == 0:
+            assert result["error"]["code"] == "no_compatible_device"
+        elif count == 1:
+            assert result["outcome"] == "ok"
         else:
-            assert result["outcome"]=="needs_choice"
-            options=result["data"]["device_options"]
-            assert [o["price_minor"] for o in options]==[120000,125000]
+            assert result["outcome"] == "needs_choice"
+            options = result["data"]["device_options"]
+            assert [o["price_minor"] for o in options] == [120000, 125000]
             assert all(o["availability"]["dynamic_windows"] for o in options)
-            explicit=_v3_availability(db,f,**args,laser_device_key=f.device_b_key)
-            assert explicit["data"]==options[1]["availability"]
-        assert before==_all_table_counts(db)
+            inherited = _v3_availability(db, f, **args, reference_device_key=f.device_a_key)
+            assert inherited["data"] == options[0]["availability"]
+            explicit = _v3_availability(
+                db, f, **args, laser_device_key=f.device_b_key, reference_device_key=f.device_a_key
+            )
+            assert explicit["data"] == options[1]["availability"]
+        assert before == _all_table_counts(db)
+
+
+@pytest.mark.parametrize("limit", [BranchWorkingHour, DoctorWorkingHour])
+def test_I15_T16_full_busy_interval(block_fixture, limit):
+    _require_postgres()
+    with SessionLocal() as db:
+        f = block_fixture
+        service = db.get(Service, f.service_id)
+        service.buffer_before_minutes = 10
+        service.buffer_after_minutes = 10
+        hours = db.scalars(
+            select(limit).filter_by(branch_id=f.branch_a_id, weekday=f.booking_date.weekday())
+        ).one()
+        hours.start_time = time(10)
+        hours.end_time = time(17)
+        db.flush()
+        for clock, allowed in (
+            ("10:00", False),
+            ("10:30", True),
+            ("15:30", True),
+            ("16:00", False),
+        ):
+            result = _v3_availability(
+                db,
+                f,
+                branch_id=f.branch_a_id,
+                service_id=f.service_id,
+                doctor_id=f.doctor_id,
+                requested_date=f.booking_date,
+                requested_time=clock,
+            )
+            assert result["data"]["exact_slot_available"] is allowed

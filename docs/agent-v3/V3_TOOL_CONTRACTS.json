@@ -2388,7 +2388,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -2921,7 +2922,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -3289,7 +3291,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -3602,7 +3605,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -3906,7 +3910,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -4137,7 +4142,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -4378,7 +4384,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -4616,7 +4623,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -4823,7 +4831,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -5039,7 +5048,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -5254,7 +5264,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -5445,7 +5456,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {

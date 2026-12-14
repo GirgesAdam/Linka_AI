@@ -52,7 +52,7 @@ def changes(db):
 
 
 @pytest.fixture
-def chat(monkeypatch):
+def chat(monkeypatch, request):
     engine = create_engine(settings.database_url)
     isolated(engine)
     with engine.connect() as conn:
@@ -91,6 +91,11 @@ def chat(monkeypatch):
             h.quote = Call("quote_services", dict(**h.base, items=[h.item]))
             h.expected_tasks = []
             h.handoffs = 0
+            if getattr(request, "param", None) == "blocked":
+                from app.models.patient import Patient
+
+                db.get(Patient, c.patient_id).status = "blocked"
+                db.commit()
             before = changes(db)
             yield h
             db.expire_all()
@@ -412,3 +417,37 @@ def test_awaiting_outbound_and_fresh_refs(chat):
     assert chat.sink.messages == [PRICE]
     chat.db.delete(outbound)
     chat.db.flush()
+
+
+def test_vault_schema_after_0103(chat):
+    from app.database.schema_capabilities import vault_ledger_schema_available
+
+    assert vault_ledger_schema_available(chat.db)
+
+
+def test_conversation_lease(chat):
+    from app.services.agent_runtime import run_v3_test_turn
+
+    key = int.from_bytes(chat.c.id.bytes[:8], "big", signed=True)
+    with Session(chat.db.get_bind().engine) as competing:
+        competing.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+        assert (
+            run_v3_test_turn(
+                chat.db,
+                workspace_id=chat.c.workspace_id,
+                conversation_id=chat.c.id,
+                inbound_id=chat.c.id,
+                now=chat.now,
+                model=FakeModel(handoff()),
+                sink=chat.sink,
+            )
+            == "busy"
+        )
+    assert not chat.sink.messages
+    assert chat.db.scalar(select(func.count()).select_from(Run)) == 0
+
+
+@pytest.mark.parametrize("chat", ["blocked"], indirect=True)
+def test_blocked_patient_suppresses_model(chat):
+    assert chat.send("بكام", chat.quote, Reply(PRICE, (0,))) == "suppressed"
+    assert not chat.model.contexts and not chat.sink.messages

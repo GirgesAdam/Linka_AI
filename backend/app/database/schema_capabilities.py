@@ -25,6 +25,7 @@ _VAULT_REVISION = "0099_reception_main_vault_ledger"
 _VAULT_BANK_REVISION = "0100_vault_bank_reception"
 _VAULT_FUNDING_REVISION = "0101_vault_manual_funding"
 _VAULT_PACKAGE_BRANCH_REVISION = "0102_package_branch_vault"
+_V3_TURNS_REVISION = "0103_v3_turns"
 
 _VAULT_SCHEMA_STATE = text(
     """
@@ -186,6 +187,7 @@ def vault_ledger_schema_available(db: Session) -> bool:
             _VAULT_BANK_REVISION,
             _VAULT_FUNDING_REVISION,
             _VAULT_PACKAGE_BRANCH_REVISION,
+            _V3_TURNS_REVISION,
         ) and migration_marker and available:
             return True
         raise SchemaCapabilityError(

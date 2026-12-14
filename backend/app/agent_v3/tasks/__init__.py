@@ -57,7 +57,7 @@ def apply_update(db, c, proposal, active, requests, now):
         "not_available",
     }:
         raise ValueError("invalid task source")
-    if proposal.task_ref:
+    if proposal.task_ref is not None:
         task = active[proposal.task_ref]
     else:
         if proposal.status != "open":

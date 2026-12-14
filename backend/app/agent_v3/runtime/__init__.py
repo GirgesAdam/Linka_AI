@@ -7,12 +7,13 @@ from sqlalchemy import select, text
 
 from app.agent_v3.context import build
 from app.agent_v3.model_gateway import PROMPT_VERSION, Call, FakeModel, Gateway, Reply
-from app.agent_v3.records import Run
+from app.agent_v3.records import Run, summarize
 from app.agent_v3.reply import TestSink, eligible, grounded
 from app.agent_v3.tasks import Update, apply_update
 from app.agent_v3.tools.registry import CONTRACTS, HANDOFF, Gate
 from app.models.conversation import Conversation
 from app.models.message import Message
+from app.models.patient import Patient
 from app.models.workspace import Workspace
 
 MAX_STEPS = 8
@@ -62,6 +63,17 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         return "busy"
     epoch = c.ownership_changed_at
     identity = c.patient_id
+
+    def active_patient():
+        return (
+            db.scalar(
+                select(Patient.id).filter_by(
+                    workspace_id=workspace_id, id=identity, status="active"
+                )
+            )
+            is not None
+        )
+
     calls = []
     requests = []
     output = None
@@ -72,6 +84,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         return (
             eligible(current, epoch, inbound, now)
             and current.patient_id == identity
+            and active_patient()
             and not (
                 current.agent_processing_token
                 and current.agent_processing_lease_expires_at
@@ -79,7 +92,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
             )
         )
 
-    if eligible(c, epoch, inbound, now):
+    if eligible(c, epoch, inbound, now) and active_patient():
         try:
             with db.begin_nested():
                 context, patient, active, expired = build(db, c, inbound, now)
@@ -95,6 +108,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                         if action.update is not None:
                             if not isinstance(action.update, Update):
                                 raise ValueError("invalid task")
+                            if action.update.source not in action.facts:
+                                raise ValueError("task must reference a grounded result")
                             apply_update(db, c, action.update, active, requests, now)
                         outcome = "ok"
                         output = action.text
@@ -111,7 +126,10 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                     )
                     if action.name == HANDOFF and not lock():
                         break
+                    call_start = monotonic()
                     result = gate.execute(action)
+                    calls[-1]["latency_ms"] = int((monotonic() - call_start) * 1000)
+                    calls[-1]["evidence"] = summarize(action.name, result)
                     calls[-1]["result"] = result["outcome"]
                     requests.append((action.name, deepcopy(action.arguments), result))
                     if result["outcome"] == "not_supported":

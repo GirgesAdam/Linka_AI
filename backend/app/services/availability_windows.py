@@ -521,36 +521,68 @@ def find_availability_v3(
         chosen = choose_device(options, laser_device_key, reference_device_key)
         if chosen is None:
             if not options or laser_device_key is not None:
-                return _envelope("not_available",timezone_name=timezone_name,
-                    resolution=TimeResolution(status="needs_date"),error_code="no_compatible_device",
-                    summary="No compatible active device for this request.")
+                return _envelope(
+                    "not_available",
+                    timezone_name=timezone_name,
+                    resolution=TimeResolution(status="needs_date"),
+                    error_code="no_compatible_device",
+                    summary="No compatible active device for this request.",
+                )
             choices = []
             for device, price in options:
                 ref = device_reference(device)
                 result = find_availability_v3(
-                    db,workspace,service_id=service_id,service_ref=service_ref,
-                    branch_id=branch.id,branch_ref=branch_ref,branch_ref_by_id=branch_ref_by_id,
-                    service_ref_by_id=service_ref_by_id,doctor_id=doctor_id,doctor_ref=doctor_ref,
-                    doctor_ref_by_id=doctor_ref_by_id,laser_device_key=device.device_key,
-                    device_ref=ref,device_key_by_ref={ref:device.device_key},now=now,
-                    requested_date=requested_day,requested_time=requested_time,date_range=date_range,
-                    exclude_appointment_id=exclude_appointment_id,active_reschedule=active_reschedule,
+                    db,
+                    workspace,
+                    service_id=service_id,
+                    service_ref=service_ref,
+                    branch_id=branch.id,
+                    branch_ref=branch_ref,
+                    branch_ref_by_id=branch_ref_by_id,
+                    service_ref_by_id=service_ref_by_id,
+                    doctor_id=doctor_id,
+                    doctor_ref=doctor_ref,
+                    doctor_ref_by_id=doctor_ref_by_id,
+                    laser_device_key=device.device_key,
+                    device_ref=ref,
+                    device_key_by_ref={ref: device.device_key},
+                    now=now,
+                    requested_date=requested_day,
+                    requested_time=requested_time,
+                    date_range=date_range,
+                    exclude_appointment_id=exclude_appointment_id,
+                    active_reschedule=active_reschedule,
                     active_reschedule_reference_date=active_reschedule_reference_date,
-                    active_reschedule_reference_kind=active_reschedule_reference_kind)
-                choices.append(dict(device_ref=ref,name=device.name,price_minor=price.price_minor,
-                        currency=price.currency,availability=result["data"],outcome=result["outcome"]))
-            response = _envelope("needs_choice",timezone_name=timezone_name,
-                resolution=TimeResolution(status="needs_date"),summary="Choose a compatible device.",
-                next_question="Which device would you prefer?")
-            response["data"]={"device_options":choices}
+                    active_reschedule_reference_kind=active_reschedule_reference_kind,
+                )
+                choices.append(
+                    dict(
+                        device_ref=ref,
+                        name=device.name,
+                        price_minor=price.price_minor,
+                        currency=price.currency,
+                        availability=result["data"],
+                        outcome=result["outcome"],
+                    )
+                )
+            response = _envelope(
+                "needs_choice",
+                timezone_name=timezone_name,
+                resolution=TimeResolution(status="needs_date"),
+                summary="Choose a compatible device.",
+                next_question="Which device would you prefer?",
+            )
+            response["data"] = {"device_options": choices}
             return response
         laser_device_key = chosen
-        device_ref = device_ref or next(device_reference(d) for d,_ in options if d.device_key == chosen)
+        device_ref = device_ref or next(
+            device_reference(d) for d, _ in options if d.device_key == chosen
+        )
 
-    is_anchor_query = (
-        isinstance(requested_time, Mapping)
-        and requested_time.get("kind") in {"before", "after"}
-    )
+    is_anchor_query = isinstance(requested_time, Mapping) and requested_time.get("kind") in {
+        "before",
+        "after",
+    }
     if requested_day is None and requested_time is not None and not is_anchor_query:
         # Do not resolve an exact spoken period by merging weekday schedules across a range.
         result = resolve_time_expression(
@@ -571,10 +603,20 @@ def find_availability_v3(
     try:
         if date_range is not None and date_range.get("kind") == "from_today":
             count = date_range.get("days")
-            if set(date_range) != {"kind","days"} or type(count) is not int or not 1 <= count <= 7 or requested_date is not None:
+            if (
+                set(date_range) != {"kind", "days"}
+                or type(count) is not int
+                or not 1 <= count <= 7
+                or requested_date is not None
+            ):
                 raise AvailabilityAdapterError("invalid_relative_range")
             today = now.astimezone(timezone_value).date()
-            date_range = {"start_date":today, "end_date":today+timedelta(days=count-1), "max_days":count,"cursor":None}
+            date_range = {
+                "start_date": today,
+                "end_date": today + timedelta(days=count - 1),
+                "max_days": count,
+                "cursor": None,
+            }
         days, cursor = _date_range(requested_day, date_range)
     except AvailabilityAdapterError as exc:
         return _envelope(

@@ -73,24 +73,14 @@ Owner-delegated implementation choices for V3 time and availability contract v0.
 - Exact requested slot is checked first. If available, return only that slot. If busy, return verified date-grouped windows. Do not switch an explicit AM/PM request.
 - D3 remains provisional. These delivery decisions do not make its numeric latency/cost thresholds approved.
 
-The current booking engine supports branch working hours, doctor weekly hours and eligibility, existing appointment conflicts, device conflicts, and the currently implemented branch/service/resource availability blocks. No first-class ad hoc doctor-leave source or room/shared-resource occupancy source was identified in the reviewed code. These are unresolved acceptance dependencies, not permission to invent a storage convention or alter Business Logic. Record an owner decision or identify the authoritative existing data source before claiming those cases pass.
+The current booking engine supports weekly hours, doctor eligibility, appointment and device conflicts, and targeted availability blocks. See the owner decisions below.
 
 
 Relative-date anchoring is backend-owned: the model sends only a typed offset. The active reschedule context supplies whether the reference is the appointment or the selected alternative, plus its date. Missing reference is a clarification, never a fallback to today. This is covered by the LT-11 PostgreSQL adapter test.
 
+### Availability decisions on 14 December 2026
 
-### Explicit owner questions — unresolved I15.2(c) sources
-
-1. **Ad hoc doctor leave:** `DoctorAvailabilityWindow` is marked deprecated and the current `calculate_availability` path does not consume it. The existing `DoctorLaserWeekdayExclusion` is limited to weekday/device exclusions and is not a dated leave calendar. Which authoritative current source represents a doctor's dated leave?
-2. **Rooms:** the reviewed model and booking-engine path expose no authoritative room inventory or room-occupancy source. Which existing table/service owns those conflicts? Do not add a guessed table or treat device/category blocks as room occupancy. Existing shared service-category blocks are supported through `AvailabilityBlockTarget` and are covered by a PostgreSQL test.
-
-Both corresponding PostgreSQL tests are intentionally marked skipped/unverified until the owner answers. Weekly doctor working hours, device blocks and existing appointments are tested separately and are not substitutes.
-
-
-3. **Device-required services without a selected device:** the current `calculate_availability` engine requires a concrete `laser_device_key`; it does not enumerate all compatible devices when the customer has not selected one. The adapter returns `needs_clarification/device_required` rather than misreporting no availability. Should the future caller ask the customer to select a compatible device, or should a separately approved adapter enumerate all compatible devices? The current behavior is fail-closed and read-only.
-
-
-4. **"Nearest" request to concrete date range:** the owner decision removes the `nearest` mode and defines “nearest appointment” as a normal window query starting from branch-local today, bounded by `max_days`. The v0.3 tool schema currently requires concrete ISO `start_date`/`end_date` values. This implementation assumes the caller derives those dates from the selected branch timezone and injected `now`. Confirm whether that caller is the orchestration layer or whether the adapter should accept a typed relative date range. Do not reintroduce a `nearest` mode or individual-start ranking.
+The backend converts `from_today` to a bounded window using the selected branch timezone and injected clock. For device-dependent services it auto-selects a sole compatible device, returns priced windows per device when a choice is needed, and prefers the reference device for additional services unless explicitly overridden. No compatible device means no availability.
 
 ## Resource backlog
 

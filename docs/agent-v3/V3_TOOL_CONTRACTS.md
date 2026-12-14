@@ -106,7 +106,9 @@ With no time stated, return dynamic windows grouped by local date. Windows are m
 
 ### Date ranges and pagination
 
-A window query uses `date_range = {start_date, end_date, max_days, cursor}`. `max_days` is at most 7. Each result page contains at most 3 dates; the cursor advances by date and is invalidated when its search scope or verified inventory changes. “Nearest appointment” is represented as a window query starting on branch-local today and ending within the seven-day bound. The caller must supply concrete ISO dates; deriving the range from the selected branch timezone and injected `now` is an orchestration responsibility pending owner confirmation. There is no `nearest` time mode and no “nearest N individual times” output.
+For nearest availability send `date_range = {"kind":"from_today","days":7}` with 1–7 days. The backend derives the inclusive range from the selected branch timezone and injected clock. Absolute ranges use `{start_date, end_date, max_days, cursor}`. Each page covers at most three dates. No individual starts are ranked.
+
+For multiple compatible devices, `needs_choice` carries `device_options` with device refs, prices, currencies and branch availability. A sole compatible device is selected automatically. The reference device for additional services is a verified backend argument only. W1 supports reads and bounded handoff. The remaining tools return `not_supported`.
 
 ### Approval and correction
 
