@@ -24,6 +24,7 @@ from app.models.patient_package import PatientPackage
 from app.models.service import Service
 from app.models.staff import Staff
 from app.services.booking import resolve_timezone
+from app.services.device_resolution import compatible_devices, device_reference
 from app.services.appointment_creation import create_appointment_operation
 from app.services.appointment_operations import AppointmentOperationError
 from app.services.campaign_attribution import record_direct_campaign_booking_conversion
@@ -367,15 +368,21 @@ class Gate:
             return envelope(None, "conflict", error_code="device_selection_changed")
         if task.entities.get("doctor_ref") and selected_doctor_ref != task.entities.get("doctor_ref"):
             return envelope(None, "conflict", error_code="doctor_selection_changed")
-        if service.requires_laser_device and selected_device_ref is None:
-            return envelope(
-                None,
-                "needs_clarification",
-                error_code="device_choice_required",
-                summary="Select one compatible device from the current availability choices before planning.",
-            )
-        if not service.requires_laser_device and selected_device_ref is not None:
-            return envelope(None, "conflict", error_code="unexpected_device")
+        device_options = compatible_devices(self.db, service, branch)
+        option_refs = {device_reference(device) for device, _price in device_options}
+        if device_options and selected_device_ref is None:
+            if len(device_options) > 1:
+                return envelope(
+                    None,
+                    "needs_clarification",
+                    error_code="device_choice_required",
+                    summary="Select one compatible device from the current availability choices before planning.",
+                )
+            selected_device_ref = device_reference(device_options[0][0])
+        if len(device_options) > 1 and task.entities.get("device_ref") != selected_device_ref:
+            return envelope(None, "conflict", error_code="device_choice_not_grounded")
+        if selected_device_ref is not None and selected_device_ref not in option_refs:
+            return envelope(None, "conflict", error_code="device_not_compatible")
         if requested_date is None or requested_time is None:
             return envelope(
                 None,
@@ -420,7 +427,7 @@ class Gate:
         device = self.resolve("device", device_ref)
         if doctor is None:
             return envelope(None, "not_available", error_code="doctor_unavailable")
-        if service.requires_laser_device and device is None:
+        if device_ref is not None and device is None:
             return envelope(None, "not_available", error_code="device_unavailable")
 
         local_day = date.fromisoformat(exact["local_date"])
@@ -696,9 +703,16 @@ class Gate:
         if service is None or branch is None or doctor is None:
             proposal.status = "conflict"
             return envelope(None, "conflict", error_code="resource_inactive")
-        if service.requires_laser_device and device is None:
+        current_device_options = compatible_devices(self.db, service, branch)
+        current_device_refs = {
+            device_reference(current_device) for current_device, _price in current_device_options
+        }
+        if (
+            (terms["device_ref"] is not None and terms["device_ref"] not in current_device_refs)
+            or (terms["device_ref"] is None and current_device_options and len(current_device_options) > 1)
+        ):
             proposal.status = "conflict"
-            return envelope(None, "conflict", error_code="device_inactive")
+            return envelope(None, "conflict", error_code="device_inactive_or_changed")
 
         try:
             current = self.find_availability(
