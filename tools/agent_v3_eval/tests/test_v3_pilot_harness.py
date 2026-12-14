@@ -697,7 +697,7 @@ class V3ScriptedBackendTests(unittest.TestCase):
         )
         self.assertEqual(planned["outcome"], "ok")
         self.assertIn("payment_not_collected", planned["data"]["proposal"]["warnings"])
-        self.assertIn("لم يتم تحصيل أي مبلغ", planned["data"]["proposal"]["customer_visible_summary"])
+        self.assertNotIn("customer_visible_summary", planned["data"]["proposal"])
         self.assertEqual(self.state.packages, packages_before)
         self.assertEqual(len(self.state.pulse_packs), pulse_packs_before)
         self.assertEqual(self.state.appointments, appointments_before)
