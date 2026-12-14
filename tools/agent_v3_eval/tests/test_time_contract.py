@@ -11,11 +11,18 @@ from app.agent_v3.time_resolution import (
     resolve_relative_date,
     resolve_time_expression,
 )
+
 from tools.agent_v3_eval.pilot_context import grade_trace, prepare_trial
 from tools.agent_v3_eval.schema_validation import SchemaValidationError
 from tools.agent_v3_eval.tests.test_diagnostic_controls import replay
 from tools.agent_v3_eval.tests.test_muse_text_smoke import answer, tool
-from tools.agent_v3_eval.tests.test_text_pilot import CASES, CHECK, EIGHT, MOVE, reference_arguments
+from tools.agent_v3_eval.tests.test_text_pilot import (
+    CASES,
+    CHECK,
+    EIGHT,
+    MOVE,
+    reference_arguments,
+)
 
 
 class TimeContractTests(unittest.TestCase):
