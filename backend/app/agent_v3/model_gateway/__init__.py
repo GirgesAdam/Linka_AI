@@ -212,6 +212,7 @@ class MuseGateway:
         self._pending_response_output: list[dict[str, Any]] | None = None
         self._pending_call_id: str | None = None
         self._replayed_result_count = 0
+        self._last_context_text: str | None = None
 
     def is_isolated_eval_environment(self) -> bool:
         required_env = {
@@ -252,23 +253,24 @@ class MuseGateway:
             )
 
     def _prepare_stateless_input(self, context: dict, results: list[dict]) -> list[dict[str, Any]]:
-        if not self._stateless_history:
+        context_text = json.dumps(
+            {"context": context},
+            ensure_ascii=False,
+            separators=(",", ":"),
+            default=str,
+        )
+
+        def append_user_context() -> None:
             self._stateless_history.append(
                 {
                     "role": "user",
-                    "content": [
-                        {
-                            "type": "input_text",
-                            "text": json.dumps(
-                                {"context": context},
-                                ensure_ascii=False,
-                                separators=(",", ":"),
-                                default=str,
-                            ),
-                        }
-                    ],
+                    "content": [{"type": "input_text", "text": context_text}],
                 }
             )
+            self._last_context_text = context_text
+
+        if not self._stateless_history:
+            append_user_context()
         if self._pending_response_output is not None:
             if (
                 self._pending_call_id is None
@@ -311,8 +313,13 @@ class MuseGateway:
             self._replayed_result_count = len(results)
             self._pending_response_output = None
             self._pending_call_id = None
+            if context_text != self._last_context_text:
+                append_user_context()
         elif len(results) != self._replayed_result_count:
             raise MuseGatewayError("stateless_replay_mismatch")
+        elif context_text != self._last_context_text:
+            # Grounding regeneration supplies a new trusted context without a new tool result.
+            append_user_context()
         return self._stateless_history
 
     def _build_payload(self, context: dict, results: list[dict]) -> dict[str, Any]:

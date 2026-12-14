@@ -295,6 +295,27 @@ class MuseGatewayTests(unittest.TestCase):
         with self.assertRaisesRegex(SpendGuardError, "request_limit"):
             guard.reserve(max_input_tokens=100, max_output_tokens=100)
 
+
+    def test_grounding_retry_replays_the_updated_context_without_repeating_tools(self):
+        gateway = self.make_gateway(FakeTransport())
+        first_context = {"language": "ar", "current_turn": "customer request"}
+        retry_context = {
+            "language": "ar",
+            "current_turn": "customer request",
+            "grounding_regeneration": True,
+            "grounding_rejection_reason": "unsupported_claim",
+        }
+
+        first = gateway._build_payload(first_context, [])
+        retry = gateway._build_payload(retry_context, [])
+
+        self.assertEqual(len(first["input"]), 1)
+        self.assertEqual(len(retry["input"]), 2)
+        retry_text = retry["input"][1]["content"][0]["text"]
+        self.assertIn("grounding_regeneration", retry_text)
+        self.assertIn("unsupported_claim", retry_text)
+        self.assertEqual(retry["input"][0], first["input"][0])
+
     def test_spend_guard_requires_an_explicit_ceiling(self):
         with self.assertRaises(TypeError):
             SpendGuard()
