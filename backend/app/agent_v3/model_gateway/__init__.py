@@ -200,12 +200,14 @@ class MuseGateway:
             "phase3_w2_status",
             "draft_for_domain_adapter_review",
         )
-        self.approved_tool_names = set(
-            contract_document.get("phase3_w2_approved_tools", [])
-        )
+        approved = contract_document.get("phase3_w2_approved_tools")
+        valid_list = isinstance(approved, list) and all(isinstance(name, str) for name in approved)
+        self.approved_tool_names = set(approved) if valid_list else set()
         self.contracts_approved = (
             self.contract_status == "approved_for_phase3"
-            and SUPPORTED_TOOL_NAMES.issubset(self.approved_tool_names)
+            and valid_list
+            and len(approved) == len(SUPPORTED_TOOL_NAMES)
+            and self.approved_tool_names == SUPPORTED_TOOL_NAMES
         )
         contracts = contract_document["tools"]
         self._contracts = {tool["name"]: tool for tool in contracts}

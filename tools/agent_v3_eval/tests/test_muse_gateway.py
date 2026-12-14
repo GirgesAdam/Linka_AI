@@ -79,6 +79,39 @@ class MuseGatewayTests(unittest.TestCase):
             )
         return gateway
 
+    def test_exact_pilot_authorization_and_blocked_tools(self):
+        document = load_contracts()
+        approved = document["phase3_w2_approved_tools"]
+        self.assertEqual(document["status"], "draft_for_domain_adapter_review")
+        self.assertEqual(set(approved), SUPPORTED_TOOL_NAMES)
+        blocked = {tool["name"] for tool in document["tools"]} - SUPPORTED_TOOL_NAMES
+        self.assertEqual(len(blocked), 10)
+
+        def gateway_for(**updates):
+            with patch("app.agent_v3.model_gateway.load_contracts", return_value={**document, **updates}):
+                return MuseGateway(SpendGuard("0.10"), transport=FakeTransport())
+
+        gateway = gateway_for()
+        self.assertTrue(gateway.contracts_approved)
+        for status in (None, "draft_for_domain_adapter_review", "approved", "approved_for_phase3 "):
+            self.assertFalse(gateway_for(phase3_w2_status=status).contracts_approved)
+        for missing in approved:
+            with self.subTest(missing=missing):
+                names = [name for name in approved if name != missing]
+                self.assertFalse(gateway_for(phase3_w2_approved_tools=names).contracts_approved)
+        for invalid in (None, [], approved + [approved[0]], approved + sorted(blocked), [{}]):
+            self.assertFalse(gateway_for(phase3_w2_approved_tools=invalid).contracts_approved)
+
+        offered = {tool["name"] for tool in gateway._build_payload({"language": "ar"}, [])["tools"]}
+        self.assertTrue(blocked.isdisjoint(offered))
+        for name in sorted(blocked):
+            with self.subTest(blocked=name):
+                result = response()
+                result["output"][-1]["name"] = name
+                with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
+                    gateway._parse_action(result, [])
+                self.assertEqual(gateway.drain_tool_call_records(), [])
+
     def test_payload_exposes_only_the_eight_w2_supported_tools(self):
         gateway = self.make_gateway(FakeTransport())
         payload = gateway._build_payload({"language": "ar"}, [])

@@ -1,4 +1,19 @@
 {
+  "phase3_w2_status": "approved_for_phase3",
+  "phase3_w2_approved_tools": [
+    "get_customer_context",
+    "search_clinic_knowledge",
+    "quote_services",
+    "find_availability",
+    "list_appointments",
+    "plan_booking",
+    "execute_proposal",
+    "handoff_to_reception"
+  ],
+  "phase3_w2_approval": {
+    "approved_by": "owner (pending PR approval)",
+    "scope": "integrated synthetic Muse pilot only; not production, not W3, not the 600 run"
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Linka Agent V3 — Tool Contracts",
   "version": "0.3.0-draft",

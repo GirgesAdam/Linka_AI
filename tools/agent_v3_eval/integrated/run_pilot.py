@@ -172,10 +172,13 @@ def validate_live_gate() -> None:
 
 def require_approved_contracts() -> dict:
     document = load_contracts()
-    approved_tools = set(document.get("phase3_w2_approved_tools", []))
+    approved_tools = document.get("phase3_w2_approved_tools")
     if (
         document.get("phase3_w2_status") != "approved_for_phase3"
-        or not SUPPORTED_TOOL_NAMES.issubset(approved_tools)
+        or not isinstance(approved_tools, list)
+        or not all(isinstance(name, str) for name in approved_tools)
+        or len(approved_tools) != len(SUPPORTED_TOOL_NAMES)
+        or set(approved_tools) != SUPPORTED_TOOL_NAMES
     ):
         raise PilotError("contracts_not_approved")
     return document

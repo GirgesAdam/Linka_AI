@@ -7,7 +7,7 @@ from app.agent_v3.model_gateway import Call, Claim, FakeModel, MuseGateway, Repl
 from app.agent_v3.records import Run
 from app.agent_v3.runtime import HOLD, MAX_STEPS
 from app.agent_v3.tasks import Task, Update
-from app.agent_v3.tools.registry import CONTRACTS, HANDOFF
+from app.agent_v3.tools.registry import CONTRACTS, HANDOFF, Gate
 from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.appointment import Appointment
@@ -305,6 +305,9 @@ def test_A7_expiry(chat):
     ),
 )
 def test_B1_unsupported(chat, name):
+    # The unsupported branch must reject the call before accessing any
+    # scoped state, DB session or effect handler, even if routing is bypassed.
+    assert Gate.execute(object(), Call(name, {}))["outcome"] == "not_supported"
     assert chat.send("احجز", Call(name, {}), Reply("تم الحجز")) == "not_supported"
     chat.handoffs = 1
     assert chat.sink.messages == [HOLD]
