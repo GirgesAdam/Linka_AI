@@ -25,6 +25,7 @@ from app.models.clinic_integration import ClinicIntegration
 from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
 from app.models.doctor import Doctor
 from app.models.doctor_branch import DoctorBranch
+from app.models.doctor_laser_weekday_exclusion import DoctorLaserWeekdayExclusion
 from app.models.doctor_service import DoctorService
 from app.models.patient import Patient
 from app.models.service import Service
@@ -1928,3 +1929,44 @@ def test_I15_2c_postgres_incompatible_device_service_pair_is_rejected(block_fixt
         assert after == before
         assert result["outcome"] == "not_available"
         assert result["error"]["code"] == "availability_rejected"
+
+
+def test_I15_2c_postgres_doctor_device_weekday_exclusion_removes_candidate(block_fixture):
+    _require_postgres()
+    with SessionLocal() as db:
+        day = block_fixture.booking_date
+        _ensure_branch_and_doctor_hours(
+            db, block_fixture, block_fixture.branch_a_id, [day], time(9), time(18)
+        )
+        db.add(
+            DoctorLaserWeekdayExclusion(
+                workspace_id=block_fixture.workspace_id,
+                doctor_id=block_fixture.doctor_id,
+                branch_id=block_fixture.branch_a_id,
+                weekday=day.weekday(),
+                device_key=block_fixture.device_a_key,
+            )
+        )
+        db.commit()
+
+        before = _all_table_counts(db)
+        result = _v3_availability(
+            db,
+            block_fixture,
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.laser_service_id,
+            date_range={
+                "start_date": day.isoformat(),
+                "end_date": day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            doctor_id=block_fixture.doctor_id,
+            laser_device_key=block_fixture.device_a_key,
+            device_ref="device_fixture_a",
+        )
+        after = _all_table_counts(db)
+        assert after == before
+        assert result["outcome"] == "not_available"
+        assert result["data"]["dynamic_windows"] == []
+        assert result["error"]["code"] == "resource_incompatible"
