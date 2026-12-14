@@ -853,11 +853,17 @@ def test_demo_reply_test_proactive_dispatch_is_cheap_skip(transport_case, monkey
 
 
 def test_demo_reply_test_reactive_dispatch_enters_real_claim_path(transport_case, monkeypatch):
-    # Transport mechanics for a future approved runtime; the disabled default is
-    # covered by test_disabled_agent_runtime_cancels_reactive_ai_reply_at_claim.
-    monkeypatch.setattr(agent_runtime, "agent_runtime_enabled", lambda: True)
+    # Only a backend-tagged V3 reply in an allow-listed test workspace may pass.
     _set_demo_mode(transport_case, reply_test=True)
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_live_ready", True)
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
     created = _add_demo_dispatch(transport_case, reactive=True)
+    created.message.metadata_json = {
+        "source": "agent_v3_runtime",
+        "agent_runtime_version": "v3",
+    }
+    transport_case.db.flush()
     sent_ids = []
     monkeypatch.setattr(transport, "_decrypt_connection_token", lambda *_a, **_k: ("token", None))
     monkeypatch.setattr(
@@ -1162,13 +1168,19 @@ def test_wp2_automation_templates_and_attendance_confirmation_remain_sendable(
 
 
 def test_demo_idle_then_reactive_reply_is_seen_on_next_tick(transport_case, monkeypatch):
-    # Transport mechanics for a future approved runtime; the disabled default is
-    # covered by test_disabled_agent_runtime_cancels_reactive_ai_reply_at_claim.
-    monkeypatch.setattr(agent_runtime, "agent_runtime_enabled", lambda: True)
+    # Transport mechanics require an explicitly allow-listed V3-provenance reply.
     _set_demo_mode(transport_case, reply_test=True)
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_live_ready", True)
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
     first = transport.run_meta_transport_tick(transport_case.db)
     assert first["connections_skipped_preflight"] == 1
     created = _add_demo_dispatch(transport_case, reactive=True)
+    created.message.metadata_json = {
+        "source": "agent_v3_runtime",
+        "agent_runtime_version": "v3",
+    }
+    transport_case.db.flush()
     sent_ids = []
     monkeypatch.setattr(transport, "_decrypt_connection_token", lambda *_a, **_k: ("token", None))
     monkeypatch.setattr(
