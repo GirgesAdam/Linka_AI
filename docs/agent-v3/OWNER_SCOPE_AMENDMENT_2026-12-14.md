@@ -44,7 +44,7 @@ Keep customer context and package information capabilities. The Agent may answer
 - Do not allow Muse to choose package/Pulse billing per item.
 - Preserve the ability to book multiple services in the same customer visit.
 
-**Implementation detail requiring confirmation:** The existing Business Logic v1.7 uses one appointment when a common doctor can perform all services, and consecutive linked appointments in one visit group when different doctors are required (OD-14/OD-22). The owner's phrase “more than one service in the same appointment” may mean one database appointment record even in the different-doctor case. Do not silently choose between these models. Resolve this edge case before implementing multi-service booking. A safe proposed default is one appointment when a common eligible doctor exists, and reception handoff if no single doctor can perform all requested services.
+**Owner decision confirmed 14 December 2026 — option A:** A multi-service booking must be represented by **one Appointment record**, with **one doctor who is eligible and available for every requested service**. Validate and quote each service independently, then create the single appointment with all approved service items. If no single doctor can perform all requested services, the Agent must hand off the complete request to reception. It must not create consecutive appointments, create a visit group, split the visit automatically, or silently substitute a doctor. Reception may coordinate the required arrangement manually outside the Agent flow. This decision explicitly supersedes the consecutive multi-doctor behavior in OD-14 and OD-22 for Agent V3.
 
 ### BL-A06 — Deterministic doctor selection
 
@@ -196,7 +196,7 @@ Acceptance tests must cover valid conversion, wrong patient, wrong service/devic
 
 1. **Scope and contract realignment (documentation first):** update the architecture specification, tool contracts, BL crosswalk, acceptance plan, traceability register, pilot manifest and handoff. Explicitly mark the conflicting earlier requirements as superseded by this amendment.
 2. **Reception package assignment:** implement the two staff-only existing-package conversion paths and their UI/tests. Keep this separate from Agent permissions.
-3. **V3 booking behavior:** implement multi-service planning/atomic execution, per-service quote/coverage display, no model billing choice, and deterministic doctor selection. Resolve the different-doctor visit edge case first.
+3. **V3 booking behavior:** implement multi-service planning/atomic execution as one Appointment with one common eligible doctor, per-service quote/coverage display, no model billing choice, and deterministic doctor selection. If no common doctor exists, hand off the whole request to reception; never split it into multiple appointments.
 4. **Agent scope reduction:** expose only the 13 tools above; remove lifecycle writes and AI follow-up scheduling from the Agent contract/runtime.
 5. **Voice and conversation behavior:** implement Path B (Voice Transcribe → Ember 1.1), one active task, side-question continuity, and safe media handoff.
 6. **Acceptance and pilot:** update the 318-case traceability suite and 24-case pilot to the amended scope. Add coverage/no-price, no-package-write, no-Pulse-write, multi-service, reception conversion, staff handoff, voice transcription and single-active-task cases.
