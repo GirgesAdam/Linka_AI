@@ -6,8 +6,8 @@ from time import monotonic
 from sqlalchemy import select, text
 
 from app.agent_v3.context import build, ref
+from app.agent_v3.model_gateway import PROMPT_VERSION as PROMPT_VERSION
 from app.agent_v3.model_gateway import (
-    PROMPT_VERSION as PROMPT_VERSION,
     Call,
     FakeModel,
     Gateway,
