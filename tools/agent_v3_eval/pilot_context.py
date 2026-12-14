@@ -114,7 +114,7 @@ def grade_trace(case: PilotCase, turns, *, runtime_handoff=False, both_open=Fals
                 fixture, _ = prepare_trial(case)
                 status, clock = resolve_expression(fixture.state.schedule, args.get("branch_ref"),
                                                    args.get("requested_date"), raw)
-                if status == "check_availability":
+                if status == "resolved":
                     args = {**args, "requested_time": clock}
             if key == "P12":
                 expected["branch_ref"] = "branch_main"
