@@ -254,6 +254,7 @@ def resolve_requested_date(
     *,
     now: datetime,
     timezone_name: str,
+    active_reschedule: bool = False,
     active_reschedule_reference_kind: Literal["appointment", "alternative"] | None = None,
     active_reschedule_reference_date: date | None = None,
 ) -> date | None:
@@ -277,6 +278,8 @@ def resolve_requested_date(
     offset_days = value.get("offset_days")
     if isinstance(offset_days, bool) or not isinstance(offset_days, int):
         raise ValueError("relative date offset_days must be an integer")
+    if active_reschedule and active_reschedule_reference_kind is None:
+        raise ValueError("active reschedule requires an appointment or alternative date anchor")
     relative_to = active_reschedule_reference_kind or "today"
     return resolve_relative_date(
         offset_days,
