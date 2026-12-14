@@ -346,7 +346,7 @@ class V3ScriptedBackendTests(unittest.TestCase):
                 "doctor_ref": "doctor_1",
                 "requested_date": "2026-12-20",
                 "requested_time": "18:00",
-                "lookahead_days": 7,
+                "date_range": {"start_date": "2026-12-20", "end_date": "2026-12-26", "max_days": 7, "cursor": None},
             },
             "list_appointments": {
                 "scope": "upcoming",
@@ -670,7 +670,7 @@ class V3ScriptedBackendTests(unittest.TestCase):
         )
         self.assertEqual(len(self.state.packages), before)
         self.assertIn("payment_not_collected", planned["data"]["proposal"]["warnings"])
-        self.assertIn("لم يتم تحصيل أي مبلغ", planned["data"]["proposal"]["customer_visible_summary"])
+        self.assertNotIn("customer_visible_summary", planned["data"]["proposal"])
         proposal_ref = planned["data"]["proposal"]["proposal_ref"]
         self.backend.display_proposal(proposal_ref)
         self.backend.add_customer_message("msg_package_1")
