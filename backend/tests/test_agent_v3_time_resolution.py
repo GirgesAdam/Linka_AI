@@ -8,6 +8,7 @@ from app.agent_v3.time_resolution import (
     is_time_correction,
     merge_slot_candidates,
     normalize_eastern_arabic_digits,
+    parse_exact_time,
     resolve_relative_date,
     resolve_time_expression,
 )
@@ -129,6 +130,14 @@ class AgentV3TimeResolutionTests(unittest.TestCase):
         self.assertEqual(noon_branch.resolved_time, "12:00")
         self.assertEqual(both_periods.status, "clarify_period")
         self.assertEqual(both_periods.candidate_times, ("00:00", "12:00"))
+
+    def test_LT_01_exact_clock_rejects_day_boundary_and_non_integer_components(self):
+        with self.assertRaises(ValueError):
+            parse_exact_time("24:00")
+        with self.assertRaises(ValueError):
+            ExactTimeExpression(8.5)
+        with self.assertRaises(ValueError):
+            ExactTimeExpression(8, 1.5)
 
     def test_LT_01_eastern_arabic_digits_are_normalized_without_semantic_parsing(self):
         self.assertEqual(normalize_eastern_arabic_digits("١٢:٣٠"), "12:30")
