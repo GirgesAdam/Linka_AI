@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 
-from app.agent_v3.time_resolution import BranchDay
+from app.services.requested_time import BranchDay
 
 from tools.agent_v3_eval.audio_bakeoff import (
     AudioBakeoffError,

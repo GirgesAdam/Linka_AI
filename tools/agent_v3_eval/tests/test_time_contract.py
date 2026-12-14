@@ -3,7 +3,7 @@
 import unittest
 from datetime import UTC, date, datetime
 
-from app.agent_v3.time_resolution import (
+from app.services.requested_time import (
     BranchDay,
     ExactTimeExpression,
     is_time_correction,

@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from app.agent_v3.time_resolution import (
+from app.services.requested_time import (
     BranchDay,
     ExactTimeExpression,
     resolve_expression,

@@ -18,12 +18,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agent_v3.time_resolution import (
-    TimeResolution,
-    merge_slot_candidates,
-    resolve_requested_date,
-    resolve_time_expression,
-)
 from app.models.branch import Branch
 from app.models.doctor import Doctor
 from app.models.service import Service
@@ -33,6 +27,12 @@ from app.services.booking import (
     BookingRuleError,
     calculate_availability,
     resolve_timezone,
+)
+from app.services.requested_time import (
+    TimeResolution,
+    merge_slot_candidates,
+    resolve_requested_date,
+    resolve_time_expression,
 )
 
 MAX_LOOKAHEAD_DAYS = 7
