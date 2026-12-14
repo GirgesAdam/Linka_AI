@@ -390,6 +390,7 @@ class MuseGateway:
             isinstance(reasoning_tokens, bool)
             or not isinstance(reasoning_tokens, int)
             or reasoning_tokens < 0
+            or reasoning_tokens > output_tokens
         ):
             return None
         return {
