@@ -14,3 +14,14 @@ This file records explicit owner amendments to the Business Logic v1.7 handover.
 - **Source handling:** Do not edit Business Logic v1.7 source. This explicit amendment is linked from STATUS.md and DELIVERY_PLAN.md.
 
 Any broader change to working-hours semantics requires a separate explicit owner decision.
+
+
+## BL-A02–BL-A11 — Owner-approved V3 scope reset | 14 December 2026
+
+The owner approved a simplified Agent scope and reception-owned billing model on 14 December 2026. The full, controlling amendment and implementation plan are recorded in [OWNER_SCOPE_AMENDMENT_2026-12-14.md](OWNER_SCOPE_AMENDMENT_2026-12-14.md).
+
+In summary: the Agent may report verified per-service package coverage and answer read-only package/Pulse questions, but it cannot select or apply billing, reserve/consume entitlements, buy packages, collect payments or refund. Reception owns those operations. Multi-service booking remains in scope; service prices are hidden for items covered by an eligible customer-owned package, and package offer prices are shown only after the customer asks. The Agent retains a 13-tool surface, deterministic first-eligible doctor selection, read/list and attendance-confirmation scope, staff-owned follow-ups, transcription Path B, one active task, and the existing verified resource sources.
+
+The same amendment records the confirmed reception UI/API gap for assigning an already-owned package to an existing primary appointment or an already-created additional-service line. These are required staff-only implementation items.
+
+This amendment does not edit the Business Logic v1.7 source. Where its scope decisions conflict with older OD wording or the earlier 18-tool contract, this dated owner amendment governs V3. The detailed architecture, contract, traceability and pilot updates remain follow-on work.
