@@ -50,7 +50,12 @@ class TimeContractTests(unittest.TestCase):
         self.sim.state.available_times = ("20:00",)
         result = self.read(EIGHT)
         self.assertEqual(result["error"]["code"], "clarify_period")
-        self.assertEqual(result["data"], None)
+        self.assertEqual(result["data"]["resolution"]["status"], "clarify_period")
+        self.assertEqual(
+            result["data"]["resolution"]["candidate_times"],
+            ["08:00", "20:00"],
+        )
+        self.assertIsNone(result["data"]["resolution"]["resolved_time"])
 
     def test_LT_02_explicit_am_outside_hours_never_switches_to_pm(self):
         result = self.read({**EIGHT, "period": "am"})
