@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 
 import app.api.routes.booking as booking_routes
 from app.agent_v3.availability_adapter import find_availability_v3
+from app.services.booking import calculate_availability
 from app.database.base import Base
 from app.api.dependencies.security import WorkspaceAccess, get_workspace_reader
 from app.database.session import SessionLocal, engine
@@ -1179,6 +1180,19 @@ def test_LT_01_postgres_branch_hours_resolve_eight_before_exact_slot_check(block
             )
         )
         db.commit()
+        _tz, remaining = calculate_availability(
+            db=db,
+            workspace=db.get(Workspace, block_fixture.workspace_id),
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            booking_date=day,
+            doctor_id=block_fixture.doctor_id,
+            now=datetime.combine(datetime.now(UTC).date(), time(8), tzinfo=UTC),
+            preloaded_branch=branch,
+            preloaded_service=db.get(Service, block_fixture.service_id),
+        )
+        assert all(slot.start_at != _at(day, 8) for slot in remaining)
+        assert any(slot.start_at == _at(day, 20) for slot in remaining)
         before = _workspace_table_counts(db, block_fixture.workspace_id)
         clarified = _v3_availability(
             db,
