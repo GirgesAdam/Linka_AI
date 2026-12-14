@@ -208,5 +208,5 @@ This amendment authorizes recording the scope and planning the work only. It doe
 
 ## Documentation alignment checkpoint | 14 December 2026
 
-The scope, architecture, delivery, build, acceptance and handoff plans are being consolidated in draft PR #390. The target 13-tool inventory, scope-aware 318-row crosswalk and revised 24-case preparation manifest are planning artifacts only. The active 18-tool runtime JSON and current W2 runner are intentionally unchanged until WP-13 updates the contract, loader, gateway, registry, tests and runner together. No implementation, merge, provider dispatch, spend, deployment or W3 is authorized by this documentation update.
+The scope, architecture, delivery, build, acceptance, traceability and handoff plans are consolidated in draft PR #390. The target 13-tool inventory, scope-aware 318-row crosswalk and revised 24-case preparation manifest are planning artifacts only. The active 18-tool runtime JSON and current W2 runner are intentionally unchanged until WP-13 updates the contract, loader, gateway, registry, tests and runner together. No implementation, merge, provider dispatch, spend, deployment or W3 is authorized by this documentation update.
 
