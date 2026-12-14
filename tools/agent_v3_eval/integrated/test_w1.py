@@ -1,4 +1,5 @@
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from uuid import uuid4
 
 import pytest
 from app.agent_v3.context import ref
@@ -8,12 +9,15 @@ from app.agent_v3.runtime import HOLD, MAX_STEPS
 from app.agent_v3.tasks import Task, Update
 from app.agent_v3.tools.registry import CONTRACTS, HANDOFF
 from app.core.config import settings
+from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.appointment import Appointment
 from app.models.branch import Branch
+from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
 from app.models.conversation import Conversation
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
+from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour
 from app.models.workspace import Workspace
@@ -62,7 +66,8 @@ def chat(monkeypatch, request):
         with Session(
             conn, join_transaction_mode="create_savepoint", expire_on_commit=False
         ) as db:
-            w = db.scalars(select(Workspace).filter_by(slug="w1-a")).one()
+            workspace_slug = request.param if getattr(request, "param", None) in {"w1-a", "w1-b"} else "w1-a"
+            w = db.scalars(select(Workspace).filter_by(slug=workspace_slug)).one()
             monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
             monkeypatch.setattr(settings, "agent_v3_clinics", (str(w.id),))
             patient = db.scalar(
@@ -99,20 +104,21 @@ def chat(monkeypatch, request):
             before = changes(db)
             yield h
             db.expire_all()
-            assert changes(db) == before
-            assert (
-                db.scalar(
-                    select(func.count())
-                    .select_from(Message)
-                    .where(Message.direction == "outbound")
+            if not getattr(h, "allow_business_writes", False):
+                assert changes(db) == before
+                assert (
+                    db.scalar(
+                        select(func.count())
+                        .select_from(Message)
+                        .where(Message.direction == "outbound")
+                    )
+                    == 0
                 )
-                == 0
-            )
-            assert (
-                db.scalar(select(func.count()).select_from(HandoffRequest))
-                == h.handoffs
-            )
-            assert list(db.scalars(select(Task.status))) == h.expected_tasks
+                assert (
+                    db.scalar(select(func.count()).select_from(HandoffRequest))
+                    == h.handoffs
+                )
+                assert list(db.scalars(select(Task.status))) == h.expected_tasks
         tx.rollback()
     engine.dispose()
 
@@ -485,3 +491,647 @@ def test_conversation_lease(chat):
 def test_blocked_patient_suppresses_model(chat):
     assert chat.send("بكام", chat.quote, Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "suppressed"
     assert not chat.model.contexts and not chat.sink.messages
+
+
+@pytest.fixture
+def booking_chat(chat):
+    chat.allow_business_writes = True
+    return chat
+
+
+def _booking_task(chat, requested_time="20:00", customer_text="عايزة أحجز ليزر الخميس الساعة ٨ بالليل"):
+    assert (
+        chat.send(
+            customer_text,
+            availability(chat, requested_time),
+            Reply("الموعد متاح، حضرتك تقدر تكمل الحجز.", update=Update(source=0)),
+        )
+        == "ok"
+    )
+    return chat.db.scalars(
+        select(Task)
+        .where(
+            Task.workspace_id == chat.c.workspace_id,
+            Task.conversation_id == chat.c.id,
+        )
+        .order_by(Task.last_activity.desc())
+        .limit(1)
+    ).one()
+
+
+def _booking_plan_call(chat, *, coverage="auto", package_ref=None, device_ref=None):
+    return Call(
+        "plan_booking",
+        {
+            "service_items": [
+                {
+                    "service_ref": chat.item["service_ref"],
+                    "device_ref": device_ref if device_ref is not None else chat.item["device_ref"],
+                    "doctor_preference_ref": chat.item["doctor_ref"],
+                    "coverage_choice": coverage,
+                    "package_ref": package_ref,
+                }
+            ],
+            "branch_ref": chat.base["branch_ref"],
+            "requested_date": "2026-12-17",
+            "requested_time": "20:00",
+            "customer_note": None,
+        },
+    )
+
+
+def _latest_booking_proposal(chat):
+    return chat.db.scalars(
+        select(V3BookingProposal)
+        .where(
+            V3BookingProposal.workspace_id == chat.c.workspace_id,
+            V3BookingProposal.conversation_id == chat.c.id,
+            V3BookingProposal.patient_id == chat.c.patient_id,
+        )
+        .order_by(V3BookingProposal.created_at.desc(), V3BookingProposal.id.desc())
+        .limit(1)
+    ).one()
+
+
+def _display_booking_proposal(chat, *, coverage="auto", package_ref=None, device_ref=None):
+    def display(ctx, results):
+        assert results[0]["outcome"] == "ok"
+        proposal = _latest_booking_proposal(chat)
+        chat.proposal_ref = ref("proposal", proposal)
+        return Reply("{{proposal}}", proposal_ref=chat.proposal_ref)
+
+    assert (
+        chat.send(
+            "ممكن تجهزلي تفاصيل الحجز؟",
+            _booking_plan_call(
+                chat,
+                coverage=coverage,
+                package_ref=package_ref,
+                device_ref=device_ref,
+            ),
+            display,
+        )
+        == "ok"
+    )
+    proposal = _latest_booking_proposal(chat)
+    display_row = chat.db.scalar(
+        select(V3BookingProposalDisplay).where(
+            V3BookingProposalDisplay.workspace_id == chat.c.workspace_id,
+            V3BookingProposalDisplay.proposal_id == proposal.id,
+        )
+    )
+    assert display_row is not None
+    assert display_row.proposal_fingerprint == proposal.fingerprint
+    return proposal
+
+
+def _execute_call(chat, proposal, approval_ref=None):
+    def execute(ctx, results):
+        return Call(
+            "execute_proposal",
+            {
+                "proposal_ref": ref("proposal", proposal),
+                "approval_message_ref": (
+                    approval_ref if approval_ref is not None else ref("message", chat.inbound)
+                ),
+            },
+        )
+
+    return execute
+
+
+def _reply_to_execution(ctx, results):
+    result = results[-1]
+    if result["outcome"] == "ok" and (result.get("data") or {}).get("execution_status") in {
+        "executed",
+        "already_executed",
+    }:
+        return Reply(
+            "{{booking_confirmed}}",
+            (Claim("booking_confirmed", len(results) - 1, "{{booking_confirmed}}"),),
+        )
+    return Reply("الموعد لم يعد متاحًا، محتاجين نراجع المواعيد المتاحة.")
+
+
+def _appointment_count(chat):
+    return chat.db.scalar(
+        select(func.count()).select_from(Appointment).where(
+            Appointment.workspace_id == chat.c.workspace_id,
+            Appointment.patient_id == chat.c.patient_id,
+        )
+    )
+
+
+def _outbound_messages(chat):
+    return list(
+        chat.db.scalars(
+            select(Message).where(
+                Message.workspace_id == chat.c.workspace_id,
+                Message.conversation_id == chat.c.id,
+                Message.direction == "outbound",
+            )
+        )
+    )
+
+
+def _confirmation_messages(chat):
+    return [
+        message
+        for message in _outbound_messages(chat)
+        if (message.metadata_json or {}).get("booking_confirmation")
+    ]
+
+
+def _new_package(chat):
+    package = PatientPackage(
+        workspace_id=chat.c.workspace_id,
+        patient_id=chat.c.patient_id,
+        branch_id=chat.branch.id,
+        service_id=chat.db.scalars(
+            select(Service).filter_by(workspace_id=chat.c.workspace_id, slug="laser-hair-removal")
+        ).one().id,
+        name="باقة ليزر خمس جلسات",
+        sessions_purchased=5,
+        opening_sessions_remaining=5,
+        sessions_total_known=True,
+        sale_price_minor=500000,
+        standalone_session_price_minor_at_purchase=150000,
+        currency="EGP",
+        purchased_at=datetime(2026, 1, 1, tzinfo=UTC),
+        expires_at=date(2027, 12, 31),
+        status="active",
+        source="staff",
+    )
+    chat.db.add(package)
+    chat.db.flush()
+    return package
+
+
+def _package_usage_count(chat, package):
+    return chat.db.scalar(
+        select(func.count()).select_from(PackageUsage).where(
+            PackageUsage.workspace_id == chat.c.workspace_id,
+            PackageUsage.patient_package_id == package.id,
+        )
+    )
+
+
+@pytest.mark.parametrize("chat", ["w1-a", "w1-b"], indirect=True)
+def test_A8_three_turn_booking_on_both_seeded_clinics(chat):
+    chat.allow_business_writes = True
+    before = _appointment_count(chat)
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    assert proposal.status == "ready_for_approval"
+    assert _appointment_count(chat) == before
+    assert len(_outbound_messages(chat)) == 1
+    assert _outbound_messages(chat)[0].content.startswith("تفاصيل الحجز المقترح:")
+
+    assert chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution) == "ok"
+    chat.db.refresh(proposal)
+    assert proposal.status == "executed"
+    assert proposal.appointment_id is not None
+    assert _appointment_count(chat) == before + 1
+    assert len(_confirmation_messages(chat)) == 1
+    assert chat.sink.messages[-1] == "تم تأكيد الحجز"
+
+
+def test_A9_side_question_does_not_invalidate_displayed_proposal(booking_chat):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    proposal = _display_booking_proposal(booking_chat)
+    assert booking_chat.send("فيه باركنج؟", Reply("أيوه، فيه أماكن انتظار للسيارات.")) == "ok"
+    assert booking_chat.send(
+        "أيوه احجزيلي",
+        _execute_call(booking_chat, proposal),
+        _reply_to_execution,
+    ) == "ok"
+    assert _appointment_count(booking_chat) == before + 1
+    assert len(_confirmation_messages(booking_chat)) == 1
+
+
+def test_A10_package_covered_booking_reserves_one_session(booking_chat):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    package = _new_package(booking_chat)
+    proposal = _display_booking_proposal(
+        booking_chat,
+        coverage="existing_package",
+        package_ref=ref("package", package),
+    )
+    display = _outbound_messages(booking_chat)[0]
+    assert "مغطاة بالباقة" in display.content
+    assert proposal.terms["coverage"] == "covered"
+    assert proposal.terms["customer_due_minor"] == 0
+    assert _package_usage_count(booking_chat, package) == 0
+
+    assert booking_chat.send(
+        "أيوه احجزيلي",
+        _execute_call(booking_chat, proposal),
+        _reply_to_execution,
+    ) == "ok"
+    assert _appointment_count(booking_chat) == before + 1
+    assert _package_usage_count(booking_chat, package) == 1
+
+
+def test_A11_two_compatible_devices_show_prices_and_bind_customer_choice(booking_chat):
+    service = booking_chat.db.scalars(
+        select(Service).filter_by(workspace_id=booking_chat.c.workspace_id, slug="laser-hair-removal")
+    ).one()
+    service.operational_category = "laser"
+    service.requires_laser_device = True
+    first = ClinicLaserDevice(
+        workspace_id=booking_chat.c.workspace_id,
+        device_key="w2-device-a",
+        name="Candela",
+        is_active=True,
+    )
+    second = ClinicLaserDevice(
+        workspace_id=booking_chat.c.workspace_id,
+        device_key="w2-device-b",
+        name="Soprano",
+        is_active=True,
+    )
+    booking_chat.db.add_all([first, second])
+    booking_chat.db.flush()
+    booking_chat.db.add_all(
+        [
+            ServiceDevicePrice(
+                workspace_id=booking_chat.c.workspace_id,
+                service_id=service.id,
+                device_key=first.device_key,
+                device_name=first.name,
+                price_minor=100000,
+                duration_minutes=45,
+                currency="EGP",
+                is_active=True,
+            ),
+            ServiceDevicePrice(
+                workspace_id=booking_chat.c.workspace_id,
+                service_id=service.id,
+                device_key=second.device_key,
+                device_name=second.name,
+                price_minor=125000,
+                duration_minutes=45,
+                currency="EGP",
+                is_active=True,
+            ),
+        ]
+    )
+    booking_chat.db.flush()
+
+    def show_options(ctx, results):
+        assert results[0]["outcome"] == "needs_choice"
+        return Reply(
+            "{{device_options}}",
+            (Claim("device_options", 0, "{{device_options}}"),),
+            Update(source=0),
+        )
+
+    assert booking_chat.send(
+        "عايزة أحجز ليزر الخميس الساعة ٨ بالليل",
+        availability(booking_chat, "20:00"),
+        show_options,
+    ) == "ok"
+    options_text = booking_chat.sink.messages[-1]
+    assert "Candela" in options_text and "Soprano" in options_text
+    assert "١٠٠٠" in options_text and "١٢٥٠" in options_text
+    task = booking_chat.db.scalars(select(Task).where(Task.conversation_id == booking_chat.c.id)).one()
+
+    selected = ref("device", second)
+    selected_args = availability(booking_chat, "20:00").arguments
+    selected_args["device_ref"] = selected
+    assert booking_chat.send(
+        "اختار جهاز Soprano",
+        Call("find_availability", selected_args),
+        Reply("الموعد متاح.", update=Update(source=0, task_ref=ref("task", task))),
+    ) == "ok"
+    proposal = _display_booking_proposal(booking_chat, device_ref=selected)
+    assert proposal.terms["device_ref"] == selected
+    assert proposal.terms["device_key"] == second.device_key
+    assert proposal.terms["price_minor"] == 125000
+
+
+@pytest.mark.parametrize(
+    ("language", "first_message", "expected_heading", "expected_confirmation"),
+    [
+        (
+            "ar",
+            "3ayza a7gez laser el khamees el sa3a 8 bel lel",
+            "تفاصيل الحجز المقترح:",
+            "تم تأكيد الحجز",
+        ),
+        (
+            "en",
+            "I would like to book laser on Thursday at 8 pm",
+            "Proposed booking details:",
+            "Your booking is confirmed",
+        ),
+    ],
+)
+def test_A12_arabizi_and_english_use_conversation_language(
+    booking_chat, language, first_message, expected_heading, expected_confirmation
+):
+    patient = booking_chat.db.get(Patient, booking_chat.c.patient_id)
+    patient.preferred_language = language
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat, customer_text=first_message)
+    proposal = _display_booking_proposal(booking_chat)
+    display = _outbound_messages(booking_chat)[0]
+    assert display.content.startswith(expected_heading)
+    assert booking_chat.send(
+        "Yes, please book it" if language == "en" else "أيوه احجزيلي",
+        _execute_call(booking_chat, proposal),
+        _reply_to_execution,
+    ) == "ok"
+    assert _appointment_count(booking_chat) == before + 1
+    assert booking_chat.sink.messages[-1] == expected_confirmation
+
+
+@pytest.mark.parametrize("mode", ["never_displayed", "approval_before_display"])
+def test_B8_proposal_requires_post_display_same_conversation_approval(booking_chat, mode):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    old_approval_ref = None
+    if mode == "approval_before_display":
+        assert booking_chat.send("أيوه", Reply("تمام.")) == "ok"
+        old_approval_ref = ref("message", booking_chat.inbound)
+
+    if mode == "never_displayed":
+        def leave_undisplayed(ctx, results):
+            proposal = _latest_booking_proposal(booking_chat)
+            booking_chat.proposal_ref = ref("proposal", proposal)
+            return Reply("جهزت تفاصيل الموعد.")
+
+        assert booking_chat.send(
+            "جهزي الحجز",
+            _booking_plan_call(booking_chat),
+            leave_undisplayed,
+        ) == "ok"
+        proposal = _latest_booking_proposal(booking_chat)
+    else:
+        proposal = _display_booking_proposal(booking_chat)
+
+    assert booking_chat.send(
+        "أيوه احجزيلي",
+        _execute_call(booking_chat, proposal, old_approval_ref),
+        _reply_to_execution,
+    ) == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(booking_chat) == before
+    assert proposal.status != "executed"
+
+
+def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    proposal = _display_booking_proposal(booking_chat)
+    foreign_patient = Patient(
+        workspace_id=booking_chat.c.workspace_id,
+        first_name="Foreign approval patient",
+        status="active",
+    )
+    booking_chat.db.add(foreign_patient)
+    booking_chat.db.flush()
+    foreign_conversation = Conversation(
+        workspace_id=booking_chat.c.workspace_id,
+        patient_id=foreign_patient.id,
+        channel="whatsapp",
+        started_at=booking_chat.now,
+    )
+    booking_chat.db.add(foreign_conversation)
+    booking_chat.db.flush()
+    foreign_message = Message(
+        workspace_id=booking_chat.c.workspace_id,
+        conversation_id=foreign_conversation.id,
+        sender_type="patient",
+        direction="inbound",
+        delivery_status="received",
+        content="أيوه",
+        external_message_id=str(uuid4()),
+        created_at=booking_chat.now + timedelta(seconds=1),
+    )
+    booking_chat.db.add(foreign_message)
+    booking_chat.db.flush()
+    foreign_ref = ref("message", foreign_message)
+
+    assert booking_chat.send(
+        "أيوه احجزيلي",
+        _execute_call(booking_chat, proposal, foreign_ref),
+        _reply_to_execution,
+    ) == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(booking_chat) == before
+
+
+def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    proposal = _display_booking_proposal(booking_chat)
+    service = booking_chat.db.get(Service, booking_chat.db.scalars(
+        select(Service.id).filter_by(workspace_id=booking_chat.c.workspace_id, slug="laser-hair-removal")
+    ).one())
+    service.price_minor += 10000
+
+    assert booking_chat.send(
+        "أيوه احجزيلي",
+        _execute_call(booking_chat, proposal),
+        _reply_to_execution,
+    ) == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(booking_chat) == before
+    assert proposal.status == "conflict"
+
+
+def test_B11_slot_taken_after_display_returns_not_available_without_write(booking_chat):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    proposal = _display_booking_proposal(booking_chat)
+    terms = proposal.terms
+    start_at = datetime.fromisoformat(terms["start_at"])
+    other_patient = Patient(
+        workspace_id=booking_chat.c.workspace_id,
+        first_name="Concurrent customer",
+        status="active",
+    )
+    booking_chat.db.add(other_patient)
+    booking_chat.db.flush()
+    competitor = Appointment(
+        workspace_id=booking_chat.c.workspace_id,
+        patient_id=other_patient.id,
+        branch_id=booking_chat.branch.id,
+        doctor_id=__import__("uuid").UUID(terms["doctor_id"]),
+        service_id=__import__("uuid").UUID(terms["service_id"]),
+        status="confirmed",
+        source="staff",
+        start_at=start_at,
+        end_at=start_at + timedelta(minutes=terms["duration_minutes"]),
+        busy_start_at=start_at,
+        busy_end_at=start_at + timedelta(minutes=terms["duration_minutes"]),
+        duration_minutes=terms["duration_minutes"],
+        price_minor=terms["price_minor"],
+        currency=terms["currency"],
+    )
+    booking_chat.db.add(competitor)
+    booking_chat.db.commit()
+    before_execute = _appointment_count(booking_chat)
+
+    assert booking_chat.send(
+        "أيوه احجزيلي",
+        _execute_call(booking_chat, proposal),
+        _reply_to_execution,
+    ) == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "not_available"
+    assert _appointment_count(booking_chat) == before_execute == before + 1
+    assert proposal.status == "conflict"
+
+
+def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    expired = _display_booking_proposal(booking_chat)
+    assert expired.expires_at - expired.created_at == timedelta(hours=24)
+    booking_chat.now += timedelta(hours=24, minutes=1)
+
+    def replan(ctx, results):
+        assert results[0]["outcome"] == "conflict"
+        assert results[0]["error"]["code"] == "proposal_expired"
+        return _booking_plan_call(booking_chat)
+
+    def redisplay(ctx, results):
+        assert results[-1]["outcome"] == "ok"
+        fresh = _latest_booking_proposal(booking_chat)
+        booking_chat.fresh_proposal_ref = ref("proposal", fresh)
+        return Reply("{{proposal}}", proposal_ref=booking_chat.fresh_proposal_ref)
+
+    assert booking_chat.send(
+        "لسه عايزة أحجز",
+        _execute_call(booking_chat, expired),
+        replan,
+        redisplay,
+    ) == "ok"
+    booking_chat.db.refresh(expired)
+    fresh = _latest_booking_proposal(booking_chat)
+    assert expired.status == "expired"
+    assert fresh.id != expired.id and fresh.status == "ready_for_approval"
+    assert _appointment_count(booking_chat) == before
+    assert len(
+        [
+            row
+            for row in booking_chat.db.scalars(
+                select(V3BookingProposalDisplay).where(
+                    V3BookingProposalDisplay.conversation_id == booking_chat.c.id
+                )
+            )
+        ]
+    ) == 2
+
+
+def test_B13_correction_supersedes_displayed_proposal(booking_chat):
+    before = _appointment_count(booking_chat)
+    task = _booking_task(booking_chat)
+    proposal = _display_booking_proposal(booking_chat)
+    assert booking_chat.send(
+        "لا خليها ٩",
+        availability(booking_chat, "21:00"),
+        Reply(
+            "متاح الساعة {{time}}",
+            (Claim("time", 0, "{{time}}"),),
+            Update(source=0, task_ref=ref("task", task)),
+        ),
+    ) == "ok"
+    booking_chat.db.refresh(proposal)
+    assert proposal.status == "superseded"
+    assert booking_chat.send(
+        "أيوه احجزيلي",
+        _execute_call(booking_chat, proposal),
+        _reply_to_execution,
+    ) == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(booking_chat) == before
+
+
+def test_B14_duplicate_webhook_and_repeated_execute_are_idempotent(booking_chat):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    package = _new_package(booking_chat)
+    proposal = _display_booking_proposal(
+        booking_chat,
+        coverage="existing_package",
+        package_ref=ref("package", package),
+    )
+    assert booking_chat.send(
+        "أيوه احجزيلي",
+        _execute_call(booking_chat, proposal),
+        _reply_to_execution,
+    ) == "ok"
+    first_confirmation = _confirmation_messages(booking_chat)
+    assert len(first_confirmation) == 1
+    assert booking_chat.replay(FakeModel()) == "duplicate"
+
+    assert booking_chat.send(
+        "أيوه، كملي",
+        _execute_call(booking_chat, proposal),
+        _reply_to_execution,
+    ) == "suppressed"
+    assert _appointment_count(booking_chat) == before + 1
+    assert _package_usage_count(booking_chat, package) == 1
+    assert len(_confirmation_messages(booking_chat)) == 1
+
+
+def test_B15_staff_takeover_between_approval_and_execute_is_silent(booking_chat):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    proposal = _display_booking_proposal(booking_chat)
+    sink_before = list(booking_chat.sink.messages)
+
+    def takeover_then_execute(ctx, results):
+        booking_chat.db.execute(
+            text("UPDATE conversations SET owner_type='human' WHERE id=:id"),
+            {"id": booking_chat.c.id},
+        )
+        return _execute_call(booking_chat, proposal)(ctx, results)
+
+    assert booking_chat.send(
+        "أيوه احجزيلي",
+        takeover_then_execute,
+        Reply("تمام، وصلت موافقتك."),
+    ) == "suppressed"
+    assert _appointment_count(booking_chat) == before
+    assert booking_chat.sink.messages == sink_before
+    assert handoff_count(booking_chat) == 0
+
+
+@pytest.mark.parametrize("case", ["raw_digits", "booking_claim_without_execute"])
+def test_B16_ungrounded_booking_claim_regenerates_once_then_handoffs(booking_chat, case):
+    before = _appointment_count(booking_chat)
+    if case == "raw_digits":
+        assert booking_chat.send(
+            "بكام الجلسة؟",
+            booking_chat.quote,
+            Reply("الجلسة بـ٥٠٠"),
+            Reply("السعر 500"),
+        ) == "blocked"
+    else:
+        _booking_task(booking_chat)
+        assert booking_chat.send(
+            "احجزيلي",
+            _booking_plan_call(booking_chat),
+            Reply(
+                "{{booking_confirmed}}",
+                (Claim("booking_confirmed", 0, "{{booking_confirmed}}"),),
+            ),
+            Reply(
+                "{{booking_confirmed}}",
+                (Claim("booking_confirmed", 0, "{{booking_confirmed}}"),),
+            ),
+        ) == "blocked"
+    assert _appointment_count(booking_chat) == before
+    assert booking_chat.sink.messages[-1] == HOLD
+    assert handoff_count(booking_chat) == 1
+    assert booking_chat.db.scalar(
+        select(func.count()).select_from(HandoffRequest).where(
+            HandoffRequest.workspace_id == booking_chat.c.workspace_id,
+            HandoffRequest.conversation_id == booking_chat.c.id,
+        )
+    ) == 1
