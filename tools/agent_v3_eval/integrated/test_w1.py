@@ -14,6 +14,7 @@ from app.models.appointment import Appointment
 from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
 from app.models.conversation import Conversation
+from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
@@ -408,7 +409,6 @@ def test_muse_disabled():
 
 def test_realistic_split_shift(chat):
     from app.models.doctor import Doctor
-from app.models.doctor_service import DoctorService
     from app.models.working_hours import DoctorWorkingHour
 
     doctor = chat.db.scalar(
