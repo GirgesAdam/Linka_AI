@@ -6,7 +6,6 @@ from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
 
-DEFAULT_CEILING_USD = Decimal("1.00")
 MAX_CEILING_USD = Decimal("4.50")
 DEFAULT_INPUT_USD_PER_MILLION = Decimal("0.07")
 DEFAULT_CACHED_INPUT_USD_PER_MILLION = Decimal("0.002")
@@ -38,7 +37,7 @@ class SpendGuard:
 
     def __init__(
         self,
-        ceiling_usd: str | Decimal = DEFAULT_CEILING_USD,
+        ceiling_usd: str | Decimal,
         *,
         input_usd_per_million: str | Decimal = DEFAULT_INPUT_USD_PER_MILLION,
         cached_input_usd_per_million: str | Decimal = DEFAULT_CACHED_INPUT_USD_PER_MILLION,

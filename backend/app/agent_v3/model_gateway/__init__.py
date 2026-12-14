@@ -186,7 +186,9 @@ class MuseGateway:
         self.timeout_seconds = timeout_seconds
         self.max_input_tokens = max_input_tokens
         self.max_output_tokens = max_output_tokens
-        contracts = load_contracts()["tools"]
+        contract_document = load_contracts()
+        self.contract_status = contract_document.get("status", "unknown")
+        contracts = contract_document["tools"]
         self._contracts = {tool["name"]: tool for tool in contracts}
         missing = SUPPORTED_TOOL_NAMES - self._contracts.keys()
         if missing:
@@ -283,6 +285,13 @@ class MuseGateway:
         cached_tokens = details.get("cached_tokens", 0) if isinstance(details, dict) else 0
         values = (input_tokens, cached_tokens, output_tokens)
         if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in values):
+            return None
+        total_tokens = usage.get("total_tokens")
+        if total_tokens is not None and (
+            isinstance(total_tokens, bool)
+            or not isinstance(total_tokens, int)
+            or total_tokens != input_tokens + output_tokens
+        ):
             return None
         return {
             "input_tokens": input_tokens,
@@ -434,6 +443,8 @@ class MuseGateway:
 
     def step(self, context: dict, results: list[dict]) -> Call | Reply:
         self.assert_isolated_eval_environment()
+        if self.contract_status != "approved_for_phase3":
+            raise MuseGatewayError("contracts_not_approved")
         if self.spend_guard is None:
             raise MuseGatewayError("spend_guard_required")
         api_key = os.getenv("META_MODEL_API_KEY")
@@ -522,11 +533,18 @@ class MuseGateway:
                 "status": "settled",
             }
         )
-        if response_model is not None and response_model != self.name:
+        if response_model != self.name:
             raise MuseGatewayError("provider_model_mismatch")
+        if data.get("status") != "completed":
+            raise MuseGatewayError("provider_incomplete")
         return self._parse_action(data, results)
 
     def drain_usage_records(self) -> list[dict[str, Any]]:
         records = self._usage_records
         self._usage_records = []
+        return records
+
+    def drain_tool_call_records(self) -> list[dict[str, Any]]:
+        records = self.tool_call_records
+        self.tool_call_records = []
         return records

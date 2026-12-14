@@ -6,7 +6,14 @@ from time import monotonic
 from sqlalchemy import select, text
 
 from app.agent_v3.context import build, ref
-from app.agent_v3.model_gateway import PROMPT_VERSION, Call, FakeModel, Gateway, Reply
+from app.agent_v3.model_gateway import (
+    PROMPT_VERSION,
+    Call,
+    FakeModel,
+    Gateway,
+    MuseGateway,
+    Reply,
+)
 from app.agent_v3.records import Run, summarize
 from app.agent_v3.reply import (
     HANDOFF_AR,
@@ -115,8 +122,14 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
 
 
 def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gateway, sink: TestSink):
-    if type(sink) is not TestSink or type(model) is not FakeModel or now.utcoffset() is None:
-        raise ValueError("Isolated fake turns only")
+    if type(sink) is not TestSink or now.utcoffset() is None:
+        raise ValueError("Isolated test sink and aware timestamp required")
+    if type(model) is FakeModel:
+        pass
+    elif type(model) is MuseGateway:
+        model.assert_isolated_eval_environment()
+    else:
+        raise ValueError("Only FakeModel or the guarded MuseGateway is supported")
     if db.new or db.dirty or db.deleted:
         raise ValueError("Persist inputs first")
     started = monotonic()
@@ -345,8 +358,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         Run(
             **scope,
             inbound_id=inbound_id,
-            model="fake",
-            prompt_version=PROMPT_VERSION,
+            model=model.name,
+            prompt_version=model.prompt_version,
             calls=calls,
             latency_ms=int((monotonic() - started) * 1000),
             outcome=outcome,
