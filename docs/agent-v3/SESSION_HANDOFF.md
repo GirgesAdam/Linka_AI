@@ -29,7 +29,7 @@ The owner has approved the simplified Agent scope. Read [OWNER_SCOPE_AMENDMENT_2
 
 **Approved scope:** reception owns package/Pulse selection and all billing writes; Agent package/Pulse knowledge remains read-only. Do not show a standalone service price for a backend-verified package-covered item; otherwise show the service price and ask if package prices are wanted. Multi-service booking remains required. Keep 13 Agent tools, deterministic first-eligible doctor selection, list appointments/confirm attendance only, staff-owned follow-ups, Voice Transcribe → Ember 1.1, one active task, and existing resource sources only.
 
-**One product detail remains open before multi-service implementation:** whether services needing different doctors must remain one database appointment (handoff if no common doctor) or may be consecutive appointments in the same visit group under OD-14/OD-22. Ask the owner; do not silently decide.
+**Multi-service doctor rule — resolved by owner, 14 December 2026 (A):** one Appointment record and one common doctor eligible and available for every requested service. If no common doctor exists, hand off the complete request to reception. The Agent must not create consecutive appointments or a visit group. This supersedes OD-14/OD-22 for Agent V3.
 
 **Next action:** complete WP-SCOPE documentation/contract realignment, then WP-RECEPTION-PACKAGE. Keep the current branches and draft PR stack intact. No code changes were made in this plan-only step.
 
