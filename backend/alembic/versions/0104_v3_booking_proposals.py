@@ -82,10 +82,10 @@ def upgrade():
         "v3_booking_proposals",
         ["workspace_id", "expires_at", "status"],
     )
-    op.execute(
+    op.get_bind().exec_driver_sql(
         """
         CREATE FUNCTION protect_v3_booking_proposal_terms() RETURNS trigger
-        LANGUAGE plpgsql AS $
+        LANGUAGE plpgsql AS $$
         BEGIN
             IF NEW.workspace_id IS DISTINCT FROM OLD.workspace_id
                OR NEW.conversation_id IS DISTINCT FROM OLD.conversation_id
@@ -101,7 +101,7 @@ def upgrade():
             END IF;
             RETURN NEW;
         END;
-        $
+        $$
         """
     )
     op.execute(
@@ -154,15 +154,15 @@ def upgrade():
         "v3_booking_proposal_displays",
         ["workspace_id", "conversation_id", "displayed_at"],
     )
-    op.execute(
+    op.get_bind().exec_driver_sql(
         """
         CREATE FUNCTION protect_v3_booking_proposal_display() RETURNS trigger
-        LANGUAGE plpgsql AS $
+        LANGUAGE plpgsql AS $$
         BEGIN
             RAISE EXCEPTION 'V3 booking proposal display evidence is immutable'
                 USING ERRCODE = '23514';
         END;
-        $
+        $$
         """
     )
     op.execute(
