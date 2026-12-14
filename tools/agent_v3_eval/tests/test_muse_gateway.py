@@ -65,7 +65,12 @@ class FakeTransport:
 class MuseGatewayTests(unittest.TestCase):
     def make_gateway(self, transport, guard=None, *, contract_status="approved_for_phase3"):
         document = load_contracts()
-        document["status"] = contract_status
+        document["phase3_w2_status"] = contract_status
+        document["phase3_w2_approved_tools"] = (
+            sorted(SUPPORTED_TOOL_NAMES)
+            if contract_status == "approved_for_phase3"
+            else []
+        )
         with patch("app.agent_v3.model_gateway.load_contracts", return_value=document):
             gateway = MuseGateway(
                 guard or SpendGuard("0.10"),
