@@ -23,6 +23,8 @@ class IntegratedPilotManifestTests(unittest.TestCase):
         self.assertEqual(self.manifest["voice_path"], "not_selected")
         self.assertEqual(self.manifest["voice_cases"], 0)
         self.assertFalse(self.manifest["live_api_authorized"])
+        self.assertGreaterEqual(self.manifest["max_requests"], 1)
+        self.assertLessEqual(self.manifest["max_requests"], 240)
 
     def test_required_language_and_paired_control_coverage_exists(self):
         languages = {case["language"] for case in self.manifest["cases"]}

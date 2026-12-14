@@ -44,7 +44,11 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session
 
-from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
+from tools.agent_v3_eval.integrated.spend_guard import (
+    DEFAULT_MAX_REQUESTS,
+    SpendGuard,
+    SpendGuardError,
+)
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
@@ -85,6 +89,15 @@ def load_manifest() -> dict:
     if len(set(case_ids)) != 24:
         raise PilotError("duplicate_case_ids")
     supported = set(manifest.get("supported_tools", []))
+    if supported != SUPPORTED_TOOL_NAMES:
+        raise PilotError("manifest_tool_surface_mismatch")
+    max_requests = manifest.get("max_requests")
+    if (
+        isinstance(max_requests, bool)
+        or not isinstance(max_requests, int)
+        or not 1 <= max_requests <= DEFAULT_MAX_REQUESTS
+    ):
+        raise PilotError("invalid_manifest_request_limit")
     for case in cases:
         if not isinstance(case.get("initial_message"), str) or not case["initial_message"]:
             raise PilotError("missing_initial_message")
