@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
-from collections.abc import Mapping, Sequence
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
