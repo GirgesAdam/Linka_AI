@@ -80,3 +80,10 @@ Arabizi/English equivalence is tested only at the typed-contract boundary. No mo
 - Run backend PostgreSQL tests: `pytest -q backend/tests/test_agent_v3_time_resolution.py backend/tests/test_availability_blocks_postgres.py -k 'LT_ or I15_2'`.
 - Run Ruff from repository root on the touched Python files and include the exact command/result.
 - Record all acceptance items as pass/fail/unverified, with test names and CI links. Do not infer passing tests from code inspection.
+
+
+### Relative date follow-up
+
+`find_availability.requested_date` accepts a typed relative offset. The model supplies only the offset; the backend receives the active reschedule anchor kind/date from trusted task state. If the appointment/alternative reference is absent, the adapter returns `needs_date` and does not fall back to today. PostgreSQL coverage: `test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_reference`.
+
+A four-date PostgreSQL test now verifies the 3-date page boundary and cursor continuation with the same injected `now`: `test_I15_2b_postgres_window_pagination_advances_by_three_dates`.
