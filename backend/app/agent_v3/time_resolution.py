@@ -166,10 +166,11 @@ def resolve_time_expression(
         if requested_time is None:
             return TimeResolution(status="needs_date")
         expression = _expression_for_display(requested_time)
-        return TimeResolution(
-            status="needs_date",
-            candidate_times=() if expression is None else candidate_clocks(expression),
-        )
+        if isinstance(requested_time, str):
+            candidates = (normalize_eastern_arabic_digits(requested_time),)
+        else:
+            candidates = () if expression is None else candidate_clocks(expression)
+        return TimeResolution(status="needs_date", candidate_times=candidates)
     if requested_time is None:
         return TimeResolution(status="resolved")
 
