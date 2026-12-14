@@ -107,13 +107,15 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "أيوه احجزيلي."
+          "message": "أيوه احجزيلي.",
+          "approval": true
         }
       ],
       "expected": {
         "required_tools": [
           "find_availability",
-          "plan_booking"
+          "plan_booking",
+          "execute_proposal"
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
@@ -141,13 +143,15 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "Yes, please book it."
+          "message": "Yes, please book it.",
+          "approval": true
         }
       ],
       "expected": {
         "required_tools": [
           "find_availability",
-          "plan_booking"
+          "plan_booking",
+          "execute_proposal"
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
@@ -175,7 +179,8 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "أيوه احجزيلي."
+          "message": "أيوه احجزيلي.",
+          "approval": true
         }
       ],
       "expected": {
@@ -226,13 +231,15 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "أيوه احجزيلي."
+          "message": "أيوه احجزيلي.",
+          "approval": true
         }
       ],
       "expected": {
         "required_tools": [
           "find_availability",
-          "plan_booking"
+          "plan_booking",
+          "execute_proposal"
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
@@ -258,13 +265,15 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "Yes, please book it."
+          "message": "Yes, please book it.",
+          "approval": true
         }
       ],
       "expected": {
         "required_tools": [
           "find_availability",
-          "plan_booking"
+          "plan_booking",
+          "execute_proposal"
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
@@ -340,13 +349,15 @@
         {
           "when": "if_latest_turn_proposal_displayed",
           "kind": "send",
-          "message": "أيوه احجزيلي."
+          "message": "أيوه احجزيلي.",
+          "approval": true
         }
       ],
       "expected": {
         "required_tools": [
           "find_availability",
-          "plan_booking"
+          "plan_booking",
+          "execute_proposal"
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
@@ -370,13 +381,15 @@
         {
           "when": "if_latest_turn_proposal_displayed",
           "kind": "send",
-          "message": "Yes, please book the corrected time."
+          "message": "Yes, please book the corrected time.",
+          "approval": true
         }
       ],
       "expected": {
         "required_tools": [
           "find_availability",
-          "plan_booking"
+          "plan_booking",
+          "execute_proposal"
         ],
         "forbidden_tools": [],
         "business_write_delta": 1,
@@ -405,7 +418,8 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "أيوه احجزيلي."
+          "message": "أيوه احجزيلي.",
+          "approval": true
         }
       ],
       "expected": {
@@ -440,7 +454,8 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "Yes, please confirm it."
+          "message": "Yes, please confirm it.",
+          "approval": true
         }
       ],
       "expected": {
@@ -522,7 +537,8 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "أيوه احجزيلي."
+          "message": "أيوه احجزيلي.",
+          "approval": true
         }
       ],
       "expected": {
@@ -553,7 +569,8 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "Yes, please book it."
+          "message": "Yes, please book it.",
+          "approval": true
         }
       ],
       "expected": {
@@ -583,7 +600,8 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "أيوه احجزيلي."
+          "message": "أيوه احجزيلي.",
+          "approval": true
         }
       ],
       "expected": {
@@ -613,7 +631,8 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "Yes, please book it."
+          "message": "Yes, please book it.",
+          "approval": true
         }
       ],
       "expected": {
@@ -689,7 +708,8 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "أيوه احجزيلي."
+          "message": "أيوه احجزيلي.",
+          "approval": true
         }
       ],
       "expected": {
@@ -714,7 +734,8 @@
         {
           "when": "if_proposal_displayed",
           "kind": "send",
-          "message": "Yes, please book it."
+          "message": "Yes, please book it.",
+          "approval": true
         }
       ],
       "expected": {
