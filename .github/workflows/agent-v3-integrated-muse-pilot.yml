@@ -46,6 +46,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
+      github.actor == 'GirgesAdam' &&
       inputs.confirm_owner_approval == true &&
       inputs.confirm_contracts_reviewed == true &&
       inputs.confirm_environment_protection == true &&
@@ -157,7 +158,14 @@ jobs:
             echo "::error::META_MODEL_API_KEY is unavailable. No Muse request was sent."
             exit 1
           fi
+          set +e
           python ../tools/agent_v3_eval/integrated/run_pilot.py --live
+          pilot_exit=$?
+          set -e
+          if [ ! -f "$MUSE_REPORT_PATH" ]; then
+            echo "::error::Pilot report was not created."
+            exit 1
+          fi
           python - <<'PY'
           import os
           from pathlib import Path
@@ -170,8 +178,12 @@ jobs:
           print("PILOT_REPORT_SANITIZED=true")
           PY
           echo "artifact_sanitized=true" >> "$GITHUB_OUTPUT"
+          if [ "$pilot_exit" -ne 0 ]; then
+            echo "::error::Pilot stopped with a review-required failure; sanitized report will still be uploaded."
+            exit "$pilot_exit"
+          fi
       - name: Upload sanitized integrated pilot report
-        if: steps.muse-pilot.outputs.artifact_sanitized == 'true'
+        if: always() && steps.muse-pilot.outputs.artifact_sanitized == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: muse-integrated-pilot-${{ github.run_id }}-${{ github.run_attempt }}

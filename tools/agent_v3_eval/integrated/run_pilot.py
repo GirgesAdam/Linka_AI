@@ -141,6 +141,8 @@ def validate_live_gate() -> None:
         "GITHUB_REF": "refs/heads/main",
         "GITHUB_EVENT_NAME": "workflow_dispatch",
         "GITHUB_REPOSITORY": "GirgesAdam/Linka_AI",
+        "GITHUB_ACTOR": "GirgesAdam",
+        "GITHUB_RUN_ATTEMPT": "1",
         "GITHUB_WORKFLOW": "Linka Agent V3 - Integrated Pilot",
         "GITHUB_JOB": "run-integrated-muse-pilot",
     }
