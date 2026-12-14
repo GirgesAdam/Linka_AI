@@ -76,3 +76,6 @@ The draft contract now preserves spoken clock expressions as typed input and res
 The read-only adapter reuses booking.calculate_availability with injected now and the existing branch/service/doctor/device/appointment data. It does not change V2 or the shared booking service. Current PostgreSQL tests cover branch hours, exact-first resolution, three-day merged windows, service buffers, existing appointments, device-resource blocks, tenant isolation and row-count stability. Results must remain pending until CI confirms the exact head.
 
 Two acceptance sources were not found in the reviewed engine: ad hoc doctor leave and room/shared-resource occupancy. They remain unverified and require an owner-supplied authoritative source or a separately approved scope. Weekly doctor hours and device-resource blocks do not prove those requirements. Arabizi/English tests verify the typed contract only; no model call was made.
+
+
+The relative-date input exposes only the offset; trusted active-task context supplies the appointment/alternative anchor. LT-11 is covered by a PostgreSQL adapter test, including the missing-reference no-fallback case. Four-date pagination tests verify the 3-date page boundary and cursor continuation.
