@@ -997,19 +997,16 @@ def test_disabled_agent_runtime_cancels_reactive_ai_reply_at_claim(transport_cas
 
 
 
-def test_WP2_legacy_v1_v2_replies_are_blocked_in_every_runtime_mode_including_queued_cutover(
+def test_wp2_legacy_v1_v2_replies_are_blocked_in_every_runtime_mode_including_queued_cutover(
     transport_case, monkeypatch
 ):
     _set_demo_mode(transport_case, reply_test=True)
 
-    cases = (
-        ("disabled", False, False),
-        ("v3", False, False),
-    )
-    for mode, ready, _queued_before_change in cases:
-        created = _add_demo_dispatch(transport_case, reactive=True)
+    cases = (("disabled", False), ("v3", False))
+    for mode, ready in cases:
         monkeypatch.setattr(settings, "agent_runtime_mode", mode)
         monkeypatch.setattr(settings, "agent_v3_live_ready", ready)
+        created = _add_demo_dispatch(transport_case, reactive=True)
         monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
         assert channels.claim_dispatches(
             transport_case.db,
@@ -1024,10 +1021,10 @@ def test_WP2_legacy_v1_v2_replies_are_blocked_in_every_runtime_mode_including_qu
 
     # Queue a legacy reply while the runtime is disabled, then simulate a V3
     # cutover before dispatch. The persisted message still lacks V3 provenance.
-    queued_before_cutover = _add_demo_dispatch(transport_case, reactive=True)
     monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
     monkeypatch.setattr(settings, "agent_v3_live_ready", False)
     monkeypatch.setattr(settings, "agent_v3_clinics", ())
+    queued_before_cutover = _add_demo_dispatch(transport_case, reactive=True)
     assert queued_before_cutover.message.in_reply_to_message_id is not None
 
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
