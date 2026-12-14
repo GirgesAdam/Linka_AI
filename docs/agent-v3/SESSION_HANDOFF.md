@@ -1,0 +1,82 @@
+# Linka continuity | 2026-12-13
+
+## Owner decisions
+
+Codex leads engineering and review. GitHub is the shared record. The owner retains product decisions, spending, merges and deployment. Changes below are proposals until merged. No live evaluation approval was granted by the operating agreement.
+
+## Historical baseline before consolidation
+
+- Main 39515de1cd20012696eb053e15290b154d3087b6. PRs #367, #368, #369, #370 merged. Production rollout not independently checked here.
+- Phase 3 preparation. Read #372 at 615d56155a8257139440ec75a64d85504f24abe3 alongside main. Its status records corrected architecture approval, ADR-003 through ADR-012 accepted and ADR-001/002 conditional. Main still lists approval pending. #371 predates the merge of #369. Reconcile these differences before merging documentation. Do not revive stale #344 team instructions or #366 code wholesale.
+- #372 contains 318 in-scope acceptance cases, all not_implemented, including 13 voice/media cases. The 90-case matrix directly requires 9 of 18 tools. The historical four-request compatibility probe covers text only.
+- #373 at 89e54b133110f602c31e9a28047b376c120a2531 targets #372's branch. Offline only. Reproduced duplicate simulated bookings for two approvals of one proposal and false-positive tool ordering. Added single-use proposal replay and sequence checks. Local command `python -m unittest discover -s tools/agent_v3_eval/tests` passed 54/54. No claim of live product coverage. Recheck PR heads and CI before continuing.
+
+- #375 at bebf898a183d33cae7dffbe311bc603a21ffb819 is stacked on #373. See docs/agent-v3/PHASE3_CONTRACT_REVIEW.md on that branch. Self-reviewed the 18 interfaces and cross-checked the 15 proposed pilot tasks. Nine supplemental offline tool probes complement the nine pilot-required tools. No pilot prompts changed. Protected cancellations, past follow-ups, unexpected tool calls, WAV preflight and usage checks added. Owner reduced audio priority. Engineering selected six clips (3 Egyptian, 1 English, 2 mixed) with AUD-01 and AUD-13 reused for the four P01 trials. 66/66 offline tests passed locally on this head. Both GitHub workflows passed for #375 at bebf898a183d. No speech or live service tests. No merge or rollout.
+
+- Draft #376 at f6f474a57a6566fe233c20317b67e15158b53ac1 targets #375. Updated multilingual text scenarios to match PHASE3_PILOT_MATRIX section 2. The pilot now directly requires 11 tools, with seven additional tools tested separately. Local self-review: 73/73 offline tests, compileall and whitespace checks passed. Scripted tool traces cover all 90 slots without calling a model. Six audio IDs remain unchanged. GitHub Validate agent eval tooling passed after simplifying the appointment target condition. Check full CI status separately.
+
+## Active checkpoint | 13 December 2026
+
+Owner approved USD 5 combined for first 10 and subsequent 90, and explicitly approved merging #377, #376, #375, #373 and #372 after checks. First smoke up to USD 0.50 at standard rates. No production rollout, activation, Phase 4 or benchmark authorization. #374 remains independent.
+
+All five approved PRs merged after checks. Main merge SHA 37e1a1105d1e629188ca058da38344035d1e2419. Content matches tested #377. Environment verified main-only. No required reviewer configured, resolve before the 90. First synthetic text smoke dispatched once at https://github.com/GirgesAdam/Linka_AI/actions/runs/49144832139. Do not re-dispatch. [Smoke report](MUSE_SMOKE_49144832139.md) verified. All ten completed, six strict passes. P01 and P14 require grading review, P04 over-planned, P12 guessed AM before clarification. 39 live requests, USD 0.009160206 standard estimate, invoice unknown. No unresolved reservations. Stop before 90. Prioritize ambiguity, scope and response checks. Preserve USD 4.50 maximum for pilot. No activation.
+
+## Architecture quality review | #378
+
+Owner clarified 08:00 closed in the relevant case. Apply AV-04/LT-01..03 by branch and date. The original smoke fixture allowed both periods, so preserve its historical score. Draft #378 changes P12 to a synthetic 10:00–22:00 local day. Eight resolves to 20:00, then check live availability. Keep both-open clarification and explicit-period controls. No global hours assumed.
+
+See docs/agent-v3/ARCHITECTURE_QUALITY.md in #378. 92 local tests passed. Separate self-review of the ten prior conversations flagged six replies, including five with internal wording. No new paid calls. 318 criteria and 12 ADR probes are tracked, zero integrated acceptance claims. Review #378 CI and approvals before any merge or new live test. Next add paired live scheduling controls when authorized, and isolate response quality from simulator content.
+
+
+## Delivery sequencing | 13 December 2026
+
+Owner delegated build-versus-test sequencing to Codex for planning only. Engineering decision: correct evaluation first, review the synthetic Muse 90, then allow separately authorized S0 and S1 in isolation while 600 preparation continues. Require a separate owner Go and budget for the scripted 600, review results and accept ADR-001/002 before S2. The 600 do not replace integrated verification. Owner chose natural Egyptian Arabic in Arabic script in response to Arabizi, switching to Arabizi on explicit request. No implementation, merge, paid run or production authority. [Draft #379](https://github.com/GirgesAdam/Linka_AI/pull/379) on docs/v3-delivery-plan-review from 37e1a11, updated on 14 December 2026 at 0020b62d43d317b0f21cb2b226537fe77dbedad0. The owner requested English plans and a prompt for independent Claude review. Read [DELIVERY_PLAN.md](https://github.com/GirgesAdam/Linka_AI/blob/0020b62d43d317b0f21cb2b226537fe77dbedad0/docs/agent-v3/DELIVERY_PLAN.md), [BUILD_WORK_PACKAGES.md](https://github.com/GirgesAdam/Linka_AI/blob/0020b62d43d317b0f21cb2b226537fe77dbedad0/docs/agent-v3/BUILD_WORK_PACKAGES.md) and [ACCEPTANCE_PLAN.md](https://github.com/GirgesAdam/Linka_AI/blob/0020b62d43d317b0f21cb2b226537fe77dbedad0/docs/agent-v3/ACCEPTANCE_PLAN.md). The source originals and customer-language examples remain unchanged. See the later independent review checkpoint. Local self-review passed 79 offline tests, whitespace, links, tables and inventory checks for 18 tools, 12 ADR probes, 318 criteria, 23 capabilities, 28 decisions and 13 media cases. Git tree matches GitHub. No acceptance status changes or new paid calls.
+
+## Independent review follow-up | 14 December 2026
+
+Owner supplied Claude's report. Claude recommends conditional architecture continuation, deferring the current pilot and moving decisive evaluation off the scripted backend. No model verdict. Codex checked main 37e1a11, #378 f32e1cc and #379 0020b62 against the original synthetic smoke artifact. Offline suites passed 79 and 92 tests respectively on the baseline tooling and #378. Preserve the historical 6/10.
+
+Codex reproduced false positives offline with a fake model. In P01 replay, supply the missing required catalog read, replace the approval turn with a refusal and force the same execution call. The simulator still writes once and the trace passes. In P14 an invented success with zero writes passes the tool trace. Neither raised an automatic critical flag on #378. In baseline P12 the fixture supplies a second turn even without a clarification question. No finding attributes those injected responses to Muse.
+
+Additional offline replay on both main and #378 after synthetic display and approval: clearing available_times caused a fresh read to return exact_slot_available=false, yet execution still recorded one booking. Removing the P04 package changed a fresh quote from covered to not_covered, yet execution still succeeded. The original P04 smoke itself executed nothing. Test revalidation against current domain state independently of stored proposal fingerprints. The proposed four-case, three binary factor, five-repeat experiment would take 160 trials before any schedule or language expansion. No budget transfer assumed.
+
+## Offline repair and English plan revision | 14 December 2026
+
+Owner asked to proceed. Main baseline 37e1a11. Draft #378 at 0450fef and #379 at 6e5775a remain separate. Local offline tests passed 97/97 on the repair and on a temporary combined docs/tooling copy. Historical replay with a fake model now records zero writes for refusal, price question, emoji, lost availability and removed coverage. Tool trace and conversation evaluation are separate. The positive P01 fixture records one effect pending review. Its rendered display and labeled consent are synthetic controls only. P12 has a paired both-open control requiring transcript review.
+
+The English draft suspends the old scripted 90 and 600 for controlled diagnostics and integrated evidence. Next review the two PRs, implement typed time and multi-turn evidence contracts, and verify broader grounding. Resume from the live branch heads. Short replies, emoji, proposal lifetime and resumed offer wording remain open. No automatic approval for a paid diagnostic, S0, merging, deployment or activation. No new Muse calls.
+
+
+## V3 Time & Availability contract v0.3.0-draft | 14 December 2026
+
+Owner authorized the first Claude task: implement a typed time/availability contract and deterministic read-only backend resolver. Work is on `feat/agent-v3-time-availability-v0.3.0`, based exactly on `test/v3-architecture-quality` at `3f1b752ed8b4117593cfdf9621adb5ec44fa61f8`. Do not merge, close or retarget #374, #378 or #379.
+
+### Step 0: #378 Ruff correction
+
+- Separate commit: `95b6ef1` — `fix(agent-v3): apply Ruff import formatting to time contract tests`.
+- Only `tools/agent_v3_eval/tests/test_time_contract.py` was changed in that commit.
+- The check result and run link must be refreshed from the live commit before calling #378 green.
+
+### Implementation scope
+
+- Added independent `backend/app/agent_v3/time_resolution.py` and `availability_adapter.py`; no V2 source or behavior changed.
+- Resolver accepts typed exact clocks and before/after anchors; AM/PM is resolved against one branch's hours for one local date, before any availability lookup.
+- Adapter uses the existing `booking.calculate_availability` engine with injected aware `now`, branch/service buffers, existing booking and device checks. It is read-only; it creates no appointment, proposal, package, ledger, CRM, handoff or outbound row.
+- Contract target is v0.3.0-draft with exactly 18 tools. Window date range is bounded to 7 days, page size is 3 dates, and `nearest` is removed. Plan output schemas no longer contain `customer_visible_summary`.
+- Scripted backend delegates to the new resolver. `branch_time.py` is now a compatibility re-export, not a second resolver.
+- Synthetic test fixtures and PostgreSQL tests were added. No Muse/provider calls or workflow dispatches were made.
+
+### Known unresolved acceptance dependencies
+
+The reviewed booking engine has no first-class ad hoc doctor-leave source and no room/shared-resource occupancy source. These criteria remain unverified; do not represent weekly doctor hours or device blocks as proof of those requirements. Ask the owner to identify the authoritative existing source or authorize a separate scoped design before extending the engine. The adapter deliberately does not invent one.
+
+Arabizi/English equivalence is tested only at the typed-contract boundary. No model extraction is tested because provider calls are prohibited in this task. The adapter uses `calculate_availability` rather than `find_exact_slot` so it can inject `now`; the existing exact-slot helper has no injected-now argument.
+
+### Verification to refresh before handoff
+
+- New PR: record number, head SHA, draft state and CI run links after opening.
+- #378: record current head SHA and conclusion after the Ruff-only commit's CI completes. Never call it green based on an older head.
+- Run `python -m unittest discover -s tools/agent_v3_eval/tests`.
+- Run backend PostgreSQL tests: `pytest -q backend/tests/test_agent_v3_time_resolution.py backend/tests/test_availability_blocks_postgres.py -k 'LT_ or I15_2'`.
+- Run Ruff from repository root on the touched Python files and include the exact command/result.
+- Record all acceptance items as pass/fail/unverified, with test names and CI links. Do not infer passing tests from code inspection.
