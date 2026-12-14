@@ -700,6 +700,7 @@ def run_case(
                 ),
                 "total_calls": len(runner.all_tool_calls),
                 "arguments_retained_for_review": True,
+                "semantic_accuracy": "pending_owner_review",
             }
             case_record["appointment_write_delta"] = appointment_delta
             case_record["handoff_delta"] = handoff_delta
@@ -898,6 +899,10 @@ def main() -> int:
         "synthetic_only": True,
         "model": MUSE_MODEL_ID,
         "prompt_version": MuseGateway.prompt_version,
+        "workflow_run_id": os.getenv("GITHUB_RUN_ID"),
+        "workflow_run_attempt": os.getenv("GITHUB_RUN_ATTEMPT"),
+        "workflow_commit_sha": os.getenv("GITHUB_SHA"),
+        "workflow_actor": os.getenv("GITHUB_ACTOR"),
         "tool_contract_version": contracts.get("version"),
         "tool_contract_status": contracts.get("phase3_w2_status", "draft_for_domain_adapter_review"),
         "tool_contract_approved_tools": sorted(contracts.get("phase3_w2_approved_tools", [])),
@@ -998,6 +1003,7 @@ def main() -> int:
                 int(case.get("tool_argument_validation", {}).get("total_calls", 0))
                 for case in report["cases"]
             ),
+            "semantic_accuracy": "pending_owner_review",
         }
         report["status"] = (
             "stopped_for_review"
