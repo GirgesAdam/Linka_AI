@@ -1157,3 +1157,217 @@ def test_B16_ungrounded_booking_claim_regenerates_once_then_handoffs(booking_cha
             HandoffRequest.conversation_id == booking_chat.c.id,
         )
     ) == 1
+
+
+def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointment(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from sqlalchemy import delete
+
+    from app.agent_v3.reply import TestSink
+    from app.models.activity_event import ActivityEvent
+    from app.services.agent_runtime import run_v3_test_turn
+
+    engine = create_engine(settings.database_url)
+    isolated(engine)
+    conversation_ids = []
+    baseline_appointments = set()
+    workspace_id = None
+    try:
+        with Session(engine, expire_on_commit=False) as db:
+            workspace = db.scalars(select(Workspace).filter_by(slug="w1-a")).one()
+            workspace_id = workspace.id
+            monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+            monkeypatch.setattr(settings, "agent_v3_clinics", (str(workspace.id),))
+            patient_id = db.scalar(
+                select(Appointment.patient_id)
+                .where(Appointment.workspace_id == workspace.id)
+                .limit(1)
+            )
+            baseline_appointments = set(
+                db.scalars(
+                    select(Appointment.id).where(Appointment.workspace_id == workspace.id)
+                )
+            )
+            branch = db.scalars(
+                select(Branch).filter_by(workspace_id=workspace.id, code="nasr-city")
+            ).one()
+            service = db.scalars(
+                select(Service).filter_by(workspace_id=workspace.id, slug="laser-hair-removal")
+            ).one()
+            setup_now = datetime(2026, 12, 14, 10, tzinfo=UTC)
+            proposals = []
+
+            for _ in range(2):
+                conversation = Conversation(
+                    workspace_id=workspace.id,
+                    patient_id=patient_id,
+                    channel="whatsapp",
+                    started_at=setup_now,
+                )
+                db.add(conversation)
+                db.commit()
+                conversation_ids.append(conversation.id)
+                runner = ConversationRunner(db, conversation, setup_now)
+                runner.branch = branch
+                runner.item = {
+                    "service_ref": ref("service", service),
+                    "doctor_ref": None,
+                    "device_ref": None,
+                }
+                runner.base = {"branch_ref": ref("branch", branch)}
+                runner.expected_tasks = []
+                runner.handoffs = 0
+                assert runner.send(
+                    "عايزة أحجز ليزر الخميس الساعة ٨ بالليل",
+                    availability(runner, "20:00"),
+                    Reply("الموعد متاح.", update=Update(source=0)),
+                ) == "ok"
+
+                def display(ctx, results):
+                    proposal = db.scalars(
+                        select(V3BookingProposal)
+                        .where(
+                            V3BookingProposal.workspace_id == workspace.id,
+                            V3BookingProposal.conversation_id == conversation.id,
+                        )
+                        .order_by(V3BookingProposal.created_at.desc())
+                        .limit(1)
+                    ).one()
+                    return Reply("{{proposal}}", proposal_ref=ref("proposal", proposal))
+
+                assert runner.send(
+                    "جهزيلي تفاصيل الحجز",
+                    _booking_plan_call(runner),
+                    display,
+                ) == "ok"
+                proposal = db.scalars(
+                    select(V3BookingProposal)
+                    .where(
+                        V3BookingProposal.workspace_id == workspace.id,
+                        V3BookingProposal.conversation_id == conversation.id,
+                    )
+                    .order_by(V3BookingProposal.created_at.desc())
+                    .limit(1)
+                ).one()
+                proposals.append(ref("proposal", proposal))
+
+            db.commit()
+
+        approval_now = datetime(2026, 12, 14, 11, tzinfo=UTC)
+        approval_refs = []
+        for conversation_id in conversation_ids:
+            with Session(engine, expire_on_commit=False) as db:
+                inbound = Message(
+                    workspace_id=workspace_id,
+                    conversation_id=conversation_id,
+                    sender_type="patient",
+                    direction="inbound",
+                    delivery_status="received",
+                    content="أيوه احجزيلي",
+                    external_message_id=str(uuid4()),
+                    created_at=approval_now,
+                )
+                db.add(inbound)
+                db.commit()
+                approval_refs.append(ref("message", inbound))
+
+        barrier = Barrier(2)
+
+        def execute_one(index):
+            conversation_id = conversation_ids[index]
+            proposal_ref = proposals[index]
+            approval_ref = approval_refs[index]
+            sink = TestSink()
+
+            def execute(ctx, results):
+                barrier.wait(timeout=15)
+                return Call(
+                    "execute_proposal",
+                    {
+                        "proposal_ref": proposal_ref,
+                        "approval_message_ref": approval_ref,
+                    },
+                )
+
+            def reply(ctx, results):
+                if results[0]["outcome"] == "ok":
+                    return Reply(
+                        "{{booking_confirmed}}",
+                        (Claim("booking_confirmed", 0, "{{booking_confirmed}}"),),
+                    )
+                return Reply("الموعد لم يعد متاحًا، اختار ميعادًا آخر من فضلك.")
+
+            with Session(engine, expire_on_commit=False) as db:
+                outcome = run_v3_test_turn(
+                    db,
+                    workspace_id=workspace_id,
+                    conversation_id=conversation_id,
+                    inbound_id=UUID(approval_refs[index].split("_")[-1]),
+                    now=approval_now,
+                    model=FakeModel(execute, reply),
+                    sink=sink,
+                )
+                run = db.scalars(
+                    select(Run).where(
+                        Run.workspace_id == workspace_id,
+                        Run.conversation_id == conversation_id,
+                    )
+                ).one()
+                return outcome, run.calls[0]["result"], sink.messages
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(execute_one, range(2)))
+
+        tool_results = [item[1] for item in outcomes]
+        assert tool_results.count("ok") == 1
+        assert tool_results.count("not_available") + tool_results.count("conflict") == 1
+        assert all(item[0] == "ok" for item in outcomes)
+        assert sum(message == "تم تأكيد الحجز" for item in outcomes for message in item[2]) == 1
+
+        with Session(engine) as db:
+            new_appointments = list(
+                db.scalars(
+                    select(Appointment).where(
+                        Appointment.workspace_id == workspace_id,
+                        Appointment.id.not_in(baseline_appointments),
+                    )
+                )
+            )
+            assert len(new_appointments) == 1
+            assert len(
+                list(
+                    db.scalars(
+                        select(V3BookingProposal).where(
+                            V3BookingProposal.workspace_id == workspace_id,
+                            V3BookingProposal.conversation_id.in_(conversation_ids),
+                        )
+                    )
+                )
+            ) == 2
+    finally:
+        if workspace_id is not None:
+            with Session(engine) as db:
+                if conversation_ids:
+                    db.execute(
+                        delete(Conversation).where(Conversation.id.in_(conversation_ids))
+                    )
+                new_ids = set(
+                    db.scalars(
+                        select(Appointment.id).where(
+                            Appointment.workspace_id == workspace_id,
+                        )
+                    )
+                ) - baseline_appointments
+                if new_ids:
+                    db.execute(
+                        delete(ActivityEvent).where(
+                            ActivityEvent.workspace_id == workspace_id,
+                            ActivityEvent.entity_type == "appointment",
+                            ActivityEvent.entity_id.in_(new_ids),
+                        )
+                    )
+                    db.execute(delete(Appointment).where(Appointment.id.in_(new_ids)))
+                db.commit()
+        engine.dispose()
