@@ -7,9 +7,7 @@ Callers must supply the branch-local schedule, date, timezone and current instan
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
-from hashlib import sha256
-import json
+from datetime import date, datetime, time, timedelta
 from typing import Literal, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
@@ -161,7 +159,12 @@ def resolve_time_expression(
     """
 
     if branch_id is None:
-        return TimeResolution(status="needs_branch")
+        expression = _expression_for_display(requested_time)
+        if isinstance(requested_time, str):
+            candidates = (normalize_eastern_arabic_digits(requested_time),)
+        else:
+            candidates = () if expression is None else candidate_clocks(expression)
+        return TimeResolution(status="needs_branch", candidate_times=candidates)
     if requested_date is None:
         if requested_time is None:
             return TimeResolution(status="needs_date")
