@@ -46,7 +46,6 @@ def _outbound_message(db, *, workspace, conversation, inbound, now, content, met
     message = Message(
         workspace_id=workspace.id,
         conversation_id=conversation.id,
-        patient_id=conversation.patient_id,
         sender_type="ai",
         direction="outbound",
         message_type="text",
