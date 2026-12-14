@@ -53,7 +53,9 @@ refresh the relevant read or hand off to reception. Never use a hidden fallback 
 Only return a registered tool call or a JSON reply matching the strict response schema.
 If context contains grounding_regeneration=true, remove unsupported claims and either ground the
 reply from the supplied results or hand off safely. Do not reveal another patient's information.
-Keep replies concise and match the customer's language: Egyptian Arabic, Arabizi or English.
+Keep replies concise. Default to natural Egyptian Arabic in Arabic script, including when the
+customer types Arabizi, unless the customer explicitly asks for Arabizi. Use English when the
+customer writes in or explicitly requests English.
 """
 
 _UPDATE_SCHEMA = {
@@ -100,6 +102,7 @@ _REPLY_SCHEMA = {
 class Call:
     name: str
     arguments: dict[str, Any]
+    call_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -205,6 +208,10 @@ class MuseGateway:
         ]
         self._usage_records: list[dict[str, Any]] = []
         self.tool_call_records: list[dict[str, Any]] = []
+        self._stateless_history: list[dict[str, Any]] = []
+        self._pending_response_output: list[dict[str, Any]] | None = None
+        self._pending_call_id: str | None = None
+        self._replayed_result_count = 0
 
     def is_isolated_eval_environment(self) -> bool:
         required_env = {
@@ -244,26 +251,82 @@ class MuseGateway:
                 "Muse is disabled outside the protected isolated muse-eval workflow.",
             )
 
-    def _build_payload(self, context: dict, results: list[dict]) -> dict[str, Any]:
-        return {
-            "model": self.name,
-            "instructions": INSTRUCTIONS,
-            "input": [
+    def _prepare_stateless_input(self, context: dict, results: list[dict]) -> list[dict[str, Any]]:
+        if not self._stateless_history:
+            self._stateless_history.append(
                 {
                     "role": "user",
-                    "content": json.dumps(
-                        {"context": context, "tool_results": results},
+                    "content": [
+                        {
+                            "type": "input_text",
+                            "text": json.dumps(
+                                {"context": context},
+                                ensure_ascii=False,
+                                separators=(",", ":"),
+                                default=str,
+                            ),
+                        }
+                    ],
+                }
+            )
+        if self._pending_response_output is not None:
+            if (
+                self._pending_call_id is None
+                or len(results) != self._replayed_result_count + 1
+            ):
+                raise MuseGatewayError("stateless_replay_mismatch")
+            for item in self._pending_response_output:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "reasoning" and item.get("encrypted_content"):
+                    reasoning_item = {
+                        "type": "reasoning",
+                        "summary": item.get("summary") or [],
+                        "encrypted_content": item["encrypted_content"],
+                    }
+                    if item.get("id"):
+                        reasoning_item["id"] = item["id"]
+                    self._stateless_history.append(reasoning_item)
+                elif item.get("type") == "function_call":
+                    self._stateless_history.append(
+                        {
+                            "type": "function_call",
+                            "call_id": item.get("call_id"),
+                            "name": item.get("name"),
+                            "arguments": item.get("arguments"),
+                        }
+                    )
+            self._stateless_history.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": self._pending_call_id,
+                    "output": json.dumps(
+                        results[-1],
                         ensure_ascii=False,
                         separators=(",", ":"),
                         default=str,
                     ),
                 }
-            ],
+            )
+            self._replayed_result_count = len(results)
+            self._pending_response_output = None
+            self._pending_call_id = None
+        elif len(results) != self._replayed_result_count:
+            raise MuseGatewayError("stateless_replay_mismatch")
+        return self._stateless_history
+
+    def _build_payload(self, context: dict, results: list[dict]) -> dict[str, Any]:
+        return {
+            "model": self.name,
+            "instructions": INSTRUCTIONS,
+            "input": self._prepare_stateless_input(context, results),
             "tools": self._tools,
             "tool_choice": "auto",
             "parallel_tool_calls": False,
+            "reasoning": {"effort": "low"},
             "max_output_tokens": self.max_output_tokens,
             "store": False,
+            "include": ["reasoning.encrypted_content"],
             "text": {
                 "format": {
                     "type": "json_schema",
@@ -331,7 +394,20 @@ class MuseGateway:
         if len(function_calls) == 1 and not messages:
             function_call = function_calls[0]
             name = function_call.get("name")
-            if not isinstance(name, str) or name not in SUPPORTED_TOOL_NAMES:
+            call_id = function_call.get("call_id")
+            if (
+                not isinstance(name, str)
+                or name not in SUPPORTED_TOOL_NAMES
+                or not isinstance(call_id, str)
+                or not call_id
+                or not any(
+                    isinstance(item, dict)
+                    and item.get("type") == "reasoning"
+                    and isinstance(item.get("encrypted_content"), str)
+                    and item.get("encrypted_content")
+                    for item in output
+                )
+            ):
                 raise MuseGatewayError("schema_failure")
             raw_arguments = function_call.get("arguments")
             try:
@@ -346,9 +422,10 @@ class MuseGateway:
                     "name": name,
                     "arguments": arguments,
                     "request_id": data.get("id"),
+                    "call_id": call_id,
                 }
             )
-            return Call(name, arguments)
+            return Call(name, arguments, call_id)
 
         if function_calls or len(messages) != 1:
             raise MuseGatewayError("schema_failure")
@@ -537,7 +614,12 @@ class MuseGateway:
             raise MuseGatewayError("provider_model_mismatch")
         if data.get("status") != "completed":
             raise MuseGatewayError("provider_incomplete")
-        return self._parse_action(data, results)
+        action = self._parse_action(data, results)
+        if isinstance(action, Call):
+            self._pending_response_output = data["output"]
+            self._pending_call_id = action.call_id
+            self._replayed_result_count = len(results)
+        return action
 
     def drain_usage_records(self) -> list[dict[str, Any]]:
         records = self._usage_records
