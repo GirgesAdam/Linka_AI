@@ -1,4 +1,20 @@
 # Linka continuity | 2026-12-14
+
+## WP2 checkpoint | permanent dispatch-time provenance safeguard
+
+- Draft PR #383: [feat(agent-v3): permanent dispatch-time provenance safeguard (S0 WP2)](https://github.com/GirgesAdam/Linka_AI/pull/383).
+- Base: W2 PR #382 head `246c5e92174504095a6000b00a85d0bb75583db1`.
+- Verified implementation head before this handoff commit: `66f1d6907ee49c832c80586771dc32f9035c2822`.
+- Rebuilt only the unique dispatch-time safeguard from #366 on the W2 stack. The guard blocks legacy V1/V2 conversational outbounds independent of runtime mode, including rows queued before a mode change. A V3 conversational outbound requires the backend-written `agent_runtime_version=v3` marker, runtime mode `v3`, and the workspace in `agent_v3_clinics`.
+- Four PostgreSQL-backed test groups cover legacy V1/V2 blocking, allow-listed V3 provenance, staff replies, and deterministic automation templates plus attendance confirmation.
+- CI [49287900120](https://github.com/GirgesAdam/Linka_AI/actions/runs/49287900120): all jobs passed, including the backend full-test job, Ruff, compileall, migration checks, and PostgreSQL transport egress tests. Vault Financial PostgreSQL 17.6 [49287900133](https://github.com/GirgesAdam/Linka_AI/actions/runs/49287900133): passed.
+- A closeout-draft comment was added to #366 recommending that the owner close it unmerged while retaining `feat/agent-v3-runtime-isolation-20261212`. #366 remains open; no merge or close was performed.
+- Scope: no provider HTTP, WhatsApp send, Production DB, secret, Railway setting, deployment, merge, clinic activation or V3 enablement.
+
+## Next authorized package: WP3
+Build the channel-level fake audio-ingress seam on top of #383. Keep both adapters fake; do not call a live provider or select the eventual audio path. Preserve inbound identity, ownership and authorization; never include raw audio in logs/traces; route failed/critically ambiguous transcription to reception; when audio accompanies an image, retain reliable text and refer the image to reception without interpreting it. Map tests to A2 evidence but keep A2 acceptance not passed until a real audio path exists.
+
+# Linka continuity | 2026-12-14
 ## W1 | Isolated runtime, 14 December 2026
 
 Stacked on draft #380 at 2c1e00f. Owner-authorized W1 only. Keep draft. No activation, deployment, provider requests, production access, or business transactions. CI uses synthetic data in a separate local PostgreSQL database.
