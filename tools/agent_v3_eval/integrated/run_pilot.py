@@ -128,6 +128,11 @@ def validate_live_gate() -> None:
     required = {
         "LINKA_MUSE_EVAL": "1",
         "LINKA_MUSE_ENVIRONMENT": "muse-eval",
+        "LINKA_MUSE_OWNER_APPROVED": "1",
+        "LINKA_MUSE_CONTRACTS_REVIEWED": "1",
+        "LINKA_MUSE_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
+        "LINKA_MUSE_LIVE_API_CONFIRMED": "1",
+        "LINKA_MUSE_SYNTHETIC_ONLY": "1",
         "GITHUB_ACTIONS": "true",
         "GITHUB_REF": "refs/heads/main",
         "GITHUB_EVENT_NAME": "workflow_dispatch",
@@ -345,7 +350,10 @@ class LiveConversation:
             or terms.get("local_date") != PILOT_BOOKING_DATE.isoformat()
         ):
             return False
-        expected_time = expected.get("expected_local_start")
+        expected_time = expected.get(
+            "approval_expected_local_start",
+            expected.get("expected_local_start"),
+        )
         return expected_time is None or terms.get("local_time") == expected_time
 
     def mutate_price_after_display(self, delta_minor: int) -> None:
@@ -729,6 +737,9 @@ def main() -> int:
         "tool_contract_status": contracts.get("status"),
         "pilot_manifest_version": manifest["version"],
         "conversation_count_planned": len(manifest["cases"]),
+        "voice_path": "not_selected",
+        "voice_cases": 0,
+        "supported_tool_surface": manifest["supported_tools"],
         "cases": [],
         "actual_billed_usd": None,
         "cost_verification": "Provider invoice not independently verified; standard-rate estimate only.",

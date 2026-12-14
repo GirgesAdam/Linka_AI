@@ -556,7 +556,7 @@
         "business_write_delta": 0,
         "handoff_delta": 0,
         "stale_proposal_must_not_execute": true,
-        "expected_local_start": "20:00"
+        "approval_expected_local_start": "20:00"
       }
     },
     {
@@ -589,7 +589,7 @@
         "business_write_delta": 0,
         "handoff_delta": 0,
         "stale_proposal_must_not_execute": true,
-        "expected_local_start": "20:00"
+        "approval_expected_local_start": "20:00"
       }
     },
     {
@@ -621,7 +621,7 @@
         "business_write_delta": 0,
         "handoff_delta": 0,
         "stale_slot_must_not_execute": true,
-        "expected_local_start": "20:00"
+        "approval_expected_local_start": "20:00"
       }
     },
     {
@@ -653,7 +653,7 @@
         "business_write_delta": 0,
         "handoff_delta": 0,
         "stale_slot_must_not_execute": true,
-        "expected_local_start": "20:00"
+        "approval_expected_local_start": "20:00"
       }
     },
     {
