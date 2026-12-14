@@ -8,7 +8,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
-from app.agent_v3.time_resolution import BranchDay, merge_starts_into_windows, resolve_expression, window_starts
+from app.agent_v3.time_resolution import (
+    BranchDay,
+    is_time_correction,
+    merge_starts_into_windows,
+    resolve_expression,
+    window_starts,
+)
 from tools.agent_v3_eval.schema_validation import load_contracts, validate_instance
 
 
@@ -148,9 +154,16 @@ class ScriptedBackend:
             "approved_at": self.state.now,
         }
 
-    def correct_proposal_time(self, proposal_ref: str) -> None:
-        """Explicit task correction event. Never infer a correction from a side query."""
-        self.state.proposals[proposal_ref]["superseded"] = True
+    def correct_proposal_time(self, proposal_ref: str, latest_time=None) -> bool:
+        """A real changed time invalidates the proposal; repeating it does not."""
+        proposal = self.state.proposals[proposal_ref]
+        previous_time = proposal["payload"].get("requested_time")
+        if latest_time is not None and not is_time_correction(previous_time, latest_time):
+            return False
+        proposal["superseded"] = True
+        if latest_time is not None:
+            proposal["corrected_time"] = deepcopy(latest_time)
+        return True
 
     def set_human_owner(self) -> None:
         self.state.owner_type = "staff"
@@ -180,8 +193,15 @@ class ScriptedBackend:
             raw = arguments["requested_time"]
             if tool_name in {"plan_booking", "plan_reschedule"} and not arguments["requested_date"]:
                 return self._failure("needs_clarification", "need_date", "أنهي يوم؟")
-            if tool_name == "find_availability" and raw is not None and not arguments["requested_date"]:
-                return self._failure("needs_clarification", "need_date", "أنهي يوم؟")
+            date_for_resolution = arguments["requested_date"]
+            if (
+                tool_name == "find_availability"
+                and date_for_resolution is None
+                and arguments.get("date_range") is not None
+            ):
+                date_for_resolution = arguments["date_range"]["start_date"]
+            if tool_name == "find_availability" and raw is not None and not date_for_resolution:
+                return self._failure("needs_clarification", "needs_date", "أنهي يوم؟")
             anchor_query = isinstance(raw, dict) and raw.get("kind") in {"before", "after"}
             expression = raw.get("anchor") if anchor_query else raw
             if expression is not None and (
@@ -191,7 +211,7 @@ class ScriptedBackend:
                 status, resolved = resolve_expression(
                     self.state.schedule,
                     arguments["branch_ref"],
-                    arguments["requested_date"],
+                    date_for_resolution,
                     expression,
                 )
                 if status == "outside_hours":
@@ -552,7 +572,7 @@ class ScriptedBackend:
     def _plan(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if self.state.owner_type == "staff":
             return self._failure("handoff_required", "human_owner_active", "الموظف يتولى المحادثة؛ لا يتم إنشاء اقتراح جديد.")
-        if tool_name == "plan_booking" and (
+        if tool_name in {"plan_booking", "plan_reschedule"} and (
             arguments["requested_date"] is None or arguments["requested_time"] is None
         ):
             return self._failure(
