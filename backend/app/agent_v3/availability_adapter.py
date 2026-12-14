@@ -240,7 +240,10 @@ def _slot_to_contract(
         "duration_minutes": int(slot.duration_minutes),
         "price_minor": int(slot.price_minor),
         "currency": slot.currency,
-        "device_ref": device_ref,
+        "device_ref": device_ref or (
+            "device_" + sha256(str(slot.laser_device_key).encode("utf-8")).hexdigest()[:16]
+            if slot.laser_device_key else None
+        ),
     }
 
 
@@ -360,8 +363,12 @@ def find_availability_v3(
 
     timezone_value = resolve_timezone(workspace, branch)
     timezone_name = timezone_value.key
-    if requested_day is None and requested_time is not None:
-        # Do not resolve a spoken period by merging weekday schedules across a range.
+    is_anchor_query = (
+        isinstance(requested_time, Mapping)
+        and requested_time.get("kind") in {"before", "after"}
+    )
+    if requested_day is None and requested_time is not None and not is_anchor_query:
+        # Do not resolve an exact spoken period by merging weekday schedules across a range.
         result = resolve_time_expression(
             requested_time,
             requested_date=None,
@@ -399,7 +406,7 @@ def find_availability_v3(
             next_question="Which day should I check?",
         )
 
-    if requested_time is not None and requested_day is not None:
+    if requested_time is not None and requested_day is not None and not is_anchor_query:
         hours = _branch_hours(db, workspace.id, branch.id, requested_day)
         resolution = resolve_time_expression(
             requested_time,
@@ -521,8 +528,7 @@ def find_availability_v3(
 
     # A before/after request is a window filter. Its typed anchor is resolved per
     # local date; an ambiguous date-specific period stops the search for clarification.
-    time_filter: tuple[str, str] | None = None
-    if isinstance(requested_time, Mapping) and requested_time.get("kind") in {"before", "after"}:
+    if is_anchor_query:
         mode = str(requested_time["kind"])
         anchor = requested_time.get("anchor")
         resolved_anchors: dict[date, str] = {}
@@ -545,6 +551,22 @@ def find_availability_v3(
                 resolved_anchors[day] = anchor_result.resolved_time
         # A different schedule can resolve the same spoken anchor differently on
         # different days; filtering is applied independently to each local date.
+        if not resolved_anchors:
+            first_day = days[0]
+            first_hours = _branch_hours(db, workspace.id, branch.id, first_day)
+            outside = TimeResolution(
+                status="outside_hours",
+                candidate_times=(),
+                resolved_time=None,
+            )
+            return _envelope(
+                "not_available",
+                timezone_name=timezone_name,
+                resolution=outside,
+                branch_hours=first_hours,
+                error_code="outside_hours",
+                summary="The requested before/after anchor is outside the branch's working hours for the searched dates.",
+            )
     else:
         mode = None
         resolved_anchors = {}
