@@ -1,8 +1,8 @@
 # Linka Agent V3 — authoritative delivery plan
 
 **Revision:** 14 December 2026, owner scope reset consolidated  
-**Status:** Planning only. This document does not authorize a merge, provider dispatch, spend, deployment, clinic activation or W3.  
-**Current documentation PR:** #390, draft, branch docs/v3-owner-scope-amendment-2026-12-14, based on fix/v3-pilot-package-approval-evidence at 154a1700f14d50d5c8b0e95d0b22faf305aa78fd.
+**Status:** Owner scope reset merged through PR #390. WP-13 implementation candidate is committed on `feat/v3-wp13-13-tool-runtime-2026-12-14`; CI/review pending. This plan does not authorize provider dispatch, spend, deployment, clinic activation or W3.  
+**Current base:** `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 
 Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMENDMENT_2026-12-14.md), [the owner decision log](DECISION_LOG.md), [build work packages](BUILD_WORK_PACKAGES.md), [acceptance plan](ACCEPTANCE_PLAN.md), [the target 13-tool surface](V3_TOOL_SURFACE_TARGET_13.json), [scope-reset traceability](traceability_scope_reset.csv), [the revised 24-case pilot matrix](PHASE3_PILOT_MATRIX.md) and [current status](STATUS.md).
 
@@ -72,7 +72,7 @@ The target surface is defined in V3_TOOL_SURFACE_TARGET_13.json:
 
 Remove these five from the model-facing Agent contract: plan_reschedule, plan_service_change, plan_cancellation, plan_package_purchase and schedule_follow_up. Their underlying staff/admin business services are not deleted.
 
-Important repository boundary: V3_TOOL_CONTRACTS.json is still the old 18-tool runtime-loaded draft. Do not replace or edit it in this documentation PR: the current schema loader and Muse gateway expect that 18-tool file and would break if it were reduced without the corresponding implementation change. The new 13-tool target file is explicitly planning-only. The follow-on WP-13 PR must update the active JSON contract, schema loader, gateway, registry, tests and pilot runner together.
+Implementation checkpoint: the WP-13 candidate has now updated the active V3_TOOL_CONTRACTS.json to exactly 13 tools, the exact-name schema loader, MuseGateway and the registry together. The target inventory JSON remains a reference document and is not imported by runtime. MuseGateway authorization is still pending and blocks all provider calls. The historical W2 integrated runner is explicitly fail-closed against this new contract.
 
 ## 4. Reception-owned package assignment gap
 
@@ -83,7 +83,7 @@ Add staff-only UI/API paths for both conversions. Validate workspace/patient own
 ## 5. Delivery sequence
 
 1. **WP-SCOPE — documentation and target alignment.** Update the active plans, target tool inventory, traceability crosswalk and pilot matrix. Current work is in draft PR #390. No runtime code changes.
-2. **WP-13 — active contract and runtime realignment.** Implement the 13-tool surface, remove five obsolete tools, remove model-supplied coverage_choice/package_ref, make quote output coverage-aware, make booking execution appointment-only, enforce common-doctor single-Appointment booking, deterministic doctor selection, lifecycle handoff and one active task. Update contract loading, Muse tool exposure, registry, schemas, tests and offline harness together.
+2. **WP-13 — implementation candidate committed; CI/review pending.** The active 13-tool contract, loader, MuseGateway and registry are aligned. Package/Pulse reads are read-only; booking cannot select a billing method or write package/Pulse/financial records; covered prices are hidden; existing-appointment lifecycle changes are handed off; attendance/support/marketing-consent handlers are present. The current booking slice hands multi-service requests to reception until WP-MULTI-SERVICE is complete.
 3. **WP-RECEPTION-PACKAGE — staff-only package conversion.** Implement the two existing-package assignment paths and the UI, audit, payment, concurrency and idempotency tests.
 4. **WP-MULTI-SERVICE — full booking path.** Extend W2's single-service vertical slice to multi-service single-Appointment planning, common-doctor availability, per-service quote/coverage and atomic execution. No common doctor means full reception handoff.
 5. **WP-VOICE — selected audio path.** Implement Voice Transcribe → Ember 1.1, preserve the original inbound message and apply normal text safety/authorization. Unsupported non-audio media remains human-reviewed.
@@ -93,7 +93,7 @@ Add staff-only UI/API paths for both conversions. Validate workspace/patient own
 
 ## 6. Current evidence and gates
 
-- Current runtime handlers: 8 from the previous 18-tool contract. Five target tools still need handlers: get_package_status, get_request_status, confirm_attendance, create_support_request and record_contact_preference. Existing handlers also require the behavior changes above.
+- WP-13 candidate runtime now contains all 13 approved tool handlers. The old integrated W2 runner/fixture remain 8-tool historical artifacts and are blocked from dispatch. Multi-service common-doctor booking, reception package conversion, Voice Path B and the scope-aware integrated runner remain separate work packages.
 - W2 is a single-service/single-appointment vertical slice; it does not prove the final multi-service or reception-owned package workflow.
 - The current #388/#389 and wp4_integrated_pilot_24.json artifacts reflect the old package auto-use/coverage assumptions and old 8-tool runtime. Do not dispatch them.
 - Historical ten-conversation Muse smoke and four-request compatibility results remain historical evidence only. They do not establish acceptance of the amended tool surface.

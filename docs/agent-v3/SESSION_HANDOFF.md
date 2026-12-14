@@ -2,40 +2,53 @@
 
 ## Read first
 
-1. OWNER_SCOPE_AMENDMENT_2026-12-14.md
-2. BL_AMENDMENTS.md and DECISION_LOG.md
-3. DELIVERY_PLAN.md and BUILD_WORK_PACKAGES.md
-4. V3_TOOL_SURFACE_TARGET_13.json and V3_TOOL_CONTRACTS.md
-5. traceability_scope_reset.csv and PHASE3_PILOT_MATRIX.md
-6. STATUS.md and the live PR #390 page
+1. `OWNER_SCOPE_AMENDMENT_2026-12-14.md`
+2. `BL_AMENDMENTS.md` and `DECISION_LOG.md`
+3. `DELIVERY_PLAN.md` and `BUILD_WORK_PACKAGES.md`
+4. `V3_TOOL_CONTRACTS.json`, `V3_TOOL_CONTRACTS.md` and `V3_TOOL_SURFACE_TARGET_13.json`
+5. `traceability_scope_reset.csv` and `PHASE3_PILOT_MATRIX.md`
+6. `STATUS.md` and the live WP-13 branch/PR state
 
 ## Owner-approved scope to preserve
 
 - One Agent, Muse Ember 1.1 only; no sub-agents and no fallback model.
 - Voice Path B: Muse Voice Transcribe → the same Muse Ember 1.1 runtime.
-- Exactly 13 target tools; remove plan_reschedule, plan_service_change, plan_cancellation, plan_package_purchase and schedule_follow_up from the Agent surface.
-- Reception owns all billing, package/Pulse assignment, entitlement usage, purchases, payments, refunds and reconciliation writes. Agent reads/explains verified facts only.
-- Per-service pricing: covered owned package means hide standalone session price; uncovered means show verified price and ask whether the customer wants package-offer prices; unknown coverage is never asserted.
-- Multi-service booking is one Appointment record with one common doctor eligible/available for all requested services. No common doctor means full handoff to reception; never split, create consecutive appointments or a visit group.
-- Named doctor preference is respected only when valid for all requested services. Without a preference, backend chooses first common eligible/available doctor in stable deterministic order; no history/workload ranking.
-- Agent can list appointments and confirm attendance only. Reschedule, cancel and existing-appointment service/doctor/device changes go to reception.
+- Exactly 13 Agent tools. Removed: `plan_reschedule`, `plan_service_change`, `plan_cancellation`, `plan_package_purchase`, `schedule_follow_up`.
+- Reception owns all package/Pulse assignment, entitlement usage, purchases, payments, refunds, settlement and reconciliation writes.
+- Covered service: hide standalone session price and tell the customer reception will deduct/apply the package session at the visit. Uncovered service: show verified standalone price and ask whether the customer wants package-offer prices. Unknown coverage is never asserted.
+- Multi-service booking must be one Appointment with one common eligible/available doctor. Until WP-MULTI-SERVICE is implemented, hand off the entire request; never split or create a partial Agent booking.
+- Named doctor preference is respected only when valid for all requested services. Without a preference, backend chooses first common eligible/available doctor in stable order; no history/workload ranking.
+- Agent can list appointments and confirm attendance only. Existing-appointment lifecycle changes go to reception.
 - Follow-ups are staff-owned; approved template reminders/confirmations remain.
+- Non-medical support creates a human-owned CRM task. Marketing consent never changes WhatsApp channel opt-in.
 - One active execution task per conversation.
-- No room occupancy or ad-hoc doctor-leave scope; missing authoritative resource facts mean handoff.
-- Last allowed start semantics and 24-hour configurable proposal TTL remain.
+- Last-allowed-start closing semantics and 24-hour configurable proposal TTL remain.
 
-## Actual state
+## Repository state
 
-W2 remains a single-service/single-appointment vertical slice with eight handlers from the old 18-tool contract. Five target tools are not implemented, and existing handlers need amended behavior. The old 24-case W2 fixture and #388/#389 assumptions are stale for this scope. Do not dispatch.
+- Scope/plan PR #390 is merged into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
+- WP-13 branch: `feat/v3-wp13-13-tool-runtime-2026-12-14`.
+- Candidate commits: contract/gateway/schema loader, production registry/reply/task state, and focused 13-tool tests. Check the live branch head; it will advance with documentation and CI fixes.
+- WP-13 has not yet been opened as a separate draft PR.
+- CI for the new candidate is pending. The previous passing CI belonged to PR #390 and is not WP-13 evidence.
 
-The current traceability.csv and architecture_quality.py scorer still enforce the old 318-row/18-tool baseline. Use traceability_scope_reset.csv as the planning crosswalk; migrate the scorer and runner only in the WP-ACCEPTANCE implementation PR.
+## Important implementation boundaries
 
-## Current authorized work
+- Active contract and schema loader now require exactly 13 names.
+- MuseGateway exposes 13 tools but `pilot_authorization` remains pending and blocks provider dispatch.
+- Package/Pulse reads are read-only. Booking creates appointment/service rows only; it does not assign a package, consume Pulse, buy a package or record financial transactions.
+- The current WP-13 booking slice supports one service. Multi-service is handed off until the common-doctor atomic work package is implemented.
+- The old W2 integrated runner and `wp4_integrated_pilot_24.json` are historical 8-tool artifacts. The runner now fails closed against the new contract.
+- The new `wp4_scope_reset_pilot_24.json` is preparation-only. WP-ACCEPTANCE must migrate the runner, graders and tests before it can run.
+- Reception package conversion for an existing primary service and an existing additional-service line is required but not yet implemented.
 
-Review the completed documentation and target-plan alignment in PR #390 on branch docs/v3-owner-scope-amendment-2026-12-14. The next planned engineering package is WP-13, subject to separate implementation authorization. Its base is fix/v3-pilot-package-approval-evidence at 154a1700f14d50d5c8b0e95d0b22faf305aa78fd. Recheck the live PR head and CI after every documentation commit; do not rely on an earlier SHA copied into this handoff.
+## Next work
 
-After #390 is reviewed and separately approved for merge, the next engineering package is WP-13 active contract/runtime realignment, followed by staff package conversion, full multi-service booking, voice Path B and acceptance/pilot migration. Do not merge #390 or any other PR without separate owner approval.
+1. Open a new draft PR for the WP-13 branch against `fix/v3-pilot-package-approval-evidence`; do not merge it.
+2. Run and inspect CI plus Vault PostgreSQL 17.6; fix failures in isolated commits.
+3. Implement reception package conversion, multi-service/common-doctor booking, Voice Path B and acceptance-runner migration as separate reviewable packages.
+4. Keep FakeModel/PostgreSQL/TestSink only until offline gates pass. No Muse or Voice Transcribe call or spend without a separate explicit owner authorization.
 
 ## Do not do
 
-No active 18-tool JSON reduction by itself; no runtime code in this documentation-only step; no merge; no Railway/Vercel changes; no secret changes; no provider dispatch or spend; no WhatsApp send; no production appointment/financial transaction; no clinic activation; no W3; no 600-case benchmark. Ask for separate explicit owner authorization at each gate.
+No merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate.

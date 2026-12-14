@@ -1,6 +1,6 @@
 # Linka Agent V3 — revised 24-case integrated pilot matrix
 
-**Status:** Preparation only. This is the target matrix for the owner-approved 13-tool scope; it is not runnable against the current 8-tool W2 runtime. No provider call or spend is authorized.  
+**Status:** Preparation only. The WP-13 candidate now implements the 13-tool contract/runtime, but this matrix is not runnable yet: WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE, WP-VOICE and WP-ACCEPTANCE remain outstanding. No provider call or spend is authorized.  
 **Target model:** Muse Ember 1.1.  
 **Voice path:** Muse Voice Transcribe → Muse Ember 1.1. No native-Ember audio bakeoff.  
 **Isolation:** synthetic-only fixtures, disposable PostgreSQL, TestSink, no WhatsApp sends or real clinic operations.
@@ -9,7 +9,7 @@
 
 The previous 90-conversation plan, six-clip audio bakeoff and old eight-tool 24-case pilot reflected the superseded 18-tool scope, package auto-use assumptions and Agent lifecycle permissions. They are retained as historical evidence only.
 
-The owner selected a 13-tool Agent surface and voice Path B. The new pilot evaluates that exact scope after WP-13, WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE, WP-AGENT-PERMISSIONS and WP-VOICE have been implemented and tested. All 13 target tools are exposed on every model turn; each case still declares required and forbidden calls.
+The owner selected a 13-tool Agent surface and voice Path B. The WP-13 implementation candidate now exposes the 13-tool surface; the pilot remains blocked until reception package conversion, multi-service/common-doctor booking, voice and the acceptance runner are implemented and tested. All 13 target tools are intended to be exposed on every model turn; each case declares required and forbidden calls.
 
 ## 2. Target run shape
 

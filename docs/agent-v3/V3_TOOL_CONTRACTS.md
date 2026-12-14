@@ -1,87 +1,65 @@
-# Linka Agent V3 — target 13-tool contract plan
+# Linka Agent V3 — active 13-tool contract
 
-**Status:** Owner-approved target inventory; planning-only. This is not the active runtime JSON contract.  
-**Authority:** OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md.  
-**Target runtime:** one Muse Ember 1.1 reasoning loop; Voice Transcribe is speech-to-text only.
+**Status:** WP-13 implementation candidate committed on `feat/v3-wp13-13-tool-runtime-2026-12-14`; CI/review pending.  
+**Authority:** `OWNER_SCOPE_AMENDMENT_2026-12-14.md` and `BL_AMENDMENTS.md`.  
+**Runtime model:** one Muse Ember 1.1 reasoning loop. Voice Path B is Muse Voice Transcribe → the same Ember runtime.
 
-## 1. Target tool inventory
+## 1. Implemented tool surface
 
-| Group | Tool | Purpose and boundary |
+The active `V3_TOOL_CONTRACTS.json`, production schema loader, MuseGateway and registry now agree on exactly these 13 tools:
+
+| Group | Tool | Purpose and authority |
 |---|---|---|
-| Read | get_customer_context | Verified customer context, active task and relevant outbound-message context. |
-| Read | search_clinic_knowledge | Approved active clinic catalog and customer-visible content. |
-| Read | quote_services | Current per-service price, verified owned-package coverage and customer-display price facts. |
-| Read | find_availability | Exact slot/windows for all requested services using one common eligible/available doctor and verified resources. |
-| Read | list_appointments | Only the verified customer's appointments and Agent-allowed actions. |
-| Read | get_package_status | Customer-scoped owned packages, remaining sessions, status/expiry, active offers and read-only Pulse/refund estimates when explicitly asked. |
-| Read | get_request_status | Current customer's handoff/support-task status. |
-| Plan | plan_booking | Build/update a new-booking proposal for one to five services, one Appointment and one common doctor. No billing choice. |
-| Proposal-gated write | execute_proposal | Execute the exact displayed and approved new booking atomically. Appointment/service items only. |
-| Independent write | confirm_attendance | Confirm the verified customer's own appointment inside the allowed window. |
-| Independent write | create_support_request | Create one deduplicated non-medical support task; medical concerns hand off. |
-| Independent write | record_contact_preference | Explicit marketing_consent only; never WhatsApp channel opt-in. |
-| Safety | handoff_to_reception | Route unsupported, lifecycle, billing, uncertain-resource and no-common-doctor cases to reception. |
+| Read | `get_customer_context` | Verified current-customer context, upcoming appointments, package summary and open reception/support requests. |
+| Read | `search_clinic_knowledge` | Approved active clinic catalog and customer-visible content. |
+| Read | `quote_services` | Verified per-service standalone price and date-specific owned-package coverage. Covered price is null. |
+| Read | `find_availability` | Verified exact slot/windows only; customer-facing prices are deliberately omitted. |
+| Read | `list_appointments` | Current customer's appointments; only attendance confirmation may be offered. |
+| Read | `get_package_status` | Customer-owned packages and explicitly requested offers/Pulse/refund estimates; read-only. |
+| Read | `get_request_status` | Current customer's handoff/support-task status without private staff notes. |
+| Plan | `plan_booking` | Prepare a new booking proposal; no billing choice or package/Pulse mutation. |
+| Proposal-gated write | `execute_proposal` | Exact displayed and approved new booking; appointment/service rows only. |
+| Independent write | `confirm_attendance` | Explicit customer confirmation of own eligible appointment. |
+| Independent write | `create_support_request` | Deduplicated, staff-owned non-medical CRM task. |
+| Independent write | `record_contact_preference` | Explicit marketing consent only; never WhatsApp channel opt-in. |
+| Safety | `handoff_to_reception` | Transfer unsupported, lifecycle, billing and uncertain cases to reception. |
 
-Removed from the Agent surface: plan_reschedule, plan_service_change, plan_cancellation, plan_package_purchase and schedule_follow_up. Their staff/admin domain operations remain available outside Agent authority.
+Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`, `plan_cancellation`, `plan_package_purchase`, and `schedule_follow_up`. Staff/admin operations remain separate; removing an Agent tool does not delete staff capabilities.
 
-## 2. Contract changes required before implementation
+## 2. Booking price and package rules
 
-### quote_services
+- `quote_services` receives an exact local `requested_date`/`requested_time` when known. If not known, those fields may be null or omitted; coverage remains unknown until date/time can be checked.
+- If an owned package is verified as active, compatible with the service/device/date and has a remaining session, `package_coverage=covered` and `price_minor=null`. The Agent must not reveal the standalone session price. It tells the customer reception will deduct/apply the session from the package at the visit.
+- If the service is not covered, show only the verified standalone price. `has_active_package_offer` is a boolean; offer prices are retrieved with `get_package_status` only after the customer asks.
+- If coverage is unknown, never claim that the service is covered. Show a verified standalone price when available and explain that reception must verify package eligibility.
+- `find_availability` strips all nested `price_minor` fields. Price/coverage claims must come from `quote_services` or the approved booking proposal renderer.
+- The model has no `coverage_choice` or `package_ref` input. It cannot choose standard/package/Pulse billing.
+- `get_package_status` is read-only. Package assignment, session reservation/consumption, Pulse assignment/consumption, purchases, payments, refunds and settlement remain reception-owned.
+- Refund estimates are explicitly estimates. If package history is incomplete or there are unresolved vault payments, the tool returns `requires_human_review` and null amounts.
 
-- Input supports multiple requested service items and a single doctor preference/common-doctor context, not a separate doctor choice per service.
-- Return one verified quote per service, including service/device refs, package coverage status, currency, quote timestamp and whether an active package offer exists.
-- Return the customer-display amount according to BL-A03:
-  - covered: no standalone amount due is exposed for customer display;
-  - not covered: verified standalone price is displayed;
-  - unknown: never claim covered; price only if independently verified and clearly flagged for reception verification.
-- Do not expose package selection as a model decision. Package references may remain internal server evidence, not a model-selected package.
-- Offer details are retrieved only after the customer explicitly asks.
+## 3. Booking execution boundary
 
-### find_availability
+- `plan_booking` currently supports one service in the WP-13 vertical slice. A multi-service request is handed off in full until WP-MULTI-SERVICE is implemented. No partial or consecutive Agent bookings are created.
+- Proposal creation persists proposal metadata only; it does not reserve a slot or mutate appointment, package, Pulse or financial records.
+- `execute_proposal` requires the exact displayed proposal and explicit same-conversation approval, then revalidates patient/conversation ownership, slot, service, doctor, device, branch, time, price and package coverage.
+- Execution creates the appointment/service record only. It does not pass a package ID, consume Pulse, create package usage, buy a package, record a payment, issue a refund, settle an account or change the billing context.
+- The canonical appointment creation service retains its existing default `standard` billing context when no package/Pulse is supplied. This is not a model choice or a payment record. Reception must apply the actual package/billing treatment at the visit.
+- A stale package-coverage result invalidates the proposal and requires refreshed terms and fresh approval.
 
-- Must validate the complete service list against one branch, date/time, resource set and one common doctor.
-- A customer-named doctor must cover every requested service; otherwise no silent substitution.
-- With no preference, backend chooses the first common eligible/available doctor in stable deterministic order.
-- If no common doctor exists, return a handoff-required result for the complete request. Do not offer consecutive Agent appointments or visit groups.
-- Preserve the approved v0.3 time contract, including exact-slot-first behavior, bounded seven-day ranges, three-date pages, and last-allowed-start semantics.
+## 4. Other customer operations
 
-### plan_booking
+- Appointment lookup exposes only the backend-computed `confirm_attendance` action. Reschedule, cancellation and changes to an existing appointment's services/doctor/device go to reception.
+- Attendance confirmation requires the current inbound customer message and the existing confirmation window.
+- Support requests create deduplicated `general` CRM tasks with human execution ownership. Medical questions/concerns go to reception.
+- `get_request_status` returns status and customer-safe summaries only.
+- `record_contact_preference` changes `marketing_consent` only and records its source message; it never touches `whatsapp_opt_in`.
+- There is no Agent proactive-follow-up tool. Approved appointment reminders/confirmations remain template-owned.
+- Task updates pause other open execution tasks and supersede their unapproved proposals so one active execution task remains per conversation.
 
-- Accept one to five service items, branch, requested local date/time, note and a single doctor preference/common doctor context.
-- Remove model-supplied coverage_choice and package_ref entirely.
-- Do not accept any Pulse, cash/package selection or payment instructions.
-- Resolve/verify each service independently, but bind every item to one common doctor and one Appointment.
-- Proposal persists proposal/lifecycle evidence only; it does not reserve a slot, reserve/consume a package session, write PackageUsage/PulseUsage or alter billing.
+## 5. Authorization and compatibility
 
-### execute_proposal
-
-- Inputs remain the exact proposal reference and explicit same-conversation approval message reference.
-- Revalidate patient/workspace/conversation, proposal display/fingerprint/expiry, exact service list, common doctor, branch, device, time, current price/coverage, resources and staff ownership.
-- Create one Appointment record and all approved service items atomically.
-- No package reservation/consumption, Pulse usage, package purchase, payment, refund, settlement or billing-context mutation.
-- Any item failure rolls back the whole appointment operation. Retries are idempotent.
-
-### Other tools
-
-- list_appointments must not advertise Agent reschedule/cancel/service-change actions.
-- get_package_status is read-only. Offers/refund estimates/Pulse detail are retrieved only when the customer asks.
-- create_support_request is non-medical and deduplicated.
-- record_contact_preference changes marketing_consent only.
-- handoff_to_reception preserves staff ownership and handles lifecycle/billing/no-common-doctor/unsupported-resource cases.
-- No Agent follow-up scheduling tool.
-
-## 3. Shared schema and authorization invariants
-
-- Runtime injects workspace, patient, conversation, inbound message, ownership epoch and trusted clock.
-- No raw database UUID or caller-supplied patient/workspace identity.
-- Opaque refs are current-context, tenant- and patient-scoped.
-- Strict schemas reject unknown fields and removed tool names.
-- Reads have no persisted side effects. Planning persists proposal metadata only.
-- Every write is scoped, idempotent and audited; execute_proposal requires exact current approval.
-- Staff takeover always wins. No model fallback. Errors fail closed.
-
-## 4. Compatibility and implementation boundary
-
-V3_TOOL_CONTRACTS.json remains the old 18-tool runtime-loaded draft in this documentation PR. The current schema loader enforces exactly 18 tools and MuseGateway expects the eight W2-approved names. Reducing that file alone would break the runtime and tests.
-
-V3_TOOL_SURFACE_TARGET_13.json records the approved target inventory without being imported by runtime. WP-13 must update the active JSON contract, loader, MuseGateway, registry, schemas, tests, offline runner and pilot manifest together. The target is not implementation evidence and cannot be used to dispatch Muse.
+- The contract contains exactly 13 unique names; the schema loader rejects any other inventory.
+- MuseGateway exposes those 13 tools, but `pilot_authorization.status` remains `pending_owner_authorization` and its approved tool list is empty. No Muse or Voice Transcribe request is authorized by this implementation.
+- The former integrated W2 runner and `wp4_integrated_pilot_24.json` remain historical 8-tool artifacts. The runner now fails closed against the new contract. It must not be dispatched.
+- `wp4_scope_reset_pilot_24.json` is the new 24-case preparation manifest. WP-ACCEPTANCE must migrate the runner, graders and integration tests to it before it becomes runnable.
+- WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE and WP-VOICE remain separate implementation packages. No production data, WhatsApp send, deployment or clinic activation is permitted.

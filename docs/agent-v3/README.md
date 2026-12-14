@@ -1,7 +1,7 @@
 # Linka Agent V3 — documentation hub
 
 **Current authority:** owner-approved scope reset dated 14 December 2026.  
-**Current work:** documentation and target-plan alignment in draft PR #390. No merge, provider dispatch, spend, deployment, clinic activation or W3 authorization.
+**Current work:** WP-SCOPE/PR #390 is merged. WP-13 implementation candidate is on `feat/v3-wp13-13-tool-runtime-2026-12-14`; CI/review pending. Provider dispatch and spend remain unauthorized.
 
 ## Start here
 
@@ -10,49 +10,27 @@
 3. [Architecture specification](ARCHITECTURE_SPECIFICATION.md) — current architecture and 13-tool target.
 4. [Delivery plan](DELIVERY_PLAN.md) and [build work packages](BUILD_WORK_PACKAGES.md) — implementation sequence and exit criteria.
 5. [Acceptance plan](ACCEPTANCE_PLAN.md) — evidence requirements and release gates.
-6. [Session handoff](SESSION_HANDOFF.md) and [status](STATUS.md) — actual repository state and next authorized work.
+6. [Session handoff](SESSION_HANDOFF.md) and [status](STATUS.md) — actual repository state and next work.
 
-## Canonical planning artifacts
+## Canonical artifacts
 
 | File | Purpose |
 |---|---|
 | OWNER_SCOPE_AMENDMENT_2026-12-14.md | Controlling BL-A02–BL-A12 scope decisions and reception package-assignment gap. |
-| V3_TOOL_SURFACE_TARGET_13.json | Planning-only target inventory of the 13 Agent tools. Not loaded by runtime. |
-| V3_TOOL_CONTRACTS.md | Contract changes required for the 13-tool implementation. |
-| V3_TOOL_CONTRACTS.json | Historical 18-tool runtime-loaded draft. Do not reduce it outside the WP-13 implementation PR. |
-| traceability_scope_reset.csv | 318 source acceptance rows classified under the amended Agent/staff/template scope, plus new scope cases. |
-| traceability.csv | Original 318-row baseline retained for the current historical scorer; not the revised Agent-only denominator. |
-| PHASE3_PILOT_MATRIX.md | Revised 24-case synthetic pilot target for the 13-tool scope. |
-| tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json | Preparation-only 24-case target manifest; not yet consumed by the current runner. |
-| tools/agent_v3_eval/fixtures/wp4_integrated_pilot_24.json | Old 8-tool W2 fixture. Keep for historical offline tests; do not dispatch. |
-| PHASE3_CONTRACT_REVIEW.md / W2_CONTRACT_REVIEW.md | Historical reviews of the earlier contract/runtime. Superseded for the amended scope. |
-| SOURCE_DOCUMENT_REVIEW.md | Source-document findings and dated owner-scope reconciliation. |
+| V3_TOOL_SURFACE_TARGET_13.json | Reference inventory for the owner-approved 13 Agent tools; not imported by runtime. |
+| V3_TOOL_CONTRACTS.json | Active 13-tool runtime contract candidate. Muse authorization remains pending. |
+| V3_TOOL_CONTRACTS.md | Implemented tool boundaries, price/package rules and compatibility limits. |
+| traceability_scope_reset.csv | Scope-aware crosswalk and new acceptance cases; original 318-row traceability.csv remains historical. |
+| PHASE3_PILOT_MATRIX.md | Revised 24-case pilot target; preparation-only. |
+| tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json | New 24-case target manifest; not consumed by the old runner. |
+| STATUS.md / SESSION_HANDOFF.md | Current branch, CI state, remaining work and safety gates. |
 
-## Approved product boundaries
+## Actual implementation state
 
-- One Agent, Muse Ember 1.1 only; Voice Transcribe → the same Ember runtime for voice notes.
-- Exactly 13 target Agent tools. No sub-agents or fallback model.
-- Reception owns billing, package/Pulse assignment and all entitlement/financial writes.
-- The Agent reports verified package coverage and read-only package/Pulse facts only.
-- Covered service: hide standalone price. Uncovered service: show verified price and ask whether package-offer prices are wanted.
-- Multi-service booking: one Appointment, one common eligible/available doctor. No common doctor means full handoff; never split or create consecutive appointments.
-- Doctor choice is stable deterministic first eligible/available; no history/workload ranking.
-- Agent can list appointments and confirm attendance only; lifecycle changes are reception-owned.
-- Proactive follow-ups are staff-owned; approved template reminders/confirmations remain.
-- One active execution task per conversation.
-- No room occupancy or ad-hoc doctor-leave scope without authoritative sources; hand off when facts are unavailable.
+The WP-13 candidate aligns the active 13-tool contract, exact-name schema loader, MuseGateway and registry. It adds read-only package/Pulse/request status, attendance confirmation, non-medical support requests and marketing-consent handling. Booking no longer accepts package/billing selection and cannot write package/Pulse/financial usage. Covered prices are hidden; uncovered prices are verified. Existing appointment lifecycle changes go to reception.
 
-## Actual implementation versus target
+The current booking slice remains single-service. Multi-service/common-doctor atomic booking, reception package conversion for existing appointments, Voice Path B and the scope-aware acceptance runner remain separate work packages. The old 8-tool W2 integrated runner is explicitly fail-closed and must not be dispatched.
 
-The current W2 runtime implements eight handlers from the old 18-tool contract. Five target tools remain to be implemented, and existing handlers require behavior changes. W2 is single-service and does not implement the final package, multi-service or lifecycle boundaries.
+## Safety
 
-The current 24-case W2 fixture and #388/#389 pilot assumptions reflect the old package auto-use behavior and must not be dispatched. No integrated Muse pilot has been run on the amended 13-tool runtime. Historical Muse smoke and compatibility evidence remain historical only.
-
-## Delivery gates
-
-1. Complete WP-SCOPE documentation/target alignment in #390.
-2. Implement WP-13 and staff/multi-service/voice work packages with isolated tests.
-3. Reconcile acceptance and pilot artifacts to one exact candidate SHA.
-4. Obtain separate owner authorization for any Muse/Voice Transcribe dispatch and spend.
-5. Owner reviews report/transcripts and separately gives or withholds Go for W3.
-6. Merge, deploy, clinic activation, 600-case benchmark and V2 removal remain separate decisions.
+No Muse/Voice Transcribe provider call or spend, WhatsApp send, production appointment/financial operation, deployment, secret change, clinic activation, W3 or 600-case benchmark is authorized by the current candidate. Request a separate owner gate after offline acceptance and human review.

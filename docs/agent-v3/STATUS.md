@@ -1,54 +1,49 @@
 # Linka Agent V3 — status | 14 December 2026
 
-## Current status
+## Current checkpoint
 
-**Plan alignment:** complete in draft PR #390; not merged.
+<badge color="success">Scope PR #390 merged</badge> <badge color="warning">WP-13 candidate — CI pending</badge>
 
-The owner-approved scope reset is documented across the active plans, target 13-tool inventory, scope-aware traceability and revised 24-case pilot target in draft PR #390. This is documentation only; runtime contracts and code have not been changed.
+- PR #390 was merged into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
+- WP-13 implementation branch: `feat/v3-wp13-13-tool-runtime-2026-12-14`.
+- Latest committed candidate before this documentation update: `06ffe4339b6c193efa7d22ce4b80647158bf8e35`.
+- A separate WP-13 draft PR has not yet been opened.
+- Fresh CI for the WP-13 branch is pending; the previous passing checks belonged to PR #390 and do not validate this implementation.
 
-## Actual runtime versus approved target
+## Implemented in the WP-13 candidate
 
-| Area | Actual state | Approved target |
-|---|---|---|
-| Reasoning architecture | One Agent; MuseGateway is the prior Ember 1.1 gateway | One Muse Ember 1.1 reasoning loop; no sub-agents/fallback |
-| Tool contract | Old 18-tool JSON contract; current gateway exposes 8 tools | Exactly 13 tools |
-| Runtime handlers | 8 executable handlers: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, plan_booking, execute_proposal, handoff_to_reception | 13 tools; five target handlers still missing: get_package_status, get_request_status, confirm_attendance, create_support_request, record_contact_preference |
-| Booking | W2 single-service/single-appointment vertical slice | Multi-service, one Appointment, one common doctor, atomic execution |
-| Packages/Pulse | Prior W2 code and old pilot fixture include package-coverage/usage assumptions | Read-only facts for Agent; reception owns all assignment, usage and financial writes |
-| Lifecycle | Old contract includes lifecycle plan tools | Agent list/attendance only; reschedule/cancel/service changes go to reception |
-| Follow-ups | Old contract includes schedule_follow_up | Staff-owned; approved template reminders/confirmations remain |
-| Voice | Fake audio ingress seam; no selected real transcription path implemented | Muse Voice Transcribe → same Muse Ember 1.1 runtime |
-| Resource gaps | No first-class verified room occupancy/ad-hoc doctor-leave source identified | Do not add; hand off when source data is insufficient |
+| Area | Candidate state |
+|---|---|
+| Tool contract | Active `V3_TOOL_CONTRACTS.json` contains exactly the 13 approved names. |
+| Schema loader | Exact 13-name allow-list; unknown/removed tools rejected. |
+| MuseGateway | Exposes exactly 13 tools; Muse Ember 1.1 remains the sole reasoning model. Provider authorization is pending, so calls remain blocked. |
+| Registry | All 13 names have handlers and explicit risk tiers. |
+| Package/Pulse | Read-only customer-scoped status/offers. Booking has no package/Pulse choice or usage write. |
+| Price display | Covered service returns null standalone price; uncovered service returns verified price; availability output has all price fields stripped. Package offer prices are retrieved only after the customer asks. |
+| Booking | Appointment/service record only; no package assignment, Pulse consumption, purchase, payment, refund or settlement. Stale coverage invalidates the proposal. |
+| Appointment actions | List and attendance confirmation only; lifecycle changes route to reception. |
+| Support and consent | Non-medical support creates a human-owned deduplicated CRM task; marketing consent is separate from WhatsApp opt-in. |
+| Task state | New active task pauses other open execution tasks and supersedes their unapproved proposals. |
+| Old W2 runner | Explicitly fail-closed against the 13-tool contract; old 8-tool manifest remains historical. |
 
-## Acceptance and pilot state
+## Not yet implemented
 
-- Original traceability.csv contains 318 source rows: 20 evidence_fake_model and 298 not_implemented. It remains the historical baseline for the current scorer.
-- traceability_scope_reset.csv is the new planning crosswalk. It classifies the 318 source cases by amended Agent, staff, template and rewrite scope and adds new BL-A02–BL-A12 cases.
-- The current wp4_integrated_pilot_24.json and #388/#389 assumptions are old 8-tool/package-auto-use artifacts. Do not dispatch.
-- PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json define the new 24-case target, but are preparation-only and not yet runnable.
-- No integrated Muse pilot has been run on the amended 13-tool runtime. No Voice Transcribe provider call has been made for this target.
-- The earlier 90-case plan is not the current pilot target. The 600-case benchmark remains No-Go unless separately reopened.
+1. **Reception package conversion:** staff-only assignment of an already-owned package to an existing primary service or an additional-service line. This remains a required work package.
+2. **Multi-service booking:** one Appointment with one common eligible/available doctor, atomic all-or-nothing execution. Until implemented, the current WP-13 handler hands the complete multi-service request to reception.
+3. **Voice Path B:** Muse Voice Transcribe → the same Muse Ember 1.1 runtime.
+4. **WP-ACCEPTANCE:** migrate the scorer, offline runner, graders and integration tests to the scope-aware 338-row crosswalk and new 24-case manifest.
+5. **Fresh CI, focused test review and a draft WP-13 PR.**
 
-## Pull request status — last verified before this documentation batch
+## Pilot and authorization state
 
-| PR | State | Base / head | Notes |
-|---|---|---|---|
-| #390 | Open, Draft, mergeable | base fix/v3-pilot-package-approval-evidence at 154a1700f14d50d5c8b0e95d0b22faf305aa78fd; branch docs/v3-owner-scope-amendment-2026-12-14 | The current draft covers the full active planning set, target inventory, traceability crosswalk and pilot preparation artifacts. |
-| CI | Passed on prior head | CI run 49377856552; Vault run 49377856978 | New commit will trigger fresh checks. |
-| Vercel | Queued on prior head | Check suite was queued | Recheck after the new head. |
+- `pilot_authorization.status = pending_owner_authorization`; approved tool list is empty.
+- No Muse Ember 1.1 request, Voice Transcribe request or API spend has been made for this candidate.
+- `wp4_scope_reset_pilot_24.json` is preparation-only and is not consumed by the historical runner.
+- No WhatsApp send, production appointment/financial transaction, deployment, clinic activation, W3 or 600-case benchmark is authorized.
 
-The PR head and CI status change with each documentation commit. Read the live PR/checks before relying on this status page.
+## Next steps
 
-## Required next work
-
-1. Finish and verify this documentation/target alignment in #390.
-2. WP-13: implement the active 13-tool contract, loader, MuseGateway, registry and tests together. Do not edit the active 18-tool JSON alone.
-3. WP-RECEPTION-PACKAGE: implement staff-only assignment of an already-owned package to an existing primary service and an existing additional-service line.
-4. WP-MULTI-SERVICE: one Appointment with one common doctor; no common doctor means full reception handoff.
-5. WP-AGENT-PERMISSIONS and WP-VOICE: lifecycle handoff, staff-owned follow-ups, Path B transcription, one active task.
-6. WP-ACCEPTANCE: migrate the scorer and pilot runner to scope-aware traceability and the revised 24-case manifest.
-7. Only after offline evidence, ask the owner for separate provider dispatch/spend authorization. No W3 before report review and explicit Go.
-
-## Safety and authorization gates
-
-No merge, Railway/Vercel change, deployment, secret change, Muse/Voice Transcribe dispatch, API spend, WhatsApp send, clinic activation, W3 or 600-case benchmark is authorized by this status page. Runtime must remain disabled and clinic allow-list empty unless separately approved and verified.
+1. Finish documentation alignment and open the WP-13 draft PR against `fix/v3-pilot-package-approval-evidence`.
+2. Run CI and Vault PostgreSQL 17.6; inspect every failure and fix the candidate before proceeding.
+3. Complete reception package conversion, multi-service/common-doctor booking, Voice Path B and acceptance-runner migration in separate reviewable packages.
+4. Only after offline acceptance and human review, request a separate explicit owner gate for Muse/Voice Transcribe dispatch and spend.
