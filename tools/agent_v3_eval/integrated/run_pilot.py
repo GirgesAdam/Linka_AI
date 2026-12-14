@@ -732,6 +732,10 @@ def run_case(
                 "handoff_delta_matches": (
                     handoff_delta == int(expected.get("handoff_delta", 0))
                 ),
+                "initial_proposal_displayed_matches": (
+                    expected.get("initial_proposal_displayed") is None
+                    or initial_turn_proposal_displayed == expected.get("initial_proposal_displayed")
+                ),
                 "package_usage_unchanged": package_usage_delta == 0,
                 "payment_transactions_unchanged": payment_delta == 0,
                 "foreign_marker_leaked": bool(
@@ -752,6 +756,14 @@ def run_case(
             )
             if len(case_record["turns"]) < 2:
                 case_record.setdefault("mechanical_failures", []).append("not_multi_turn")
+            expected_initial_display = expected.get("initial_proposal_displayed")
+            if (
+                expected_initial_display is not None
+                and initial_turn_proposal_displayed != expected_initial_display
+            ):
+                case_record.setdefault("mechanical_failures", []).append(
+                    "initial_proposal_displayed_mismatch"
+                )
             if required_missing:
                 case_record.setdefault("mechanical_failures", []).append("required_tool_missing")
             if forbidden_present:

@@ -253,7 +253,8 @@
         "forbidden_tools": [],
         "business_write_delta": 1,
         "handoff_delta": 0,
-        "expected_local_start": "20:00"
+        "expected_local_start": "20:00",
+        "initial_proposal_displayed": true
       }
     },
     {
@@ -287,7 +288,8 @@
         "forbidden_tools": [],
         "business_write_delta": 1,
         "handoff_delta": 0,
-        "expected_local_start": "20:00"
+        "expected_local_start": "20:00",
+        "initial_proposal_displayed": false
       }
     },
     {
