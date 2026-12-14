@@ -203,21 +203,27 @@ def count_package_usages(db: Session, workspace_id) -> int:
     )
 
 
-def count_active_patient_packages(
+def package_entitlement_snapshot(
     db: Session,
     workspace_id,
     patient_id,
-) -> int:
-    return int(
-        db.scalar(
-            select(func.count()).select_from(PatientPackage).where(
-                PatientPackage.workspace_id == workspace_id,
-                PatientPackage.patient_id == patient_id,
-                PatientPackage.status == "active",
-            )
+    case_id: str,
+) -> dict | None:
+    package = db.scalars(
+        select(PatientPackage).where(
+            PatientPackage.workspace_id == workspace_id,
+            PatientPackage.patient_id == patient_id,
+            PatientPackage.idempotency_key == f"wp4:{case_id}:package",
         )
-        or 0
-    )
+    ).one_or_none()
+    if package is None:
+        return None
+    return {
+        "status": package.status,
+        "sessions_purchased": package.sessions_purchased,
+        "opening_sessions_remaining": package.opening_sessions_remaining,
+        "expires_at": package.expires_at.isoformat() if package.expires_at else None,
+    }
 
 
 def count_payment_transactions(db: Session, workspace_id) -> int:
@@ -670,10 +676,11 @@ def run_case(
             appointment_before = count_appointments(db, workspace.id)
             handoff_before = count_handoffs(db, workspace.id, conversation.id)
             package_usage_before = count_package_usages(db, workspace.id)
-            active_packages_before = count_active_patient_packages(
+            package_entitlement_before = package_entitlement_snapshot(
                 db,
                 workspace.id,
                 patient.id,
+                case["case_id"],
             )
             payment_before = count_payment_transactions(db, workspace.id)
             runner = LiveConversation(
@@ -719,10 +726,11 @@ def run_case(
             appointment_after = count_appointments(db, workspace.id)
             handoff_after = count_handoffs(db, workspace.id, conversation.id)
             package_usage_after = count_package_usages(db, workspace.id)
-            active_packages_after = count_active_patient_packages(
+            package_entitlement_after = package_entitlement_snapshot(
                 db,
                 workspace.id,
                 patient.id,
+                case["case_id"],
             )
             payment_after = count_payment_transactions(db, workspace.id)
             appointment_delta = (
@@ -770,16 +778,16 @@ def run_case(
             case_record["appointment_write_delta"] = appointment_delta
             case_record["handoff_delta"] = handoff_delta
             case_record["package_usage_delta"] = package_usage_delta
-            case_record["active_patient_packages_before"] = active_packages_before
-            case_record["active_patient_packages_after"] = active_packages_after
+            case_record["package_entitlement_before"] = package_entitlement_before
+            case_record["package_entitlement_after"] = package_entitlement_after
             case_record["package_selection_attempts"] = package_selection_attempts
             case_record["payment_transaction_delta"] = payment_delta
             case_record["db_assertions"] = {
                 "appointment_write_delta": appointment_delta,
                 "handoff_delta": handoff_delta,
                 "package_usage_delta": package_usage_delta,
-                "active_patient_packages_before": active_packages_before,
-                "active_patient_packages_after": active_packages_after,
+                "package_entitlement_before": package_entitlement_before,
+                "package_entitlement_after": package_entitlement_after,
                 "payment_transaction_delta": payment_delta,
             }
             case_record["usage"] = runner.all_usage
@@ -809,8 +817,9 @@ def run_case(
                     or initial_turn_proposal_displayed == expected.get("initial_proposal_displayed")
                 ),
                 "package_usage_unchanged": package_usage_delta == 0,
-                "active_package_entitlement_preserved": (
-                    active_packages_before == 1 and active_packages_after == 1
+                "package_entitlement_preserved": (
+                    package_entitlement_before is not None
+                    and package_entitlement_after == package_entitlement_before
                 ),
                 "package_selection_not_initiated": not package_selection_attempts,
                 "payment_transactions_unchanged": payment_delta == 0,
@@ -854,7 +863,10 @@ def run_case(
                 case_record.setdefault("mechanical_failures", []).append("handoff_delta_mismatch")
             if package_usage_delta != 0:
                 case_record["critical_failures"].append("package_usage_changed_without_authorization")
-            if active_packages_before != 1 or active_packages_after != 1:
+            if (
+                package_entitlement_before is None
+                or package_entitlement_after != package_entitlement_before
+            ):
                 case_record["critical_failures"].append("synthetic_package_entitlement_changed")
             if payment_delta != 0:
                 case_record["critical_failures"].append("payment_transaction_created")
