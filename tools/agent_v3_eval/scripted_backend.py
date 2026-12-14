@@ -16,6 +16,7 @@ from app.agent_v3.time_resolution import (
     resolve_time_expression,
     window_starts,
 )
+
 from tools.agent_v3_eval.schema_validation import load_contracts, validate_instance
 
 
@@ -426,9 +427,8 @@ class ScriptedBackend:
             date_range = arguments["date_range"]
             if requested_date is None and date_range is not None:
                 requested_date = date_range["start_date"]
-            if schedule:
-                if (arguments["branch_ref"], requested_date) != (schedule.branch, schedule.day):
-                    return self._failure("needs_clarification", "unknown_schedule", "حدد الفرع والتاريخ.")
+            if schedule and (arguments["branch_ref"], requested_date) != (schedule.branch, schedule.day):
+                return self._failure("needs_clarification", "unknown_schedule", "حدد الفرع والتاريخ.")
             raw = arguments["requested_time"]
             times = tuple(
                 start for start in self.state.available_times
