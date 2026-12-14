@@ -90,6 +90,8 @@ A before/after query carries the same typed expression as its anchor, for exampl
 
 Do not send a guessed `17:00` for “after 5”. The backend resolves the anchor separately for each requested local date. If the period remains ambiguous on a date, it returns `clarify_period` and both supported clock candidates. A missing date returns `needs_date` while preserving the typed period. A missing branch returns `needs_branch`; hours from separate branches are never combined.
 
+For a relative date, `find_availability.requested_date` may carry `{ "kind": "relative", "offset_days": 1, "relative_to": "appointment" }` or use `alternative` for the active reschedule alternative. The backend obtains the referenced date from the active task context; the model does not invent or supply an internal appointment date. If that reference is absent, return `needs_date` and ask for clarification. Do not fall back to today. A normal new booking may use `relative_to: "today"`.
+
 The `resolution` result is exactly `{status, candidate_times, resolved_time}`, with status `resolved`, `clarify_period`, `outside_hours`, `needs_date` or `needs_branch`. An `outside_hours` response includes that date's branch hours. Explicit AM/PM is never switched to the opposite period. Bare 12 retains the existing V2 noon convention; explicit 12 AM is midnight and explicit 12 PM is noon.
 
 ### Exact-slot-first policy
