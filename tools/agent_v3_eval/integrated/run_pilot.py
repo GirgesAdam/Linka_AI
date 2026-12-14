@@ -590,6 +590,13 @@ def run_case(
                 if not action_matches(action, runner):
                     continue
                 kind = action.get("kind")
+                if kind in {"mutate_price", "occupy_slot"} and not runner.proposal_matches_case(
+                    case.get("expected", {})
+                ):
+                    case_record.setdefault("mechanical_failures", []).append(
+                        "fixture_mutation_suppressed_proposal_mismatch"
+                    )
+                    continue
                 if kind == "mutate_price":
                     runner.mutate_price_after_display(int(action.get("delta_minor", 0)))
                 elif kind == "occupy_slot":
