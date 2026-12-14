@@ -82,6 +82,35 @@ def upgrade():
         "v3_booking_proposals",
         ["workspace_id", "expires_at", "status"],
     )
+    op.execute(
+        """
+        CREATE FUNCTION protect_v3_booking_proposal_terms() RETURNS trigger
+        LANGUAGE plpgsql AS $
+        BEGIN
+            IF NEW.workspace_id IS DISTINCT FROM OLD.workspace_id
+               OR NEW.conversation_id IS DISTINCT FROM OLD.conversation_id
+               OR NEW.patient_id IS DISTINCT FROM OLD.patient_id
+               OR NEW.proposal_type IS DISTINCT FROM OLD.proposal_type
+               OR NEW.terms::jsonb IS DISTINCT FROM OLD.terms::jsonb
+               OR NEW.fingerprint IS DISTINCT FROM OLD.fingerprint
+               OR NEW.created_at IS DISTINCT FROM OLD.created_at
+               OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
+            THEN
+                RAISE EXCEPTION 'V3 booking proposal terms are immutable'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END;
+        $
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER v3_booking_proposals_immutable_terms
+        BEFORE UPDATE ON v3_booking_proposals
+        FOR EACH ROW EXECUTE FUNCTION protect_v3_booking_proposal_terms()
+        """
+    )
     op.execute("ALTER TABLE v3_booking_proposals ENABLE ROW LEVEL SECURITY")
     op.execute("REVOKE ALL ON v3_booking_proposals FROM anon, authenticated")
 
@@ -125,10 +154,36 @@ def upgrade():
         "v3_booking_proposal_displays",
         ["workspace_id", "conversation_id", "displayed_at"],
     )
+    op.execute(
+        """
+        CREATE FUNCTION protect_v3_booking_proposal_display() RETURNS trigger
+        LANGUAGE plpgsql AS $
+        BEGIN
+            RAISE EXCEPTION 'V3 booking proposal display evidence is immutable'
+                USING ERRCODE = '23514';
+        END;
+        $
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER v3_booking_proposal_displays_immutable
+        BEFORE UPDATE ON v3_booking_proposal_displays
+        FOR EACH ROW EXECUTE FUNCTION protect_v3_booking_proposal_display()
+        """
+    )
     op.execute("ALTER TABLE v3_booking_proposal_displays ENABLE ROW LEVEL SECURITY")
     op.execute("REVOKE ALL ON v3_booking_proposal_displays FROM anon, authenticated")
 
 
 def downgrade():
+    op.execute(
+        "DROP TRIGGER IF EXISTS v3_booking_proposal_displays_immutable ON v3_booking_proposal_displays"
+    )
+    op.execute("DROP FUNCTION IF EXISTS protect_v3_booking_proposal_display()")
+    op.execute(
+        "DROP TRIGGER IF EXISTS v3_booking_proposals_immutable_terms ON v3_booking_proposals"
+    )
+    op.execute("DROP FUNCTION IF EXISTS protect_v3_booking_proposal_terms()")
     op.drop_table("v3_booking_proposal_displays")
     op.drop_table("v3_booking_proposals")
