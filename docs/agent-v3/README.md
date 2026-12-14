@@ -55,3 +55,13 @@ All 28 owner decisions map to a capability, the applicable domain rule or state/
 8. Phase 4 vertical slices 0–4 require separate authorization. Slice 0 belongs to Phase 4, not Phase 3.
 
 No PR merge, production deployment, V3 clinic activation, Phase 4 implementation or modification/import of frozen V2 is authorized by the compatibility probe or documentation updates.
+
+
+## Traceability evidence status
+
+- `not_implemented`: the acceptance behavior has not yet been verified on its real supported path; no pass is claimed.
+- `evidence_fake_model`: preliminary FakeModel-only evidence. It is not an integrated Muse pass.
+- `evidence_fake_audio`: preliminary fake-adapter evidence only. It is not OD-13 acceptance evidence.
+- `passed`: use only after the applicable end-to-end acceptance path has been verified and reviewed.
+
+The `evidence_refs` column in `traceability.csv` records test names that exercise a seam or preparation step. It does not change the acceptance status. In particular, all A2 voice/media rows remain `not_implemented` until an owner-selected real audio path exists and the 13 acceptance cases pass. Fake adapters do not establish transcription quality, provider compatibility, retention compliance or real audio behavior.
