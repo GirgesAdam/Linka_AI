@@ -1,5 +1,5 @@
 from datetime import UTC, date, datetime, time, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from app.agent_v3.context import ref
@@ -408,6 +408,7 @@ def test_muse_disabled():
 
 def test_realistic_split_shift(chat):
     from app.models.doctor import Doctor
+from app.models.doctor_service import DoctorService
     from app.models.working_hours import DoctorWorkingHour
 
     doctor = chat.db.scalar(
@@ -934,10 +935,15 @@ def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
     proposal = _display_booking_proposal(booking_chat)
-    service = booking_chat.db.get(Service, booking_chat.db.scalars(
-        select(Service.id).filter_by(workspace_id=booking_chat.c.workspace_id, slug="laser-hair-removal")
-    ).one())
-    service.price_minor += 10000
+    doctor_service = booking_chat.db.scalars(
+        select(DoctorService).filter_by(
+            workspace_id=booking_chat.c.workspace_id,
+            doctor_id=UUID(proposal.terms["doctor_id"]),
+            service_id=UUID(proposal.terms["service_id"]),
+        )
+    ).one()
+    doctor_service.custom_price_minor = proposal.terms["price_minor"] + 10000
+    assert doctor_service.custom_price_minor != proposal.terms["price_minor"]
 
     assert booking_chat.send(
         "أيوه احجزيلي",
@@ -966,8 +972,8 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
         workspace_id=booking_chat.c.workspace_id,
         patient_id=other_patient.id,
         branch_id=booking_chat.branch.id,
-        doctor_id=__import__("uuid").UUID(terms["doctor_id"]),
-        service_id=__import__("uuid").UUID(terms["service_id"]),
+        doctor_id=UUID(terms["doctor_id"]),
+        service_id=UUID(terms["service_id"]),
         status="confirmed",
         source="staff",
         start_at=start_at,
@@ -980,7 +986,11 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
     )
     booking_chat.db.add(competitor)
     booking_chat.db.commit()
-    before_execute = _appointment_count(booking_chat)
+    before_execute = booking_chat.db.scalar(
+        select(func.count()).select_from(Appointment).where(
+            Appointment.workspace_id == booking_chat.c.workspace_id,
+        )
+    )
 
     assert booking_chat.send(
         "أيوه احجزيلي",
@@ -988,7 +998,13 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
         _reply_to_execution,
     ) == "ok"
     assert booking_chat.run.calls[-1]["result"] == "not_available"
-    assert _appointment_count(booking_chat) == before_execute == before + 1
+    after_execute = booking_chat.db.scalar(
+        select(func.count()).select_from(Appointment).where(
+            Appointment.workspace_id == booking_chat.c.workspace_id,
+        )
+    )
+    assert after_execute == before_execute
+    assert _appointment_count(booking_chat) == before
     assert proposal.status == "conflict"
 
 
