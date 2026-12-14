@@ -22,3 +22,14 @@
 **Effect:** The backend formats the two verified candidate times from the current availability result. The model does not invent or infer AM/PM.
 
 **Verification:** `test_LT_01` and `test_LT_02` period-clarification cases in `tools/agent_v3_eval/integrated/test_w1.py`.
+
+
+## 2026-12-14 — Booking proposal lifetime
+
+**Status:** Explicit owner decision; authorized in the W2 task prompt.
+
+**Decision:** A booking proposal expires 24 hours after creation. The lifetime is configurable.
+
+**Effect:** `expires_at = created_at + agent_v3_proposal_ttl_hours` (default 24 hours). Execution rejects expired proposals without creating an appointment; the agent must prepare and display fresh terms before requesting approval again.
+
+**Verification:** `test_B12_expired_proposal_is_replaced_and_redisplayed` and the PostgreSQL W2 integrated acceptance suite.
