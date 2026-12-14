@@ -74,3 +74,6 @@ Owner-delegated implementation choices for V3 time and availability contract v0.
 - D3 remains provisional. These delivery decisions do not make its numeric latency/cost thresholds approved.
 
 The current booking engine supports branch working hours, doctor weekly hours and eligibility, existing appointment conflicts, device conflicts, and the currently implemented branch/service/resource availability blocks. No first-class ad hoc doctor-leave source or room/shared-resource occupancy source was identified in the reviewed code. These are unresolved acceptance dependencies, not permission to invent a storage convention or alter Business Logic. Record an owner decision or identify the authoritative existing data source before claiming those cases pass.
+
+
+Relative-date anchoring is backend-owned: the model sends only a typed offset. The active reschedule context supplies whether the reference is the appointment or the selected alternative, plus its date. Missing reference is a clarification, never a fallback to today. This is covered by the LT-11 PostgreSQL adapter test.
