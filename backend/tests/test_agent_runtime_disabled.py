@@ -321,7 +321,7 @@ def test_v3_runtime_stamps_outbound_provenance_in_backend() -> None:
     }
 
 
-def test_v3_dispatch_requires_backend_provenance_runtime_readiness_and_allowlist(monkeypatch) -> None:
+def test_v3_dispatch_requires_backend_provenance_runtime_and_allowlist(monkeypatch) -> None:
     workspace_id = uuid4()
     reply = _message(in_reply=True, agent_runtime_version="v3")
 
@@ -330,7 +330,7 @@ def test_v3_dispatch_requires_backend_provenance_runtime_readiness_and_allowlist
     assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
 
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
-    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
+    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is False
 
     monkeypatch.setattr(settings, "agent_v3_clinics", ())
     assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
