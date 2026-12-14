@@ -642,7 +642,10 @@ def run_case(
                 spend_guard,
                 case_record,
             )
-            runner.send_turn(case["initial_message"])
+            initial_turn = runner.send_turn(case["initial_message"])
+            initial_turn_proposal_displayed = bool(
+                initial_turn["proposal_displayed_this_turn"]
+            )
             for action in case.get("actions", []):
                 if not action_matches(action, runner):
                     continue
