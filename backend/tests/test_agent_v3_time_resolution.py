@@ -106,6 +106,30 @@ class AgentV3TimeResolutionTests(unittest.TestCase):
         self.assertEqual(noon.resolved_time, "12:00")
         self.assertEqual(half_hour.resolved_time, "20:30")
 
+    def test_LT_01_unspecified_twelve_is_resolved_by_branch_hours(self):
+        midnight_branch = resolve_time_expression(
+            ExactTimeExpression(12),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=(("00:00", "06:00"),),
+        )
+        noon_branch = resolve_time_expression(
+            ExactTimeExpression(12),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=(("10:00", "18:00"),),
+        )
+        both_periods = resolve_time_expression(
+            ExactTimeExpression(12),
+            requested_date=date(2026, 12, 17),
+            branch_id="branch_a",
+            branch_hours=(("00:00", "02:00"), ("11:00", "14:00")),
+        )
+        self.assertEqual(midnight_branch.resolved_time, "00:00")
+        self.assertEqual(noon_branch.resolved_time, "12:00")
+        self.assertEqual(both_periods.status, "clarify_period")
+        self.assertEqual(both_periods.candidate_times, ("00:00", "12:00"))
+
     def test_LT_01_eastern_arabic_digits_are_normalized_without_semantic_parsing(self):
         self.assertEqual(normalize_eastern_arabic_digits("١٢:٣٠"), "12:30")
         self.assertEqual(normalize_eastern_arabic_digits("۲۰:۱۵"), "20:15")
