@@ -548,6 +548,16 @@ def find_availability_v3(
                 error_code="time_not_resolved",
                 summary="The requested time could not be resolved safely.",
             )
+        if bool(service.requires_laser_device) and laser_device_key is None:
+            return _envelope(
+                "needs_clarification",
+                timezone_name=timezone_name,
+                resolution=resolution,
+                branch_hours=hours,
+                error_code="device_required",
+                summary="This service requires a compatible device before availability can be checked.",
+                next_question="Which compatible device should I check?",
+            )
         exact_timezone = timezone_value
         exact_start = datetime.combine(
             requested_day, time.fromisoformat(resolved_time), tzinfo=exact_timezone
@@ -666,6 +676,18 @@ def find_availability_v3(
     else:
         mode = None
         resolved_anchors = {}
+
+    if bool(service.requires_laser_device) and laser_device_key is None:
+        first_hours = _branch_hours(db, workspace.id, branch.id, days[0])
+        return _envelope(
+            "needs_clarification",
+            timezone_name=timezone_name,
+            resolution=resolution,
+            branch_hours=first_hours,
+            error_code="device_required",
+            summary="This service requires a compatible device before availability can be checked.",
+            next_question="Which compatible device should I check?",
+        )
 
     try:
         grouped: dict[str, list[dict[str, object]]] = {}
