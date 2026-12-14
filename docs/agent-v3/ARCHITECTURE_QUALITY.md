@@ -1,5 +1,8 @@
 # Linka V3 | Architecture, business behavior and conversation quality
 
+> **Historical evidence notice — 14 December 2026:** This report evaluates the earlier simulator/W2 behavior. The owner-approved 13-tool scope, one-Appointment/common-doctor rule, reception-owned billing, staff-owned lifecycle/follow-ups and Voice Transcribe Path B supersede conflicting expectations below. Use the revised acceptance plan and 24-case matrix for current target behavior. No prior simulator pass transfers automatically.
+
+
 ## What the current evidence supports
 
 Baseline [Muse smoke 49144832139](https://github.com/GirgesAdam/Linka_AI/actions/runs/49144832139) used live Muse and a synthetic backend. The original tool-trace result remains 6/10. A separate Codex self-review of the recorded replies flagged six conversations. Five exposed simulator wording. The sample is small, selected and confounded by fixture quality. Do not extrapolate percentages to real clients.

@@ -1,5 +1,8 @@
 # Linka Agent V3 — Source Document Review
 
+> **Source review snapshot — 13 December 2026:** The source-document and 18-tool findings below are retained as historical research. The owner-approved 14 December amendments control V3 where they explicitly change the original Business Logic or Engineering Plan interpretation. See section 7 and OWNER_SCOPE_AMENDMENT_2026-12-14.md before using any earlier recommendation.
+
+
 **Review date:** 2026-12-13  
 **Scope:** Review of the owner-supplied Business Logic v1.7 and Engineering Plan v1.0 against the canonical V3 architecture and the current Phase 3 pilot preparation.  
 **Status:** Review completed; both original source files are committed byte-for-byte under `docs/agent-v3/source/` on PR #372's branch. No product, runtime, V2, database, secret, or deployment changes were made.

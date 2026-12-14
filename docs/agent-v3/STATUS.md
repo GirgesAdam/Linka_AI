@@ -2,9 +2,9 @@
 
 ## Current status
 
-**Plan alignment:** in progress on the draft documentation PR.
+**Plan alignment:** complete in draft PR #390; not merged.
 
-The owner-approved scope reset is documented. This branch is updating the active plans, target 13-tool inventory, scope-aware traceability and revised 24-case pilot target. This is documentation only; runtime contracts and code have not been changed.
+The owner-approved scope reset is documented across the active plans, target 13-tool inventory, scope-aware traceability and revised 24-case pilot target in draft PR #390. This is documentation only; runtime contracts and code have not been changed.
 
 ## Actual runtime versus approved target
 

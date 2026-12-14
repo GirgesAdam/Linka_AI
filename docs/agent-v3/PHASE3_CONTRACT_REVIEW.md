@@ -1,5 +1,8 @@
 # Phase 3 offline contract review | 13 December 2026
 
+> **Historical contract review — superseded for current V3 target:** This document reviews the former 18-tool/90-trial draft. The 14 December owner amendment replaces that target with 13 tools, one common doctor/one Appointment, read-only package/Pulse facts, no Agent entitlement/financial writes, staff-owned lifecycle/follow-ups and voice Path B. Retain this file as old adapter research only; do not use it to authorize a pilot dispatch.
+
+
 Base #373 at 89e54b133110, stacked on #372 at 615d56155a82. Self-review of draft schemas, synthetic handlers and selected domain signatures. No live adapter tests. Keep contracts in draft.
 
 ## Coverage evidence

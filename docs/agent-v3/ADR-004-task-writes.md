@@ -1,5 +1,8 @@
 # ADR-004 addendum | W1 task updates
 
+> **Owner scope override — 14 December 2026:** At most one active execution task is permitted per conversation. Side questions and corrections preserve/update that task; distinct execution goals are handled sequentially, not as parallel active tasks. This controls any earlier wording below that could be read as allowing multiple active execution tasks.
+
+
 Accepted for isolated W1. Use a runtime update step. The model has no direct store access. A nineteenth tool would duplicate the checks already performed on the availability request.
 
 A typed booking update points to a validated request in this turn by index and optionally to an open or paused task from this conversation. The model must supply the full current request, carrying forward still-valid constraints. A correction replaces the snapshot, a side question supplies no update, and a new goal gets its own row. Only scoped references and typed request constraints survive. Prices, slots, approval evidence and tool results never become task facts.

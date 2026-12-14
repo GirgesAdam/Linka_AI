@@ -1,5 +1,8 @@
 # Linka Agent V3 — Phase 3 Muse compatibility evidence
 
+> **Historical compatibility evidence:** The 4/4 probe below tested the earlier Muse Ember text/API path only. It does not approve the amended 13-tool runtime, the selected Voice Transcribe path, the revised 24-case pilot or any spend. The 14 December owner scope and current delivery/acceptance plans control the next gate.
+
+
 **Result:** 4/4 checks passed  
 **Run date:** 2026-12-13 (UTC)  
 **Model:** `muse-ember-1.1`  

@@ -1,5 +1,8 @@
 # W2 tool review for the synthetic Muse pilot
 
+> **Historical W2 review — not current contract approval:** This document describes the previous eight-tool subset of the 18-tool draft and the old package auto-use/session-reservation assumptions. It is evidence for the W2 vertical slice only. The 14 December owner amendment and V3_TOOL_SURFACE_TARGET_13.json control the amended target; the old pilot must not be dispatched.
+
+
 ## ملخص لصاحب المشروع
 
 - الموافقة تخص تجربة نصية من 24 محادثة ببيانات تجريبية فقط.

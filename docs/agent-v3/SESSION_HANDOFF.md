@@ -32,9 +32,9 @@ The current traceability.csv and architecture_quality.py scorer still enforce th
 
 ## Current authorized work
 
-Finish the documentation and target-plan alignment in PR #390 on branch docs/v3-owner-scope-amendment-2026-12-14. Its base is fix/v3-pilot-package-approval-evidence at 154a1700f14d50d5c8b0e95d0b22faf305aa78fd. Recheck the live PR head and CI after every documentation commit; do not rely on an earlier SHA copied into this handoff.
+Review the completed documentation and target-plan alignment in PR #390 on branch docs/v3-owner-scope-amendment-2026-12-14. The next planned engineering package is WP-13, subject to separate implementation authorization. Its base is fix/v3-pilot-package-approval-evidence at 154a1700f14d50d5c8b0e95d0b22faf305aa78fd. Recheck the live PR head and CI after every documentation commit; do not rely on an earlier SHA copied into this handoff.
 
-After #390, the next engineering plan is WP-13 active contract/runtime realignment, followed by staff package conversion, full multi-service booking, voice Path B and acceptance/pilot migration. Do not merge #390 or any other PR without separate owner approval.
+After #390 is reviewed and separately approved for merge, the next engineering package is WP-13 active contract/runtime realignment, followed by staff package conversion, full multi-service booking, voice Path B and acceptance/pilot migration. Do not merge #390 or any other PR without separate owner approval.
 
 ## Do not do
 
