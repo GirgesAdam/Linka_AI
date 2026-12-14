@@ -7,6 +7,7 @@ from app.agent_v3.time_resolution import (
     BranchDay,
     ExactTimeExpression,
     is_time_correction,
+    normalize_eastern_arabic_digits,
     resolve_relative_date,
     resolve_time_expression,
 )
@@ -230,6 +231,7 @@ class TimeContractTests(unittest.TestCase):
         self.assertEqual(half.resolved_time, "20:30")
 
     def test_LT_01_eastern_arabic_digits_normalize_without_language_parsing(self):
+        self.assertEqual(normalize_eastern_arabic_digits("١٢:٣٠"), "12:30")
         expression = ExactTimeExpression(8, 30, "unspecified")
         self.assertEqual(expression, ExactTimeExpression(8, 30, "unspecified"))
 
