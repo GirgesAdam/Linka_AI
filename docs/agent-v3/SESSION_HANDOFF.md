@@ -155,3 +155,88 @@ The owner explicitly decided that branch and doctor end times are the last allow
 ### Owner-delegated clarification wording (14 December 2026)
 
 Ambiguous AM/PM questions use the neutral `حضرتك` form, never a feminine default. The eight o'clock example is exactly: `حضرتك تقصد الساعة ٨ الصبح ولا ٨ بالليل؟`. The backend derives both candidate clocks from the typed availability result and renders the wording; the model does not infer a period.
+
+
+---
+
+# W2 session handoff — 14 December 2026
+
+## Current GitHub state
+
+- Draft PR: [#382 — W2 single booking end-to-end](https://github.com/GirgesAdam/Linka_AI/pull/382)
+- Branch: `feat/v3-w2-booking-e2e`
+- Base: PR #381 head `90ec7d7c78b0d75a8c9ab53b128fc44b1b1907c2`
+- Verified PR head: `931555c773930d0f75ff88db036dbb977fedec2a`
+- PR #380, #381 and #382 remain open drafts. No PR was merged, closed or retargeted. Keep all three stacked drafts until the W5 gate.
+
+## Implementation completed
+
+- W1 corrections 0a–0d are in separate commits: end-of-hours means the last allowed start; no-dead-end holding reply plus bounded reception handoff; backend-rendered handoff acknowledgement; neutral `حضرتك` clarification.
+- The V3-only full-fit closing filter and its buffered-closing tests are removed. PostgreSQL parity now compares V3 windows and exact starts with legacy `calculate_availability`, including a start exactly at branch or doctor closing. The legacy booking engine, V2 time resolution, Business Logic source and V1/V2 dispatch guards are unchanged.
+- Migration `0104_v3_booking_proposals` adds immutable proposal terms and immutable display evidence. Proposal lifetime is 24 hours by owner decision and configurable.
+- `plan_booking` persists a proposal from exact availability, service/device/doctor pricing and package eligibility. Backend rendering records outbound message ID plus proposal fingerprint.
+- `execute_proposal` binds approval to a later inbound message in the same conversation, rejects missing/stale/expired/superseded proposals, revalidates slot, price, package, device, patient and AI ownership, then creates the appointment in the turn savepoint with an inbound/proposal idempotency key. Campaign attribution is recorded after success.
+- Typed claims are grounded in current-turn tool results. The backend renders factual values through placeholders and rejects digits/currency in free text. One regeneration is attempted before a holding reply and handoff.
+- Demo reset classifies W1 and W2 tables and supports the pre-W1 0099, W1 0103 and W2 0104 schema states. Task/run ORM metadata is registered in the shared models package.
+
+## W1 correction verification
+
+| Item | Result | Test |
+|---|---|---|
+| 0a — closing boundary parity | PASS | `test_I15_T16_postgres_v3_matches_legacy_start_window_semantics` |
+| 0b — no dead ends | PASS | `test_B1_unsupported`, `test_B4_false_success`, `test_B5_limit_invalid` |
+| 0c — handoff acknowledgement | PASS | `test_A5_handoff`, `test_A5_handoff_ack_uses_english_conversation_language` |
+| 0d — neutral clarification | PASS | `test_A2_period` |
+
+All remaining W1 integrated tests also pass.
+
+## W2 acceptance verification
+
+| Acceptance | Result | Test |
+|---|---|---|
+| A8 — three-turn booking on both seeded clinics | PASS | `test_A8_three_turn_booking_on_both_seeded_clinics` |
+| A9 — side question preserves displayed proposal | PASS | `test_A9_side_question_does_not_invalidate_displayed_proposal` |
+| A10 — package coverage and exactly one session reservation | PASS | `test_A10_package_covered_booking_reserves_one_session` |
+| A11 — priced device options and selected device binding | PASS | `test_A11_two_compatible_devices_show_prices_and_bind_customer_choice` |
+| A12 — Arabizi to Arabic script and English rendering | PASS | `test_A12_arabizi_and_english_use_conversation_language` |
+| B8 — no display / approval predating display | PASS | `test_B8_proposal_requires_post_display_same_conversation_approval` |
+| B9 — foreign conversation/patient approval | PASS | `test_B9_approval_from_another_patient_conversation_is_rejected` |
+| B10 — changed price requires fresh proposal | PASS | `test_B10_price_change_after_display_requires_new_proposal` |
+| B11 — slot taken, no write, alternatives offered | PASS | `test_B11_slot_taken_after_display_returns_not_available_without_write` |
+| B12 — expiry, no write, fresh proposal redisplayed | PASS | `test_B12_expired_proposal_is_replaced_and_redisplayed` |
+| B13 — correction supersedes old proposal | PASS | `test_B13_correction_supersedes_displayed_proposal` |
+| B14 — duplicate webhook and repeated execute | PASS | `test_B14_duplicate_webhook_and_repeated_execute_are_idempotent` |
+| B15 — staff takeover is silent and blocks write | PASS | `test_B15_staff_takeover_between_approval_and_execute_is_silent` |
+| B16 — ungrounded digits / booking claim without execution | PASS | `test_B16_ungrounded_booking_claim_regenerates_once_then_handoffs` |
+| B17 — two conversations race for one slot | PASS | `test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointment` |
+
+Each W2 test asserts the relevant database state. B17 runs two independent PostgreSQL sessions and verifies exactly one appointment, with the other execution returning not-available/conflict.
+
+## Verification commands and CI evidence
+
+The following commands passed on the PR head. The integrated command ran against the isolated `linka_w1_test` PostgreSQL database with both seeded clinics, FakeModel and TestSink only.
+
+- `cd backend && python -m pytest -q ../tools/agent_v3_eval/integrated tests/test_agent_runtime_disabled.py tests/test_availability_blocks_postgres.py tests/test_agent_v3_time_resolution.py`
+- `ruff check tools/agent_v3_eval`
+- `cd backend && ruff check app tests alembic`
+- `PYTHONPATH=backend:. python -m unittest discover -s tools/agent_v3_eval/tests`
+- `cd backend && python -m pytest -q`
+- `cd backend && python -m alembic upgrade head && python -m alembic downgrade -1 && python -m alembic upgrade head` on `linka_w1_test`
+
+CI: [PR-head CI run — all jobs green](https://github.com/GirgesAdam/Linka_AI/actions/runs/49214978079)
+
+Vault compatibility: [PostgreSQL 17.6 / pre-W1 0099 rehearsal — passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49214978106)
+
+## Traceability and boundaries
+
+Capabilities touched: **D3, D4, E1 package-use boundary, X2 and X3 grounding/failure boundary**. Relevant acceptance coverage includes exact-slot/device/package planning; proposal display, approval, expiry and changed facts; duplicate execution, staff ownership and concurrent slot contention; and invalid/ungrounded model output. E1 package purchase/refund/Pulse flows and X3 prompt-injection coverage are not claimed as completed.
+
+`docs/agent-v3/traceability.csv` was not modified; no traceability status was changed.
+
+Verified: all tests and CI evidence above, on the isolated database only. Assumed/not exercised: production deployment behavior, live WhatsApp delivery, provider calls and clinic activation. No provider dispatch, paid API/model call, secret access, production/live-demo database access, environment change, deployment or send occurred. TestSink was the only sink.
+
+Out of scope remains W3 reschedule/cancel/attendance/support/package purchase/follow-ups/consent/templates; multi-service/grouped visits/Pulse/audio; and W4 Muse/provider evaluation.
+
+## Owner questions
+
+None for W2. Keep PR #382 as a draft; do not merge, deploy or activate a clinic before the W5 gate and separate owner authorization.
