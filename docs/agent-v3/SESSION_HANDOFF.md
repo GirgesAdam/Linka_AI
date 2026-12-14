@@ -87,3 +87,10 @@ Arabizi/English equivalence is tested only at the typed-contract boundary. No mo
 `find_availability.requested_date` accepts a typed relative offset. The model supplies only the offset; the backend receives the active reschedule anchor kind/date from trusted task state. If the appointment/alternative reference is absent, the adapter returns `needs_date` and does not fall back to today. PostgreSQL coverage: `test_LT_11_postgres_relative_date_in_active_reschedule_uses_appointment_reference`.
 
 A four-date PostgreSQL test now verifies the 3-date page boundary and cursor continuation with the same injected `now`: `test_I15_2b_postgres_window_pagination_advances_by_three_dates`.
+
+
+### Explicitly skipped I15.2(c) acceptance dependencies
+
+- `test_I15_2c_postgres_ad_hoc_doctor_leave_removes_slots` is skipped/unverified: `DoctorAvailabilityWindow` is deprecated and no current ad hoc leave source is consumed by booking availability.
+- `test_I15_2c_postgres_room_and_shared_resource_conflicts_remove_slots` is skipped/unverified: no authoritative room/shared-resource source was identified.
+- Owner questions are recorded in `DELIVERY_PLAN.md`. Do not claim either criterion passes until the authoritative source is identified and the test is enabled.
