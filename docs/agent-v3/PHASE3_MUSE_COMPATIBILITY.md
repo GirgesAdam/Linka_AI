@@ -74,3 +74,10 @@ It does **not** establish:
 - **ADR-001 and ADR-002 remain Conditional** until the Phase 3 evidence is reviewed and accepted by the owner.
 
 The successful four-request compatibility probe is evidence only. It did not test audio input, the OD-13 transcription path or the complete 18-tool schemas. It is not a pilot result, a Go decision for the full benchmark or permission to start Phase 4.
+
+## Owner scope reset — current interpretation | 14 December 2026
+
+The 4/4 result above is historical compatibility evidence for the Muse Ember 1.1 text Responses API and the former contract probe. It does not approve the amended 13-tool runtime, the revised 24-case pilot, Voice Transcribe integration, or any provider spend.
+
+The current owner-approved voice path is Muse Voice Transcribe → Muse Ember 1.1. The former native-Ember-audio versus transcription bakeoff is no longer required. The amended 13-tool contract/runtime and synthetic pilot must be implemented and reviewed before a separately authorized dispatch.
+

@@ -205,3 +205,8 @@ Acceptance tests must cover valid conversion, wrong patient, wrong service/devic
 ## 6. Explicitly not authorized by this amendment
 
 This amendment authorizes recording the scope and planning the work only. It does not authorize merging any PR, deploying, changing Railway, dispatching a model/provider workflow, spending API budget, changing secrets, enabling a clinic, or beginning W3. Those actions continue to require separate owner authorization.
+
+## Documentation alignment checkpoint | 14 December 2026
+
+The scope, architecture, delivery, build, acceptance and handoff plans are being consolidated in draft PR #390. The target 13-tool inventory, scope-aware 318-row crosswalk and revised 24-case preparation manifest are planning artifacts only. The active 18-tool runtime JSON and current W2 runner are intentionally unchanged until WP-13 updates the contract, loader, gateway, registry, tests and runner together. No implementation, merge, provider dispatch, spend, deployment or W3 is authorized by this documentation update.
+

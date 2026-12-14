@@ -24,7 +24,7 @@ In summary: the Agent may report verified per-service package coverage and answe
 
 The same amendment records the confirmed reception UI/API gap for assigning an already-owned package to an existing primary appointment or an already-created additional-service line. These are required staff-only implementation items.
 
-This amendment does not edit the Business Logic v1.7 source. Where its scope decisions conflict with older OD wording or the earlier 18-tool contract, this dated owner amendment governs V3. The detailed architecture, contract, traceability and pilot updates remain follow-on work.
+This amendment does not edit the Business Logic v1.7 source. Where its scope decisions conflict with older OD wording or the earlier 18-tool contract, this dated owner amendment governs V3. The consolidated architecture, delivery/build/acceptance plans, 13-tool target inventory, scope-aware traceability crosswalk and revised 24-case pilot target are tracked in draft PR #390. Active runtime contract, schema loader, gateway, registry, scorer, runner and application implementation remain separate follow-on work.
 
 
 ## BL-A12 — Multi-service booking requires one common doctor | 14 December 2026

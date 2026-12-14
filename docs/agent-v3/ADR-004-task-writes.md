@@ -7,3 +7,8 @@ A typed booking update points to a validated request in this turn by index and o
 Before mutation the runtime locks the conversation and checks the patient, ownership epoch, processing lease and reply window. A savepoint covers the update or terminal handoff. The unique inbound run key and transaction lease prevent replay. Failure discards proposed changes. Expiry is evaluated on context rebuild after seven days without activity. Only the goal and expired status are exposed. Persist the transition with a successful turn, retain history, and defer a background sweep to a later release.
 
 W2 must add evidence binding for proposal approval and cannot treat task completion as domain success.
+
+## Owner scope reset — active task constraint | 14 December 2026
+
+The owner clarified that Agent V3 maintains at most one active execution task per conversation. A side question or correction preserves/updates that task; a distinct execution request is queued/handled sequentially, not opened as a parallel active task. Existing task expiry remains seven days without activity; expiry never deletes history, and stale price/availability/approval facts are revalidated. This dated constraint controls V3 if the earlier “one row per open goal” wording would permit multiple active execution tasks.
+

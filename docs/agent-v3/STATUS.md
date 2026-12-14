@@ -1,50 +1,54 @@
-# Linka Agent V3 | 14 December 2026
+# Linka Agent V3 — status | 14 December 2026
 
-## Actual state, 14 December 2026
+## Current status
 
-The integrated Muse pilot was required before Phase 4. W1 and W2 proceeded with FakeModel first. This is a gate deviation. #383 implemented dispatch safeguards and #384 added fake audio ingress. #387 prepared the 24-case text pilot. It has not run on Muse. No W3 before the owner reviews the report and explicitly gives Go. The six-clip audio decision, 600-case benchmark and ADR-001/002 acceptance remain separate.
+<badge>Plan alignment in progress</badge>
 
-Eight of 18 tools have runtime handlers. `get_customer_context`, `search_clinic_knowledge`, `quote_services`, `find_availability`, `list_appointments`, `plan_booking`, `execute_proposal`, `handoff_to_reception`. The other ten remain blocked. Booking notifications, consecutive visit planning and full doctor ranking are outstanding. The [acceptance register](traceability.csv) has 318 unique cases, 20 `evidence_fake_model` and 298 `not_implemented`. All 13 audio/media cases remain unpassed. No integrated acceptance is claimed.
+The owner-approved scope reset is documented. This branch is updating the active plans, target 13-tool inventory, scope-aware traceability and revised 24-case pilot target. This is documentation only; runtime contracts and code have not been changed.
 
-## Pull request status
+## Actual runtime versus approved target
 
-#379 merged with commit [96c8d83deb19454c15284afe9a62a5c50ceefc27](https://github.com/GirgesAdam/Linka_AI/commit/96c8d83deb19454c15284afe9a62a5c50ceefc27). Railway skipped tia-api and tia-whatsapp. PR #368 merged as documentation only on 13 December 2026 at 915722c782afb4b232e58d16ba1870a52b84a1fb. All five checks passed on eedd25dfea83c55b6ebbaba828eb7ad24bcd5eb5. Architecture approval was separate.
+| Area | Actual state | Approved target |
+|---|---|---|
+| Reasoning architecture | One Agent; MuseGateway is the prior Ember 1.1 gateway | One Muse Ember 1.1 reasoning loop; no sub-agents/fallback |
+| Tool contract | Old 18-tool JSON contract; current gateway exposes 8 tools | Exactly 13 tools |
+| Runtime handlers | 8 executable handlers: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, plan_booking, execute_proposal, handoff_to_reception | 13 tools; five target handlers still missing: get_package_status, get_request_status, confirm_attendance, create_support_request, record_contact_preference |
+| Booking | W2 single-service/single-appointment vertical slice | Multi-service, one Appointment, one common doctor, atomic execution |
+| Packages/Pulse | Prior W2 code and old pilot fixture include package-coverage/usage assumptions | Read-only facts for Agent; reception owns all assignment, usage and financial writes |
+| Lifecycle | Old contract includes lifecycle plan tools | Agent list/attendance only; reschedule/cancel/service changes go to reception |
+| Follow-ups | Old contract includes schedule_follow_up | Staff-owned; approved template reminders/confirmations remain |
+| Voice | Fake audio ingress seam; no selected real transcription path implemented | Muse Voice Transcribe → same Muse Ember 1.1 runtime |
+| Resource gaps | No first-class verified room occupancy/ad-hoc doctor-leave source identified | Do not add; hand off when source data is insufficient |
 
-| Draft | Reconciled SHA | Verification |
-| --- | --- | --- |
-| [#378](https://github.com/GirgesAdam/Linka_AI/pull/378) | b4930e5b34e4a1d1d413603b9f0b0ecd5b34aa06 | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49337080160) |
-| [#380](https://github.com/GirgesAdam/Linka_AI/pull/380) | 82c0758a7a7bf39d513f699eac01043ebd33eac5 | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49337713075) |
-| [#381](https://github.com/GirgesAdam/Linka_AI/pull/381) | 4b26f17d1c44e21913953a8b3de66520b26cb11c | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49338488667) |
-| [#382](https://github.com/GirgesAdam/Linka_AI/pull/382) | d50269f0490f8590a14dc62bf93cf30ad85e20dc | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49339199017) |
-| [#383](https://github.com/GirgesAdam/Linka_AI/pull/383) | 3816904f6a555dda21efd9869f337f247ff29fbf | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49340039333) |
-| [#384](https://github.com/GirgesAdam/Linka_AI/pull/384) | 6062d87d0fbc05dac6a424e0fa58630da2ce5aef | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49340939408) |
-| [#387](https://github.com/GirgesAdam/Linka_AI/pull/387) | [Live head](https://github.com/GirgesAdam/Linka_AI/pull/387/commits) | [Current checks](https://github.com/GirgesAdam/Linka_AI/pull/387/checks) |
+## Acceptance and pilot state
 
-The self-reference uses GitHub's current head and checks. Exact hashes and run IDs are recorded in PR bodies after CI. Historical W2 evidence on 246c5e92 and the [offline replay on 985eb7d3](https://github.com/GirgesAdam/Linka_AI/actions/runs/49330981586/job/151800413828) document earlier revisions only.
+- Original traceability.csv contains 318 source rows: 20 evidence_fake_model and 298 not_implemented. It remains the historical baseline for the current scorer.
+- traceability_scope_reset.csv is the new planning crosswalk. It classifies the 318 source cases by amended Agent, staff, template and rewrite scope and adds new BL-A02–BL-A12 cases.
+- The current wp4_integrated_pilot_24.json and #388/#389 assumptions are old 8-tool/package-auto-use artifacts. Do not dispatch.
+- PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json define the new 24-case target, but are preparation-only and not yet runnable.
+- No integrated Muse pilot has been run on the amended 13-tool runtime. No Voice Transcribe provider call has been made for this target.
+- The earlier 90-case plan is not the current pilot target. The 600-case benchmark remains No-Go unless separately reopened.
 
-- [#366](https://github.com/GirgesAdam/Linka_AI/pull/366#issuecomment-7706331118) closed unmerged with branch retained.
-- [#371](https://github.com/GirgesAdam/Linka_AI/pull/371#issuecomment-7706360562) closed unmerged with branch retained.
-- [#374](https://github.com/GirgesAdam/Linka_AI/pull/374#issuecomment-7706328053) closed unmerged with branch retained.
-- #385 closed. [#386](https://github.com/GirgesAdam/Linka_AI/pull/386) remains open outside the merge sequence. Its package entitlement snapshots and selection checks differ from #387. Review separately against OD-04 and PU-04.
+## Pull request status — last verified before this documentation batch
 
-## Merge and rollback
+| PR | State | Base / head | Notes |
+|---|---|---|---|
+| #390 | Open, Draft, mergeable | base fix/v3-pilot-package-approval-evidence at 154a1700f14d50d5c8b0e95d0b22faf305aa78fd; branch docs/v3-owner-scope-amendment-2026-12-14 | Previously 9 documentation files; this update expands the documentation/plan scope. |
+| CI | Passed on prior head | CI run 49377856552; Vault run 49377856978 | New commit will trigger fresh checks. |
+| Vercel | Queued on prior head | Check suite was queued | Recheck after the new head. |
 
-1. Confirm each PR against the latest main and obtain separate owner approval.
-2. Use merge commits in order #378, #380, #381, #382, #383, #384, #387, then the W2 contract approval draft. Preserve branches, verify the next base and repeat checks after each merge.
-3. Before each merge, record both running Railway revisions and confirm the effective runtime is disabled on tia-api and tia-whatsapp with an empty V3 clinic allow-list. Check that no staged credential change will ship. Stop if unverified. Before #381 and #382 verify recoverable backups and assess DDL locks. Auto-deploy may migrate the shared production schema even with V3 off. 0103 adds V3 turn and task storage. 0104 adds booking proposals and displays. Neither grants clinic access.
-4. After each merge, inspect both deployment logs, health, Alembic head, worker errors, queue backlog and dispatch suppression. Record redacted proof of AGENT_RUNTIME_MODE=disabled and the empty allow-list on both services. Confirm no new agent sends or live model calls. Production settings have not been verified here.
-5. On regression stop the sequence, keep runtime disabled, obtain rollback approval and restore both previous service revisions. Retain additive tables. Rehearse any necessary schema reversal on a backup, 0104 before 0103, with separate data-loss review and approval. Recheck both services and the actual migration head.
+Do not treat this table as final verification for the new commit. Re-read the live PR and checks after the documentation commit.
 
+## Required next work
 
-## Owner gates
+1. Finish and verify this documentation/target alignment in #390.
+2. WP-13: implement the active 13-tool contract, loader, MuseGateway, registry and tests together. Do not edit the active 18-tool JSON alone.
+3. WP-RECEPTION-PACKAGE: implement staff-only assignment of an already-owned package to an existing primary service and an existing additional-service line.
+4. WP-MULTI-SERVICE: one Appointment with one common doctor; no common doctor means full reception handoff.
+5. WP-AGENT-PERMISSIONS and WP-VOICE: lifecycle handoff, staff-owned follow-ups, Path B transcription, one active task.
+6. WP-ACCEPTANCE: migrate the scorer and pilot runner to scope-aware traceability and the revised 24-case manifest.
+7. Only after offline evidence, ask the owner for separate provider dispatch/spend authorization. No W3 before report review and explicit Go.
 
-Confirm the required reviewer in muse-eval and discard the staged Railway META_MODEL_API_KEY change before rollout. Review the scoped contract PR. Separately authorize one manual dispatch on main with spend_ceiling_usd = 1.00. No other run is authorized. Confirm doctor absence recording, room constraints and additional-service device choice.
+## Safety and authorization gates
 
-See [delivery](DELIVERY_PLAN.md), [acceptance](ACCEPTANCE_PLAN.md), [owner amendments](BL_AMENDMENTS.md), [smoke evidence](MUSE_SMOKE_49144832139.md) and [handoff](SESSION_HANDOFF.md).
-
-
-## Owner scope reset pending contract integration | 14 December 2026
-
-The owner approved a narrower Agent scope and reception-owned billing model. See [OWNER_SCOPE_AMENDMENT_2026-12-14.md](OWNER_SCOPE_AMENDMENT_2026-12-14.md) and [delivery consequences](DELIVERY_PLAN.md#owner-approved-scope-reset--14-december-2026).
-
-The current 18-tool contracts and #388/#389 pilot assumptions have not yet been rewritten to this amendment. The existing 8 runtime handlers and 318-case register describe the pre-amendment implementation state, not the approved target. Do not dispatch the current pilot until its package coverage, price display, multi-service and no-entitlement-write expectations are reconciled. The reception-owned existing-package assignment gap is recorded as a required staff-only work package. No merge, provider call, spend, deployment or W3 is authorized by this status note.
+No merge, Railway/Vercel change, deployment, secret change, Muse/Voice Transcribe dispatch, API spend, WhatsApp send, clinic activation, W3 or 600-case benchmark is authorized by this status page. Runtime must remain disabled and clinic allow-list empty unless separately approved and verified.

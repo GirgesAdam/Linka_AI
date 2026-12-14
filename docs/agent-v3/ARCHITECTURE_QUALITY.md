@@ -79,3 +79,16 @@ Two acceptance sources were not found in the reviewed engine: ad hoc doctor leav
 
 
 The relative-date input exposes only the offset; trusted active-task context supplies the appointment/alternative anchor. LT-11 is covered by a PostgreSQL adapter test, including the missing-reference no-fallback case. Four-date pagination tests verify the 3-date page boundary and cursor continuation.
+
+## Owner scope reset — evidence interpretation | 14 December 2026
+
+This document's earlier findings describe the previous W2/simulator design and are retained as historical evidence. They are not acceptance of the amended target. In particular:
+- Grouped/consecutive multi-doctor booking and visit-group behavior are superseded for Agent V3 by one Appointment with one common eligible/available doctor; no common doctor means full reception handoff.
+- Simulated package linkage or package reservation is not permitted Agent behavior. The Agent may report verified coverage but must not write PackageUsage/PulseUsage or any billing/financial state.
+- Historical doctor and workload ranking are superseded by the first common eligible/available doctor in stable backend order.
+- Reschedule, cancellation and existing-appointment service changes are reception-owned; proactive AI follow-up scheduling is removed.
+- Voice Path B is selected: Muse Voice Transcribe → Muse Ember 1.1. The old paired native-Ember audio bakeoff is retired.
+- The current 8-tool W2 harness and #388/#389 pilot assumptions are not valid for the 13-tool target. Use the revised preparation-only 24-case matrix after implementation.
+
+Do not transfer any old simulator or FakeModel pass to the amended integrated runtime.
+
