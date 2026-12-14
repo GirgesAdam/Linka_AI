@@ -1352,6 +1352,7 @@ def test_I15_2b_postgres_empty_date_range_returns_explicit_none(block_fixture):
         assert result["outcome"] == "not_available"
         assert result["data"]["dynamic_windows"] == []
         assert result["error"]["code"] == "no_availability"
+        assert result["customer_visible"]["next_question"] == "Would you like me to widen the date range?"
 
 
 def test_I15_2c_postgres_service_buffers_and_existing_appointments_remove_slots(block_fixture):
