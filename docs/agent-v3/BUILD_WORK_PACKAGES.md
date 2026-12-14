@@ -2,7 +2,7 @@
 
 [Delivery review](DELIVERY_PLAN.md) · [Evaluation](ACCEPTANCE_PLAN.md) · [Domain interface review](PHASE3_CONTRACT_REVIEW.md) · [Draft contracts](V3_TOOL_CONTRACTS.json)
 
-These are proposed engineering details for the five approved slices. Each slice requires separate authorization. Start each PR by pinning the base revision and input/output examples. Close it after comparing before-and-after state and reviewing the reply. The tables identify when each tool enters the integrated runtime. Phase 3 exposes all 18 tools to Muse together through the simulator only.
+These are proposed engineering details for the five approved slices. Each slice requires separate authorization. Start each PR by pinning the base revision and input/output examples. Close it after comparing before-and-after state and reviewing the reply. The tables identify when each tool enters the integrated runtime. The current W2 runtime has executable handlers for 8 of the 18 contracted tools only: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, plan_booking, execute_proposal and handoff_to_reception. The other ten are contract-only and must not be treated as implemented or pilot-supported. WP4 runs only supported paths on the real W2 runtime; it is prepared but not dispatched until owner approval.
 
 ## S0 — Disabled-by-default runtime
 
