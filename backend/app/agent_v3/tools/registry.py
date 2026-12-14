@@ -662,6 +662,14 @@ class Gate:
                 ),
                 summary="The original booking execution was already recorded.",
             )
+        # An older post-display message cannot authorize a new write after
+        # the patient has moved on. Replays above return the existing effect.
+        if (
+            self.inbound is None
+            or approval.id != self.inbound.id
+            or any(m.id != approval.id and m.created_at >= approval.created_at for m in inbound_messages)
+        ):
+            return envelope(None, "conflict", error_code="approval_not_current")
         if proposal.status != "ready_for_approval":
             return envelope(None, "conflict", error_code="proposal_not_approvable")
         now = self.now.astimezone(ZoneInfo("UTC"))
@@ -826,6 +834,7 @@ class Gate:
                     requested_start_at=appointment_start,
                     created_by_user_id=None,
                     patient_package_id=package.id if package is not None else None,
+                    use_pulse_balance=False,
                     source="ai",
                     customer_note=terms.get("customer_note"),
                     laser_device_key=terms.get("device_key"),

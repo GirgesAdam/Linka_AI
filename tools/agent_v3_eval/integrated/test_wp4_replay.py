@@ -128,6 +128,11 @@ def test_offline_pilot(case, monkeypatch):
             record["critical_failures"],
             record.get("runtime_call_traces"),
         )
+        if case["case_id"] in {"BOOKING-EN", "REFUSAL-EN"}:
+            assert record["db_assertions"]["package_terms_intact"]
+            assert record["db_assertions"]["displayed_coverage_matches"]
+            assert record["db_assertions"]["reservation_matches_appointment"]
+            assert record["package_usage_delta"] == int(case["case_id"] == "BOOKING-EN")
         assert guard.snapshot()["settled_requests"] == 0
     finally:
         engine.dispose()

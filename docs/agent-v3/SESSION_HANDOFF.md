@@ -1,3 +1,13 @@
+# Pre-pilot follow-up | 14 December 2026
+
+Owner requested a self-review and the next engineering step. Base #388 at 2e7f411e5e76aa657dd193496021690f5469e2cf. No merge, provider call, spend, deployment or W3 approval. #386 remains outside the stack. Its cash-only grading conflicts with OD-04. Its package snapshot idea is retained in adapted form.
+
+Pilot manifest v0.2 retains 24 conversations. BOOKING-EN and REFUSAL-EN now have a compatible five-session package. Check the displayed coverage, zero due, original terms, usage count and appointment linkage. One reservation after approval, none on refusal. The W2 standalone test covers explicit opt-out. PU-04 prohibits Pulse selection separately. New writes reject historical approval references. A blocked attempt is graded separately from a write. Current-turn semantic consent still requires model evaluation and human transcript review. No scripted approval flag goes into the runtime.
+
+Verify this draft's own CI, review [the contracts](W2_CONTRACT_REVIEW.md), and include this follow-up after #388 in the merge sequence if approved. Keep the reviewer, Railway and dispatch gates below.
+
+## Earlier checkpoint
+
 # Linka handoff | 14 December 2026
 
 The integrated Muse pilot was required before Phase 4. W1 and W2 proceeded with FakeModel first. This is a gate deviation. #383 implemented dispatch safeguards and #384 added fake audio ingress. #387 prepared the 24-case text pilot. It has not run on Muse. No W3 before the owner reviews the report and explicitly gives Go. The six-clip audio decision, 600-case benchmark and ADR-001/002 acceptance remain separate.

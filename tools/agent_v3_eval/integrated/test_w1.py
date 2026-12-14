@@ -1408,3 +1408,31 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                     db.execute(delete(Appointment).where(Appointment.id.in_(new_ids)))
                 db.commit()
         engine.dispose()
+
+
+def test_prior_post_display_message_cannot_override_current_refusal(booking_chat):
+    before = _appointment_count(booking_chat)
+    _booking_task(booking_chat)
+    proposal = _display_booking_proposal(booking_chat)
+    assert booking_chat.send("Is parking available?", Reply("Let me check.")) == "ok"
+    stale = ref("message", booking_chat.inbound)
+    assert booking_chat.send(
+        "No, do not book.", _execute_call(booking_chat, proposal, stale), _reply_to_execution
+    ) == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(booking_chat) == before
+    assert proposal.status != "executed"
+
+
+def test_explicit_standalone_booking_preserves_eligible_package(booking_chat):
+    _booking_task(booking_chat)
+    package = _new_package(booking_chat)
+    proposal = _display_booking_proposal(booking_chat, coverage="cash")
+    assert proposal.terms["coverage"] == "cash"
+    assert proposal.terms["package_id"] is None
+    assert proposal.terms["customer_due_minor"] == proposal.terms["price_minor"] > 0
+    assert booking_chat.send(
+        "Yes, book without my package.", _execute_call(booking_chat, proposal), _reply_to_execution
+    ) == "ok"
+    assert proposal.status == "executed"
+    assert _package_usage_count(booking_chat, package) == 0

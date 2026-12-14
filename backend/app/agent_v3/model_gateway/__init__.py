@@ -17,7 +17,7 @@ from app.agent_v3.tasks import Update
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
 
-PROMPT_VERSION = "w2.3-integrated-muse-pilot"
+PROMPT_VERSION = "w2.4-integrated-muse-pilot"
 MUSE_MODEL_ID = "muse-ember-1.1"
 MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
 MAX_INPUT_TOKENS = 30_000
@@ -50,6 +50,9 @@ appointment. Execute only after an explicit approval from the current patient fo
 displayed proposal. For execute_proposal, use the current inbound message reference as
 approval_message_ref and the exact proposal_ref previously displayed. Never infer approval from
 a question, silence, correction or ambiguous wording.
+For plan_booking use coverage_choice auto with a null package_ref unless the patient
+explicitly chooses standalone billing or a particular verified package. Respect the
+patient's choice. Never select Pulse billing or claim that payment was collected.
 If a tool reports conflict, stale terms, missing data or an unsupported path, do not claim success;
 refresh the relevant read or hand off to reception. Never use a hidden fallback model.
 Only return a registered tool call or a JSON reply matching the strict response schema.
