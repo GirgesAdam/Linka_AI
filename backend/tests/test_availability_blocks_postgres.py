@@ -1702,3 +1702,25 @@ def test_I15_2c_postgres_crossed_branch_service_and_doctor_refs_are_rejected(blo
         assert crossed_service["error"]["code"] == "service_ref_mismatch"
         assert crossed_doctor["outcome"] == "not_found"
         assert crossed_doctor["error"]["code"] == "doctor_ref_mismatch"
+
+
+@pytest.mark.skip(
+    reason=(
+        "UNVERIFIED: DoctorAvailabilityWindow is deprecated and is not consumed by "
+        "the current booking engine; no authoritative ad hoc doctor-leave source was found."
+    )
+)
+def test_I15_2c_postgres_ad_hoc_doctor_leave_removes_slots(block_fixture):
+    _require_postgres()
+    raise AssertionError("Owner must identify the authoritative doctor-leave source before this test is enabled.")
+
+
+@pytest.mark.skip(
+    reason=(
+        "UNVERIFIED: no current room/shared-resource occupancy model or booking-engine "
+        "query was identified; do not invent a storage convention."
+    )
+)
+def test_I15_2c_postgres_room_and_shared_resource_conflicts_remove_slots(block_fixture):
+    _require_postgres()
+    raise AssertionError("Owner must identify the authoritative room/shared-resource source before this test is enabled.")
