@@ -2018,30 +2018,6 @@ def test_I15_2c_postgres_shared_service_category_resource_block_removes_slots(bl
         )
 
 
-def test_I15_2c_postgres_device_required_without_selection_requests_clarification(block_fixture):
-    _require_postgres()
-    with SessionLocal() as db:
-        day = block_fixture.booking_date
-        before = _all_table_counts(db)
-        result = _v3_availability(
-            db,
-            block_fixture,
-            branch_id=block_fixture.branch_a_id,
-            service_id=block_fixture.laser_service_id,
-            date_range={
-                "start_date": day.isoformat(),
-                "end_date": day.isoformat(),
-                "max_days": 1,
-                "cursor": None,
-            },
-            doctor_id=block_fixture.doctor_id,
-        )
-        after = _all_table_counts(db)
-        assert after == before
-        assert result["outcome"] == "needs_clarification"
-        assert result["error"]["code"] == "device_required"
-        assert result["customer_visible"]["next_question"] == "Which compatible device should I check?"
-
 
 def test_relative_range_uses_branch_midnight(block_fixture):
     _require_postgres()
@@ -2054,3 +2030,28 @@ def test_relative_range_uses_branch_midnight(block_fixture):
         assert relative == _v3_availability(db, block_fixture, **args,date_range={"start_date":day,"end_date":day,"max_days":1,"cursor":None})
         for count in (0,8,True):
             assert _v3_availability(db, block_fixture, **args,date_range={"kind":"from_today","days":count})["error"]["code"] == "invalid_relative_range"
+
+@pytest.mark.parametrize("count", [0,1,2])
+def test_device_selection(block_fixture,count):
+    _require_postgres()
+    f=block_fixture
+    with SessionLocal() as db:
+        devices=db.scalars(select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id==f.workspace_id).order_by(ClinicLaserDevice.device_key)).all()
+        for device in devices[count:]:
+            device.is_active=False
+        db.flush()
+        args=dict(branch_id=f.branch_a_id,service_id=f.laser_service_id,requested_date=f.booking_date,doctor_id=f.doctor_id)
+        before=_all_table_counts(db)
+        result=_v3_availability(db,f,**args)
+        if count==0:
+            assert result["error"]["code"]=="no_compatible_device"
+        elif count==1:
+            assert result["outcome"]=="ok"
+        else:
+            assert result["outcome"]=="needs_choice"
+            options=result["data"]["device_options"]
+            assert [o["price_minor"] for o in options]==[120000,125000]
+            assert all(o["availability"]["dynamic_windows"] for o in options)
+            explicit=_v3_availability(db,f,**args,laser_device_key=f.device_b_key)
+            assert explicit["data"]==options[1]["availability"]
+        assert before==_all_table_counts(db)

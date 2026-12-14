@@ -28,6 +28,7 @@ from app.services.booking import (
     calculate_availability,
     resolve_timezone,
 )
+from app.services.device_resolution import choose_device, compatible_devices, device_reference
 from app.services.requested_time import (
     TimeResolution,
     merge_slot_candidates,
@@ -397,6 +398,7 @@ def find_availability_v3(
     laser_device_key: str | None = None,
     device_ref: str | None = None,
     device_key_by_ref: Mapping[str, str] | None = None,
+    reference_device_key: str | None = None,
     exclude_appointment_id: UUID | None = None,
     active_reschedule: bool = False,
     active_reschedule_reference_date: date | None = None,
@@ -514,6 +516,37 @@ def find_availability_v3(
                 summary=str(exc),
                 next_question="Which appointment or alternative date should this reschedule be based on?",
             )
+    if service.requires_laser_device:
+        options = compatible_devices(db, service, branch)
+        chosen = choose_device(options, laser_device_key, reference_device_key)
+        if chosen is None:
+            if not options or laser_device_key is not None:
+                return _envelope("not_available",timezone_name=timezone_name,
+                    resolution=TimeResolution(status="needs_date"),error_code="no_compatible_device",
+                    summary="No compatible active device for this request.")
+            choices = []
+            for device, price in options:
+                ref = device_reference(device)
+                result = find_availability_v3(
+                    db,workspace,service_id=service_id,service_ref=service_ref,
+                    branch_id=branch.id,branch_ref=branch_ref,branch_ref_by_id=branch_ref_by_id,
+                    service_ref_by_id=service_ref_by_id,doctor_id=doctor_id,doctor_ref=doctor_ref,
+                    doctor_ref_by_id=doctor_ref_by_id,laser_device_key=device.device_key,
+                    device_ref=ref,device_key_by_ref={ref:device.device_key},now=now,
+                    requested_date=requested_day,requested_time=requested_time,date_range=date_range,
+                    exclude_appointment_id=exclude_appointment_id,active_reschedule=active_reschedule,
+                    active_reschedule_reference_date=active_reschedule_reference_date,
+                    active_reschedule_reference_kind=active_reschedule_reference_kind)
+                choices.append(dict(device_ref=ref,name=device.name,price_minor=price.price_minor,
+                        currency=price.currency,availability=result["data"],outcome=result["outcome"]))
+            response = _envelope("needs_choice",timezone_name=timezone_name,
+                resolution=TimeResolution(status="needs_date"),summary="Choose a compatible device.",
+                next_question="Which device would you prefer?")
+            response["data"]={"device_options":choices}
+            return response
+        laser_device_key = chosen
+        device_ref = device_ref or next(device_reference(d) for d,_ in options if d.device_key == chosen)
+
     is_anchor_query = (
         isinstance(requested_time, Mapping)
         and requested_time.get("kind") in {"before", "after"}
@@ -614,16 +647,6 @@ def find_availability_v3(
                 branch_hours=hours,
                 error_code="time_not_resolved",
                 summary="The requested time could not be resolved safely.",
-            )
-        if bool(service.requires_laser_device) and laser_device_key is None:
-            return _envelope(
-                "needs_clarification",
-                timezone_name=timezone_name,
-                resolution=resolution,
-                branch_hours=hours,
-                error_code="device_required",
-                summary="This service requires a compatible device before availability can be checked.",
-                next_question="Which compatible device should I check?",
             )
         exact_timezone = timezone_value
         exact_start = datetime.combine(
@@ -752,18 +775,6 @@ def find_availability_v3(
     else:
         mode = None
         resolved_anchors = {}
-
-    if bool(service.requires_laser_device) and laser_device_key is None:
-        first_hours = _branch_hours(db, workspace.id, branch.id, days[0])
-        return _envelope(
-            "needs_clarification",
-            timezone_name=timezone_name,
-            resolution=resolution,
-            branch_hours=first_hours,
-            error_code="device_required",
-            summary="This service requires a compatible device before availability can be checked.",
-            next_question="Which compatible device should I check?",
-        )
 
     try:
         grouped: dict[str, list[dict[str, object]]] = {}
