@@ -80,7 +80,7 @@ The WP4 runner is a 24-conversation corrective sample using the real Agent V3 W2
 A default runner invocation only validates and prints the manifest summary; it makes no network request. The protected live workflow is manual-only, main-branch-only, requires explicit owner confirmations, and targets the `muse-eval` GitHub Environment. The environment must be configured with required reviewers in repository Settings before dispatch; a workflow checkbox alone is not protection.
 
 **Hard gates:**
-- The tool contract document must be reviewed against the real domain adapters and explicitly marked `approved_for_phase3`. Its current status is `draft_for_domain_adapter_review`; therefore the gateway and workflow preflight currently fail closed.
+- The eight W2-exposed contracts must be reviewed against the real domain adapters. Set `phase3_w2_status=approved_for_phase3` and list all eight exact names in `phase3_w2_approved_tools`; the global 18-tool document status may remain draft while the other ten tools are unimplemented. These subset fields are currently absent, so the gateway and workflow preflight fail closed.
 - A live run requires a separately entered positive spend ceiling, with a technical maximum of USD 4.50 and a 160-request cap. There is no default or inherited budget.
 - The pilot is synthetic-only, text-only, and limited to the eight W2-supported tools. Audio remains unselected; all A2 voice/media acceptance rows remain `not_implemented`.
 - Every case is isolated in a rollback-only PostgreSQL transaction. The report separates understanding, system enforcement and reply quality; human review remains mandatory.

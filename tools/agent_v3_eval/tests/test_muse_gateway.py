@@ -98,6 +98,16 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(transport.payloads, [])
         self.assertEqual(guard.snapshot()["reserved_cost_usd"], "0")
 
+    def test_w2_subset_approval_does_not_require_approving_unimplemented_tools(self):
+        document = load_contracts()
+        document["phase3_w2_status"] = "approved_for_phase3"
+        document["phase3_w2_approved_tools"] = sorted(SUPPORTED_TOOL_NAMES)
+        document["status"] = "draft_for_domain_adapter_review"
+        with patch("app.agent_v3.model_gateway.load_contracts", return_value=document):
+            gateway = MuseGateway(SpendGuard("0.10"), transport=FakeTransport())
+        self.assertTrue(gateway.contracts_approved)
+        self.assertEqual(gateway.contract_status, "approved_for_phase3")
+
     def test_draft_contracts_block_before_budget_reservation_or_provider_call(self):
         transport = FakeTransport()
         guard = SpendGuard("0.10")

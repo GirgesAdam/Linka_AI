@@ -287,7 +287,7 @@ After the WP3 handoff checkpoint, the unchanged code at head `ef26d21399171ddd8a
 - Added `backend/app/agent_v3/model_gateway` Muse Ember 1.1 Responses client with the eight W2-supported tools only, strict schema validation, low reasoning effort, `store=false`, encrypted-reasoning inclusion and stateless replay of reasoning/function-call/function-call-output items.
 - The gateway now replays an updated trusted context when the runtime requests one grounding regeneration. Tool-call records retain validated arguments for the synthetic evaluation report.
 - The V3 runtime accepts MuseGateway only through the isolated test facade, local disposable PostgreSQL and TestSink. Run records carry the real model and prompt identifiers. No channel provider or WhatsApp dispatcher is involved.
-- The gateway refuses live requests unless `V3_TOOL_CONTRACTS.json` is marked `approved_for_phase3`. Current contract status is still `draft_for_domain_adapter_review`; this is a deliberate hard blocker, not an accepted contract.
+- The gateway refuses live requests unless `V3_TOOL_CONTRACTS.json` explicitly sets `phase3_w2_status=approved_for_phase3` and `phase3_w2_approved_tools` contains all eight exact W2 tool names. Those subset fields are currently absent. The global 18-tool document may remain draft for the other ten unimplemented tools.
 - Added a 24-case manifest covering Arabic, Arabizi input and English; P01 current/stale customer-reference pricing; P04 resumed vs inquiry-only; P12 evening-only vs both-periods-open; P14 privacy; correction; interruption/resumption; refusal; price drift; slot loss; handoff and direct booking.
 - The runner branches on actual persisted proposal-display state, suppresses approval unless the displayed proposal matches the synthetic patient, service, branch, date and expected local time, and requires at least two turns per case.
 - Each case uses a fresh outer PostgreSQL transaction rolled back after evidence capture. The report includes tool arguments, token usage, latency, estimated cost, grounding regeneration, handoff rate, appointment/handoff/package-usage/payment DB assertions and separate pending human-review fields for understanding, system enforcement and reply quality.
@@ -298,7 +298,7 @@ After the WP3 handoff checkpoint, the unchanged code at head `ef26d21399171ddd8a
 
 ### WP4 blockers before any paid dispatch
 
-1. Domain owners must review the eight exposed tool schemas against the exact Pydantic/domain adapters and explicitly change the contract status to `approved_for_phase3`; do not change it merely to unblock the workflow.
+1. Domain owners must review the eight exposed tool schemas against the exact Pydantic/domain adapters, then set `phase3_w2_status=approved_for_phase3` and `phase3_w2_approved_tools` to the exact eight exposed names; do not change these fields merely to unblock the workflow.
 2. Repository Settings must confirm the `muse-eval` environment has required reviewers configured. The workflow's confirmation input is not a substitute for actual environment protection.
 3. The owner must explicitly approve this specific 24-case run and enter a positive spend ceiling no greater than USD 4.50. No previous pilot budget is assumed to transfer.
 4. Run CI and review the synthetic report design first. Even after a successful pilot, human transcript review and a separate explicit Go are still required.

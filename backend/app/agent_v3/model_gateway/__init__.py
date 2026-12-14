@@ -190,7 +190,17 @@ class MuseGateway:
         self.max_input_tokens = max_input_tokens
         self.max_output_tokens = max_output_tokens
         contract_document = load_contracts()
-        self.contract_status = contract_document.get("status", "unknown")
+        self.contract_status = contract_document.get(
+            "phase3_w2_status",
+            "draft_for_domain_adapter_review",
+        )
+        self.approved_tool_names = set(
+            contract_document.get("phase3_w2_approved_tools", [])
+        )
+        self.contracts_approved = (
+            self.contract_status == "approved_for_phase3"
+            and SUPPORTED_TOOL_NAMES.issubset(self.approved_tool_names)
+        )
         contracts = contract_document["tools"]
         self._contracts = {tool["name"]: tool for tool in contracts}
         missing = SUPPORTED_TOOL_NAMES - self._contracts.keys()
@@ -549,7 +559,7 @@ class MuseGateway:
 
     def step(self, context: dict, results: list[dict]) -> Call | Reply:
         self.assert_isolated_eval_environment()
-        if self.contract_status != "approved_for_phase3":
+        if not self.contracts_approved:
             raise MuseGatewayError("contracts_not_approved")
         if self.spend_guard is None:
             raise MuseGatewayError("spend_guard_required")

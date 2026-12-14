@@ -157,7 +157,20 @@ def validate_live_gate() -> None:
 
 def require_approved_contracts() -> dict:
     document = load_contracts()
-    if document.get("status") != "approved_for_phase3":
+    approved_tools = set(document.get("phase3_w2_approved_tools", []))
+    if (
+        document.get("phase3_w2_status") != "approved_for_phase3"
+        or not {
+            "get_customer_context",
+            "search_clinic_knowledge",
+            "quote_services",
+            "find_availability",
+            "list_appointments",
+            "plan_booking",
+            "execute_proposal",
+            "handoff_to_reception",
+        }.issubset(approved_tools)
+    ):
         raise PilotError("contracts_not_approved")
     return document
 
@@ -815,7 +828,8 @@ def main() -> int:
         "model": MUSE_MODEL_ID,
         "prompt_version": MuseGateway.prompt_version,
         "tool_contract_version": contracts.get("version"),
-        "tool_contract_status": contracts.get("status"),
+        "tool_contract_status": contracts.get("phase3_w2_status", "draft_for_domain_adapter_review"),
+        "tool_contract_approved_tools": sorted(contracts.get("phase3_w2_approved_tools", [])),
         "pilot_manifest_version": manifest["version"],
         "conversation_count_planned": len(manifest["cases"]),
         "voice_path": "not_selected",
