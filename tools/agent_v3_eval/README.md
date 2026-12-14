@@ -58,3 +58,9 @@ The workflow file must be available on the default branch before GitHub exposes 
 ## Not reused
 
 Do not reuse `tools/agent_eval`, `.github/workflows/agent-eval-batch-01.yml`, or `.github/workflows/agent-eval-batch-02.yml` for V3. Those are V2-oriented workflows: they enable V2 runtime flags, use the OpenAI provider, and connect to a database. V3 evaluation must not inherit those runtime paths or side effects.
+
+## Backend imports
+
+Run from the repository root with backend dependencies installed, as in CI.
+
+`PYTHONPATH=backend:. python -m unittest discover -s tools/agent_v3_eval/tests`
