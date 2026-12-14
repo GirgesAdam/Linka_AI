@@ -330,7 +330,6 @@ def test_v3_dispatch_requires_backend_provenance_runtime_readiness_and_allowlist
     assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
 
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
-    monkeypatch.setattr(settings, "agent_v3_live_ready", False)
     assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
 
     monkeypatch.setattr(settings, "agent_v3_clinics", ())
