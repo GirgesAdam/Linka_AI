@@ -3,7 +3,7 @@
 ## Latest resume point (15 Dec 2026, WP-MULTI-SERVICE)
 
 - **Owner decisions:** BL-A05/BL-A06/BL-A12 (one Appointment, one common doctor, full handoff otherwise), BL-A13, OD-17, BL-A14. No new owner decision was taken in this package.
-- **Base:** top of the V3 stack, `feat/v3-w1-isolated` @ `ac17cc56` (PR #381, Draft; #382–#392 already merged into it). Work branch `claude/project-thread-ikoz2q`, Draft PR stacked on #381. Nothing goes to `main` directly.
+- **Base:** top of the V3 stack at `ac17cc56` (#381–#392 merged; #381 merged into `feat/agent-v3-time-availability-v0.3.0`). Work branch `claude/project-thread-ikoz2q`, Draft PR targets #380's branch. Merge order: #380 → #378 → this PR (retarget to `main` once #378 lands).
 - **Done:** `plan_booking` accepts up to five services; common doctor in stable order; named doctor respected only when valid for all; shared laser device; longest service is the Appointment service, the others are additional lines; atomic execution in one savepoint; per-service price/coverage in the proposal; prompt `v3.1-multi-service-common-doctor`.
 - **Verified locally:** `test_multi_service.py` 21/21; CI W1 step 177 passed, 26 skipped; offline 161 OK. CI on the PR head must confirm.
 - **Unverified:** real Muse behavior on multi-service; WP-ACCEPTANCE manifest rows for multi-service.
