@@ -65,6 +65,16 @@ class SmokeTests(unittest.TestCase):
         with self.assertRaisesRegex(StopRun, "pilot_not_authorized"):
             definitions()
 
+    def test_approved_tools_still_block_the_legacy_runner_until_wp_acceptance(self):
+        document = load_contracts()
+        document["pilot_authorization"] = {
+            "status": "approved_for_phase3",
+            "approved_tools": sorted(EXPECTED_TOOL_NAMES),
+        }
+        with patch("tools.agent_v3_eval.muse_text_smoke.load_contracts", return_value=document):
+            with self.assertRaisesRegex(StopRun, "legacy_text_smoke_runner_incompatible"):
+                definitions()
+
     def test_reject_rerun_without_contacting_provider(self):
         with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}, clear=True), self.assertRaises(SystemExit):
             main()
