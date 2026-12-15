@@ -18,6 +18,7 @@ from tools.agent_v3_eval.muse_text_smoke import (
     smoke_cases,
 )
 
+
 def offline_definitions():
     tools = load_contracts()["tools"]
     return [
