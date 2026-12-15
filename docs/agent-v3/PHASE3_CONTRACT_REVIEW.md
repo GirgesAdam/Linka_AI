@@ -1,5 +1,8 @@
 # Phase 3 offline contract review | 13 December 2026
 
+> **Historical contract review — superseded for current V3 target:** This document reviews the former 18-tool/90-trial draft. The 14 December owner amendment replaces that target with 13 tools, one common doctor/one Appointment, read-only package/Pulse facts, no Agent entitlement/financial writes, staff-owned lifecycle/follow-ups and voice Path B. Retain this file as old adapter research only; do not use it to authorize a pilot dispatch.
+
+
 Base #373 at 89e54b133110, stacked on #372 at 615d56155a82. Self-review of draft schemas, synthetic handlers and selected domain signatures. No live adapter tests. Keep contracts in draft.
 
 ## Coverage evidence
@@ -76,3 +79,12 @@ The time contract is advanced to 0.3.0-draft without changing the 18-tool count.
 The scripted evaluator now delegates time interpretation to backend/app/agent_v3/time_resolution.py. branch_time.py is a compatibility re-export only. Existing P12 paired-schedule and period-invention controls remain. No Muse/provider calls were made.
 
 Current engine gaps remain for ad hoc doctor leave and room/shared-resource occupancy. Mark these acceptance points unverified; do not infer support from weekly doctor hours, device blocks or appointment conflicts. See DELIVERY_PLAN.md and ACCEPTANCE_PLAN.md for the owner questions and test evidence map.
+
+## Supersession notice — owner scope reset | 14 December 2026
+
+This review is a historical offline assessment of the previous 18-tool draft. Its 90-trial/18-tool coverage, plan_reschedule, plan_service_change, plan_cancellation, plan_package_purchase, schedule_follow_up, package-selection and package-usage assumptions are superseded for Agent V3.
+
+The approved target is the 13-tool inventory in V3_TOOL_SURFACE_TARGET_13.json and the contract plan in V3_TOOL_CONTRACTS.md. Multi-service booking is one Appointment with one common eligible/available doctor; no common doctor means full handoff. Package/Pulse facts are read-only, package-covered items do not display a standalone session price, and Agent booking creates no entitlement/financial writes. Voice Path B is selected. Lifecycle changes and proactive follow-ups are staff-owned.
+
+Keep this review as evidence of the old contract inspection only. Do not use it as approval or dispatch evidence for the amended pilot. The active runtime contract and runner must be updated together in WP-13/WP-ACCEPTANCE.
+

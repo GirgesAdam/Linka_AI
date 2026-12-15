@@ -1,5 +1,8 @@
 # Linka Agent V3 — Source Document Review
 
+> **Source review snapshot — 13 December 2026:** The source-document and 18-tool findings below are retained as historical research. The owner-approved 14 December amendments control V3 where they explicitly change the original Business Logic or Engineering Plan interpretation. See section 7 and OWNER_SCOPE_AMENDMENT_2026-12-14.md before using any earlier recommendation.
+
+
 **Review date:** 2026-12-13  
 **Scope:** Review of the owner-supplied Business Logic v1.7 and Engineering Plan v1.0 against the canonical V3 architecture and the current Phase 3 pilot preparation.  
 **Status:** Review completed; both original source files are committed byte-for-byte under `docs/agent-v3/source/` on PR #372's branch. No product, runtime, V2, database, secret, or deployment changes were made.
@@ -151,3 +154,20 @@ The V3 design should attach a transcript to the existing inbound message identit
 - OD-22 requires a separate sequential Appointment in the same `visit_group_id` when the added service needs a different doctor. The V3 service-change planner must build and display that complete plan before one customer approval; it cannot silently attach the service to an unqualified doctor.
 
 This inventory is a first-pass code map. Before freezing JSON Schemas, inspect the exact Pydantic request/response models, route-level authorization, transaction boundaries and tests for each referenced service. Final contracts remain Draft until exact domain adapters, authorization boundaries, transaction semantics and tests are reviewed. The canonical architecture was owner-approved on 2026-12-13.
+
+## 7. Owner scope reset reconciliation | 14 December 2026
+
+The owner approved BL-A02–BL-A12 on 14 December 2026. The source documents reviewed above remain immutable and retain their historical OD wording. The dated owner amendment controls V3 where it explicitly changes that behavior.
+
+- The earlier 18-tool inventory is replaced by the 13-tool target in V3_TOOL_SURFACE_TARGET_13.json.
+- Agent booking does not select or write package/Pulse billing or entitlement usage. quote/coverage is factual and read-only; reception owns assignment, deduction, purchase, payment, refund and settlement.
+- Price disclosure is per service: covered owned package suppresses standalone session price; uncovered service displays verified price and asks whether package-offer prices are wanted.
+- Multi-service booking is one Appointment and one common eligible/available doctor. No common doctor means complete reception handoff, not consecutive appointments or visit groups.
+- Historical/workload doctor ranking is replaced by first common eligible/available doctor in stable deterministic order.
+- Agent appointment permissions are list and attendance confirmation only; reschedule/cancel/service changes are reception-owned.
+- Proactive Agent follow-up scheduling is removed; approved template reminders/confirmations remain.
+- Voice Path B is selected: Muse Voice Transcribe → the same Muse Ember 1.1 reasoning runtime.
+- One active execution task per conversation. No new room occupancy or dated/ad-hoc doctor-leave source is added.
+
+The old 18-tool JSON and old 8-tool W2 runner remain in the repository for compatibility/history and are not the amended target. They must be migrated together in WP-13/WP-ACCEPTANCE; changing the active contract alone would break the current schema loader and gateway.
+
