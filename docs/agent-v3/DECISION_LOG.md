@@ -61,7 +61,7 @@
 
 **Status:** Explicit owner decisions taken in the project thread on 15 December 2026. Recorded with the WP-13 acceptance work. They authorize no merge, deployment, provider call or spend.
 
-1. **Package device (BL-A13).** If the customer owns an eligible package tied to one device, the Agent only asks whether they want to book the session on that device from the package. Other devices and prices are shown only if the customer declines or asks for another device (then OD-08a). Deduction stays with reception.
+1. **Package device (BL-A13).** If the customer owns an eligible package tied to one device, the Agent only asks whether they want to book the session on that device from the package. Other devices and prices are shown only if the customer declines or asks for another device (then OD-08a). Follow-up the same day: on a decline, the Agent lists the remaining compatible devices with their prices. Deduction stays with reception.
 2. **Unpaid packages still cover (OD-17 stays in force).** An active, compatible package with remaining sessions covers the booking even when it is not fully paid. The Agent says it is covered; collecting the balance is reception's job. Evidence: `test_A10_package_covered_booking_books_without_touching_the_package` uses a package with nothing paid.
 3. **Task TTL 48 hours, proposal TTL 24 hours (BL-A14).**
 4. **`META_MODEL_API_KEY` stays on Railway production.** The owner keeps it available. The existing protections stay: `pilot_authorization.status = pending_owner_authorization` with an empty approved-tool list blocks every Muse call, the runtime is disabled and the clinic allow-list is empty.

@@ -1,6 +1,6 @@
 # Linka Agent V3 — build work packages
 
-**Status (15 Dec 2026):** WP-SCOPE complete (PR #390). WP-13 runtime in Draft PR #391; WP-13 acceptance tests and the BL-A13/BL-A14 owner decisions in a Draft PR stacked on it. Sequence: WP-13 → WP-RECEPTION-PACKAGE → WP-MULTI-SERVICE → WP-AGENT-PERMISSIONS → WP-VOICE → WP-ACCEPTANCE → WP-PILOT. No provider dispatch, spend, deployment or clinic activation is authorized.  
+**Status (15 Dec 2026):** WP-SCOPE complete (PR #390). WP-13 runtime in Draft PR #391; WP-13 acceptance tests and the BL-A13/BL-A14 owner decisions in Draft PR #392 stacked on it. Sequence: WP-13 → WP-RECEPTION-PACKAGE → WP-MULTI-SERVICE → WP-AGENT-PERMISSIONS → WP-VOICE → WP-ACCEPTANCE → WP-PILOT. No provider dispatch, spend, deployment or clinic activation is authorized.  
 **Controlling scope:** OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md.  
 **Rule:** one Agent V3 reasoning loop, Muse Ember 1.1 only; Voice Transcribe is a separate transcription step.
 

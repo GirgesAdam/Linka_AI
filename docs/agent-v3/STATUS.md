@@ -6,25 +6,25 @@
 
 - PR #390 was merged into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`. It is **not** on `main`.
 - [PR #391](https://github.com/GirgesAdam/Linka_AI/pull/391) (Draft, `feat/v3-wp13-13-tool-runtime-2026-12-14`, head `692479e9`) implements the 13-tool runtime. CI run 49442647305 and Vault run 49442647303 passed on that head, but 17 core PostgreSQL booking-journey tests were skipped and the five new handlers had no database tests.
-- The WP-13 acceptance PR (branch `claude/project-thread-kqmjd8`, base `feat/v3-wp13-13-tool-runtime-2026-12-14`) restores those tests on the 13-tool contract, adds behavior tests for the new handlers, and implements the 15 December owner decisions. Nothing is merged into `main`.
+- [PR #392](https://github.com/GirgesAdam/Linka_AI/pull/392) (Draft, branch `claude/project-thread-kqmjd8`, base `feat/v3-wp13-13-tool-runtime-2026-12-14`) restores those tests on the 13-tool contract, adds behavior tests for the new handlers, and implements the 15 December owner decisions. Nothing is merged into `main`.
 
 ## WP-13 acceptance evidence (local PostgreSQL 16, same steps as the CI W1 job)
 
 | Suite | Result |
 |---|---|
 | `tools/agent_v3_eval/integrated/test_w1.py` | 47 passed, 0 skipped (was 30 passed, 17 skipped) |
-| `tools/agent_v3_eval/integrated/test_wp13_behavior.py` (new) | 16 passed |
-| Whole CI W1 step (integrated + runtime-disabled + availability + time resolution) | 154 passed, 26 skipped |
+| `tools/agent_v3_eval/integrated/test_wp13_behavior.py` (new) | 18 passed |
+| Whole CI W1 step (integrated + runtime-disabled + availability + time resolution) | 156 passed, 26 skipped |
 | `tools/agent_v3_eval/tests` (offline) | 160 ran, OK |
 | Backend `pytest -q` | 3,638 passed, 0 failed |
 
 Restored on the new contract: A8 (both seeded clinics), A9, A10 (rewritten: covered booking creates the appointment with **zero** package usage, even for an unpaid package), A11 (rewritten: device options without prices, price bound from the chosen device), A12 (Arabizi and English), B8–B17 including the staff takeover between approval and execution (B15) and the two-conversation race for one slot (B17), and the stale-approval test. `test_explicit_standalone_booking_preserves_eligible_package` was removed because the Agent no longer chooses the payment method (BL-A02).
 
-New behavior tests: `confirm_attendance` (in window, outside window, another patient, cancelled, already confirmed, stale message ref), `create_support_request` (created once per message, human-owned), `get_request_status` (one customer only, no staff notes), `record_contact_preference` (marketing consent changes, WhatsApp opt-in does not and is rejected), `get_package_status` (no writes), one active task (old task paused, its proposal superseded and no longer executable), task TTL 48h, proposal TTL 24h, and BL-A13.
+New behavior tests: `confirm_attendance` (in window, outside window, another patient, cancelled, already confirmed, stale message ref), `create_support_request` (created once per message, human-owned), `get_request_status` (one customer only, no staff notes), `record_contact_preference` (marketing consent changes, WhatsApp opt-in does not and is rejected), `get_package_status` (no writes), one active task (old task paused, its proposal superseded and no longer executable), task TTL 48h, proposal TTL 24h, and BL-A13 including the decline path (other devices listed with prices; one remaining device offered directly; decline kept on the task).
 
 Financial audit: every booking test compares row counts of `package_usages`, `pulse_usages`, `appointment_pulse_settlements`, `payment_transactions`, `payment_allocations`, `vault_ledger_entries`, `vault_transfers`, `vault_pending_payments`, `patient_packages` and `patient_pulse_packs` before and after. None changes.
 
-Mutation check: reverting the BL-A13 code, the 48h TTL, or letting consent write WhatsApp opt-in makes the matching tests fail.
+Mutation check: reverting the BL-A13 code or its decline path, the 48h TTL, or letting consent write WhatsApp opt-in makes the matching tests fail.
 
 ## Remaining skips (documented, not booking-journey)
 
@@ -39,7 +39,6 @@ Mutation check: reverting the BL-A13 code, the 48h TTL, or letting consent write
 3. **WP-AGENT-PERMISSIONS:** handoff-without-write tests for lifecycle changes and more takeover races (B15 is the first).
 4. **WP-VOICE:** Voice Transcribe → the same Ember 1.1 runtime.
 5. **WP-ACCEPTANCE:** scorer, runner and graders on the 338-row crosswalk and the new 24-case manifest.
-6. Known gap: after a customer declines the package device without naming another, the Agent lists devices through `search_clinic_knowledge` and quotes each by `device_ref`. There is no single "all devices with prices" call yet.
 
 ## Pilot and authorization state
 

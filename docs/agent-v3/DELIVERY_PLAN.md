@@ -1,7 +1,7 @@
 # Linka Agent V3 — authoritative delivery plan
 
 **Revision:** 15 December 2026, owner decisions BL-A13/BL-A14 recorded; WP-AGENT-PERMISSIONS added to the sequence  
-**Status:** WP-SCOPE is complete (PR #390, merged into the stacked base, not `main`). WP-13 runtime is in Draft PR #391 (CI 49442647305 and Vault 49442647303 passed on `692479e9`). WP-13 acceptance (restored PostgreSQL booking-journey tests and new handler tests) is in a Draft PR stacked on #391. This plan does not authorize provider dispatch, spend, deployment, clinic activation or W3.  
+**Status:** WP-SCOPE is complete (PR #390, merged into the stacked base, not `main`). WP-13 runtime is in Draft PR #391 (CI 49442647305 and Vault 49442647303 passed on `692479e9`). WP-13 acceptance (restored PostgreSQL booking-journey tests and new handler tests) is in Draft PR #392, stacked on #391. This plan does not authorize provider dispatch, spend, deployment, clinic activation or W3.  
 **Current base:** `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 
 Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMENDMENT_2026-12-14.md), [the owner decision log](DECISION_LOG.md), [build work packages](BUILD_WORK_PACKAGES.md), [acceptance plan](ACCEPTANCE_PLAN.md), [the target 13-tool surface](V3_TOOL_SURFACE_TARGET_13.json), [scope-reset traceability](traceability_scope_reset.csv), [the revised 24-case pilot matrix](PHASE3_PILOT_MATRIX.md) and [current status](STATUS.md).
@@ -21,7 +21,7 @@ V2 remains frozen. The existing W1/W2 code is a disabled-by-default vertical sli
 - Multi-service booking remains in scope, with up to five service items unless a later owner decision changes the limit.
 - Quote and validate every requested service independently: current catalog price, device compatibility, eligibility, duration, resource availability and factual package coverage.
 - If a backend-verified active customer-owned package is compatible with the exact service/device/date and has a sufficient remaining session, do not display the standalone session price. Explain that the service is covered and reception will apply the package when processing the visit.
-- **BL-A13:** if the eligible owned package is tied to one specific device, ask only whether the customer wants the session on that device from the package. Show the other devices and prices only if the customer declines or names another device (OD-08a). A package that is not fully paid still covers (OD-17).
+- **BL-A13:** if the eligible owned package is tied to one specific device, ask only whether the customer wants the session on that device from the package. On a decline, list the other compatible devices with their verified prices (OD-08a); if the customer names another device, use it. A package that is not fully paid still covers (OD-17).
 - If no owned package is eligible, show the verified standalone service price. If an active package offer exists, ask whether the customer wants to know its prices; show those offer details only after the customer asks.
 - If package eligibility is unknown, do not claim coverage. Use a verified standalone price when available and state that reception must verify the package question.
 - In mixed bookings, disclose coverage for covered items and the price for uncovered items. Never show a covered item as an amount due.
@@ -84,7 +84,7 @@ Add staff-only UI/API paths for both conversions. Validate workspace/patient own
 ## 5. Delivery sequence
 
 1. **WP-SCOPE — documentation and target alignment. Complete** (PR #390, merged into `fix/v3-pilot-package-approval-evidence`).
-2. **WP-13 — 13-tool contract and runtime.** Runtime in Draft PR #391; acceptance in a Draft PR stacked on it. The 17 previously skipped PostgreSQL booking-journey tests run again on the new contract, the five new handlers have database tests, and every booking test audits that no package, Pulse, payment, vault or settlement row changes. Exit: CI and Vault green on one SHA and no booking-journey test skipped without a written replacement.
+2. **WP-13 — 13-tool contract and runtime.** Runtime in Draft PR #391; acceptance in Draft PR #392 stacked on it. The 17 previously skipped PostgreSQL booking-journey tests run again on the new contract, the five new handlers have database tests, and every booking test audits that no package, Pulse, payment, vault or settlement row changes. Exit: CI and Vault green on one SHA and no booking-journey test skipped without a written replacement.
 3. **WP-RECEPTION-PACKAGE — staff-only package conversion.** Implement the two existing-package assignment paths and the UI, audit, payment, concurrency and idempotency tests. May be built from `main` in parallel if the owner chooses.
 4. **WP-MULTI-SERVICE — full booking path.** Multi-service single-Appointment planning, common-doctor availability, per-service quote/coverage and atomic execution. No common doctor means full reception handoff.
 5. **WP-AGENT-PERMISSIONS — staff-owned lifecycle.** Prove that reschedule, cancel and service/doctor/device change requests are handed off with no database write; no AI follow-ups; medical complaint means handoff; staff wins every race with no late reply or write (B15 plus more cases, HF-11 and HF-14).
@@ -95,7 +95,7 @@ Add staff-only UI/API paths for both conversions. Validate workspace/patient own
 
 ## 6. Current evidence and gates
 
-- WP-13 acceptance evidence is listed in STATUS.md (47/47 W1 PostgreSQL tests, 16 new behavior tests, financial row audit).
+- WP-13 acceptance evidence is listed in STATUS.md (47/47 W1 PostgreSQL tests, 18 new behavior tests, financial row audit).
 - WP-13 candidate runtime now contains all 13 approved tool handlers. The old integrated W2 runner/fixture remain 8-tool historical artifacts and are blocked from dispatch. Multi-service common-doctor booking, reception package conversion, Voice Path B and the scope-aware integrated runner remain separate work packages.
 - W2 is a single-service/single-appointment vertical slice; it does not prove the final multi-service or reception-owned package workflow.
 - The current #388/#389 and wp4_integrated_pilot_24.json artifacts reflect the old package auto-use/coverage assumptions and old 8-tool runtime. Do not dispatch them.

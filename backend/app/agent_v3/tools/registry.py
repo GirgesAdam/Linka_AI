@@ -263,7 +263,9 @@ class Gate:
                 return candidate
         return None
 
-    def quote_services(self, branch_ref, items, requested_date=None, requested_time=None):
+    def quote_services(
+        self, branch_ref, items, requested_date=None, requested_time=None, package_device_declined=False
+    ):
         branch = self.resolve("branch", branch_ref)
         if branch_ref is not None and branch is None:
             return envelope(None, "not_found", error_code="branch_not_found")
@@ -297,12 +299,15 @@ class Gate:
                     if device is None
                     else None
                 )
-                # BL-A13: with no explicit device, quote only the package device.
-                wanted = device or preferred
+                # BL-A13: with no explicit device, quote only the package device;
+                # after the customer declines it, quote every other device.
+                declined = preferred if package_device_declined else None
+                wanted = device or (None if package_device_declined else preferred)
                 candidates = [
                     (device_reference(candidate_device), candidate_price)
                     for candidate_device, candidate_price in compatible_devices(self.db, service, branch)
-                    if wanted is None or candidate_device.id == wanted.id
+                    if (wanted is None or candidate_device.id == wanted.id)
+                    and (declined is None or candidate_device.id != declined.id)
                 ]
             elif device is not None:
                 return envelope(None, "conflict", error_code="unexpected_device")
@@ -350,7 +355,7 @@ class Gate:
                 )
         return envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()))
 
-    def _find_availability(self, **args):
+    def _find_availability(self, package_device_declined=False, **args):
         objects = {kind: self.resolve(kind, args[kind + "_ref"]) for kind in self.catalog}
         if objects["service"] is None:
             return envelope(None, "not_found", error_code="service_not_found")
@@ -359,11 +364,14 @@ class Gate:
             preferred = self._preferred_package_device(
                 objects["service"], objects["branch"], args.get("requested_date")
             )
+        # BL-A13: after a decline, leave the package device out of the choice.
+        declined_key = getattr(preferred, "device_key", None) if package_device_declined else None
         return find_availability_v3(
             self.db,
             self.workspace,
             **args,
-            reference_device_key=getattr(preferred, "device_key", None),
+            reference_device_key=None if package_device_declined else getattr(preferred, "device_key", None),
+            exclude_device_keys=frozenset({declined_key} - {None}),
             now=self.now,
             service_id=objects["service"].id,
             branch_id=getattr(objects["branch"], "id", None),
@@ -854,7 +862,14 @@ class Gate:
         package_device_ref = None
         if selected_device_ref is None and len(device_options) > 1:
             preferred = self._preferred_package_device(service, branch, requested_date)
-            if preferred is not None:
+            if preferred is not None and task.constraints.get("package_device_declined"):
+                # The customer declined the package device; the one remaining
+                # device (if exactly one) is the grounded choice, else ask.
+                others = [d for d, _price in device_options if d.id != preferred.id]
+                if len(others) == 1:
+                    package_device_ref = device_reference(others[0])
+                    selected_device_ref = package_device_ref
+            elif preferred is not None:
                 # BL-A13: the displayed proposal names the package device and
                 # asks for approval; declining lets the customer pick another.
                 package_device_ref = device_reference(preferred)

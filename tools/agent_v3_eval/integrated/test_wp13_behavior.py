@@ -13,14 +13,17 @@ from app.agent_v3.tasks import Task, Update
 from app.agent_v3.tools.registry import CONTRACTS
 from app.core.config import settings
 from app.models.appointment import Appointment
+from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
 from app.models.conversation import Conversation
 from app.models.crm_task import CRMTask
 from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.patient import Patient
+from app.models.service import Service
 from sqlalchemy import func, select
 
 from tools.agent_v3_eval.integrated.test_w1 import (
+    _booking_plan_call,
     _booking_task,
     _display_booking_proposal,
     _execute_call,
@@ -486,3 +489,120 @@ def test_inactive_package_does_not_steer_device(booking_chat):
     ) == "ok"
     assert "Candela" in booking_chat.sink.messages[-1]
     assert "Soprano" in booking_chat.sink.messages[-1]
+
+
+def _third_device(chat):
+    service_id = chat.db.scalars(
+        select(Service.id).filter_by(workspace_id=chat.c.workspace_id, slug="laser-hair-removal")
+    ).one()
+    device = ClinicLaserDevice(
+        workspace_id=chat.c.workspace_id, device_key="w2-device-c", name="GentleMax", is_active=True
+    )
+    chat.db.add(device)
+    chat.db.flush()
+    chat.db.add(
+        ServiceDevicePrice(
+            workspace_id=chat.c.workspace_id,
+            service_id=service_id,
+            device_key=device.device_key,
+            device_name=device.name,
+            price_minor=90000,
+            duration_minutes=45,
+            currency="EGP",
+            is_active=True,
+        )
+    )
+    chat.db.flush()
+    return device
+
+
+def test_decline_lists_the_other_devices_with_prices(booking_chat):
+    """Owner decision 15 Dec: after a decline, list the remaining devices."""
+    candela, soprano = _two_devices(booking_chat)
+    gentle = _third_device(booking_chat)
+    package = _package_on(booking_chat, soprano)
+    _booking_task(booking_chat)
+    first = _display_booking_proposal(booking_chat)
+    assert first.terms["device_ref"] == ref("device", soprano)
+    task = booking_chat.db.scalars(
+        select(Task).where(Task.conversation_id == booking_chat.c.id, Task.status == "open")
+    ).one()
+
+    quote = Call(
+        "quote_services",
+        dict(**booking_chat.base, items=[booking_chat.item], package_device_declined=True),
+    )
+    declined = availability(booking_chat, "20:00").arguments | {"package_device_declined": True}
+
+    def check(ctx, results):
+        refs = {q["device_ref"] for q in results[0]["data"]["quotes"]}
+        assert refs == {ref("device", candela), ref("device", gentle)}
+        assert results[1]["outcome"] == "needs_choice"
+        assert {o["device_ref"] for o in results[1]["data"]["device_options"]} == refs
+        return Reply(
+            "{{device_options}}",
+            (Claim("device_options", 0, "{{device_options}}"),),
+            Update(source=1, task_ref=ref("task", task)),
+        )
+
+    assert booking_chat.send(
+        "لا مش عايزة الجهاز ده", quote, Call("find_availability", declined), check
+    ) == "ok"
+    options_text = booking_chat.sink.messages[-1]
+    assert "Candela" in options_text and "GentleMax" in options_text
+    assert "Soprano" not in options_text
+    assert "١٠٠٠" in options_text and "٩٠٠" in options_text
+    booking_chat.db.refresh(first)
+    booking_chat.db.refresh(task)
+    assert first.status == "superseded"
+    assert task.constraints["package_device_declined"] is True
+
+    # Two devices remain, so planning without a choice asks instead of
+    # falling back to the package device.
+    assert booking_chat.send("جهزي الحجز", _booking_plan_call(booking_chat), OK) == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "needs_clarification"
+
+    picked = availability(booking_chat, "20:00").arguments | {
+        "device_ref": ref("device", gentle),
+        "package_device_declined": True,
+    }
+    assert booking_chat.send(
+        "GentleMax",
+        Call("find_availability", picked),
+        Reply("الموعد متاح.", update=Update(source=0, task_ref=ref("task", task))),
+    ) == "ok"
+    second = _display_booking_proposal(booking_chat, device_ref=ref("device", gentle))
+    assert second.terms["device_ref"] == ref("device", gentle)
+    assert second.terms["coverage"] == "not_covered" and second.terms["price_minor"] == 90000
+    assert _package_usage_count(booking_chat, package) == 0
+
+
+def test_decline_with_one_other_device_books_that_device(booking_chat):
+    candela, soprano = _two_devices(booking_chat)
+    _package_on(booking_chat, soprano)
+    _booking_task(booking_chat)
+    _display_booking_proposal(booking_chat)
+    task = booking_chat.db.scalars(
+        select(Task).where(Task.conversation_id == booking_chat.c.id, Task.status == "open")
+    ).one()
+    declined = availability(booking_chat, "20:00").arguments | {"package_device_declined": True}
+
+    def check(ctx, results):
+        assert results[0]["outcome"] == "ok"
+        assert results[0]["data"]["exact_slot"]["device_ref"] == ref("device", candela)
+        return Reply("الموعد متاح.", update=Update(source=0, task_ref=ref("task", task)))
+
+    assert booking_chat.send("لا، جهاز تاني", Call("find_availability", declined), check) == "ok"
+    proposal = _display_booking_proposal(booking_chat)
+    assert proposal.terms["device_ref"] == ref("device", candela)
+    assert proposal.terms["coverage"] == "not_covered" and proposal.terms["price_minor"] == 100000
+
+    # A later time correction keeps the decline on the same task.
+    later = availability(booking_chat, "21:00").arguments
+    assert booking_chat.send(
+        "خليها ٩",
+        Call("find_availability", later),
+        Reply("الموعد متاح.", update=Update(source=0, task_ref=ref("task", task))),
+    ) == "ok"
+    booking_chat.db.refresh(task)
+    assert task.constraints["package_device_declined"] is True
