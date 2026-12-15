@@ -33,7 +33,7 @@ from app.models.patient import Patient
 from app.models.service import Service
 from app.models.staff import Staff
 from app.models.workspace import Workspace
-from app.services import agent_runtime, channels
+from app.services import channels
 from app.services import meta_whatsapp_transport as transport
 from app.services.conversation_ownership import DISPATCH_SEND_LEASE
 
@@ -853,11 +853,16 @@ def test_demo_reply_test_proactive_dispatch_is_cheap_skip(transport_case, monkey
 
 
 def test_demo_reply_test_reactive_dispatch_enters_real_claim_path(transport_case, monkeypatch):
-    # Transport mechanics for a future approved runtime; the disabled default is
-    # covered by test_disabled_agent_runtime_cancels_reactive_ai_reply_at_claim.
-    monkeypatch.setattr(agent_runtime, "agent_runtime_enabled", lambda: True)
+    # Only a backend-tagged V3 reply in an allow-listed test workspace may pass.
     _set_demo_mode(transport_case, reply_test=True)
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
     created = _add_demo_dispatch(transport_case, reactive=True)
+    created.message.metadata_json = {
+        "source": "agent_v3_runtime",
+        "agent_runtime_version": "v3",
+    }
+    transport_case.db.flush()
     sent_ids = []
     monkeypatch.setattr(transport, "_decrypt_connection_token", lambda *_a, **_k: ("token", None))
     monkeypatch.setattr(
@@ -993,17 +998,180 @@ def test_disabled_agent_runtime_cancels_reactive_ai_reply_at_claim(transport_cas
     assert sent_ids == []
     assert created.dispatch.status == "cancelled"
     assert created.message.delivery_status == "cancelled"
-    assert "agent runtime is disabled" in created.dispatch.last_error
+    assert "authorized V3 provenance" in created.dispatch.last_error
+
+
+
+def test_wp2_legacy_v1_v2_replies_are_blocked_in_every_runtime_mode_including_queued_cutover(
+    transport_case, monkeypatch
+):
+    _set_demo_mode(transport_case, reply_test=True)
+
+    for mode in ("disabled", "v3"):
+        monkeypatch.setattr(settings, "agent_runtime_mode", mode)
+        created = _add_demo_dispatch(transport_case, reactive=True)
+        monkeypatch.setattr(
+            settings,
+            "agent_v3_clinics",
+            (str(transport_case.workspace.id),),
+        )
+        assert channels.claim_dispatches(
+            transport_case.db,
+            connection=transport_case.channel,
+            limit=5,
+            allow_demo_reply_dispatch=True,
+        ) == []
+        transport_case.db.refresh(created.dispatch)
+        transport_case.db.refresh(created.message)
+        assert created.dispatch.status == "cancelled"
+        assert created.message.delivery_status == "cancelled"
+
+    # Queue a legacy reply while the runtime is disabled, then simulate a V3
+    # cutover before dispatch. The persisted message still lacks V3 provenance.
+    monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
+    monkeypatch.setattr(settings, "agent_v3_clinics", ())
+    queued_before_cutover = _add_demo_dispatch(transport_case, reactive=True)
+    assert queued_before_cutover.message.in_reply_to_message_id is not None
+
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
+    assert channels.claim_dispatches(
+        transport_case.db,
+        connection=transport_case.channel,
+        limit=5,
+        allow_demo_reply_dispatch=True,
+    ) == []
+    transport_case.db.refresh(queued_before_cutover.dispatch)
+    transport_case.db.refresh(queued_before_cutover.message)
+    assert queued_before_cutover.dispatch.status == "cancelled"
+    assert queued_before_cutover.message.delivery_status == "cancelled"
+
+
+def test_wp2_valid_v3_provenance_is_allowed_only_when_enabled_and_allowlisted(
+    transport_case, monkeypatch
+):
+    _set_demo_mode(transport_case, reply_test=True)
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
+
+    allowed = _add_demo_dispatch(transport_case, reactive=True)
+    allowed.message.metadata_json = {
+        "source": "agent_v3_runtime",
+        "agent_runtime_version": "v3",
+    }
+    transport_case.db.flush()
+
+    claimed = channels.claim_dispatches(
+        transport_case.db,
+        connection=transport_case.channel,
+        limit=5,
+        allow_demo_reply_dispatch=True,
+    )
+    assert len(claimed) == 1
+    assert claimed[0].message_id == allowed.message.id
+    transport_case.db.refresh(allowed.dispatch)
+    assert allowed.dispatch.status == "processing"
+
+    denied = _add_demo_dispatch(transport_case, reactive=True)
+    denied.message.metadata_json = {
+        "source": "agent_v3_runtime",
+        "agent_runtime_version": "v3",
+    }
+    transport_case.db.flush()
+    monkeypatch.setattr(settings, "agent_v3_clinics", ())
+    assert channels.claim_dispatches(
+        transport_case.db,
+        connection=transport_case.channel,
+        limit=5,
+        allow_demo_reply_dispatch=True,
+    ) == []
+    transport_case.db.refresh(denied.dispatch)
+    transport_case.db.refresh(denied.message)
+    assert denied.dispatch.status == "cancelled"
+    assert denied.message.delivery_status == "cancelled"
+
+
+def test_wp2_staff_replies_are_not_blocked_by_the_agent_provenance_gate(
+    transport_case, monkeypatch
+):
+    _set_demo_mode(transport_case, reply_test=True)
+    monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
+    created = _add_demo_dispatch(transport_case, reactive=True)
+    created.message.sender_type = "staff"
+    created.message.metadata_json = {"source": "staff_inbox"}
+    transport_case.db.flush()
+
+    claimed = channels.claim_dispatches(
+        transport_case.db,
+        connection=transport_case.channel,
+        limit=5,
+        allow_demo_reply_dispatch=True,
+    )
+    assert len(claimed) == 1
+    assert claimed[0].message_id == created.message.id
+    transport_case.db.refresh(created.dispatch)
+    assert created.dispatch.status == "processing"
+
+
+def test_wp2_automation_templates_and_attendance_confirmation_remain_sendable(
+    transport_case, monkeypatch
+):
+    transport_case.workspace.is_demo = False
+    config = dict(transport_case.channel.config_json or {})
+    config["demo_whatsapp_reply_test_enabled"] = False
+    transport_case.channel.config_json = config
+    transport_case.db.commit()
+    monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
+    monkeypatch.setattr(settings, "agent_v3_clinics", ())
+
+    automation = _add_demo_dispatch(transport_case, reactive=False)
+    template_name = STANDARD_WHATSAPP_TEMPLATES[0].name
+    automation.message.sender_type = "system"
+    automation.message.message_type = "template"
+    automation.message.content = "Approved deterministic appointment reminder"
+    automation.message.metadata_json = {
+        "source": "automation_engine",
+        "whatsapp_template": {
+            "name": template_name,
+            "language_code": "ar_EG",
+            "body_parameters": [],
+        },
+    }
+
+    attendance = _add_demo_dispatch(transport_case, reactive=True)
+    attendance.message.metadata_json = {
+        "source": "whatsapp_interactive",
+        "interactive_action": "attendance_confirm",
+    }
+    transport_case.db.flush()
+
+    claimed = channels.claim_dispatches(
+        transport_case.db,
+        connection=transport_case.channel,
+        limit=10,
+        approved_template_names=frozenset({template_name}),
+    )
+    claimed_ids = {item.message_id for item in claimed}
+    assert claimed_ids == {automation.message.id, attendance.message.id}
+    transport_case.db.refresh(automation.dispatch)
+    transport_case.db.refresh(attendance.dispatch)
+    assert automation.dispatch.status == "processing"
+    assert attendance.dispatch.status == "processing"
 
 
 def test_demo_idle_then_reactive_reply_is_seen_on_next_tick(transport_case, monkeypatch):
-    # Transport mechanics for a future approved runtime; the disabled default is
-    # covered by test_disabled_agent_runtime_cancels_reactive_ai_reply_at_claim.
-    monkeypatch.setattr(agent_runtime, "agent_runtime_enabled", lambda: True)
+    # Transport mechanics require an explicitly allow-listed V3-provenance reply.
     _set_demo_mode(transport_case, reply_test=True)
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(transport_case.workspace.id),))
     first = transport.run_meta_transport_tick(transport_case.db)
     assert first["connections_skipped_preflight"] == 1
     created = _add_demo_dispatch(transport_case, reactive=True)
+    created.message.metadata_json = {
+        "source": "agent_v3_runtime",
+        "agent_runtime_version": "v3",
+    }
+    transport_case.db.flush()
     sent_ids = []
     monkeypatch.setattr(transport, "_decrypt_connection_token", lambda *_a, **_k: ("token", None))
     monkeypatch.setattr(

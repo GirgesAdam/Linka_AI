@@ -13,7 +13,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.routes import agent as agent_route
-from app.core.config import Settings
+from app.core.config import Settings, settings
 from app.core.whatsapp_booking_actions import (
     ATTENDANCE_CONFIRM_PREFIX,
     RESCHEDULE_PREFIX,
@@ -27,10 +27,11 @@ BACKEND = Path(__file__).resolve().parent.parent
 REPO = BACKEND.parent
 
 
-def test_runtime_mode_defaults_to_disabled_and_accepts_nothing_else() -> None:
+def test_runtime_mode_defaults_to_disabled_with_empty_allowlist() -> None:
     field = Settings.model_fields["agent_runtime_mode"]
     assert field.default == "disabled"
-    assert field.annotation.__args__ == ("disabled",)
+    assert field.annotation.__args__ == ("disabled", "v3")
+    assert Settings.model_fields["agent_v3_clinics"].default == ()
     assert agent_runtime.agent_runtime_enabled() is False
 
 
@@ -149,12 +150,12 @@ def test_http_route_returns_503_agent_runtime_disabled(monkeypatch) -> None:
 # ------------------------------------------------- no legacy runtime reachable
 
 
-def test_application_import_graph_loads_no_v1_or_v2_runtime() -> None:
+def test_application_import_graph_loads_no_v1_v2_or_v3_runtime() -> None:
     code = (
         "import sys, app.main\n"
         "bad = sorted(m for m in sys.modules if m.startswith(("
         "'app.services.agent_v2', 'app.agents.v2', 'app.services.agent_chat', "
-        "'app.agents.followup_composer')))\n"
+        "'app.agents.followup_composer', 'app.agent_v3')))\n"
         "print(','.join(bad))\n"
     )
     result = subprocess.run(
@@ -282,9 +283,65 @@ def test_non_agent_messages_pass_the_dispatch_gate(message) -> None:
 def test_dispatch_gate_runs_before_provider_claim() -> None:
     source = (BACKEND / "app/services/channels.py").read_text(encoding="utf-8")
     claim = source.split("def claim_dispatches(", 1)[1]
-    gate = claim.index("legacy_agent_dispatch_blocked(message)")
+    gate = claim.index("legacy_agent_dispatch_blocked(message, workspace_id=workspace.id)")
     append = claim.index("claimed.append(")
     assert gate < append
+
+
+def test_v3_runtime_stamps_outbound_provenance_in_backend() -> None:
+    from app.agent_v3.runtime import _outbound_message
+
+    class FakeDb:
+        message = None
+
+        def add(self, message):
+            self.message = message
+
+        def flush(self):
+            return None
+
+    db = FakeDb()
+    workspace = SimpleNamespace(id=uuid4())
+    conversation = SimpleNamespace(id=uuid4())
+    inbound = SimpleNamespace(id=uuid4())
+    message = _outbound_message(
+        db,
+        workspace=workspace,
+        conversation=conversation,
+        inbound=inbound,
+        now=datetime.now(UTC),
+        content="grounded reply",
+        metadata={"source": "agent_v3_test_sink"},
+    )
+
+    assert message is db.message
+    assert message.metadata_json == {
+        "source": "agent_v3_test_sink",
+        "agent_runtime_version": "v3",
+    }
+
+
+def test_v3_dispatch_requires_backend_provenance_runtime_and_allowlist(monkeypatch) -> None:
+    workspace_id = uuid4()
+    reply = _message(in_reply=True, agent_runtime_version="v3")
+
+    monkeypatch.setattr(settings, "agent_runtime_mode", "disabled")
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(workspace_id),))
+    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
+
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
+    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is False
+
+    monkeypatch.setattr(settings, "agent_v3_clinics", ())
+    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is True
+
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(workspace_id),))
+    assert agent_runtime.legacy_agent_dispatch_blocked(reply, workspace_id=workspace_id) is False
+
+    untagged = _message(in_reply=True)
+    assert agent_runtime.legacy_agent_dispatch_blocked(untagged, workspace_id=workspace_id) is True
+
+
 
 
 # ------------------------------------------------------------- AI follow-ups
@@ -344,3 +401,16 @@ def test_due_ai_followup_becomes_staff_task_without_llm_or_send(monkeypatch) -> 
     assert task.execution_mode == "human"
     assert task.status == "pending"
     assert db.commits == 1
+
+
+def test_disabled_channels_never_reach_v3(monkeypatch, handoff_calls):
+    def unexpected(*args, **kwargs):
+        pytest.fail("disabled channel reached V3")
+
+    monkeypatch.setattr(agent_runtime, "run_v3_test_turn", unexpected)
+    for source in ("meta_whatsapp", "channel"):
+        result = agent_runtime.run_agent_for_existing_inbound(db=_RecordingDb(),source=source,**_turn())
+        assert result.reply is None
+    monkeypatch.setattr(agent_runtime.settings, "agent_runtime_mode", "v3")
+    assert not agent_runtime.agent_runtime_enabled()
+    assert agent_runtime.legacy_agent_dispatch_blocked(_message(in_reply=True))

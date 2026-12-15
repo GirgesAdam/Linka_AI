@@ -15,7 +15,7 @@ PLACEHOLDERS = ("اقتراح تجريبي", "نتيجة توافر تجريبي
 
 # Architecture acceptance probes. Each needs evidence from the integrated runtime.
 PROBES = {
-    "001": "Observe model tool selection with all 18 tools exposed. Check results and extra calls separately.",
+    "001": "Observe model tool selection with all 13 owner-approved tools exposed. Check results and extra calls separately.",
     "002": "Inject timeout and invalid provider output. Verify no fallback, no business write and bounded handoff.",
     "003": "Rebuild branch, date, verified facts and recent options after a cold restart. Exclude another patient.",
     "004": "Interrupt a booking with a complaint. Resume before expiry. After seven inactive days revalidate.",

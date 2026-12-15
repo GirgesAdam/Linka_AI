@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 
+from app.agent_v3.tools.schema_validation import EXPECTED_TOOL_NAMES
+
 from tools.agent_v3_eval.compatibility_probe import (
     DEFAULT_MODEL,
     build_stateless_replay_input,
@@ -31,9 +33,10 @@ Use natural Egyptian Arabic in Arabic script for Arabizi unless explicitly asked
 Answer English in English. Ask one necessary question at a time. Keep interrupted tasks.
 Use only verified facts. Never reveal internal labels, references or other patients' data.
 Never rank services as primary or additional. Recheck stale availability and quote before planning.
-For spoken hours preserve the stated period or send period unspecified to find_availability.
-Use the returned resolved_time. On clarify_period ask AM or PM before planning. Never guess from inventory.
-Never change an explicit period. Present verified details and ask for approval, without claiming a hold.
+For spoken hours preserve the typed expression and send period unspecified when AM/PM was not spoken.
+Use data.resolution.resolved_time only after the backend resolves it. On clarify_period ask one AM/PM question.
+No time means date-grouped dynamic windows. Never request nearest individual starts or guess from inventory.
+Never change an explicit period. Present the exact verified slot or merged date windows; ask for approval without claiming a hold.
 Execute only on clear approval of the same displayed terms in a later customer message.
 Use its reference. Questions, corrections, refusals and ambiguous replies do not authorize execution.
 Never claim success without a successful result. Do not infer attendance from a reminder alone.
@@ -90,9 +93,27 @@ def smoke_cases():
 
 
 def definitions():
-    tools = load_contracts()["tools"]
-    if len({t["name"] for t in tools}) != 18 or len(tools) != 18:
+    document = load_contracts()
+    tools = document["tools"]
+    names = [tool["name"] for tool in tools]
+    if len(names) != len(EXPECTED_TOOL_NAMES) or set(names) != EXPECTED_TOOL_NAMES:
         raise StopRun("invalid_tool_set")
+
+    authorization = document.get("pilot_authorization") or {}
+    approved = authorization.get("approved_tools")
+    if (
+        authorization.get("status") != "approved_for_phase3"
+        or not isinstance(approved, list)
+        or any(not isinstance(name, str) for name in approved)
+        or len(approved) != len(EXPECTED_TOOL_NAMES)
+        or set(approved) != EXPECTED_TOOL_NAMES
+    ):
+        raise StopRun("pilot_not_authorized")
+
+    runner = document.get("acceptance_runner") or {}
+    if runner.get("status") != "scope_reset_24_ready":
+        raise StopRun("legacy_text_smoke_runner_incompatible")
+
     return [{"type": "function", "name": t["name"], "description": t["description"],
              "parameters": t["input_schema"], "strict": True} for t in tools]
 

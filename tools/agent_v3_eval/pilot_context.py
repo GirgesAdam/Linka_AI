@@ -2,7 +2,8 @@
 
 from copy import deepcopy
 
-from tools.agent_v3_eval.branch_time import BranchDay, resolve_expression
+from app.services.requested_time import BranchDay, resolve_expression
+
 from tools.agent_v3_eval.graders import grade_tool_selection
 from tools.agent_v3_eval.scenario_catalog import PilotCase
 from tools.agent_v3_eval.scripted_backend import ScriptedBackend
@@ -114,7 +115,7 @@ def grade_trace(case: PilotCase, turns, *, runtime_handoff=False, both_open=Fals
                 fixture, _ = prepare_trial(case)
                 status, clock = resolve_expression(fixture.state.schedule, args.get("branch_ref"),
                                                    args.get("requested_date"), raw)
-                if status == "check_availability":
+                if status == "resolved":
                     args = {**args, "requested_time": clock}
             if key == "P12":
                 expected["branch_ref"] = "branch_main"

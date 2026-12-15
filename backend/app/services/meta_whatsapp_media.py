@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
@@ -16,6 +16,11 @@ from app.models.channel_connection import ChannelConnection
 from app.models.channel_inbound_event import ChannelInboundEvent
 from app.models.message import Message
 from app.schemas.channel import NormalizedInboundMessage
+from app.services.audio_ingress import (
+    AudioIngressRequest,
+    FakeAudioIngressAdapter,
+    process_audio_ingress,
+)
 from app.services.channels import (
     ChannelConflictError,
     _next_conversation_activity_at,
@@ -52,6 +57,8 @@ class MetaMediaInbound:
     message_type: str
     content: str | None
     metadata: dict[str, Any]
+    audio_payload: bytes | None = field(default=None, repr=False, compare=False)
+    unsupported_media_types: tuple[str, ...] = ()
 
 
 @dataclass
@@ -271,6 +278,7 @@ def _persist_media_inbound(
     *,
     connection: ChannelConnection,
     inbound: MetaMediaInbound,
+    audio_adapter: FakeAudioIngressAdapter | None = None,
 ) -> bool:
     existing_event = db.scalar(
         select(ChannelInboundEvent).where(
@@ -306,6 +314,44 @@ def _persist_media_inbound(
         payload=payload,
     )
 
+    audio_result = None
+    if inbound.message_type == "audio" and audio_adapter is not None:
+        if not isinstance(audio_adapter, FakeAudioIngressAdapter):
+            raise MetaWhatsAppMediaError("S0 audio ingress accepts fake adapters only.")
+        media_metadata = inbound.metadata.get("media")
+        media_id = (
+            media_metadata.get("id")
+            if isinstance(media_metadata, dict)
+            else inbound.external_message_id
+        )
+        audio_result = process_audio_ingress(
+            AudioIngressRequest(
+                audio_id=str(media_id or inbound.external_message_id),
+                raw_audio=inbound.audio_payload or b"",
+                reliable_text=inbound.content,
+                unsupported_media_types=inbound.unsupported_media_types,
+            ),
+            audio_adapter,
+        )
+
+    message_content = audio_result.text if audio_result is not None else inbound.content
+    # A reliable transcript is stored as text on the original inbound row so the
+    # canonical channel processor applies the same identity/ownership/authorization.
+    message_type = (
+        "text"
+        if audio_result is not None and audio_result.text is not None
+        else inbound.message_type
+    )
+    message_metadata = {
+        "source": "meta_whatsapp_media",
+        "provider": connection.provider,
+        "external_event_id": inbound.external_event_id,
+        "external_user_id": inbound.external_user_id,
+        **inbound.metadata,
+    }
+    if audio_result is not None:
+        message_metadata["audio_ingress"] = audio_result.audit_metadata
+
     now = _next_conversation_activity_at(conversation)
     message = Message(
         workspace_id=connection.workspace_id,
@@ -313,31 +359,30 @@ def _persist_media_inbound(
         channel_connection_id=connection.id,
         sender_type="patient",
         direction="inbound",
-        message_type=inbound.message_type,
-        content=inbound.content,
+        message_type=message_type,
+        content=message_content,
         external_message_id=inbound.external_message_id,
         delivery_status="received",
         created_at=now,
-        metadata_json={
-            "source": "meta_whatsapp_media",
-            "provider": connection.provider,
-            "external_event_id": inbound.external_event_id,
-            "external_user_id": inbound.external_user_id,
-            **inbound.metadata,
-        },
+        metadata_json=message_metadata,
     )
     record_customer_inbound(conversation, now=now)
     patient.last_contact_at = now
     db.add(message)
     db.flush()
 
+    audio_ready = audio_result is not None and not audio_result.handoff_required
+    event_status = "received" if audio_ready else "processed"
+    event_metadata = dict(inbound.metadata)
+    if audio_result is not None:
+        event_metadata["audio_ingress"] = audio_result.audit_metadata
     event = ChannelInboundEvent(
         workspace_id=connection.workspace_id,
         channel_connection_id=connection.id,
         message_id=message.id,
         external_event_id=inbound.external_event_id,
-        status="processed",
-        attempts=1,
+        status=event_status,
+        attempts=0 if audio_ready else 1,
         last_error=None,
         payload_json={
             "external_event_id": inbound.external_event_id,
@@ -347,29 +392,42 @@ def _persist_media_inbound(
             "display_name": inbound.display_name,
             "phone": inbound.phone,
             "message_type": inbound.message_type,
-            "text": inbound.content,
-            "metadata": inbound.metadata,
+            "text": message_content,
+            "metadata": event_metadata,
         },
     )
     db.add(event)
     db.flush()
 
-    create_handoff(
-        db,
-        workspace_id=connection.workspace_id,
-        conversation=conversation,
-        patient=patient,
-        reason=f"WhatsApp {inbound.message_type} requires human review",
-        category="other",
-        priority="normal",
-        source="system",
-        handoff_context={
+    if not audio_ready:
+        handoff_context = {
             "trigger": "whatsapp_media",
             "media_type": inbound.message_type,
             "inbound_message_id": str(message.id),
-        },
-        commit=False,
-    )
+        }
+        reason = f"WhatsApp {inbound.message_type} requires human review"
+        if audio_result is not None:
+            reason = (
+                "WhatsApp audio requires human review: "
+                f"{audio_result.handoff_reason or 'audio_processing_unavailable'}"
+            )
+            handoff_context["audio_ingress"] = audio_result.audit_metadata
+            if audio_result.unsupported_media_types:
+                handoff_context["unsupported_media_types"] = list(
+                    audio_result.unsupported_media_types
+                )
+        create_handoff(
+            db,
+            workspace_id=connection.workspace_id,
+            conversation=conversation,
+            patient=patient,
+            reason=reason,
+            category="other",
+            priority="normal",
+            source="system",
+            handoff_context=handoff_context,
+            commit=False,
+        )
     return True
 
 
@@ -378,6 +436,7 @@ def ingest_meta_media_webhook(
     *,
     connection: ChannelConnection,
     payload: dict[str, Any],
+    audio_adapter: FakeAudioIngressAdapter | None = None,
 ) -> dict[str, int]:
     accepted = 0
     duplicates = 0
@@ -406,6 +465,7 @@ def ingest_meta_media_webhook(
                         db,
                         connection=connection,
                         inbound=inbound,
+                        audio_adapter=audio_adapter,
                     )
                     if inserted:
                         db.commit()

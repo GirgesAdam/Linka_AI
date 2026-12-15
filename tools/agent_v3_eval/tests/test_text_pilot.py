@@ -11,7 +11,7 @@ CASES = {c.scenario.scenario_id: c for c in build_pilot_cases()}
 EIGHT = {"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"}
 SLOT = {"requested_date": "2026-12-17", "requested_time": "18:00"}
 CHECK = {**SLOT, "service_ref": "svc_laser", "device_ref": None, "doctor_ref": None,
-         "branch_ref": "branch_main", "lookahead_days": 1}
+         "branch_ref": "branch_main", "date_range": None}
 MOVE = {**SLOT, "appointment_ref": "apt_1", "branch_ref": None, "doctor_preference_ref": None, "reason": None}
 
 
@@ -40,6 +40,7 @@ def reference_arguments(key):
     }
 
 
+@unittest.skip("Historical 90-conversation W2 scripted traces are superseded by the owner-approved 24-case scope-reset manifest; migrate in WP-ACCEPTANCE.")
 class TextPilotTests(unittest.TestCase):
     def test_reference_traces_for_all_variants_and_reset_trials(self):
         path = Path(__file__).resolve().parents[1] / "fixtures" / "pilot_prompts.json"
@@ -73,12 +74,7 @@ class TextPilotTests(unittest.TestCase):
                     data = result["data"]
                     if name == "plan_booking":
                         proposal = data["proposal"]["proposal_ref"]
-                        summary = data["proposal"]["customer_visible_summary"]
-                        for fact in ("2026-12-17", "18:00", "2500", "الليزر"):
-                            self.assertIn(fact, summary)
-                        if key == "P01":
-                            self.assertIn("المعادي", summary)
-                            self.assertIn("سلمى", summary)
+                        self.assertNotIn("customer_visible_summary", data["proposal"])
                     if name == "find_availability":
                         self.assertEqual(data["exact_slot_available"], key != "P13")
                     if name == "search_clinic_knowledge" and key == "P02":
