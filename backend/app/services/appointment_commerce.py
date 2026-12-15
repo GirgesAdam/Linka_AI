@@ -25,6 +25,7 @@ from app.services.patient_packages import (
     PackageOperationError,
     consume_package_usage,
     consume_visit_package_usages,
+    package_booking_rejection,
     reserve_additional_service_package_usage,
     reserve_package_usage,
     validate_package_for_booking,
@@ -953,3 +954,494 @@ def purchase_package_for_additional_service(
         metadata={"package_id": package.id, "offer_id": offer.id},
     )
     return package
+
+
+# ---------------------------------------------------------------------------
+# Reception: link a package the patient already owns to an existing visit item
+# ---------------------------------------------------------------------------
+
+_LINK_PRIMARY_ACTION = "appointment.existing_package_linked"
+_LINK_ADDITIONAL_ACTION = "appointment.additional_service_existing_package_linked"
+_ACTIVE_USAGE_STATUSES = frozenset({"reserved", "consumed"})
+
+
+def _service_payment_block(
+    db: Session, *, workspace_id: UUID, appointment_id: UUID, service_price_minor: int
+) -> str | None:
+    """Refuse when money already posted to the visit would cover this service.
+
+    Linking a package removes the service price from the visit due. If the net
+    amount collected is larger than what would remain due, staff must refund or
+    reconcile first; payment history is never edited here.
+    """
+    summary = get_appointment_payment_summary(
+        db, workspace_id=workspace_id, appointment_id=appointment_id
+    )
+    remaining_due = max(int(summary.price_minor) - int(service_price_minor), 0)
+    if int(summary.net_paid_minor) > remaining_due:
+        return (
+            "Refund or reconcile the payment already applied to this service before "
+            "linking an existing package."
+        )
+    return None
+
+
+def _link_receipt(
+    db: Session, *, workspace_id: UUID, action: str, idempotency_key: str
+) -> ActivityEvent | None:
+    return db.scalar(
+        select(ActivityEvent).where(
+            ActivityEvent.workspace_id == workspace_id,
+            ActivityEvent.action == action,
+            ActivityEvent.metadata_json["idempotency_key"].astext == idempotency_key,
+        )
+    )
+
+
+def _usage_for_target(
+    db: Session, *, appointment: Appointment, line_id: UUID | None
+) -> PackageUsage | None:
+    stmt = select(PackageUsage).where(
+        PackageUsage.workspace_id == appointment.workspace_id,
+        PackageUsage.appointment_id == appointment.id,
+    )
+    stmt = (
+        stmt.where(PackageUsage.appointment_additional_service_id == line_id)
+        if line_id is not None
+        else stmt.where(PackageUsage.appointment_additional_service_id.is_(None))
+    )
+    return db.scalar(stmt.with_for_update())
+
+
+def _check_link_replay(
+    db: Session,
+    *,
+    appointment: Appointment,
+    action: str,
+    idempotency_key: str | None,
+    line_id: UUID | None,
+    patient_package_id: UUID,
+    current_package_id: UUID | None,
+) -> bool:
+    """Return True when this request is a replay of a completed link."""
+    if not idempotency_key:
+        return False
+    receipt = _link_receipt(
+        db,
+        workspace_id=appointment.workspace_id,
+        action=action,
+        idempotency_key=idempotency_key,
+    )
+    if receipt is None:
+        return False
+    info = receipt.metadata_json or {}
+    expected = {
+        "appointment_id": str(appointment.id),
+        "line_id": str(line_id) if line_id else None,
+        "package_id": str(patient_package_id),
+    }
+    if any(info.get(key) != value for key, value in expected.items()):
+        raise AppointmentCommerceError(
+            "Idempotency key was already used for a different package link."
+        )
+    usage = _usage_for_target(db, appointment=appointment, line_id=line_id)
+    if (
+        current_package_id != patient_package_id
+        or usage is None
+        or usage.patient_package_id != patient_package_id
+        or usage.status not in _ACTIVE_USAGE_STATUSES
+    ):
+        raise AppointmentCommerceError(
+            "Package link operation cannot be safely replayed."
+        )
+    return True
+
+
+def _reuse_released_usage(
+    usage: PackageUsage | None, *, package: PatientPackage
+) -> UUID | None:
+    """A released row keeps the one-usage-per-target slot; point it at ``package``.
+
+    Released usage never counts against any package, so re-pointing it changes no
+    balance. The previous package id is returned for the activity receipt.
+    """
+    if usage is None:
+        return None
+    if usage.status in _ACTIVE_USAGE_STATUSES:
+        # The target is unlinked but still holds a live entitlement: the ledger
+        # and the visit disagree, so refuse rather than guess.
+        raise AppointmentCommerceError("This service is already linked to a package.")
+    previous = usage.patient_package_id
+    if previous == package.id:
+        return None
+    usage.patient_package_id = package.id
+    return previous
+
+
+def link_existing_package_to_appointment(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    appointment_id: UUID,
+    patient_package_id: UUID,
+    created_by_user_id: UUID | None,
+    idempotency_key: str | None = None,
+) -> tuple[Appointment, PackageUsage]:
+    """Cover the primary service of an existing visit with an owned package."""
+    appointment = _locked_appointment(
+        db, workspace_id=workspace_id, appointment_id=appointment_id
+    )
+    _require_editable_visit(appointment)
+    if _check_link_replay(
+        db,
+        appointment=appointment,
+        action=_LINK_PRIMARY_ACTION,
+        idempotency_key=idempotency_key,
+        line_id=None,
+        patient_package_id=patient_package_id,
+        current_package_id=appointment.patient_package_id,
+    ):
+        usage = _usage_for_target(db, appointment=appointment, line_id=None)
+        assert usage is not None
+        return appointment, usage
+
+    if appointment.billing_context == "pulse_prepaid":
+        raise AppointmentCommerceError(
+            "A pulse-billed appointment cannot be linked to a package. "
+            "Switch billing back to a standard visit first."
+        )
+    if appointment.patient_package_id is not None:
+        if appointment.patient_package_id == patient_package_id:
+            usage = _usage_for_target(db, appointment=appointment, line_id=None)
+            if usage is not None and usage.status in _ACTIVE_USAGE_STATUSES:
+                return appointment, usage
+        raise AppointmentCommerceError("This appointment is already linked to a package.")
+    if appointment.billing_context != "standard" or appointment.package_external_id:
+        raise AppointmentCommerceError("This appointment is already linked to a package.")
+
+    payment_block = _service_payment_block(
+        db,
+        workspace_id=workspace_id,
+        appointment_id=appointment.id,
+        service_price_minor=int(appointment.price_minor),
+    )
+    if payment_block:
+        raise AppointmentCommerceError(payment_block)
+
+    try:
+        package = validate_package_for_booking(
+            db,
+            workspace_id=workspace_id,
+            package_id=patient_package_id,
+            patient_id=appointment.patient_id,
+            service_id=appointment.service_id,
+            appointment_start_at=appointment.start_at,
+            laser_device_key=appointment.laser_device_key,
+        )
+    except PackageOperationError as exc:
+        raise AppointmentCommerceError(str(exc)) from exc
+    if str(package.currency).upper() != str(appointment.currency).upper():
+        raise AppointmentCommerceError(
+            "Selected package currency does not match the appointment."
+        )
+
+    previous_package_id = _reuse_released_usage(
+        _usage_for_target(db, appointment=appointment, line_id=None), package=package
+    )
+    try:
+        usage = reserve_package_usage(
+            db,
+            appointment=appointment,
+            package=package,
+            actor_type="staff",
+            actor_user_id=created_by_user_id,
+        )
+        # A reactivated released row returns early from the primitive; set the
+        # appointment billing fields explicitly so both paths end identical.
+        appointment.patient_package_id = package.id
+        appointment.billing_context = "package_prepaid"
+        appointment.package_external_id = package.external_id or str(package.id)
+        if appointment.status == "completed":
+            consume_package_usage(
+                db,
+                appointment=appointment,
+                actor_type="staff",
+                actor_user_id=created_by_user_id,
+            )
+    except PackageOperationError as exc:
+        raise AppointmentCommerceError(str(exc)) from exc
+
+    refresh_appointment_payment_snapshots(
+        db, workspace_id=workspace_id, appointment_ids={appointment.id}
+    )
+    record_activity_event(
+        db,
+        workspace_id=workspace_id,
+        actor_type="staff",
+        actor_user_id=created_by_user_id,
+        action=_LINK_PRIMARY_ACTION,
+        entity_type="appointment",
+        entity_id=appointment.id,
+        summary="Existing patient package linked to the appointment service",
+        metadata={
+            "idempotency_key": idempotency_key,
+            "appointment_id": str(appointment.id),
+            "line_id": None,
+            "package_id": str(package.id),
+            "usage_id": str(usage.id),
+            "usage_status": usage.status,
+            "service_id": str(appointment.service_id),
+            "laser_device_key": appointment.laser_device_key,
+            "previous_released_package_id": (
+                str(previous_package_id) if previous_package_id else None
+            ),
+        },
+    )
+    return appointment, usage
+
+
+def link_existing_package_to_additional_service(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    appointment_id: UUID,
+    line_id: UUID,
+    patient_package_id: UUID,
+    created_by_user_id: UUID | None,
+    idempotency_key: str | None = None,
+) -> tuple[AppointmentAdditionalService, PackageUsage]:
+    """Cover one existing additional service line with an owned package."""
+    appointment = _locked_appointment(
+        db, workspace_id=workspace_id, appointment_id=appointment_id
+    )
+    _require_editable_visit(appointment)
+    line = db.scalar(
+        select(AppointmentAdditionalService)
+        .where(
+            AppointmentAdditionalService.workspace_id == workspace_id,
+            AppointmentAdditionalService.appointment_id == appointment.id,
+            AppointmentAdditionalService.id == line_id,
+        )
+        .with_for_update()
+    )
+    if line is None:
+        raise AppointmentCommerceNotFound("Additional service not found.")
+    if _check_link_replay(
+        db,
+        appointment=appointment,
+        action=_LINK_ADDITIONAL_ACTION,
+        idempotency_key=idempotency_key,
+        line_id=line.id,
+        patient_package_id=patient_package_id,
+        current_package_id=line.patient_package_id,
+    ):
+        usage = _usage_for_target(db, appointment=appointment, line_id=line.id)
+        assert usage is not None
+        return line, usage
+
+    if line.billing_context == "pulse_prepaid":
+        raise AppointmentCommerceError(
+            "A pulse-billed additional service cannot be linked to a package."
+        )
+    if line.patient_package_id is not None:
+        if line.patient_package_id == patient_package_id:
+            usage = _usage_for_target(db, appointment=appointment, line_id=line.id)
+            if usage is not None and usage.status in _ACTIVE_USAGE_STATUSES:
+                return line, usage
+        raise AppointmentCommerceError(
+            "This additional service is already linked to a package."
+        )
+    if line.billing_context != "standard":
+        raise AppointmentCommerceError(
+            "This additional service is already linked to a package."
+        )
+
+    payment_block = _service_payment_block(
+        db,
+        workspace_id=workspace_id,
+        appointment_id=appointment.id,
+        service_price_minor=int(line.unit_price_minor),
+    )
+    if payment_block:
+        raise AppointmentCommerceError(payment_block)
+
+    try:
+        package = validate_package_for_booking(
+            db,
+            workspace_id=workspace_id,
+            package_id=patient_package_id,
+            patient_id=appointment.patient_id,
+            service_id=line.service_id,
+            appointment_start_at=appointment.start_at,
+            laser_device_key=line.laser_device_key,
+        )
+    except PackageOperationError as exc:
+        raise AppointmentCommerceError(str(exc)) from exc
+    if str(package.currency).upper() != str(line.currency).upper():
+        raise AppointmentCommerceError(
+            "Selected package currency does not match the additional service."
+        )
+
+    previous_package_id = _reuse_released_usage(
+        _usage_for_target(db, appointment=appointment, line_id=line.id), package=package
+    )
+    try:
+        usage = reserve_additional_service_package_usage(
+            db,
+            appointment=appointment,
+            line=line,
+            package=package,
+            actor_type="staff",
+            actor_user_id=created_by_user_id,
+        )
+    except PackageOperationError as exc:
+        raise AppointmentCommerceError(str(exc)) from exc
+    line.patient_package_id = package.id
+    line.billing_context = "package_prepaid"
+    if appointment.status == "completed" and usage.status == "reserved":
+        # Consume only this line's usage; other visit items are left untouched.
+        usage.status = "consumed"
+        usage.used_at = datetime.now(UTC)
+        record_activity_event(
+            db,
+            workspace_id=workspace_id,
+            actor_type="staff",
+            actor_user_id=created_by_user_id,
+            action="package.session_consumed",
+            entity_type="patient_package",
+            entity_id=package.id,
+            summary="Additional package session consumed for completed appointment",
+            metadata={
+                "appointment_id": appointment.id,
+                "appointment_additional_service_id": line.id,
+                "sessions": usage.sessions_used,
+            },
+        )
+    db.flush()
+
+    refresh_appointment_payment_snapshots(
+        db, workspace_id=workspace_id, appointment_ids={appointment.id}
+    )
+    record_activity_event(
+        db,
+        workspace_id=workspace_id,
+        actor_type="staff",
+        actor_user_id=created_by_user_id,
+        action=_LINK_ADDITIONAL_ACTION,
+        entity_type="appointment_additional_service",
+        entity_id=line.id,
+        summary="Existing patient package linked to an additional visit service",
+        metadata={
+            "idempotency_key": idempotency_key,
+            "appointment_id": str(appointment.id),
+            "line_id": str(line.id),
+            "package_id": str(package.id),
+            "usage_id": str(usage.id),
+            "usage_status": usage.status,
+            "service_id": str(line.service_id),
+            "laser_device_key": line.laser_device_key,
+            "previous_released_package_id": (
+                str(previous_package_id) if previous_package_id else None
+            ),
+        },
+    )
+    return line, usage
+
+
+def list_linkable_packages(
+    db: Session, *, workspace_id: UUID, appointment_id: UUID
+) -> list[dict]:
+    """Read-only: for each visit item that can still take a package, list the
+    patient's own packages that pass the shared booking eligibility rule."""
+    appointment = db.scalar(
+        select(Appointment).where(
+            Appointment.workspace_id == workspace_id,
+            Appointment.id == appointment_id,
+        )
+    )
+    if appointment is None:
+        raise AppointmentCommerceNotFound("Appointment not found.")
+    if appointment.status not in _EDITABLE_VISIT_STATUSES:
+        return []
+
+    targets: list[dict] = []
+    if (
+        appointment.billing_context == "standard"
+        and appointment.patient_package_id is None
+        and not appointment.package_external_id
+    ):
+        targets.append(
+            {
+                "target": "primary",
+                "line_id": None,
+                "service_id": appointment.service_id,
+                "laser_device_key": appointment.laser_device_key,
+                "currency": appointment.currency,
+                "price_minor": int(appointment.price_minor),
+            }
+        )
+    lines = db.scalars(
+        select(AppointmentAdditionalService)
+        .where(
+            AppointmentAdditionalService.workspace_id == workspace_id,
+            AppointmentAdditionalService.appointment_id == appointment.id,
+            AppointmentAdditionalService.patient_package_id.is_(None),
+            AppointmentAdditionalService.billing_context == "standard",
+        )
+        .order_by(AppointmentAdditionalService.created_at, AppointmentAdditionalService.id)
+    ).all()
+    for line in lines:
+        targets.append(
+            {
+                "target": "additional_service",
+                "line_id": line.id,
+                "service_id": line.service_id,
+                "laser_device_key": line.laser_device_key,
+                "currency": line.currency,
+                "price_minor": int(line.unit_price_minor),
+            }
+        )
+    if not targets:
+        return []
+
+    owned = db.scalars(
+        select(PatientPackage)
+        .where(
+            PatientPackage.workspace_id == workspace_id,
+            PatientPackage.patient_id == appointment.patient_id,
+            PatientPackage.service_id.in_({t["service_id"] for t in targets}),
+        )
+        .order_by(PatientPackage.purchased_at, PatientPackage.id)
+    ).all()
+    results: list[dict] = []
+    for target in targets:
+        eligible = [
+            package
+            for package in owned
+            if package.service_id == target["service_id"]
+            and str(package.currency).upper() == str(target["currency"]).upper()
+            and package_booking_rejection(
+                db,
+                package,
+                patient_id=appointment.patient_id,
+                service_id=target["service_id"],
+                appointment_start_at=appointment.start_at,
+                laser_device_key=target["laser_device_key"],
+            )
+            is None
+        ]
+        if not eligible:
+            continue
+        results.append(
+            {
+                **target,
+                "payment_block": _service_payment_block(
+                    db,
+                    workspace_id=workspace_id,
+                    appointment_id=appointment.id,
+                    service_price_minor=target["price_minor"],
+                ),
+                "packages": eligible,
+            }
+        )
+    return results
