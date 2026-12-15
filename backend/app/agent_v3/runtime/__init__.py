@@ -6,7 +6,14 @@ from time import monotonic
 from sqlalchemy import select, text
 
 from app.agent_v3.context import build, ref
-from app.agent_v3.model_gateway import PROMPT_VERSION, Call, FakeModel, Gateway, Reply
+from app.agent_v3.model_gateway import PROMPT_VERSION as PROMPT_VERSION
+from app.agent_v3.model_gateway import (
+    Call,
+    FakeModel,
+    Gateway,
+    MuseGateway,
+    Reply,
+)
 from app.agent_v3.records import Run, summarize
 from app.agent_v3.reply import (
     HANDOFF_AR,
@@ -52,7 +59,7 @@ def _outbound_message(db, *, workspace, conversation, inbound, now, content, met
         content=content,
         delivery_status="sent",
         in_reply_to_message_id=inbound.id,
-        metadata_json=metadata,
+        metadata_json={**metadata, "agent_runtime_version": "v3"},
         created_at=now,
     )
     db.add(message)
@@ -114,9 +121,36 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
         db.flush()
 
 
+def _matching_availability(action, requests):
+    if action.name != "plan_booking" or not requests:
+        return False
+    name, args, result = requests[-1]
+    if name != "find_availability" or result["outcome"] != "ok":
+        return False
+    if not (result.get("data") or {}).get("exact_slot_available"):
+        return False
+    plan = action.arguments
+    items = plan.get("service_items") or []
+    if len(items) != 1 or not isinstance(args.get("requested_time"), str):
+        return False
+    item = items[0]
+    return (
+        all(args.get(k) == plan.get(k) for k in ("branch_ref", "requested_date", "requested_time"))
+        and args.get("service_ref") == item.get("service_ref")
+        and args.get("device_ref") == item.get("device_ref")
+        and args.get("doctor_ref") == item.get("doctor_preference_ref")
+    )
+
+
 def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gateway, sink: TestSink):
-    if type(sink) is not TestSink or type(model) is not FakeModel or now.utcoffset() is None:
-        raise ValueError("Isolated fake turns only")
+    if type(sink) is not TestSink or now.utcoffset() is None:
+        raise ValueError("Isolated test sink and aware timestamp required")
+    if type(model) is FakeModel:
+        pass
+    elif type(model) is MuseGateway:
+        model.assert_isolated_eval_environment()
+    else:
+        raise ValueError("Only FakeModel or the guarded MuseGateway is supported")
     if db.new or db.dirty or db.deleted:
         raise ValueError("Persist inputs first")
     started = monotonic()
@@ -194,6 +228,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
             with db.begin_nested():
                 context, patient, active, expired = build(db, c, inbound, now)
                 gate = Gate(db, workspace, c, patient, now, inbound=inbound)
+                saved_availability = False
                 for _ in range(MAX_STEPS):
                     action = model.step(deepcopy(context), deepcopy([r for _, _, r in requests]))
                     if isinstance(action, Reply):
@@ -212,6 +247,13 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             now=now,
                         )
                         if rendered is None:
+                            calls.append(
+                                dict(
+                                    name="grounding_regeneration",
+                                    result="attempted",
+                                    reason=GROUNDING_REJECTION_REASON,
+                                )
+                            )
                             retry_context = deepcopy(context)
                             retry_context["grounding_rejection_reason"] = GROUNDING_REJECTION_REASON
                             try:
@@ -268,6 +310,20 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                     if action.name == HANDOFF and not lock():
                         break
                     call_start = monotonic()
+                    # A direct request can reach planning before the first Reply.
+                    # Persist only the immediately preceding, validated exact lookup.
+                    if not saved_availability and _matching_availability(action, requests):
+                        open_refs = [key for key, task in active.items() if task.status == "open"]
+                        if len(open_refs) <= 1:
+                            if not lock():
+                                break
+                            update = Update(
+                                source=len(requests) - 1,
+                                task_ref=open_refs[0] if open_refs else None,
+                            )
+                            apply_update(db, c, update, active, requests, now)
+                            db.flush()
+                            saved_availability = True
                     result = gate.execute(action)
                     calls[-1]["latency_ms"] = int((monotonic() - call_start) * 1000)
                     calls[-1]["evidence"] = summarize(action.name, result)
@@ -345,8 +401,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         Run(
             **scope,
             inbound_id=inbound_id,
-            model="fake",
-            prompt_version=PROMPT_VERSION,
+            model=model.name,
+            prompt_version=model.prompt_version,
             calls=calls,
             latency_ms=int((monotonic() - started) * 1000),
             outcome=outcome,
