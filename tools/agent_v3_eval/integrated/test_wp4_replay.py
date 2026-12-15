@@ -13,7 +13,6 @@ from tools.agent_v3_eval.integrated import run_pilot as pilot
 from tools.agent_v3_eval.integrated.seed import isolated
 from tools.agent_v3_eval.integrated.test_w1 import SEARCH, _reply_to_execution, handoff
 
-
 SCOPE_RESET_ACCEPTANCE_PENDING = pytest.mark.skip(
     reason=(
         "This replay suite consumes the historical 8-tool W2 manifest and package "

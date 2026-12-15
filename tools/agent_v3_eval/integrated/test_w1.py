@@ -7,7 +7,7 @@ from app.agent_v3.model_gateway import Call, Claim, FakeModel, MuseGateway, Repl
 from app.agent_v3.records import Run
 from app.agent_v3.runtime import HOLD, MAX_STEPS
 from app.agent_v3.tasks import Task, Update
-from app.agent_v3.tools.registry import CONTRACTS, HANDOFF, Gate
+from app.agent_v3.tools.registry import HANDOFF, Gate
 from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.appointment import Appointment
