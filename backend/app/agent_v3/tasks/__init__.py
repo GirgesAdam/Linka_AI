@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal
 from app.models.agent_v3_task import Task
 
@@ -28,10 +29,11 @@ def load_tasks(db, c, now):
         )
         .order_by(Task.last_activity.desc())
     ).all()
+    ttl = timedelta(hours=settings.agent_v3_task_ttl_hours)
     expired = [
         row
         for row in rows
-        if row.status != "expired" and now - row.last_activity >= timedelta(days=7)
+        if row.status != "expired" and now - row.last_activity >= ttl
     ]
     return rows, expired
 
@@ -91,6 +93,13 @@ def apply_update(db, c, proposal, active, requests, now):
         for k in ("requested_date", "requested_time", "date_range")
         if args[k] is not None
     }
+    if args.get("package_device_declined") or (
+        task.id is not None
+        and task.constraints.get("package_device_declined")
+        and task.entities.get("service_ref") == new_entities.get("service_ref")
+    ):
+        # BL-A13: remember the decline so planning never re-offers that device.
+        new_constraints["package_device_declined"] = True
     if (
         task.id is not None
         and (

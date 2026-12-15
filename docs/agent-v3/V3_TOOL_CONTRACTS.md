@@ -28,10 +28,11 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 
 ## 2. Booking price and package rules
 
-- `quote_services` receives an exact local `requested_date`/`requested_time` when known. If not known, those fields may be null or omitted; coverage remains unknown until date/time can be checked.
+- `quote_services` receives an exact local `requested_date`/`requested_time` when known. If not known, pass null (every field is required for strict function calling); coverage remains unknown until date/time can be checked.
 - If an owned package is verified as active, compatible with the service/device/date and has a remaining session, `package_coverage=covered` and `price_minor=null`. The Agent must not reveal the standalone session price. It tells the customer reception will deduct/apply the session from the package at the visit.
 - If the service is not covered, show only the verified standalone price. `has_active_package_offer` is a boolean; offer prices are retrieved with `get_package_status` only after the customer asks.
 - If coverage is unknown, never claim that the service is covered. Show a verified standalone price when available and explain that reception must verify package eligibility.
+- **BL-A13 (15 Dec 2026):** with no `device_ref`, `quote_services` and `find_availability` prefer the one device the customer's eligible package is tied to. If the customer declines it, call them with `package_device_declined: true`: that device is left out, `quote_services` returns the other devices with their verified prices (render with the `device_options` claim), and `find_availability` offers the others or picks the only remaining one. The decline is stored on the booking task so planning never falls back to the package device.
 - `find_availability` strips all nested `price_minor` fields. Price/coverage claims must come from `quote_services` or the approved booking proposal renderer.
 - The model has no `coverage_choice` or `package_ref` input. It cannot choose standard/package/Pulse billing.
 - `get_package_status` is read-only. Package assignment, session reservation/consumption, Pulse assignment/consumption, purchases, payments, refunds and settlement remain reception-owned.

@@ -340,6 +340,7 @@ def find_availability_v3(
     device_ref: str | None = None,
     device_key_by_ref: Mapping[str, str] | None = None,
     reference_device_key: str | None = None,
+    exclude_device_keys: frozenset[str] = frozenset(),
     exclude_appointment_id: UUID | None = None,
     active_reschedule: bool = False,
     active_reschedule_reference_date: date | None = None,
@@ -458,7 +459,11 @@ def find_availability_v3(
                 next_question="Which appointment or alternative date should this reschedule be based on?",
             )
     if service.requires_laser_device:
-        options = compatible_devices(db, service, branch)
+        options = [
+            (device, price)
+            for device, price in compatible_devices(db, service, branch)
+            if device.device_key not in exclude_device_keys
+        ]
         chosen = choose_device(options, laser_device_key, reference_device_key)
         if chosen is None:
             if not options or laser_device_key is not None:

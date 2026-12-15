@@ -130,6 +130,28 @@ def _device_options_text(options, language: str) -> str | None:
     return "\n".join(lines)
 
 
+def _quote_device_options(db, workspace, quotes, language: str) -> str | None:
+    from app.models.clinic_inventory import ClinicLaserDevice
+
+    if not isinstance(quotes, list) or len(quotes) < 2:
+        return None
+    if len({quote.get("service_ref") for quote in quotes}) != 1:
+        return None  # device choices for one service only, never a multi-service quote
+    names = {
+        ref("device", device): device.name
+        for device in db.scalars(
+            select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id == workspace.id)
+        )
+    }
+    options = []
+    for quote in quotes:
+        name = names.get(quote.get("device_ref"))
+        if name is None or quote.get("package_coverage") == "covered":
+            return None
+        options.append(dict(name=name, price_minor=quote.get("price_minor"), currency=quote.get("currency")))
+    return _device_options_text(options, language)
+
+
 def _coverage_label(terms: dict, language: str) -> str:
     coverage = terms.get("coverage")
     if coverage == "covered":
@@ -305,6 +327,10 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
     if claim.kind == "device_options":
         if name == "find_availability" and result["outcome"] == "needs_choice":
             return _device_options_text(data.get("device_options"), language), None, None, False
+        if name == "quote_services" and result["outcome"] == "ok":
+            # OD-08a / BL-A13: compatible devices with their verified prices,
+            # e.g. the remaining devices after the customer declined the package one.
+            return _quote_device_options(db, workspace, data.get("quotes"), language), None, None, False
         return None, None, None, False
 
     if claim.kind == "availability_window":

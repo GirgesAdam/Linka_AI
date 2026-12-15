@@ -23,6 +23,26 @@ class ScopeResetContractTests(unittest.TestCase):
         for name in EXPECTED_TOOL_NAMES:
             self.assertTrue(callable(getattr(Gate, name, None)), name)
 
+    def test_every_tool_input_schema_is_valid_for_strict_function_calling(self):
+        # MuseGateway sends every tool with strict=True. Strict function schemas
+        # need every object property listed as required (use null for "absent")
+        # and additionalProperties false, or the provider rejects the tool list.
+        def objects(schema, path):
+            if isinstance(schema, dict):
+                if schema.get("type") == "object" and "properties" in schema:
+                    yield path, schema
+                for key, child in schema.items():
+                    yield from objects(child, f"{path}/{key}")
+            elif isinstance(schema, list):
+                for index, child in enumerate(schema):
+                    yield from objects(child, f"{path}[{index}]")
+
+        for tool in load_contracts()["tools"]:
+            for path, node in objects(tool["input_schema"], tool["name"]):
+                with self.subTest(path=path):
+                    self.assertEqual(set(node.get("required", [])), set(node["properties"]))
+                    self.assertIs(node.get("additionalProperties"), False)
+
     def test_provider_authorization_remains_pending(self):
         contracts = load_contracts()
         self.assertEqual(contracts["pilot_authorization"]["status"], "pending_owner_authorization")

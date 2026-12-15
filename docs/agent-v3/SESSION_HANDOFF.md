@@ -1,4 +1,13 @@
-# Linka Agent V3 — session handoff | 14 December 2026
+# Linka Agent V3 — session handoff | 15 December 2026
+
+## Latest resume point (15 Dec 2026)
+
+- **Owner decisions:** BL-A13 (offer the package device first), OD-17 kept (unpaid package still covers), BL-A14 (task 48h, proposal 24h), `META_MODEL_API_KEY` stays on Railway, pilot spend $1 default / $4.50 cap. Recorded in BL_AMENDMENTS.md and DECISION_LOG.md.
+- **Base:** `feat/v3-wp13-13-tool-runtime-2026-12-14` @ `692479e9` (PR #391, Draft). Work branch `claude/project-thread-kqmjd8`, Draft PR #392 stacked on #391. Nothing goes to `main`.
+- **Verified locally:** W1 PostgreSQL 47/47 (no skips), new behavior suite 18/18, CI W1 step 156 passed, backend 3,638 passed. CI on the PR head must confirm.
+- **Unverified:** real Muse behavior; WP-ACCEPTANCE manifest; multi-service.
+- **Next:** owner review; then WP-RECEPTION-PACKAGE.
+- **Approvals needed:** any merge, deploy, provider call or spend.
 
 ## Read first
 
@@ -22,7 +31,8 @@
 - Follow-ups are staff-owned; approved template reminders/confirmations remain.
 - Non-medical support creates a human-owned CRM task. Marketing consent never changes WhatsApp channel opt-in.
 - One active execution task per conversation.
-- Last-allowed-start closing semantics and 24-hour configurable proposal TTL remain.
+- Last-allowed-start closing semantics and 24-hour configurable proposal TTL remain. Booking task TTL is 48 hours (BL-A14).
+- If the eligible package is tied to one device, offer only that device first (BL-A13). On a decline, list the other devices with prices.
 
 ## Repository state
 
