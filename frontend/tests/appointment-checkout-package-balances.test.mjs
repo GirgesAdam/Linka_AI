@@ -264,6 +264,7 @@ async function appointmentPageMarkup({ packages = [], pulses = [], packageError 
     "@/lib/tia/workspace": { getAppContext: async () => ({ me: { user: { id: "fixture" } }, workspace: { workspace_id: "fixture" } }) },
     "./actions": actionExports,
     "./additional-service-form": { AdditionalServiceForm: ui },
+    "./existing-package-link": { ExistingPackageLink: ui },
     "./appointment-payment-form": { AppointmentPaymentForm: ui },
     "./financial-operation-form": financialComponents,
     "./financial-intent": financialIntent,
