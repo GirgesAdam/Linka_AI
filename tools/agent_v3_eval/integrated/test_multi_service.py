@@ -282,12 +282,13 @@ def test_named_doctor_eligible_for_every_service_is_respected(multi_chat):
     chat = multi_chat
     ahmed = _doctor(chat, "أحمد")
     mariam = _doctor(chat, "مريم")
-    assert str(mariam.id) < str(ahmed.id)  # Mariam would win without a preference
+    # Name the doctor who would NOT win the stable order without a preference.
+    _first, second = sorted((mariam, ahmed), key=lambda doctor: str(doctor.id))
     _wednesday_shift(chat, ahmed)
     _task(chat)
-    items = _items(chat, "laser-hair-removal", "laser-hair-removal-underarm", doctor=ref("doctor", ahmed))
+    items = _items(chat, "laser-hair-removal", "laser-hair-removal-underarm", doctor=ref("doctor", second))
     proposal = _display(chat, items)
-    assert proposal.terms["doctor_id"] == str(ahmed.id)
+    assert proposal.terms["doctor_id"] == str(second.id)
     assert proposal.terms["doctor_named_by_customer"] is True
 
 
@@ -357,6 +358,8 @@ def _block(chat, doctor, start_at, minutes=60):
 def test_selection_is_stable_and_takes_the_next_common_doctor_when_the_first_is_busy(multi_chat):
     chat = multi_chat
     mariam, ahmed = _doctor(chat, "مريم"), _doctor(chat, "أحمد")
+    # Stable backend order is doctor id order, which differs per seeded database.
+    leader, runner_up = sorted((mariam, ahmed), key=lambda doctor: str(doctor.id))
     _wednesday_shift(chat, ahmed)
     _task(chat)
     items = _items(chat, "laser-hair-removal", "laser-hair-removal-underarm")
@@ -364,10 +367,10 @@ def test_selection_is_stable_and_takes_the_next_common_doctor_when_the_first_is_
     first = gate.execute(_plan(chat, items))
     second = gate.execute(_plan(chat, items))
     assert first["outcome"] == second["outcome"] == "ok"
-    assert {row.terms["doctor_id"] for row in _proposals(chat)} == {str(mariam.id)}
+    assert {row.terms["doctor_id"] for row in _proposals(chat)} == {str(leader.id)}
 
     start_at = datetime.fromisoformat(_proposals(chat)[0].terms["start_at"])
-    _block(chat, mariam, start_at)
+    _block(chat, leader, start_at)
     third = _gate(chat).execute(_plan(chat, items))
     assert third["outcome"] == "ok"
     (row,) = [
@@ -375,7 +378,7 @@ def test_selection_is_stable_and_takes_the_next_common_doctor_when_the_first_is_
         for proposal in _proposals(chat)
         if ref("proposal", proposal) == third["data"]["proposal"]["proposal_ref"]
     ]
-    assert row.terms["doctor_id"] == str(ahmed.id)
+    assert row.terms["doctor_id"] == str(runner_up.id)
 
 
 def test_common_doctors_all_busy_offers_another_time_without_handoff(multi_chat):
