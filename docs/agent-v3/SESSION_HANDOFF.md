@@ -1,12 +1,14 @@
 # Linka Agent V3 — session handoff | 15 December 2026
 
-## Latest resume point (15 Dec 2026)
+## Latest resume point (15 Dec 2026, WP-MULTI-SERVICE)
 
-- **Owner decisions:** BL-A13 (offer the package device first), OD-17 kept (unpaid package still covers), BL-A14 (task 48h, proposal 24h), `META_MODEL_API_KEY` stays on Railway, pilot spend $1 default / $4.50 cap. Recorded in BL_AMENDMENTS.md and DECISION_LOG.md.
-- **Base:** `feat/v3-wp13-13-tool-runtime-2026-12-14` @ `692479e9` (PR #391, Draft). Work branch `claude/project-thread-kqmjd8`, Draft PR #392 stacked on #391. Nothing goes to `main`.
-- **Verified locally:** W1 PostgreSQL 47/47 (no skips), new behavior suite 18/18, CI W1 step 156 passed, backend 3,638 passed. CI on the PR head must confirm.
-- **Unverified:** real Muse behavior; WP-ACCEPTANCE manifest; multi-service.
-- **Next:** owner review; then WP-RECEPTION-PACKAGE.
+- **Owner decisions:** BL-A05/BL-A06/BL-A12 (one Appointment, one common doctor, full handoff otherwise), BL-A13, OD-17, BL-A14. No new owner decision was taken in this package.
+- **Base:** top of the V3 stack, `feat/v3-w1-isolated` @ `ac17cc56` (PR #381, Draft; #382–#392 already merged into it). Work branch `claude/project-thread-ikoz2q`, Draft PR stacked on #381. Nothing goes to `main` directly.
+- **Done:** `plan_booking` accepts up to five services; common doctor in stable order; named doctor respected only when valid for all; shared laser device; longest service is the Appointment service, the others are additional lines; atomic execution in one savepoint; per-service price/coverage in the proposal; prompt `v3.1-multi-service-common-doctor`.
+- **Verified locally:** `test_multi_service.py` 21/21; CI W1 step 177 passed, 26 skipped; offline 161 OK. CI on the PR head must confirm.
+- **Unverified:** real Muse behavior on multi-service; WP-ACCEPTANCE manifest rows for multi-service.
+- **Review points:** shared-device constraint (MS-14 vs current additional-line write), cross-category handoff (BL-A12 forbids visit groups). See BUILD_WORK_PACKAGES.md.
+- **Next:** owner review; then WP-AGENT-PERMISSIONS.
 - **Approvals needed:** any merge, deploy, provider call or spend.
 
 ## Read first
@@ -25,7 +27,7 @@
 - Exactly 13 Agent tools. Removed: `plan_reschedule`, `plan_service_change`, `plan_cancellation`, `plan_package_purchase`, `schedule_follow_up`.
 - Reception owns all package/Pulse assignment, entitlement usage, purchases, payments, refunds, settlement and reconciliation writes.
 - Covered service: hide standalone session price and tell the customer reception will deduct/apply the package session at the visit. Uncovered service: show verified standalone price and ask whether the customer wants package-offer prices. Unknown coverage is never asserted.
-- Multi-service booking must be one Appointment with one common eligible/available doctor. Until WP-MULTI-SERVICE is implemented, hand off the entire request; never split or create a partial Agent booking.
+- Multi-service booking is one Appointment with one common eligible/available doctor (implemented in WP-MULTI-SERVICE). With no common doctor, shared device or common category, hand off the entire request; never split or create a partial Agent booking.
 - Named doctor preference is respected only when valid for all requested services. Without a preference, backend chooses first common eligible/available doctor in stable order; no history/workload ranking.
 - Agent can list appointments and confirm attendance only. Existing-appointment lifecycle changes go to reception.
 - Follow-ups are staff-owned; approved template reminders/confirmations remain.
@@ -47,7 +49,7 @@
 - Active contract and schema loader now require exactly 13 names.
 - MuseGateway exposes 13 tools but `pilot_authorization` remains pending and blocks provider dispatch.
 - Package/Pulse reads are read-only. Booking creates appointment/service rows only; it does not assign a package, consume Pulse, buy a package or record financial transactions.
-- The current WP-13 booking slice supports one service. Multi-service is handed off until the common-doctor atomic work package is implemented.
+- Multi-service booking writes one Appointment plus additional service lines atomically; it never writes package, Pulse or financial rows.
 - The old W2 integrated runner and `wp4_integrated_pilot_24.json` are historical 8-tool artifacts. The runner now fails closed against the new contract.
 - The new `wp4_scope_reset_pilot_24.json` is preparation-only. WP-ACCEPTANCE must migrate the runner, graders and tests before it can run.
 - Reception package conversion for an existing primary service and an existing additional-service line is required but not yet implemented.

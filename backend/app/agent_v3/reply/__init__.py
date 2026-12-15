@@ -169,7 +169,71 @@ def _coverage_label(terms: dict, language: str) -> str:
     return "غير مغطاة بباقة سارية" if language != "en" else "Not covered by an active package"
 
 
+def _multi_item_line(item: dict, language: str) -> str:
+    english = language == "en"
+    price = _money(item["price_minor"])
+    if item.get("coverage") == "covered":
+        value = (
+            "Covered by your package; reception will deduct the session at your visit"
+            if english
+            else "مغطاة بالباقة، والريسبشن هيخصم الجلسة عند الزيارة"
+        )
+    elif english:
+        value = f"{price} {item.get('currency', 'EGP')}"
+        if item.get("coverage") == "unknown":
+            value += " (reception needs to verify package eligibility)"
+    else:
+        value = f"{_arabic_digits(price)} جنيه"
+        if item.get("coverage") == "unknown":
+            value += " (تغطية الباقة تحتاج تأكيد الريسبشن)"
+    return f"- {item['service_name']}: {value}"
+
+
+def _multi_proposal_block(terms: dict, language: str) -> str:
+    """One appointment, every service listed equally (MS-01), coverage per service."""
+    english = language == "en"
+    lines = [_multi_item_line(item, language) for item in terms["items"]]
+    doctor = terms.get("doctor_name") or ("To be assigned" if english else "غير محدد")
+    device = terms.get("device_name") or ("Not required" if english else "غير مطلوب")
+    day = _local_date(terms["local_date"], language)
+    clock = _local_time(terms["local_time"], language)
+    duration = str(terms["duration_minutes"])
+    due = terms["customer_due_minor"]
+    has_due = any(item.get("coverage") != "covered" for item in terms["items"])
+    if english:
+        body = [
+            "Proposed booking details (one appointment):",
+            "Services:",
+            *lines,
+            f"Branch: {terms['branch_name']}",
+            f"Doctor: {doctor}",
+            f"Device: {device}",
+            f"Date and time: {day} at {clock}",
+            f"Duration: {duration} minutes",
+        ]
+        if has_due:
+            body.append(f"Total for services not covered by a package: {_money(due)} {terms.get('currency', 'EGP')}")
+        body.append("Would you like me to confirm this booking?")
+        return "\n".join(body)
+    body = [
+        "تفاصيل الحجز المقترح (موعد واحد):",
+        "الخدمات:",
+        *lines,
+        f"الفرع: {terms['branch_name']}",
+        f"الطبيب: {doctor}",
+        f"الجهاز: {device}",
+        f"الموعد: {day} الساعة {clock}",
+        f"المدة: {_arabic_digits(duration)} دقيقة",
+    ]
+    if has_due:
+        body.append(f"إجمالي الخدمات غير المغطاة بباقة: {_arabic_digits(_money(due))} جنيه")
+    body.append("هل يناسب حضرتك تأكيد الحجز؟")
+    return "\n".join(body)
+
+
 def _proposal_block(terms: dict, language: str) -> str:
+    if terms.get("items"):
+        return _multi_proposal_block(terms, language)
     english = language == "en"
     service = terms["service_name"]
     branch = terms["branch_name"]
@@ -269,6 +333,8 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             if proposal is None:
                 return None, None, None, False
             terms = proposal.terms
+            if terms.get("items"):
+                return None, None, None, False  # per-service prices live in the proposal block
             value = (
                 "مغطاة بالباقة"
                 if terms.get("coverage") == "covered" and language != "en"
@@ -394,6 +460,8 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             return terms.get("doctor_name") or ("غير محدد" if language != "en" else "To be assigned"), proposal, None, False
         if claim.kind == "device":
             return terms.get("device_name") or ("غير مطلوب" if language != "en" else "Not required"), proposal, None, False
+        if terms.get("items"):
+            return None, None, None, False  # coverage is per service in the proposal block
         return _coverage_label(terms, language), proposal, None, False
 
     if claim.kind == "booking_confirmed" and name == "execute_proposal":

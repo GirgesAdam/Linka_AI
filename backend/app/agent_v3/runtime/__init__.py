@@ -131,9 +131,12 @@ def _matching_availability(action, requests):
         return False
     plan = action.arguments
     items = plan.get("service_items") or []
-    if len(items) != 1 or not isinstance(args.get("requested_time"), str):
+    # Multi-service (WP-MULTI-SERVICE): the exact lookup grounds one of the
+    # requested services; plan_booking rechecks every service together.
+    matches = [item for item in items if item.get("service_ref") == args.get("service_ref")]
+    if len(matches) != 1 or not isinstance(args.get("requested_time"), str):
         return False
-    item = items[0]
+    item = matches[0]
     return (
         all(args.get(k) == plan.get(k) for k in ("branch_ref", "requested_date", "requested_time"))
         and args.get("service_ref") == item.get("service_ref")

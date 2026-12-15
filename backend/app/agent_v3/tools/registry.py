@@ -5,7 +5,7 @@ import json
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.agent_v3.context import ref
@@ -18,6 +18,8 @@ from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice
 from app.models.crm_task import CRMTask
 from app.models.doctor import Doctor
+from app.models.doctor_branch import DoctorBranch
+from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
@@ -26,6 +28,7 @@ from app.models.service import Service
 from app.models.service_package_offer import ServicePackageOffer
 from app.models.staff import Staff
 from app.services.activity import record_activity_event
+from app.services.appointment_commerce import AppointmentCommerceError, add_additional_service
 from app.services.appointment_confirmation import can_customer_confirm_appointment
 from app.services.appointment_creation import create_appointment_operation
 from app.services.appointment_operations import (
@@ -817,12 +820,9 @@ class Gate:
         requested_time,
         customer_note,
     ):
-        if len(service_items) != 1:
-            return envelope(
-                None,
-                "handoff_required",
-                error_code="multi_service_requires_reception",
-                summary="The current WP-13 booking slice cannot atomically book multiple services yet. Hand off the complete request; do not create a partial appointment.",
+        if len(service_items) > 1:
+            return self._plan_multi_booking(
+                service_items, branch_ref, requested_date, requested_time, customer_note
             )
         item = service_items[0]
         service_ref = item["service_ref"]
@@ -970,52 +970,7 @@ class Gate:
             "coverage": coverage,
             "customer_note": customer_note,
         }
-        fingerprint = _fingerprint(terms)
-        now = self.now.astimezone(ZoneInfo("UTC"))
-        prior = self.db.scalars(
-            select(V3BookingProposal)
-            .where(
-                V3BookingProposal.workspace_id == self.workspace.id,
-                V3BookingProposal.conversation_id == self.c.id,
-                V3BookingProposal.task_id == task.id,
-                V3BookingProposal.status == "ready_for_approval",
-            )
-            .with_for_update()
-        ).all()
-        for existing in prior:
-            existing.status = "superseded"
-            existing.superseded_at = now
-        proposal = V3BookingProposal(
-            workspace_id=self.workspace.id,
-            conversation_id=self.c.id,
-            patient_id=self.patient.id,
-            task_id=task.id,
-            proposal_type="booking",
-            status="ready_for_approval",
-            terms=terms,
-            fingerprint=fingerprint,
-            created_at=now,
-            expires_at=now + timedelta(hours=settings.agent_v3_proposal_ttl_hours),
-        )
-        self.db.add(proposal)
-        self.db.flush()
-        return envelope(
-            dict(
-                proposal=dict(
-                    proposal_ref=ref("proposal", proposal),
-                    proposal_type="booking",
-                    proposal_status="ready_for_approval",
-                    expires_at=proposal.expires_at.isoformat(),
-                    approval_required=True,
-                    warnings=(
-                        ["Package eligibility needs reception verification."]
-                        if coverage == "unknown"
-                        else []
-                    ),
-                )
-            ),
-            summary="Immutable booking terms created. No appointment has been created or reserved.",
-        )
+        return self._store_proposal(task, terms, unknown=coverage == "unknown")
 
     def execute_proposal(self, proposal_ref, approval_message_ref):
         proposal = self._proposal_by_ref(proposal_ref)
@@ -1155,6 +1110,8 @@ class Gate:
             return envelope(None, "conflict", error_code="patient_inactive")
 
         terms = proposal.terms
+        if terms.get("items"):
+            return self._execute_multi_booking(proposal, approval, now)
         try:
             service = self.resolve("service", terms["service_ref"])
             branch = self.resolve("branch", terms["branch_ref"])
@@ -1305,6 +1262,535 @@ class Gate:
                 payment_status="not_collected",
             ),
             summary="The approved booking was created.",
+        )
+
+    # ------------------------------------------------------------------
+    # WP-MULTI-SERVICE (BL-A05/BL-A06/BL-A12): one Appointment, one common
+    # doctor, atomic execution. The representative service (longest effective
+    # duration, customer order on ties: MS-12) becomes the Appointment service;
+    # every other service becomes an additional service line on the same
+    # Appointment. Same-category laser services share one device, which is the
+    # constraint the canonical additional-service write enforces today.
+
+    def _common_doctor_refs(self, branch, services):
+        """Doctors eligible for every service at the branch, in stable backend order.
+
+        The order is the doctor id order used by calculate_availability's tie
+        break. Customer history, workload and occupancy never rank doctors.
+        """
+        service_ids = {service.id for service in services}
+        doctor_ids = self.db.scalars(
+            select(DoctorService.doctor_id)
+            .join(
+                DoctorBranch,
+                (DoctorBranch.workspace_id == DoctorService.workspace_id)
+                & (DoctorBranch.doctor_id == DoctorService.doctor_id),
+            )
+            .join(
+                Doctor,
+                (Doctor.workspace_id == DoctorService.workspace_id)
+                & (Doctor.id == DoctorService.doctor_id),
+            )
+            .where(
+                DoctorService.workspace_id == self.workspace.id,
+                DoctorService.service_id.in_(service_ids),
+                DoctorService.is_active.is_(True),
+                DoctorBranch.branch_id == branch.id,
+                DoctorBranch.is_active.is_(True),
+                Doctor.is_active.is_(True),
+                Doctor.booking_enabled.is_(True),
+            )
+            .group_by(DoctorService.doctor_id)
+            .having(func.count(func.distinct(DoctorService.service_id)) == len(service_ids))
+        ).all()
+        return [
+            self.ids["doctor"][doctor_id]
+            for doctor_id in sorted(doctor_ids, key=str)
+            if doctor_id in self.ids["doctor"]
+        ]
+
+    def _device_price(self, service, branch, device):
+        for candidate, price in compatible_devices(self.db, service, branch):
+            if device is not None and candidate.id == device.id:
+                return price
+        return None
+
+    def _item_duration(self, service, branch, device):
+        if service.requires_laser_device:
+            price = self._device_price(service, branch, device)
+            return int(price.duration_minutes) if price is not None else 0
+        return int(service.duration_minutes)
+
+    def _line_price(self, service, branch, device, doctor):
+        """Verified price of an additional line, as the canonical line write prices it."""
+        if service.requires_laser_device:
+            price = self._device_price(service, branch, device)
+            if price is None or price.price_minor is None:
+                return None, None
+            return int(price.price_minor), price.currency
+        doctor_service = self.db.scalar(
+            select(DoctorService).where(
+                DoctorService.workspace_id == self.workspace.id,
+                DoctorService.doctor_id == doctor.id,
+                DoctorService.service_id == service.id,
+                DoctorService.is_active.is_(True),
+            )
+        )
+        if doctor_service is not None and doctor_service.custom_price_minor is not None:
+            return int(doctor_service.custom_price_minor), service.currency
+        if service.price_minor is None:
+            return None, None
+        return int(service.price_minor), service.currency
+
+    def _multi_device(self, services, service_items, branch, task, requested_date):
+        """Resolve the one device shared by every laser service, or an envelope."""
+        laser = [index for index, service in enumerate(services) if service.requires_laser_device]
+        for index, item in enumerate(service_items):
+            if index not in laser and item["device_ref"] is not None:
+                return None, envelope(None, "conflict", error_code="unexpected_device")
+        if not laser:
+            return None, None
+        options = [
+            {device_reference(device) for device, _price in compatible_devices(self.db, services[index], branch)}
+            for index in laser
+        ]
+        common = set.intersection(*options)
+        if not common:
+            return None, envelope(
+                None,
+                "handoff_required",
+                error_code="multi_service_no_common_device",
+                summary="No single compatible device serves every requested laser service. Hand off the complete request; do not split it.",
+            )
+        task_device = task.entities.get("device_ref")
+        explicit = {service_items[index]["device_ref"] for index in laser} - {None}
+        if task_device is not None:
+            explicit.add(task_device)
+        preferred = set()
+        for index in laser:
+            package_device = self._preferred_package_device(services[index], branch, requested_date)
+            if package_device is not None:
+                preferred.add(device_reference(package_device))
+        preferred &= common
+        if task.constraints.get("package_device_declined"):
+            common -= preferred
+            preferred = set()
+        if len(explicit) > 1:
+            return None, envelope(None, "conflict", error_code="device_selection_changed")
+        if explicit:
+            (device_ref,) = explicit
+            if device_ref not in common:
+                return None, envelope(
+                    None,
+                    "needs_clarification",
+                    error_code="device_not_compatible_with_all_services",
+                    summary="The chosen device cannot perform every requested service. Ask the customer or hand off; never split the visit.",
+                )
+            if len(common) > 1 and device_ref != task_device and device_ref not in preferred:
+                return None, envelope(None, "conflict", error_code="device_choice_not_grounded")
+            return device_ref, None
+        if len(preferred) == 1:
+            # BL-A13: offer the package device first; a decline is recorded on the task.
+            return next(iter(preferred)), None
+        if len(common) == 1:
+            return next(iter(common)), None
+        return None, envelope(
+            None,
+            "needs_clarification",
+            error_code="device_choice_required",
+            summary="Select one device that is compatible with every requested service before planning.",
+        )
+
+    def _plan_multi_booking(self, service_items, branch_ref, requested_date, requested_time, customer_note):
+        refs = [item["service_ref"] for item in service_items]
+        if len(set(refs)) != len(refs):
+            return envelope(None, "conflict", error_code="duplicate_service_item")
+        services = [self.resolve("service", key) for key in refs]
+        branch = self.resolve("branch", branch_ref)
+        if branch is None or any(service is None for service in services):
+            return envelope(None, "not_found", error_code="service_or_branch_not_found")
+        categories = {(service.operational_category or "").strip().casefold() for service in services}
+        if len(categories) != 1 or "" in categories:
+            return envelope(
+                None,
+                "handoff_required",
+                error_code="multi_service_cross_category",
+                summary="Services from different operational categories cannot share one appointment. Hand off the complete request; do not split it.",
+            )
+        task = self._latest_task()
+        if task is None:
+            return envelope(
+                None,
+                "needs_clarification",
+                error_code="booking_task_required",
+                summary="Run a grounded availability check for one of the services and save its task before planning.",
+            )
+        if (
+            task.entities.get("service_ref") not in refs
+            or task.entities.get("branch_ref") != branch_ref
+            or task.constraints.get("requested_date") != requested_date
+            or task.constraints.get("requested_time") != requested_time
+        ):
+            return envelope(
+                None,
+                "conflict",
+                error_code="booking_request_changed",
+                summary="The booking request differs from the latest availability task. Refresh availability and task evidence first.",
+            )
+        if requested_date is None or requested_time is None:
+            return envelope(
+                None,
+                "needs_clarification",
+                error_code="exact_date_and_time_required",
+                summary="A single exact local date and time are required for a booking proposal.",
+            )
+
+        named = {item["doctor_preference_ref"] for item in service_items} - {None}
+        if task.entities.get("doctor_ref") is not None:
+            named.add(task.entities["doctor_ref"])
+        if len(named) > 1:
+            return envelope(None, "conflict", error_code="doctor_preference_conflict")
+        named_ref = next(iter(named), None)
+        if named_ref is not None and named_ref not in self.catalog["doctor"]:
+            return envelope(None, "not_found", error_code="doctor_not_found")
+
+        device_ref, problem = self._multi_device(services, service_items, branch, task, requested_date)
+        if problem is not None:
+            return problem
+        device = self.resolve("device", device_ref)
+
+        common = self._common_doctor_refs(branch, services)
+        if named_ref is not None:
+            if named_ref not in common:
+                return envelope(
+                    None,
+                    "needs_clarification",
+                    error_code="named_doctor_not_eligible_for_all_services",
+                    summary="The requested doctor cannot perform every requested service. Tell the customer and ask, or hand off. Never substitute another doctor silently.",
+                )
+            candidates = [named_ref]
+        elif not common:
+            return envelope(
+                None,
+                "handoff_required",
+                error_code="no_common_doctor",
+                summary="No single doctor can perform every requested service. Hand off the complete request before any write; do not split it.",
+            )
+        else:
+            candidates = common
+
+        durations = [self._item_duration(service, branch, device) for service in services]
+        primary_index = max(range(len(services)), key=lambda index: (durations[index], -index))
+        primary = services[primary_index]
+        exact = None
+        availability_data = None
+        for doctor_ref in candidates:
+            availability = self._find_availability(
+                service_ref=refs[primary_index],
+                branch_ref=branch_ref,
+                doctor_ref=doctor_ref,
+                device_ref=device_ref if primary.requires_laser_device else None,
+                requested_date=requested_date,
+                requested_time=requested_time,
+                date_range=None,
+            )
+            data = availability.get("data") or {}
+            if (
+                availability["outcome"] == "ok"
+                and data.get("exact_slot_available")
+                and (data.get("exact_slot") or {}).get("doctor_ref") == doctor_ref
+            ):
+                exact, availability_data = data["exact_slot"], data
+                break
+        if exact is None:
+            return envelope(
+                None,
+                "not_available",
+                error_code="named_doctor_unavailable" if named_ref is not None else "multi_service_slot_unavailable",
+                summary="No common doctor is free for all requested services at this exact start. Offer another time; do not split the visit.",
+            )
+
+        doctor_ref = exact["doctor_ref"]
+        doctor = self.resolve("doctor", doctor_ref)
+        timezone_name = availability_data["timezone"]
+        appointment_start = datetime.combine(
+            date.fromisoformat(exact["local_date"]),
+            time.fromisoformat(exact["local_start"]),
+            tzinfo=ZoneInfo(timezone_name),
+        )
+        items = []
+        for index, service in enumerate(services):
+            item_device = device if service.requires_laser_device else None
+            if index == primary_index:
+                price_minor, currency = int(exact["price_minor"]), exact["currency"]
+            else:
+                price_minor, currency = self._line_price(service, branch, item_device, doctor)
+            coverage = self._package_coverage(service, item_device, appointment_start)
+            if price_minor is None:
+                return envelope(
+                    None,
+                    "not_available",
+                    error_code="verified_price_unavailable",
+                    summary="A verified price is not available for one of the requested services.",
+                )
+            items.append(
+                {
+                    "role": "primary" if index == primary_index else "additional",
+                    "service_id": str(service.id),
+                    "service_ref": refs[index],
+                    "service_name": service.name,
+                    "device_key": getattr(item_device, "device_key", None),
+                    "device_ref": device_ref if item_device is not None else None,
+                    "device_name": getattr(item_device, "name", None),
+                    "price_minor": price_minor,
+                    "currency": currency,
+                    "coverage": coverage,
+                    "customer_due_minor": 0 if coverage == "covered" else price_minor,
+                }
+            )
+        if len({item["currency"] for item in items}) != 1:
+            return envelope(
+                None,
+                "handoff_required",
+                error_code="multi_service_currency_mismatch",
+                summary="The requested services are priced in different currencies. Hand off the complete request.",
+            )
+        coverages = {item["coverage"] for item in items}
+        terms = {
+            "booking_kind": "multi_service",
+            "service_id": str(primary.id),
+            "service_ref": refs[primary_index],
+            "service_name": primary.name,
+            "branch_id": str(branch.id),
+            "branch_ref": branch_ref,
+            "branch_name": branch.name,
+            "doctor_id": str(doctor.id),
+            "doctor_ref": doctor_ref,
+            "doctor_name": self.names.get(doctor_ref, ""),
+            "doctor_named_by_customer": named_ref is not None,
+            "device_key": getattr(device, "device_key", None),
+            "device_ref": device_ref,
+            "device_name": getattr(device, "name", None),
+            "local_date": exact["local_date"],
+            "local_time": exact["local_start"],
+            "timezone": timezone_name,
+            "start_at": appointment_start.astimezone(ZoneInfo("UTC")).isoformat(),
+            "duration_minutes": int(exact["duration_minutes"]),
+            "price_minor": int(exact["price_minor"]),
+            "customer_due_minor": sum(item["customer_due_minor"] for item in items),
+            "currency": items[0]["currency"],
+            "coverage": next(iter(coverages)) if len(coverages) == 1 else "mixed",
+            "customer_note": customer_note,
+            "items": items,
+        }
+        return self._store_proposal(task, terms, unknown=("unknown" in coverages))
+
+    def _store_proposal(self, task, terms, *, unknown):
+        fingerprint = _fingerprint(terms)
+        now = self.now.astimezone(ZoneInfo("UTC"))
+        prior = self.db.scalars(
+            select(V3BookingProposal)
+            .where(
+                V3BookingProposal.workspace_id == self.workspace.id,
+                V3BookingProposal.conversation_id == self.c.id,
+                V3BookingProposal.task_id == task.id,
+                V3BookingProposal.status == "ready_for_approval",
+            )
+            .with_for_update()
+        ).all()
+        for existing in prior:
+            existing.status = "superseded"
+            existing.superseded_at = now
+        proposal = V3BookingProposal(
+            workspace_id=self.workspace.id,
+            conversation_id=self.c.id,
+            patient_id=self.patient.id,
+            task_id=task.id,
+            proposal_type="booking",
+            status="ready_for_approval",
+            terms=terms,
+            fingerprint=fingerprint,
+            created_at=now,
+            expires_at=now + timedelta(hours=settings.agent_v3_proposal_ttl_hours),
+        )
+        self.db.add(proposal)
+        self.db.flush()
+        return envelope(
+            dict(
+                proposal=dict(
+                    proposal_ref=ref("proposal", proposal),
+                    proposal_type="booking",
+                    proposal_status="ready_for_approval",
+                    expires_at=proposal.expires_at.isoformat(),
+                    approval_required=True,
+                    warnings=(["Package eligibility needs reception verification."] if unknown else []),
+                )
+            ),
+            summary="Immutable booking terms created. No appointment has been created or reserved.",
+        )
+
+    def _execute_multi_booking(self, proposal, approval, now):
+        terms = proposal.terms
+        items = terms["items"]
+
+        def conflict(code, outcome="conflict", summary=None):
+            proposal.status = "conflict"
+            return envelope(None, outcome, error_code=code, summary=summary)
+
+        branch = self.catalog["branch"].get(terms["branch_ref"])
+        doctor = self.catalog["doctor"].get(terms["doctor_ref"])
+        device = self.catalog["device"].get(terms["device_ref"]) if terms["device_ref"] is not None else None
+        services = [self.catalog["service"].get(item["service_ref"]) for item in items]
+        if (
+            branch is None
+            or doctor is None
+            or (terms["device_ref"] is not None and device is None)
+            or any(service is None for service in services)
+            or any(str(service.id) != item["service_id"] for service, item in zip(services, items, strict=True))
+        ):
+            return conflict("resource_inactive")
+        if len({(service.operational_category or "").strip().casefold() for service in services}) != 1:
+            return conflict("resource_changed")
+        if terms["doctor_ref"] not in self._common_doctor_refs(branch, services):
+            return conflict("doctor_no_longer_eligible")
+        for service in services:
+            if service.requires_laser_device and (
+                device is None or self._device_price(service, branch, device) is None
+            ):
+                return conflict("device_inactive_or_changed")
+
+        primary_index = next(index for index, item in enumerate(items) if item["role"] == "primary")
+        primary = services[primary_index]
+        try:
+            current = self._find_availability(
+                service_ref=terms["service_ref"],
+                branch_ref=terms["branch_ref"],
+                doctor_ref=terms["doctor_ref"],
+                device_ref=terms["device_ref"] if primary.requires_laser_device else None,
+                requested_date=terms["local_date"],
+                requested_time=terms["local_time"],
+                date_range=None,
+            )
+        except (KeyError, ValueError):
+            return conflict("resource_changed")
+        data = current.get("data") or {}
+        exact = data.get("exact_slot")
+        if current["outcome"] != "ok" or not data.get("exact_slot_available") or not exact:
+            return conflict(
+                "slot_unavailable",
+                "not_available",
+                "The displayed start is no longer available. Refresh and offer current windows; do not create an appointment.",
+            )
+        if (
+            int(exact["price_minor"]) != int(terms["price_minor"])
+            or exact["currency"] != terms["currency"]
+            or int(exact["duration_minutes"]) != int(terms["duration_minutes"])
+        ):
+            return conflict(
+                "price_or_duration_changed",
+                summary="The price or duration changed after display. Create and display a new proposal before asking for approval.",
+            )
+        if (
+            exact.get("doctor_ref") != terms["doctor_ref"]
+            or exact.get("local_date") != terms["local_date"]
+            or exact.get("local_start") != terms["local_time"]
+            or (primary.requires_laser_device and exact.get("device_ref") != terms["device_ref"])
+        ):
+            return conflict("booking_resource_changed")
+
+        appointment_start = datetime.fromisoformat(terms["start_at"])
+        for index, (service, item) in enumerate(zip(services, items, strict=True)):
+            item_device = device if service.requires_laser_device else None
+            if index != primary_index:
+                price_minor, currency = self._line_price(service, branch, item_device, doctor)
+                if price_minor != item["price_minor"] or currency != item["currency"]:
+                    return conflict(
+                        "price_or_duration_changed",
+                        summary="A service price changed after display. Create and display a new proposal before asking for approval.",
+                    )
+            if self._package_coverage(service, item_device, appointment_start) != item["coverage"]:
+                return conflict(
+                    "package_coverage_changed",
+                    summary="Package coverage changed after display. Refresh the quote and display new terms before asking for approval.",
+                )
+
+        if self.inbound is None:
+            return envelope(None, "conflict", error_code="inbound_context_missing")
+        idempotency_key = "v3:" + hashlib.sha256(
+            f"{self.inbound.id}:{ref('proposal', proposal)}".encode()
+        ).hexdigest()
+        try:
+            with self.db.begin_nested():
+                appointment = create_appointment_operation(
+                    self.db,
+                    workspace=self.workspace,
+                    patient_id=self.patient.id,
+                    branch_id=branch.id,
+                    doctor_id=doctor.id,
+                    service_id=primary.id,
+                    requested_start_at=appointment_start,
+                    created_by_user_id=None,
+                    use_pulse_balance=False,
+                    source="ai",
+                    customer_note=terms.get("customer_note"),
+                    laser_device_key=terms["device_key"] if primary.requires_laser_device else None,
+                    idempotency_key=idempotency_key,
+                    actor_type="ai",
+                    now=now,
+                )
+                for index, (service, item) in enumerate(zip(services, items, strict=True)):
+                    if index == primary_index:
+                        continue
+                    line = add_additional_service(
+                        self.db,
+                        workspace_id=self.workspace.id,
+                        appointment_id=appointment.id,
+                        service_id=service.id,
+                        created_by_user_id=None,
+                        laser_device_key=item["device_key"],
+                        actor_type="ai",
+                        idempotency_key=f"{idempotency_key}:{index}",
+                    )
+                    if (
+                        int(line.unit_price_minor) != int(item["price_minor"])
+                        or line.currency != item["currency"]
+                        or line.laser_device_key != item["device_key"]
+                    ):
+                        raise AppointmentCommerceError("The written service line differs from the approved terms.")
+                record_direct_campaign_booking_conversion(
+                    self.db,
+                    workspace_id=self.workspace.id,
+                    patient_id=self.patient.id,
+                    conversation_id=self.c.id,
+                    appointment_id=appointment.id,
+                    booked_at=now,
+                )
+        except IntegrityError:
+            return conflict(
+                "slot_taken_concurrently",
+                "not_available",
+                "Another booking took this start concurrently. Refresh availability and offer new windows.",
+            )
+        except (AppointmentOperationError, AppointmentCommerceError):
+            return conflict(
+                "slot_revalidation_failed",
+                "not_available",
+                "A service, the slot or the doctor changed before execution. No appointment or service line was created.",
+            )
+
+        proposal.status = "executed"
+        proposal.appointment_id = appointment.id
+        proposal.approval_message_id = approval.id
+        proposal.executed_at = now
+        return envelope(
+            dict(
+                execution_status="executed",
+                affected_refs=[ref("appointment", appointment)],
+                completed_at=now.isoformat(),
+                summary="One appointment with every approved service was created. Payment was not collected.",
+                payment_status="not_collected",
+            ),
+            summary="The approved multi-service booking was created.",
         )
 
     def confirm_attendance(self, appointment_ref, customer_request_message_ref):
