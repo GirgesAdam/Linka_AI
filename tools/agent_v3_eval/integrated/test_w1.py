@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from tools.agent_v3_eval.integrated import ConversationRunner
 from tools.agent_v3_eval.integrated.seed import isolated
 
+QUOTE_DEFAULTS = {"requested_date": None, "requested_time": None, "package_device_declined": None}
 PRICE = "الجلسة بـ1500 جنيه"
 PRICE_TEMPLATE = "الجلسة بـ{{price}}"
 ASK = "حضرتك تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
@@ -97,7 +98,7 @@ def chat(monkeypatch, request):
                 "device_ref": None,
             }
             h.base = {"branch_ref": ref("branch", h.branch)}
-            h.quote = Call("quote_services", dict(**h.base, items=[h.item]))
+            h.quote = Call("quote_services", dict(**h.base, items=[h.item], **QUOTE_DEFAULTS))
             h.expected_tasks = []
             h.handoffs = 0
             if getattr(request, "param", None) == "blocked":
@@ -135,6 +136,7 @@ def availability(h, value):
             requested_date="2026-12-17",
             requested_time=value,
             date_range=None,
+            package_device_declined=None,
         ),
     )
 
@@ -319,6 +321,7 @@ def test_B2_foreign_refs(chat):
         dict(
             **chat.base,
             items=[dict(chat.item, service_ref=ref("service", foreign))],
+            **QUOTE_DEFAULTS,
         ),
     )
     assert chat.send("؟", call) == "failed"
@@ -838,7 +841,7 @@ def test_A11_two_compatible_devices_offer_choice_and_bind_customer_choice(bookin
 
     assert booking_chat.send(
         "عايزة أحجز ليزر الخميس الساعة ٨ بالليل",
-        Call("quote_services", dict(**booking_chat.base, items=[booking_chat.item])),
+        Call("quote_services", dict(**booking_chat.base, items=[booking_chat.item], **QUOTE_DEFAULTS)),
         quote_all,
         show_options,
     ) == "ok"

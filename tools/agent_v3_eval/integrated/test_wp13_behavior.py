@@ -23,6 +23,7 @@ from app.models.service import Service
 from sqlalchemy import func, select
 
 from tools.agent_v3_eval.integrated.test_w1 import (
+    QUOTE_DEFAULTS,
     _booking_plan_call,
     _booking_task,
     _display_booking_proposal,
@@ -419,6 +420,7 @@ def test_package_device_is_offered_first_and_booked_without_using_the_package(bo
             items=[booking_chat.item],
             requested_date="2026-12-17",
             requested_time="20:00",
+            package_device_declined=None,
         ),
     )
     assert booking_chat.send(
@@ -530,7 +532,7 @@ def test_decline_lists_the_other_devices_with_prices(booking_chat):
 
     quote = Call(
         "quote_services",
-        dict(**booking_chat.base, items=[booking_chat.item], package_device_declined=True),
+        dict(**booking_chat.base, items=[booking_chat.item], **QUOTE_DEFAULTS) | {"package_device_declined": True},
     )
     declined = availability(booking_chat, "20:00").arguments | {"package_device_declined": True}
 

@@ -135,6 +135,8 @@ def _quote_device_options(db, workspace, quotes, language: str) -> str | None:
 
     if not isinstance(quotes, list) or len(quotes) < 2:
         return None
+    if len({quote.get("service_ref") for quote in quotes}) != 1:
+        return None  # device choices for one service only, never a multi-service quote
     names = {
         ref("device", device): device.name
         for device in db.scalars(

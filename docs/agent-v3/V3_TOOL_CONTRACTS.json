@@ -775,13 +775,23 @@
             "description": "Exact backend-resolved local time when known; otherwise null or omit and package coverage remains unknown."
           },
           "package_device_declined": {
-            "type": "boolean",
-            "description": "BL-A13: set true only after the customer declined booking on the device their package is tied to. The backend then leaves that device out and returns the other compatible devices (quote_services: with their prices). Omit or false otherwise."
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BL-A13: true only after the customer declined booking on the device their package is tied to. The backend then leaves that device out and returns the other compatible devices (quote_services: with their prices). Otherwise false or null."
           }
         },
         "required": [
           "branch_ref",
-          "items"
+          "items",
+          "requested_date",
+          "requested_time",
+          "package_device_declined"
         ],
         "additionalProperties": false
       },
@@ -1266,8 +1276,15 @@
             "description": "Bounded local-date range for windows. max_days is at most 7. Pages contain at most 3 dates; cursor advances by date. For nearest availability use from_today. The backend resolves dates in branch time."
           },
           "package_device_declined": {
-            "type": "boolean",
-            "description": "BL-A13: set true only after the customer declined booking on the device their package is tied to. The backend then leaves that device out and returns the other compatible devices (quote_services: with their prices). Omit or false otherwise."
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BL-A13: true only after the customer declined booking on the device their package is tied to. The backend then leaves that device out and returns the other compatible devices (quote_services: with their prices). Otherwise false or null."
           }
         },
         "required": [
@@ -1277,7 +1294,8 @@
           "doctor_ref",
           "requested_date",
           "requested_time",
-          "date_range"
+          "date_range",
+          "package_device_declined"
         ],
         "additionalProperties": false
       },
