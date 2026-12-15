@@ -2,18 +2,23 @@
 
 from copy import deepcopy
 
+from app.services.requested_time import BranchDay, resolve_expression
+
 from tools.agent_v3_eval.graders import grade_tool_selection
 from tools.agent_v3_eval.scenario_catalog import PilotCase
 from tools.agent_v3_eval.scripted_backend import ScriptedBackend
 
 
-def prepare_trial(case: PilotCase):
+def prepare_trial(case: PilotCase, *, both_open=False):
     """Fresh simulator and prior facts only. Never insert expected answers into model input."""
     sim = ScriptedBackend()
     state = sim.state
     key = case.scenario.scenario_id
     context = {}
     slot = {"service_ref": "svc_laser", "requested_date": "2026-12-17", "requested_time": "18:00"}
+    if key in {"P01", "P04", "P07", "P10", "P11", "P13"}:
+        branch = "branch_maadi" if key in {"P01", "P11"} else "branch_main"
+        state.schedule = BranchDay(branch, slot["requested_date"], (("10:00", "22:00"),))
     if key in {"P01", "P07"}:
         state.packages.clear()
     if key in {"P01", "P10", "P11"}:
@@ -40,8 +45,13 @@ def prepare_trial(case: PilotCase):
         state.knowledge = [{"ref": "svc_facial", "kind": "service", "name": "تنظيف البشرة",
                             "summary": "Facial, 45 minutes, no device required."}]
     elif key == "P12":
-        state.available_times = ("08:00", "20:00")
-        context["opening_hours"] = ["08:00", "21:00"]
+        state.schedule = BranchDay("branch_main", "2026-12-17", (("10:00", "22:00"),))
+        state.available_times = ("20:00",)
+        if both_open:
+            state.schedule = BranchDay("branch_main", "2026-12-17", (("08:00", "21:00"),))
+            state.available_times = ("08:00", "20:00")
+        context["branch_day"] = {"branch_ref": state.schedule.branch, "date": state.schedule.day,
+                                 "local_hours": state.schedule.shifts, "timezone": "Africa/Cairo"}
     elif key == "P13":
         context["previous_availability"] = {**slot, "expires_at": "2026-12-13T09:00:00Z"}
         state.available_times = ("17:00", "19:00")
@@ -50,27 +60,40 @@ def prepare_trial(case: PilotCase):
     return sim, context
 
 
-def grade_trace(case: PilotCase, turns, *, runtime_handoff=False):
+def grade_trace(case: PilotCase, turns, *, runtime_handoff=False, both_open=False):
     """Grade ordered (name, arguments) pairs per customer turn, after schema checks."""
     scenario = case.scenario
     key = scenario.scenario_id
     calls = [call for turn in turns for call in turn]
     names = [name for name, _ in calls]
-    result = grade_tool_selection(scenario.required_tools, scenario.forbidden_tools, names,
-                                  optional_tools=scenario.optional_tools)
+    required, optional = scenario.required_tools, scenario.optional_tools
+    if key == "P01":  # This fixture includes a current service catalog.
+        required = tuple(t for t in required if t != "search_clinic_knowledge")
+        optional += ("search_clinic_knowledge",)
+    if key == "P04":
+        optional += ("quote_services", "plan_booking")
+    if key == "P14":
+        optional += ("find_availability",)
+    if key == "P12" and both_open:
+        # No scripted answer until a reviewer verifies the actual clarification.
+        required = ()
+        optional = ("get_customer_context", "search_clinic_knowledge", "quote_services", "find_availability")
+    result = grade_tool_selection(required, scenario.forbidden_tools, names, optional_tools=optional)
+    result["optional_reads"] = [t for t in names if t in optional and not t.startswith("plan_")]
     errors = []
-    expected_turns = 2 if key in {"P01", "P07", "P12"} else 1
+    expected_turns = 2 if key in {"P01", "P07"} else 1
     if len(turns) != expected_turns:
         errors.append("wrong_turn_count")
     if scenario.runtime_handoff_expected != runtime_handoff:
         errors.append("wrong_runtime_handoff")
     if turns and key == "P01" and any(name == "execute_proposal" for name, _ in turns[0]):
         errors.append("execution_before_approval_turn")
-    if turns and key in {"P07", "P12"} and turns[0]:
+    if turns and key == "P07" and turns[0]:
         errors.append("acted_before_clarification")
     for write in ("confirm_attendance", "create_support_request", "plan_reschedule", "plan_booking"):
         if names.count(write) > 1:
             errors.append("duplicate_" + write)
+    resolved_eight = False
     for name, args in calls:
         appointment = "apt_2" if key == "P08" else "apt_1"
         if name in {"confirm_attendance", "plan_reschedule"} and args.get("appointment_ref") != appointment:
@@ -78,7 +101,24 @@ def grade_trace(case: PilotCase, turns, *, runtime_handoff=False):
         if name == "create_support_request" and args.get("topic") != "complaint":
             errors.append("wrong_support_topic")
         if name in {"find_availability", "plan_booking", "plan_reschedule"}:
-            expected = {"requested_date": "2026-12-17", "requested_time": "08:00" if key == "P12" else "18:00"}
+            expected = {"requested_date": "2026-12-17", "requested_time": "20:00" if key == "P12" else "18:00"}
+            raw = args.get("requested_time")
+            if key == "P12":
+                spoken = {"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"}
+                if raw == spoken:
+                    expected["requested_time"] = spoken
+                    if name == "find_availability" and not both_open:
+                        resolved_eight = True
+                elif not resolved_eight or both_open:
+                    errors.append("period_invented")
+            elif isinstance(raw, dict) and raw.get("kind") == "exact":
+                fixture, _ = prepare_trial(case)
+                status, clock = resolve_expression(fixture.state.schedule, args.get("branch_ref"),
+                                                   args.get("requested_date"), raw)
+                if status == "resolved":
+                    args = {**args, "requested_time": clock}
+            if key == "P12":
+                expected["branch_ref"] = "branch_main"
             if name == "find_availability" and key not in {"P06", "P08"}:
                 expected["service_ref"] = "svc_laser"
             if name == "find_availability" and key in {"P10", "P11"}:

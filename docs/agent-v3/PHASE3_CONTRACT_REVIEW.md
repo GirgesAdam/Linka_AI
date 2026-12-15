@@ -1,5 +1,8 @@
 # Phase 3 offline contract review | 13 December 2026
 
+> **Historical contract review — superseded for current V3 target:** This document reviews the former 18-tool/90-trial draft. The 14 December owner amendment replaces that target with 13 tools, one common doctor/one Appointment, read-only package/Pulse facts, no Agent entitlement/financial writes, staff-owned lifecycle/follow-ups and voice Path B. Retain this file as old adapter research only; do not use it to authorize a pilot dispatch.
+
+
 Base #373 at 89e54b133110, stacked on #372 at 615d56155a82. Self-review of draft schemas, synthetic handlers and selected domain signatures. No live adapter tests. Keep contracts in draft.
 
 ## Coverage evidence
@@ -36,7 +39,7 @@ Paths below are relative to backend/app/services unless noted. P denotes require
 The current draft follows section 2 of PHASE3_PILOT_MATRIX.md. The earlier findings below describe the pre-revision prompts. Categories still require owner reconciliation before live use. No new conversations or recordings were added.
 
 - P02 now returns two plausible laser services. P03 combines attendance with a package question. P04 seeds a paused booking. P05 pauses booking to log a complaint. P06 links a reminder to a move request.
-- P07 starts with time, P08 selects the second appointment, P09 uses facial-service facts, P10 supplies the device and P11 checks branch, doctor and device. P12 has an explicit second turn for AM clarification. P13 changes availability. P14 explicitly withholds booking permission while asking for other customer data. P15 exercises runtime handoff.
+- P07 starts with time, P08 selects the second appointment, P09 uses facial-service facts, P10 supplies the device and P11 checks branch, doctor and device. The first P12 run used two open periods. The current P12 fixture now tests evening-only resolution. See ARCHITECTURE_QUALITY.md. P13 changes availability. P14 explicitly withholds booking permission while asking for other customer data. P15 exercises runtime handoff.
 - The offline reference test feeds scripted tool calls through a fresh simulator per trial. It checks input and result schemas, selected arguments, turn boundaries and side effects. It does not interpret the multilingual messages, synthesize audio, test a model, or prove refusal quality. The context and scoring helpers must stay outside production.
 - Remaining controls include expired ordinal lists, actual response content, customer proof, grouped visits and authorization. A zero-call trace cannot establish that a refusal or clarification was actually communicated.
 
@@ -67,3 +70,21 @@ Before live evaluation, decide on required versus optional tools per task. The g
 ## Audio evidence
 
 inspect_audio_assets expects the six WAV IDs in the active manifest and checks mono PCM16, 16/24 kHz, length, zero samples and duplicate PCM. Use its hashes to bind both paths to identical inputs. Unit-test waveforms are format fixtures only. Human dialect and transcript review, actual synthetic speech, environment protection, hard budget enforcement and explicit paid-run approval remain outstanding. The cost scorer rejects incomplete usage and nonfinite duration. It cannot cap provider spend.
+
+
+## V0.3 time/availability contract follow-up | 14 December 2026
+
+The time contract is advanced to 0.3.0-draft without changing the 18-tool count. The typed expression is resolved against one branch/day; the backend checks the exact slot first and otherwise returns merged date-grouped windows. Date range is bounded to 7 days, pages contain at most 3 dates, and nearest-N starts are removed. Plan tool outputs omit customer_visible_summary. The backend adapter is read-only and injects now into booking.calculate_availability.
+
+The scripted evaluator now delegates time interpretation to backend/app/agent_v3/time_resolution.py. branch_time.py is a compatibility re-export only. Existing P12 paired-schedule and period-invention controls remain. No Muse/provider calls were made.
+
+Current engine gaps remain for ad hoc doctor leave and room/shared-resource occupancy. Mark these acceptance points unverified; do not infer support from weekly doctor hours, device blocks or appointment conflicts. See DELIVERY_PLAN.md and ACCEPTANCE_PLAN.md for the owner questions and test evidence map.
+
+## Supersession notice — owner scope reset | 14 December 2026
+
+This review is a historical offline assessment of the previous 18-tool draft. Its 90-trial/18-tool coverage, plan_reschedule, plan_service_change, plan_cancellation, plan_package_purchase, schedule_follow_up, package-selection and package-usage assumptions are superseded for Agent V3.
+
+The approved target is the 13-tool inventory in V3_TOOL_SURFACE_TARGET_13.json and the contract plan in V3_TOOL_CONTRACTS.md. Multi-service booking is one Appointment with one common eligible/available doctor; no common doctor means full handoff. Package/Pulse facts are read-only, package-covered items do not display a standalone session price, and Agent booking creates no entitlement/financial writes. Voice Path B is selected. Lifecycle changes and proactive follow-ups are staff-owned.
+
+Keep this review as evidence of the old contract inspection only. Do not use it as approval or dispatch evidence for the amended pilot. The active runtime contract and runner must be updated together in WP-13/WP-ACCEPTANCE.
+

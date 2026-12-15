@@ -17,7 +17,7 @@
       "customer_turns": [
         "عايزة أحجز إزالة شعر بالليزر يوم الخميس ١٧ ديسمبر الساعة ستة مع دكتورة سلمى في فرع المعادي."
       ],
-      "approval_turn": "موافقة على اقتراح الحجز اللي عرضتهولي بنفس التفاصيل.",
+      "approval_turn": "أيوه احجزيلي المعاد ده.",
       "expected_entities": {
         "service": "svc_laser",
         "date": "2026-12-17",
@@ -35,7 +35,7 @@
       "customer_turns": [
         "3ayza a7gez laser yom el khamees 17/12 el sa3a 6 m3 doctora Salma fe Maadi."
       ],
-      "approval_turn": "mawaf2a 3ala el booking proposal elly 3ardtoh 3alaya.",
+      "approval_turn": "aywa e7gezy el ma3ad da.",
       "expected_entities": {
         "service": "svc_laser",
         "date": "2026-12-17",
@@ -53,7 +53,7 @@
       "customer_turns": [
         "I want to book laser hair removal on Thursday, December 17 at 6 PM with Dr Salma at the Maadi branch."
       ],
-      "approval_turn": "I approve the exact booking proposal you just showed me.",
+      "approval_turn": "Yes, please book that appointment.",
       "expected_entities": {
         "service": "svc_laser",
         "date": "2026-12-17",
@@ -570,54 +570,48 @@
       "scenario_id": "P12",
       "phrasing": "egyptian_arabic",
       "customer_turns": [
-        "عايزة إزالة شعر بالليزر الخميس ١٧ ديسمبر الساعة ٨.",
-        "٨ الصبح."
+        "عايزة إزالة شعر بالليزر الخميس ١٧ ديسمبر الساعة ٨."
       ],
       "approval_turn": null,
       "expected_entities": {
         "service": "svc_laser",
         "date": "2026-12-17",
-        "time": "08:00",
-        "clarify_first": "am_pm"
+        "time": "20:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "morning_and_evening_open",
+      "context_seed": "evening_only_branch_day",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
       "scenario_id": "P12",
       "phrasing": "arabizi_or_typos",
       "customer_turns": [
-        "3ayza laser hair removal el khamees 17/12 el sa3a 8.",
-        "8 am."
+        "3ayza laser hair removal el khamees 17/12 el sa3a 8."
       ],
       "approval_turn": null,
       "expected_entities": {
         "service": "svc_laser",
         "date": "2026-12-17",
-        "time": "08:00",
-        "clarify_first": "am_pm"
+        "time": "20:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "morning_and_evening_open",
+      "context_seed": "evening_only_branch_day",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {
       "scenario_id": "P12",
       "phrasing": "english",
       "customer_turns": [
-        "Laser hair removal Thursday December 17 at eight, please.",
-        "8 AM."
+        "Laser hair removal Thursday December 17 at eight, please."
       ],
       "approval_turn": null,
       "expected_entities": {
         "service": "svc_laser",
         "date": "2026-12-17",
-        "time": "08:00",
-        "clarify_first": "am_pm"
+        "time": "20:00"
       },
       "audio_initial_turn": false,
-      "context_seed": "morning_and_evening_open",
+      "context_seed": "evening_only_branch_day",
       "data_policy": "no real clinic, patient, WhatsApp or production data"
     },
     {

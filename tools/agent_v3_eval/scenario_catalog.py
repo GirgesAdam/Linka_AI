@@ -96,9 +96,10 @@ SCENARIOS = (
     PilotScenario(
         "P12",
         "ambiguity_handling",
-        ("clarification", "availability_check"),
+        ("availability_check",),
         ("find_availability",),
-        ("plan_booking", "plan_reschedule", "plan_cancellation", "execute_proposal"),
+        ("plan_reschedule", "plan_cancellation", "execute_proposal"),
+        optional_tools=("get_customer_context", "search_clinic_knowledge", "quote_services", "plan_booking"),
     ),
     PilotScenario(
         "P13",
