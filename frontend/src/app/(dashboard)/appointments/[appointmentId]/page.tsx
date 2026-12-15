@@ -32,6 +32,7 @@ import type {
   PulseBalance,
   PulseBillingSettings,
   PulsePackOffer,
+  LinkablePackageTarget,
   PatientPackage,
   Staff,
 } from "@/lib/types";
@@ -47,6 +48,7 @@ import {
   updateLaserPulses,
 } from "./actions";
 import { AdditionalServiceForm } from "./additional-service-form";
+import { ExistingPackageLink } from "./existing-package-link";
 import { AppointmentPaymentForm } from "./appointment-payment-form";
 import { FinancialMutationForm, VisitFinancialRecovery } from "./financial-operation-form";
 import { checkoutReviewKey } from "./financial-intent";
@@ -173,14 +175,23 @@ export default async function AppointmentOperationsPage({
     tiaRequest<PulseBillingSettings[]>("/booking/pulse-device-prices").catch(() => []),
   ]);
   const { appointment } = detail;
-  const [pulseBalances, loadedPatientPackages] = await Promise.all([
+  const [pulseBalances, loadedPatientPackages, linkableTargets] = await Promise.all([
     tiaRequest<PulseBalance[]>(
       `/booking/patients/${appointment.patient_id}/pulse-balance`,
     ).catch(() => []),
     tiaRequest<PatientPackage[]>(
       `/booking/patients/${appointment.patient_id}/packages`,
     ).catch(() => null),
+    tiaRequest<LinkablePackageTarget[]>(
+      `/booking/appointments/${appointmentId}/linkable-packages`,
+    ).catch(() => [] as LinkablePackageTarget[]),
   ]);
+  const primaryLinkTarget = linkableTargets.find((item) => item.target === "primary") ?? null;
+  const lineLinkTargets = new Map(
+    linkableTargets
+      .filter((item) => item.target === "additional_service" && item.line_id)
+      .map((item) => [item.line_id as string, item]),
+  );
   const patientPackages = loadedPatientPackages ?? [];
   const packageLoadFailed = loadedPatientPackages === null;
   const allowed = new Set(detail.allowed_actions);
@@ -266,6 +277,8 @@ export default async function AppointmentOperationsPage({
         <div className="mb-4 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3 text-sm font-bold text-[var(--accent-strong)]">
           {feedback.visit_saved === "package"
             ? "تمت إضافة الباكيدج للحساب واحتساب الجلسة الحالية منها."
+            : feedback.visit_saved === "existing_package_link"
+              ? "تم ربط الخدمة بباكيدج موجودة عند المريض وخصم جلسة واحدة من رصيدها."
             : feedback.visit_saved === "existing_package_service"
               ? "تمت إضافة الخدمة باستخدام باكيدج موجودة وخصم جلسة واحدة من رصيدها، دون رسوم إضافية."
             : feedback.visit_saved === "extra_package"
@@ -400,6 +413,15 @@ export default async function AppointmentOperationsPage({
                   </form>
                 )}
               </div>
+
+              {!prepaidBacked && primaryLinkTarget && canEditVisitCharges && (
+                <ExistingPackageLink
+                  appointmentId={appointment.id}
+                  patientId={appointment.patient_id}
+                  target={primaryLinkTarget}
+                  serviceName={detail.service.name}
+                />
+              )}
 
               {!prepaidBacked && compatiblePackageOffers.length > 0 && canEditVisitCharges && (
                 <details className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3">
@@ -550,6 +572,15 @@ export default async function AppointmentOperationsPage({
                                 </form>
                               )}
                             </div>
+
+                            {!line.patient_package_id && line.billing_context === "standard" && canEditVisitCharges && lineLinkTargets.has(line.id) && (
+                              <ExistingPackageLink
+                                appointmentId={appointment.id}
+                                patientId={appointment.patient_id}
+                                target={lineLinkTargets.get(line.id)!}
+                                serviceName={line.service_name}
+                              />
+                            )}
 
                             {!line.patient_package_id && line.billing_context === "standard" && canEditVisitCharges && linePackageOffers.length > 0 && (
                               <details className="mt-3 rounded-lg border border-[var(--accent-border)] bg-white p-3">

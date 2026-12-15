@@ -215,6 +215,10 @@ export interface PatientPackage {
   laser_device_key:string|null; laser_device_name:string|null;
   created_at:string; updated_at:string;
 }
+export interface LinkablePackageTarget {
+  target:"primary"|"additional_service"; line_id:string|null; service_id:string; laser_device_key:string|null;
+  payment_block:string|null; packages:PatientPackage[];
+}
 export interface ServicePackageOffer {
   id:string; workspace_id:string; service_id:string; service_name:string;
   device_key:string|null; device_name:string|null; sessions_count:number; price_minor:number;

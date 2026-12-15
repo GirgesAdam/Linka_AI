@@ -345,6 +345,30 @@ function appointmentCommerceError(error: unknown) {
     return error instanceof Error ? error.message : "تعذر حفظ تعديل الزيارة. حاول مرة أخرى.";
   }
   const detail = (error.technicalMessage || "").toLowerCase();
+  if (detail.includes("before linking an existing package")) {
+    return "تم تحصيل مبلغ على الخدمة دي. استرده أو سوّيه أولًا قبل ربطها بباكيدج موجودة.";
+  }
+  if (detail.includes("belongs to another patient") || detail.includes("package not found")) {
+    return "الباكيدج المختارة مش تبع نفس المريض.";
+  }
+  if (detail.includes("not active on the appointment date")) {
+    return "الباكيدج المختارة منتهية أو ملغاة في تاريخ الموعد.";
+  }
+  if (detail.includes("before its purchase time")) {
+    return "الباكيدج المختارة اتشرت بعد ميعاد الزيارة، فمينفعش تغطيها.";
+  }
+  if (detail.includes("session(s) remaining")) {
+    return "رصيد الجلسات في الباكيدج المختارة مش كفاية.";
+  }
+  if (detail.includes("different package link")) {
+    return "طلب الربط السابق كان بباكيدج مختلفة. حدّث الصفحة لتأكيد النتيجة قبل محاولة جديدة.";
+  }
+  if (detail.includes("package link operation cannot be safely replayed")) {
+    return "تعذر التأكد من نتيجة محاولة الربط السابقة. حدّث الصفحة قبل إعادة المحاولة.";
+  }
+  if (detail.includes("pulse-billed appointment cannot be linked") || detail.includes("pulse-billed additional service cannot be linked")) {
+    return "الخدمة محسوبة من رصيد الـPulses، ومينفعش تتربط بباكيدج.";
+  }
   if (detail.includes("primary appointment service")) {
     return "الخدمة الأساسية موجودة بالفعل في الموعد.";
   }
@@ -509,6 +533,44 @@ export async function purchasePackageForAdditionalService(formData: FormData) {
   }
   if (errorMessage) redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent(errorMessage)}`);
   refreshAppointmentViews(appointmentId, patientId || undefined);
+}
+
+async function linkExistingPackage(formData: FormData, lineId: string | null) {
+  const appointmentId = String(formData.get("appointment_id") || "");
+  const patientId = String(formData.get("patient_id") || "");
+  const packageId = String(formData.get("patient_package_id") || "");
+  if (!appointmentId || !packageId) return;
+  const path = lineId
+    ? `/booking/appointments/${appointmentId}/additional-services/${lineId}/existing-package`
+    : `/booking/appointments/${appointmentId}/existing-package`;
+  let errorMessage: string | null = null;
+  try {
+    await tiaRequest(path, {
+      method: "POST",
+      headers: {
+        "Idempotency-Key": operationIdempotencyKey(
+          formData,
+          lineId ? `existing-package-link:${lineId}` : "existing-package-link",
+        ),
+      },
+      body: JSON.stringify({ patient_package_id: packageId }),
+    });
+  } catch (error) {
+    unstable_rethrow(error);
+    errorMessage = appointmentCommerceError(error);
+  }
+  if (errorMessage) redirect(`/appointments/${appointmentId}?visit_error=${encodeURIComponent(errorMessage)}`);
+  refreshAppointmentViews(appointmentId, patientId || undefined);
+}
+
+export async function linkExistingPackageToAppointment(formData: FormData) {
+  await linkExistingPackage(formData, null);
+}
+
+export async function linkExistingPackageToAdditionalService(formData: FormData) {
+  const lineId = String(formData.get("line_id") || "");
+  if (!lineId) return;
+  await linkExistingPackage(formData, lineId);
 }
 
 export async function refundAppointmentPayment(formData: FormData): Promise<FinancialOutcome> {
