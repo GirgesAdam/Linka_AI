@@ -124,6 +124,10 @@ CLEAR_TABLES = frozenset({
     "messages",
     "onboarding_ai_events",
     "onboarding_ai_sessions",
+    "v3_booking_proposal_displays",
+    "v3_booking_proposals",
+    "v3_runs",
+    "v3_tasks",
 })
 
 CYCLE_NULL_COLUMNS = {
@@ -600,6 +604,32 @@ def _reset_demo_workspace(
         raise DemoResetError("Demo canonical seed is malformed.")
 
     tables = _workspace_tables()
+    v3_tables = {
+        "v3_tasks",
+        "v3_runs",
+        "v3_booking_proposals",
+        "v3_booking_proposal_displays",
+    }
+    v3_tables_present = {
+        name
+        for name in v3_tables
+        if db.scalar(text("SELECT to_regclass(:table_name)"), {"table_name": f"public.{name}"})
+        is not None
+    }
+    supported_v3_schema_states = {
+        frozenset(),
+        frozenset({"v3_tasks", "v3_runs"}),
+        frozenset(v3_tables),
+    }
+    if frozenset(v3_tables_present) not in supported_v3_schema_states:
+        raise DemoResetError(
+            "Demo reset blocked: V3 task/run/proposal schema is only partially installed."
+        )
+    tables = {
+        name: table
+        for name, table in tables.items()
+        if name not in v3_tables or name in v3_tables_present
+    }
     try:
         vault_available = vault_ledger_schema_available(db)
     except SchemaCapabilityError as exc:

@@ -2,14 +2,14 @@
 
 Every inbound customer turn (WhatsApp transport, generic channel processing) and
 the dashboard HTTP agent route call this module and nothing else. Until Agent V3
-passes its acceptance gates and the owner approves cutover, the only runtime
+passes its acceptance gates and the owner approves cutover, the only live runtime
 mode is ``disabled``: inbound messages are stored and handed to reception, no AI
 reply is created, and there is no fallback to V1, V2 or any other legacy agent.
 """
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
@@ -34,7 +34,7 @@ DISABLED_DETAIL = "The customer agent is disabled until Agent V3 passes its acce
 
 def agent_runtime_enabled() -> bool:
     """Whether any customer-agent runtime may create conversational AI replies."""
-    return settings.agent_runtime_mode != RUNTIME_DISABLED
+    return False  # W1 never enables live replies or legacy dispatch.
 
 
 def run_agent_chat(
@@ -128,21 +128,27 @@ def is_deterministic_interactive_reply(message: Message) -> bool:
     )
 
 
-def legacy_agent_dispatch_blocked(message: Message) -> bool:
-    """Refuse provider dispatch of any customer-agent output while disabled.
+def legacy_agent_dispatch_blocked(
+    message: Message,
+    *,
+    workspace_id: UUID | str | None = None,
+) -> bool:
+    """Block legacy customer-agent outbounds at dispatch in every runtime mode.
 
-    This is the last line of defence: a reply queued by V1/V2 before shutdown, an
-    agent handoff acknowledgement, or an LLM-written follow-up never reaches the
-    provider. Staff messages, templates from deterministic automations and the
-    attendance-confirmation reply are unaffected.
+    A queued V1/V2 reply remains legacy even if the runtime is later switched to
+    V3. The only conversational AI outbound admitted here must carry a backend-
+    written V3 provenance marker, with V3 explicitly enabled and the workspace
+    present in the V3 allow-list. Staff, deterministic automation templates and
+    the attendance-confirmation quick reply remain outside this agent gate.
     """
-    if agent_runtime_enabled() or message.sender_type != "ai":
+    if message.sender_type != "ai":
         return False
     if is_deterministic_interactive_reply(message):
         return False
+
     metadata = message.metadata_json or {}
-    return bool(
-        message.in_reply_to_message_id is not None
+    is_customer_agent_output = bool(
+        getattr(message, "in_reply_to_message_id", None) is not None
         or metadata.get("in_reply_to_message_id")
         or metadata.get("handoff_ack") is True
         or metadata.get("handoff_continuation") is True
@@ -150,3 +156,29 @@ def legacy_agent_dispatch_blocked(message: Message) -> bool:
         or metadata.get("v2_booking_proposal") is not None
         or metadata.get("agent_run_id")
     )
+    if not is_customer_agent_output:
+        return False
+
+    has_v3_provenance = metadata.get("agent_runtime_version") == "v3"
+    v3_is_enabled_for_workspace = (
+        settings.agent_runtime_mode == "v3"
+        and workspace_id is not None
+        and str(workspace_id) in settings.agent_v3_clinics
+    )
+    return not (has_v3_provenance and v3_is_enabled_for_workspace)
+
+
+def run_v3_test_turn(db, *, workspace_id, **turn):
+    """Opt-in W1 test facade. Real channels retain the reception path."""
+    if (
+        settings.agent_runtime_mode != "v3"
+        or settings.environment != "test"
+        or str(workspace_id) not in settings.agent_v3_clinics
+    ):
+        return "disabled"
+    url = db.get_bind().engine.url
+    if url.database != "linka_w1_test" or url.host not in ("localhost", "127.0.0.1") or url.query:
+        raise RuntimeError("Expected isolated W1 database")
+    from app.agent_v3.runtime import run_turn
+
+    return run_turn(db, workspace_id=workspace_id, **turn)

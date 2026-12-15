@@ -315,7 +315,7 @@ def _business_signature(db: Session, workspace_id) -> tuple:
 def test_demo_reset_manifest_classifies_every_workspace_table() -> None:
     validate_demo_reset_manifest()
     discovered = set(_workspace_tables())
-    assert len(discovered) == 83  # 78 pre-vault tables plus five revision-0099 workspace tables
+    assert len(discovered) == 87  # Includes W1 task/run tables and W2 proposal/display tables.
     assert discovered == set(PRESERVE_TABLES | RESET_RESEED_TABLES | CLEAR_TABLES)
 
 

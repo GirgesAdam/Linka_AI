@@ -1,21 +1,27 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Linka Agent V3 — Tool Contracts",
-  "version": "0.3.0-draft",
-  "status": "draft_for_domain_adapter_review",
-  "architecture_approval": "Owner-approved 2026-12-13. ADR-003..ADR-012 Accepted; ADR-001/ADR-002 Conditional pending Phase 3 evidence.",
-  "scope": "Proposed strict model-facing input and result JSON Schemas for the 18 tools in the approved V3 architecture. Not an implementation and not permission to execute tools.",
+  "version": "0.4.0-scope-reset",
+  "status": "scope_reset_implementation_candidate",
+  "architecture_approval": "Owner-approved Agent V3 scope reset dated 2026-12-14. This contract is an implementation candidate; no provider pilot or production operation is authorized.",
+  "scope": "Strict model-facing input and result JSON Schemas for exactly the 13 owner-approved Agent V3 tools. Runtime-aligned implementation candidate; separate owner authorization is required before any Muse/Voice Transcribe dispatch or spend.",
   "invariants": [
     "No workspace, patient, user, conversation or raw database UUID is accepted from the model; verified identity is injected by the runtime.",
     "Entity refs are short opaque references from the current verified context and are resolved inside tenant/patient scope.",
     "Date/time values are local branch wall-clock values; the backend resolves timezone and UTC instants.",
     "Read tools have no persisted side effects.",
-    "Plan tools may persist proposal records/lifecycle metadata only; they must not reserve slots or mutate appointments, package/Pulse usage, payments, refunds or CRM state.",
-    "execute_proposal is the only proposal-gated core transactional mutation tool and must revalidate the exact displayed proposal and customer approval.",
-    "Operational write tools have independent tool-specific authorization, stable idempotency and human-ownership checks.",
-    "Additional services in plan_service_change inherit the primary appointment device automatically; no additional-service device argument is accepted.",
+    "plan_booking persists proposal records/lifecycle metadata only; it never reserves slots or mutates appointments, package/Pulse usage, payments, refunds or CRM state.",
+    "execute_proposal is the only proposal-gated booking mutation and creates appointment/service records only after exact display, explicit same-conversation approval and write-time revalidation.",
+    "Reception owns all package/Pulse assignment, reservation, consumption, purchases, payments, refunds, settlement and reconciliation writes.",
+    "Covered service prices are hidden from customer-facing quote/proposal results; uncovered service prices are shown only when verified.",
+    "Package/Pulse reads are customer-scoped and read-only; package offer prices and Pulse details are retrieved only when the customer asks.",
+    "Existing appointment reschedule, cancellation and service/doctor/device changes are reception-owned; Agent may list appointments and confirm attendance only.",
+    "Support requests are deduplicated staff-owned CRM tasks for non-medical issues; medical concerns go to reception.",
     "record_contact_preference may update marketing_consent only; it must never update whatsapp_opt_in.",
-    "handoff_to_reception preserves existing staff ownership and quiesces AI work."
+    "Proactive follow-up scheduling is not an Agent capability; approved appointment reminders/confirmations remain template-owned.",
+    "One active execution task is permitted per conversation.",
+    "handoff_to_reception preserves existing staff ownership and quiesces AI work.",
+    "Exactly the 13 owner-approved tool names are exposed; all removed tool names are rejected."
   ],
   "tools": [
     {
@@ -27,10 +33,12 @@
         "B1"
       ],
       "business_logic_refs": [
-        "OD-27",
-        "I18.3"
+        "BL-A02",
+        "BL-A04",
+        "BL-A07",
+        "BL-A10"
       ],
-      "description": "Verified customer context: upcoming appointments, package summary, last attended branch, open requests and recent outbound-template context.",
+      "description": "Verified current-customer context, including upcoming appointments, owned-package summary and open reception/support requests. Package/Pulse data is read-only.",
       "authorization": "Workspace, patient and conversation identity injected by runtime.",
       "side_effects": "None.",
       "input_schema": {
@@ -128,14 +136,11 @@
                           "items": {
                             "type": "string",
                             "enum": [
-                              "confirm_attendance",
-                              "reschedule",
-                              "cancel",
-                              "request_support"
+                              "confirm_attendance"
                             ]
                           },
                           "minItems": 0,
-                          "maxItems": 4
+                          "maxItems": 1
                         }
                       },
                       "required": [
@@ -674,12 +679,11 @@
         "E1"
       ],
       "business_logic_refs": [
-        "OD-04",
-        "OD-05",
-        "OD-17",
-        "OD-27"
+        "BL-A02",
+        "BL-A03",
+        "BL-A04"
       ],
-      "description": "Backend-calculated current price and eligible package coverage for requested service/device/doctor combinations; no payment or package creation.",
+      "description": "Return verified per-service standalone price and date-specific owned-package coverage. Covered items omit the standalone price; active offer availability is a boolean only. Offer prices are retrieved only after the customer asks.",
       "authorization": "Verified patient/workspace; refs resolve only inside current clinic context.",
       "side_effects": "None; quote only.",
       "input_schema": {
@@ -745,11 +749,49 @@
             },
             "minItems": 1,
             "maxItems": 5
+          },
+          "requested_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact requested local date when known; otherwise null or omit and package coverage remains unknown."
+          },
+          "requested_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact backend-resolved local time when known; otherwise null or omit and package coverage remains unknown."
+          },
+          "package_device_declined": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BL-A13: true only after the customer declined booking on the device their package is tied to. The backend then leaves that device out and returns the other compatible devices (quote_services: with their prices). Otherwise false or null."
           }
         },
         "required": [
           "branch_ref",
-          "items"
+          "items",
+          "requested_date",
+          "requested_time",
+          "package_device_declined"
         ],
         "additionalProperties": false
       },
@@ -816,8 +858,16 @@
                           ]
                         },
                         "price_minor": {
-                          "type": "integer",
-                          "minimum": 0
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Null when a verified owned package covers the service; never expose the standalone price in that case."
                         },
                         "currency": {
                           "type": "string",
@@ -832,16 +882,8 @@
                             "unknown"
                           ]
                         },
-                        "eligible_package_refs": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "minLength": 3,
-                            "maxLength": 64,
-                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                          },
-                          "minItems": 0,
-                          "maxItems": 10
+                        "has_active_package_offer": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -852,7 +894,7 @@
                         "price_minor",
                         "currency",
                         "package_coverage",
-                        "eligible_package_refs"
+                        "has_active_package_offer"
                       ],
                       "additionalProperties": false
                     },
@@ -978,12 +1020,12 @@
         "D2"
       ],
       "business_logic_refs": [
-        "OD-18",
-        "OD-23",
-        "OD-24",
-        "OD-25"
+        "BL-A01",
+        "BL-A05",
+        "BL-A06",
+        "BL-A11"
       ],
-      "description": "Check exact local date/time first; otherwise return backend-derived dynamic availability windows. Branch/device/doctor resolution is backend-owned. Use null cursor for the first page. Use windows for alternatives. Never turn a range into an exact slot.",
+      "description": "Check exact local date/time and verified availability windows. Availability results intentionally contain no prices; use quote_services for the correct customer-display price and package coverage.",
       "authorization": "Verified workspace/patient; active catalog refs only.",
       "side_effects": "None; never reserves a slot.",
       "input_schema": {
@@ -1207,10 +1249,42 @@
                 "additionalProperties": false
               },
               {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "from_today"
+                    ]
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  }
+                },
+                "required": [
+                  "kind",
+                  "days"
+                ],
+                "additionalProperties": false
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Bounded local-date range for windows. max_days is at most 7. Pages contain at most 3 dates; cursor advances by date."
+            "description": "Bounded local-date range for windows. max_days is at most 7. Pages contain at most 3 dates; cursor advances by date. For nearest availability use from_today. The backend resolves dates in branch time."
+          },
+          "package_device_declined": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BL-A13: true only after the customer declined booking on the device their package is tied to. The backend then leaves that device out and returns the other compatible devices (quote_services: with their prices). Otherwise false or null."
           }
         },
         "required": [
@@ -1220,7 +1294,8 @@
           "doctor_ref",
           "requested_date",
           "requested_time",
-          "date_range"
+          "date_range",
+          "package_device_declined"
         ],
         "additionalProperties": false
       },
@@ -1236,7 +1311,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "needs_choice"
             ]
           },
           "data": {
@@ -1295,10 +1371,6 @@
                             "minimum": 1,
                             "maximum": 1440
                           },
-                          "price_minor": {
-                            "type": "integer",
-                            "minimum": 0
-                          },
                           "currency": {
                             "type": "string",
                             "pattern": "^[A-Z]{3}$"
@@ -1330,7 +1402,6 @@
                           "local_date",
                           "local_start",
                           "duration_minutes",
-                          "price_minor",
                           "currency",
                           "device_ref",
                           "branch_ref"
@@ -1378,10 +1449,6 @@
                           "minimum": 1,
                           "maximum": 1440
                         },
-                        "price_minor": {
-                          "type": "integer",
-                          "minimum": 0
-                        },
                         "currency": {
                           "type": "string",
                           "pattern": "^[A-Z]{3}$"
@@ -1413,7 +1480,6 @@
                         "local_date",
                         "local_start",
                         "duration_minutes",
-                        "price_minor",
                         "currency",
                         "device_ref",
                         "branch_ref"
@@ -1551,6 +1617,351 @@
               },
               {
                 "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "device_options": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "device_ref": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "availability": {
+                          "type": "object",
+                          "properties": {
+                            "timezone": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            },
+                            "exact_slot_available": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "exact_slot": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "slot_ref": {
+                                      "type": "string",
+                                      "minLength": 3,
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "service_ref": {
+                                      "type": "string",
+                                      "minLength": 3,
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "doctor_ref": {
+                                      "type": "string",
+                                      "minLength": 3,
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                    },
+                                    "local_date": {
+                                      "type": "string",
+                                      "format": "date"
+                                    },
+                                    "local_start": {
+                                      "type": "string",
+                                      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                                    },
+                                    "duration_minutes": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 1440
+                                    },
+                                    "currency": {
+                                      "type": "string",
+                                      "pattern": "^[A-Z]{3}$"
+                                    },
+                                    "device_ref": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 3,
+                                          "maxLength": 64,
+                                          "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "branch_ref": {
+                                      "type": "string",
+                                      "minLength": 3,
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                    }
+                                  },
+                                  "required": [
+                                    "slot_ref",
+                                    "service_ref",
+                                    "doctor_ref",
+                                    "local_date",
+                                    "local_start",
+                                    "duration_minutes",
+                                    "currency",
+                                    "device_ref",
+                                    "branch_ref"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "available_slots": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "slot_ref": {
+                                    "type": "string",
+                                    "minLength": 3,
+                                    "maxLength": 64,
+                                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                  },
+                                  "service_ref": {
+                                    "type": "string",
+                                    "minLength": 3,
+                                    "maxLength": 64,
+                                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                  },
+                                  "doctor_ref": {
+                                    "type": "string",
+                                    "minLength": 3,
+                                    "maxLength": 64,
+                                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                  },
+                                  "local_date": {
+                                    "type": "string",
+                                    "format": "date"
+                                  },
+                                  "local_start": {
+                                    "type": "string",
+                                    "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                                  },
+                                  "duration_minutes": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 1440
+                                  },
+                                  "currency": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z]{3}$"
+                                  },
+                                  "device_ref": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 3,
+                                        "maxLength": 64,
+                                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "branch_ref": {
+                                    "type": "string",
+                                    "minLength": 3,
+                                    "maxLength": 64,
+                                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                                  }
+                                },
+                                "required": [
+                                  "slot_ref",
+                                  "service_ref",
+                                  "doctor_ref",
+                                  "local_date",
+                                  "local_start",
+                                  "duration_minutes",
+                                  "currency",
+                                  "device_ref",
+                                  "branch_ref"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "minItems": 0,
+                              "maxItems": 30
+                            },
+                            "dynamic_windows": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "local_date": {
+                                    "type": "string",
+                                    "format": "date"
+                                  },
+                                  "start_local": {
+                                    "type": "string",
+                                    "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                                  },
+                                  "end_local": {
+                                    "type": "string",
+                                    "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                                  },
+                                  "available_slot_count": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  }
+                                },
+                                "required": [
+                                  "local_date",
+                                  "start_local",
+                                  "end_local",
+                                  "available_slot_count"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "minItems": 0,
+                              "maxItems": 100,
+                              "description": "Merged contiguous availability intervals grouped by local_date. Never one item per slot and never a nearest-N ranking. A page contains at most 3 dates."
+                            },
+                            "next_cursor": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^page_[a-f0-9]{16}_[1-9][0-9]*$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Date-page cursor. It advances by date, not by individual slot starts."
+                            },
+                            "resolution": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "resolved",
+                                    "clarify_period",
+                                    "outside_hours",
+                                    "needs_date",
+                                    "needs_branch"
+                                  ]
+                                },
+                                "candidate_times": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                                  },
+                                  "minItems": 0,
+                                  "maxItems": 2,
+                                  "description": "Only clock candidates supported by the customer's typed expression and this branch's hours."
+                                },
+                                "resolved_time": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "candidate_times",
+                                "resolved_time"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Backend resolution of the typed customer clock before any exact-slot availability check."
+                            },
+                            "branch_hours": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "start_local": {
+                                    "type": "string",
+                                    "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                                  },
+                                  "end_local": {
+                                    "type": "string",
+                                    "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+                                  }
+                                },
+                                "required": [
+                                  "start_local",
+                                  "end_local"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "minItems": 0,
+                              "maxItems": 100,
+                              "description": "Working-hour intervals for the relevant local date; returned with outside_hours."
+                            }
+                          },
+                          "required": [
+                            "timezone",
+                            "exact_slot_available",
+                            "exact_slot",
+                            "available_slots",
+                            "dynamic_windows",
+                            "next_cursor",
+                            "resolution",
+                            "branch_hours"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "outcome": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "needs_clarification",
+                            "handoff_required",
+                            "not_found",
+                            "not_available",
+                            "conflict",
+                            "failed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "device_ref",
+                        "name",
+                        "currency",
+                        "availability",
+                        "outcome"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "device_options"
+                ],
+                "additionalProperties": false
               }
             ]
           },
@@ -1656,12 +2067,9 @@
         "D5"
       ],
       "business_logic_refs": [
-        "OD-01",
-        "OD-02",
-        "OD-03",
-        "OD-07"
+        "BL-A07"
       ],
-      "description": "List only the verified customer's appointments and backend-computed allowed actions.",
+      "description": "List only the verified customer's appointments and expose only the backend-computed attendance-confirmation action when the customer confirmation window is open.",
       "authorization": "Runtime-injected patient/workspace; no patient or workspace ID accepted.",
       "side_effects": "None.",
       "input_schema": {
@@ -1808,14 +2216,11 @@
                           "items": {
                             "type": "string",
                             "enum": [
-                              "confirm_attendance",
-                              "reschedule",
-                              "cancel",
-                              "request_support"
+                              "confirm_attendance"
                             ]
                           },
                           "minItems": 0,
-                          "maxItems": 4
+                          "maxItems": 1
                         }
                       },
                       "required": [
@@ -1952,10 +2357,10 @@
         "E1"
       ],
       "business_logic_refs": [
-        "OD-04",
-        "OD-17"
+        "BL-A02",
+        "BL-A04"
       ],
-      "description": "Read customer-scoped service packages, device-scoped Pulse balances/packs, active service-package and Pulse-pack offers, device overage prices and refund quotes. Pulse data is read-only; no balance consumption or ledger/payment mutation.",
+      "description": "Read customer-owned packages and, only when explicitly requested, active package offers, Pulse balances/packs, Pulse offers, overage prices and read-only refund/settlement estimates. Never write or choose billing.",
       "authorization": "Runtime-injected verified patient/workspace; customer-visible financial summary only.",
       "side_effects": "None; no usage/payment/refund writes.",
       "input_schema": {
@@ -2006,7 +2411,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -2151,10 +2557,6 @@
                         "currency": {
                           "type": "string",
                           "pattern": "^[A-Z]{3}$"
-                        },
-                        "savings_minor": {
-                          "type": "integer",
-                          "minimum": 0
                         }
                       },
                       "required": [
@@ -2164,8 +2566,7 @@
                         "device_ref",
                         "sessions_count",
                         "price_minor",
-                        "currency",
-                        "savings_minor"
+                        "currency"
                       ],
                       "additionalProperties": false
                     },
@@ -2184,8 +2585,15 @@
                           "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
                         },
                         "settlement_target_minor": {
-                          "type": "integer",
-                          "minimum": 0
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "currency": {
                           "type": "string",
@@ -2198,13 +2606,25 @@
                             "requires_human_review",
                             "unavailable"
                           ]
+                        },
+                        "estimated_refund_minor": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "package_ref",
                         "settlement_target_minor",
                         "currency",
-                        "quote_status"
+                        "quote_status",
+                        "estimated_refund_minor"
                       ],
                       "additionalProperties": false
                     },
@@ -2260,6 +2680,7 @@
                           "type": "string",
                           "enum": [
                             "active",
+                            "exhausted",
                             "expired",
                             "cancelled"
                           ]
@@ -2491,7 +2912,7 @@
         "G1"
       ],
       "business_logic_refs": [
-        "OD-27"
+        "BL-A08"
       ],
       "description": "Read the current customer's handoff or support-task status.",
       "authorization": "Verified patient/workspace/conversation; refs cannot cross patient or tenant scope.",
@@ -2539,7 +2960,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -2710,19 +3132,14 @@
         "D3"
       ],
       "business_logic_refs": [
-        "OD-04",
-        "OD-05",
-        "OD-06",
-        "OD-08",
-        "OD-08a",
-        "OD-09",
-        "OD-11",
-        "OD-12",
-        "OD-14",
-        "OD-15",
-        "OD-17"
+        "BL-A02",
+        "BL-A03",
+        "BL-A05",
+        "BL-A06",
+        "BL-A10",
+        "BL-A11"
       ],
-      "description": "Build/update a booking proposal for one or more services. Resolve package coverage independently per service under OD-04. Pulse billing/balance use is never selected by the agent (PU-04). Proposal only; no reservation, appointment, payment or entitlement mutation.",
+      "description": "Prepare a new appointment proposal only. The model cannot choose a package, cash or Pulse; reception owns billing. The current WP-13 vertical slice safely hands multi-service requests to reception until the separate atomic common-doctor work package is implemented.",
       "authorization": "Verified patient/workspace/conversation; backend resolves branch/doctor/device/coverage and validates all facts.",
       "side_effects": "Proposal row and lifecycle metadata only.",
       "input_schema": {
@@ -2764,37 +3181,12 @@
                       "type": "null"
                     }
                   ]
-                },
-                "coverage_choice": {
-                  "type": "string",
-                  "enum": [
-                    "auto",
-                    "cash",
-                    "existing_package"
-                  ],
-                  "description": "Coverage is resolved independently for this service under OD-04. Use auto unless the customer explicitly chooses cash or an existing package. Agent booking must never select Pulse billing or consume Pulse balance (PU-04)."
-                },
-                "package_ref": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "Optional opaque reference when the customer explicitly selects an existing service package; backend revalidates patient, service, device, status, date and remaining sessions."
                 }
               },
               "required": [
                 "service_ref",
                 "device_ref",
-                "doctor_preference_ref",
-                "coverage_choice",
-                "package_ref"
+                "doctor_preference_ref"
               ],
               "additionalProperties": false
             },
@@ -2907,7 +3299,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -2927,1100 +3320,7 @@
                       "proposal_type": {
                         "type": "string",
                         "enum": [
-                          "booking",
-                          "reschedule",
-                          "service_change",
-                          "cancellation",
-                          "package_purchase"
-                        ]
-                      },
-                      "proposal_status": {
-                        "type": "string",
-                        "enum": [
-                          "ready_for_approval",
-                          "needs_clarification",
-                          "handoff_required",
-                          "expired",
-                          "conflict"
-                        ]
-                      },
-                      "expires_at": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "date-time"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "approval_required": {
-                        "type": "boolean"
-                      },
-                      "warnings": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 300
-                        },
-                        "minItems": 0,
-                        "maxItems": 20
-                      }
-                    },
-                    "required": [
-                      "proposal_ref",
-                      "proposal_type",
-                      "proposal_status",
-                      "expires_at",
-                      "approval_required",
-                      "warnings"
-                    ],
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "proposal"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "customer_visible": {
-            "type": "object",
-            "properties": {
-              "summary": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1200
-              },
-              "facts": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 80
-                    },
-                    "value": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    }
-                  },
-                  "required": [
-                    "label",
-                    "value"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 20
-              },
-              "next_question": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "summary",
-              "facts",
-              "next_question"
-            ],
-            "additionalProperties": false
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "code": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
-                  },
-                  "message": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  },
-                  "retryable": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "retryable"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "outcome",
-          "data",
-          "customer_visible",
-          "error"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "plan_reschedule",
-      "risk_tier": "plan",
-      "operation_category": "proposal_persistence",
-      "capability_ids": [
-        "D6"
-      ],
-      "business_logic_refs": [
-        "OD-07",
-        "OD-10"
-      ],
-      "description": "Build a reschedule proposal or return handoff_required for financial/package/Pulse integrity or policy cases. Does not change the appointment.",
-      "authorization": "Verified patient/workspace/appointment ownership; backend checks financial integrity and human ownership.",
-      "side_effects": "Proposal row and lifecycle metadata only.",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "appointment_ref": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-          },
-          "requested_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "requested_time": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "exact"
-                    ]
-                  },
-                  "hour": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 12
-                  },
-                  "minute": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 59
-                  },
-                  "period": {
-                    "type": "string",
-                    "enum": [
-                      "am",
-                      "pm",
-                      "unspecified"
-                    ]
-                  }
-                },
-                "required": [
-                  "kind",
-                  "hour",
-                  "minute",
-                  "period"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Use HH:MM only for an explicit 24-hour clock or a backend-resolved value. Spoken hours remain typed with their period; never guess."
-          },
-          "branch_ref": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "doctor_preference_ref": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "appointment_ref",
-          "requested_date",
-          "requested_time",
-          "branch_ref",
-          "doctor_preference_ref",
-          "reason"
-        ],
-        "additionalProperties": false
-      },
-      "result_schema": {
-        "type": "object",
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "needs_clarification",
-              "handoff_required",
-              "not_found",
-              "not_available",
-              "conflict",
-              "failed"
-            ]
-          },
-          "data": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "proposal": {
-                    "type": "object",
-                    "properties": {
-                      "proposal_ref": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                      },
-                      "proposal_type": {
-                        "type": "string",
-                        "enum": [
-                          "booking",
-                          "reschedule",
-                          "service_change",
-                          "cancellation",
-                          "package_purchase"
-                        ]
-                      },
-                      "proposal_status": {
-                        "type": "string",
-                        "enum": [
-                          "ready_for_approval",
-                          "needs_clarification",
-                          "handoff_required",
-                          "expired",
-                          "conflict"
-                        ]
-                      },
-                      "expires_at": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "date-time"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "approval_required": {
-                        "type": "boolean"
-                      },
-                      "warnings": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 300
-                        },
-                        "minItems": 0,
-                        "maxItems": 20
-                      }
-                    },
-                    "required": [
-                      "proposal_ref",
-                      "proposal_type",
-                      "proposal_status",
-                      "expires_at",
-                      "approval_required",
-                      "warnings"
-                    ],
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "proposal"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "customer_visible": {
-            "type": "object",
-            "properties": {
-              "summary": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1200
-              },
-              "facts": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 80
-                    },
-                    "value": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    }
-                  },
-                  "required": [
-                    "label",
-                    "value"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 20
-              },
-              "next_question": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "summary",
-              "facts",
-              "next_question"
-            ],
-            "additionalProperties": false
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "code": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
-                  },
-                  "message": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  },
-                  "retryable": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "retryable"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "outcome",
-          "data",
-          "customer_visible",
-          "error"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "plan_service_change",
-      "risk_tier": "plan",
-      "operation_category": "proposal_persistence",
-      "capability_ids": [
-        "D7"
-      ],
-      "business_logic_refs": [
-        "OD-16",
-        "OD-19",
-        "OD-20",
-        "OD-21",
-        "OD-22"
-      ],
-      "description": "Build add/remove service proposal with per-service package coverage. Additional services do not accept a device argument; resolve device compatibility deterministically under OD-08/OD-08a. A different required doctor follows OD-22. Pulse billing/balance use is never selected by the agent (PU-04).",
-      "authorization": "Verified patient/workspace/appointment; backend checks service compatibility, fixed duration, package/Pulse eligibility and human-only cases.",
-      "side_effects": "Proposal row and lifecycle metadata only.",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "appointment_ref": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-          },
-          "changes": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "action": {
-                  "type": "string",
-                  "enum": [
-                    "add",
-                    "remove"
-                  ]
-                },
-                "service_ref": {
-                  "type": "string",
-                  "minLength": 3,
-                  "maxLength": 64,
-                  "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                },
-                "coverage_choice": {
-                  "type": "string",
-                  "enum": [
-                    "auto",
-                    "standard",
-                    "existing_package",
-                    "package_offer",
-                    "not_applicable"
-                  ],
-                  "description": "Per-service coverage. Use auto by default under OD-04; standard only for an explicit cash preference; existing_package or package_offer only when explicitly selected; not_applicable for remove. Pulse billing and balance consumption are never AI-selected (PU-04)."
-                },
-                "package_ref": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "offer_ref": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "doctor_preference_ref": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "minLength": 3,
-                      "maxLength": 64,
-                      "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "action",
-                "service_ref",
-                "coverage_choice",
-                "package_ref",
-                "offer_ref",
-                "doctor_preference_ref"
-              ],
-              "additionalProperties": false
-            },
-            "minItems": 1,
-            "maxItems": 5
-          }
-        },
-        "required": [
-          "appointment_ref",
-          "changes"
-        ],
-        "additionalProperties": false
-      },
-      "result_schema": {
-        "type": "object",
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "needs_clarification",
-              "handoff_required",
-              "not_found",
-              "not_available",
-              "conflict",
-              "failed"
-            ]
-          },
-          "data": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "proposal": {
-                    "type": "object",
-                    "properties": {
-                      "proposal_ref": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                      },
-                      "proposal_type": {
-                        "type": "string",
-                        "enum": [
-                          "booking",
-                          "reschedule",
-                          "service_change",
-                          "cancellation",
-                          "package_purchase"
-                        ]
-                      },
-                      "proposal_status": {
-                        "type": "string",
-                        "enum": [
-                          "ready_for_approval",
-                          "needs_clarification",
-                          "handoff_required",
-                          "expired",
-                          "conflict"
-                        ]
-                      },
-                      "expires_at": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "date-time"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "approval_required": {
-                        "type": "boolean"
-                      },
-                      "warnings": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 300
-                        },
-                        "minItems": 0,
-                        "maxItems": 20
-                      }
-                    },
-                    "required": [
-                      "proposal_ref",
-                      "proposal_type",
-                      "proposal_status",
-                      "expires_at",
-                      "approval_required",
-                      "warnings"
-                    ],
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "proposal"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "customer_visible": {
-            "type": "object",
-            "properties": {
-              "summary": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1200
-              },
-              "facts": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 80
-                    },
-                    "value": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    }
-                  },
-                  "required": [
-                    "label",
-                    "value"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 20
-              },
-              "next_question": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "summary",
-              "facts",
-              "next_question"
-            ],
-            "additionalProperties": false
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "code": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
-                  },
-                  "message": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  },
-                  "retryable": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "retryable"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "outcome",
-          "data",
-          "customer_visible",
-          "error"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "plan_cancellation",
-      "risk_tier": "plan",
-      "operation_category": "proposal_persistence",
-      "capability_ids": [
-        "D8"
-      ],
-      "business_logic_refs": [
-        "OD-02",
-        "OD-03"
-      ],
-      "description": "Build cancellation proposal or handoff_required for paid/package/Pulse or restricted cases. No cancellation/refund/release occurs.",
-      "authorization": "Verified patient/workspace/appointment; backend applies cancellation window and financial policy.",
-      "side_effects": "Proposal row and lifecycle metadata only.",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "appointment_ref": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-          },
-          "customer_reason": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "appointment_ref",
-          "customer_reason"
-        ],
-        "additionalProperties": false
-      },
-      "result_schema": {
-        "type": "object",
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "needs_clarification",
-              "handoff_required",
-              "not_found",
-              "not_available",
-              "conflict",
-              "failed"
-            ]
-          },
-          "data": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "proposal": {
-                    "type": "object",
-                    "properties": {
-                      "proposal_ref": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                      },
-                      "proposal_type": {
-                        "type": "string",
-                        "enum": [
-                          "booking",
-                          "reschedule",
-                          "service_change",
-                          "cancellation",
-                          "package_purchase"
-                        ]
-                      },
-                      "proposal_status": {
-                        "type": "string",
-                        "enum": [
-                          "ready_for_approval",
-                          "needs_clarification",
-                          "handoff_required",
-                          "expired",
-                          "conflict"
-                        ]
-                      },
-                      "expires_at": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "date-time"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "approval_required": {
-                        "type": "boolean"
-                      },
-                      "warnings": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 300
-                        },
-                        "minItems": 0,
-                        "maxItems": 20
-                      }
-                    },
-                    "required": [
-                      "proposal_ref",
-                      "proposal_type",
-                      "proposal_status",
-                      "expires_at",
-                      "approval_required",
-                      "warnings"
-                    ],
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "proposal"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "customer_visible": {
-            "type": "object",
-            "properties": {
-              "summary": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1200
-              },
-              "facts": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 80
-                    },
-                    "value": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    }
-                  },
-                  "required": [
-                    "label",
-                    "value"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 20
-              },
-              "next_question": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "summary",
-              "facts",
-              "next_question"
-            ],
-            "additionalProperties": false
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "code": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
-                  },
-                  "message": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  },
-                  "retryable": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "retryable"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "outcome",
-          "data",
-          "customer_visible",
-          "error"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "plan_package_purchase",
-      "risk_tier": "plan",
-      "operation_category": "proposal_persistence",
-      "capability_ids": [
-        "E1"
-      ],
-      "business_logic_refs": [
-        "OD-04",
-        "OD-17"
-      ],
-      "description": "Build a proposal for an explicitly requested service-package or Pulse-pack purchase. Planning performs no write; execution records the package/pack with zero payment and unknown payment method for reception collection. Never claim payment was made. A Pulse-pack purchase never applies appointment Pulse billing or consumes Pulse balance.",
-      "authorization": "Verified patient/workspace; active offer and branch refs resolved by backend.",
-      "side_effects": "Proposal row and lifecycle metadata only; no payment/package creation.",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "offer_ref": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-          },
-          "branch_ref": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "purchase_kind": {
-            "type": "string",
-            "enum": [
-              "service_package",
-              "pulse_pack"
-            ],
-            "description": "Use service_package for a session package or pulse_pack only for an explicit customer request to buy a documented Pulse pack offer. Execution records zero payment/unknown method for reception collection; it does not apply Pulse billing or consume Pulse balance."
-          }
-        },
-        "required": [
-          "offer_ref",
-          "branch_ref",
-          "purchase_kind"
-        ],
-        "additionalProperties": false
-      },
-      "result_schema": {
-        "type": "object",
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "needs_clarification",
-              "handoff_required",
-              "not_found",
-              "not_available",
-              "conflict",
-              "failed"
-            ]
-          },
-          "data": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "proposal": {
-                    "type": "object",
-                    "properties": {
-                      "proposal_ref": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                      },
-                      "proposal_type": {
-                        "type": "string",
-                        "enum": [
-                          "booking",
-                          "reschedule",
-                          "service_change",
-                          "cancellation",
-                          "package_purchase"
+                          "booking"
                         ]
                       },
                       "proposal_status": {
@@ -4178,25 +3478,18 @@
       "risk_tier": "write_high",
       "operation_category": "proposal_gated_transactional_mutation",
       "capability_ids": [
-        "D4",
-        "D6",
-        "D7",
-        "D8",
-        "E1"
+        "D4"
       ],
       "business_logic_refs": [
-        "OD-02",
-        "OD-03",
-        "OD-04",
-        "OD-05",
-        "OD-07",
-        "OD-10",
-        "OD-14",
-        "OD-16",
-        "OD-17",
-        "OD-22"
+        "BL-A02",
+        "BL-A03",
+        "BL-A05",
+        "BL-A06",
+        "BL-A07",
+        "BL-A10",
+        "BL-A11"
       ],
-      "description": "Execute only the exact displayed, unexpired proposal after explicit customer approval in the same conversation; revalidate all facts and authority immediately before transaction.",
+      "description": "Execute only the exact displayed, unexpired new-booking proposal after explicit same-conversation customer approval. Revalidate all terms and ownership; create appointment/service records only, with no package/Pulse or financial writes.",
       "authorization": "Requires proposal_ref and customer approval message ref after proposal display in same conversation; backend rechecks all conditions.",
       "side_effects": "Only tool for proposal-gated core transactional business mutations; single transaction and stable idempotency.",
       "input_schema": {
@@ -4234,7 +3527,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -4402,9 +3696,9 @@
         "D5"
       ],
       "business_logic_refs": [
-        "OD-01"
+        "BL-A07"
       ],
-      "description": "Confirm the verified customer's own pending appointment inside the OD-01 window.",
+      "description": "Confirm the verified customer's own pending appointment only after an explicit current customer request and inside the customer confirmation window.",
       "authorization": "Requires current customer request message ref, same patient/appointment, and backend-enforced time window.",
       "side_effects": "Appointment confirmation only; idempotent.",
       "input_schema": {
@@ -4441,7 +3735,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -4581,9 +3876,9 @@
         "G1"
       ],
       "business_logic_refs": [
-        "OD-27"
+        "BL-A08"
       ],
-      "description": "Create a bounded CRM support task for non-medical complaints or unresolved customer issues. Medical questions/concerns must use reception handoff. Priority and assignment are backend-owned.",
+      "description": "Create one deduplicated staff-owned CRM task for a non-medical customer issue. Medical concerns must be handed to reception; assignment and priority remain backend-owned.",
       "authorization": "Verified patient/workspace/conversation; customer message ref; no booking proposal required.",
       "side_effects": "One deduplicated CRM task only; no appointment or financial mutation.",
       "input_schema": {
@@ -4657,7 +3952,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -4796,222 +4092,6 @@
       }
     },
     {
-      "name": "schedule_follow_up",
-      "risk_tier": "write_medium",
-      "operation_category": "independently_authorized_operational_write",
-      "capability_ids": [
-        "F1"
-      ],
-      "business_logic_refs": [
-        "OD-27"
-      ],
-      "description": "Schedule a policy-compliant follow-up CRM task; backend enforces contact preferences, channel policy, WhatsApp window, schedule and idempotency.",
-      "authorization": "Verified patient/workspace/conversation; explicit customer request or approved follow-up policy.",
-      "side_effects": "One deduplicated follow-up task/job only; no arbitrary template send.",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          },
-          "requested_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "requested_time": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "customer_request_message_ref": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-          },
-          "related_ref": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 64,
-                "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "reason",
-          "requested_date",
-          "requested_time",
-          "customer_request_message_ref",
-          "related_ref"
-        ],
-        "additionalProperties": false
-      },
-      "result_schema": {
-        "type": "object",
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "needs_clarification",
-              "handoff_required",
-              "not_found",
-              "not_available",
-              "conflict",
-              "failed"
-            ]
-          },
-          "data": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "follow_up_ref": {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 64,
-                    "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "scheduled",
-                      "already_scheduled",
-                      "handoff_required"
-                    ]
-                  },
-                  "due_at": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "summary": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  }
-                },
-                "required": [
-                  "follow_up_ref",
-                  "status",
-                  "due_at",
-                  "summary"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "customer_visible": {
-            "type": "object",
-            "properties": {
-              "summary": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1200
-              },
-              "facts": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 80
-                    },
-                    "value": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    }
-                  },
-                  "required": [
-                    "label",
-                    "value"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 0,
-                "maxItems": 20
-              },
-              "next_question": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "summary",
-              "facts",
-              "next_question"
-            ],
-            "additionalProperties": false
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "code": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
-                  },
-                  "message": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  },
-                  "retryable": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "retryable"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "outcome",
-          "data",
-          "customer_visible",
-          "error"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "record_contact_preference",
       "risk_tier": "write_medium",
       "operation_category": "independently_authorized_operational_write",
@@ -5019,9 +4099,9 @@
         "H1"
       ],
       "business_logic_refs": [
-        "OD-27"
+        "BL-A08"
       ],
-      "description": "Record explicit marketing consent only. WhatsApp channel opt-in is separate and cannot be changed by this tool.",
+      "description": "Record explicit marketing consent or withdrawal only. Never change WhatsApp channel opt-in.",
       "authorization": "Explicit customer message ref and same verified patient; marketing consent only.",
       "side_effects": "Updates marketing_consent and audit timestamp/source only; no campaign send.",
       "input_schema": {
@@ -5063,7 +4143,8 @@
               "not_found",
               "not_available",
               "conflict",
-              "failed"
+              "failed",
+              "not_supported"
             ]
           },
           "data": {
@@ -5199,9 +4280,9 @@
         "I1"
       ],
       "business_logic_refs": [
-        "OD-27",
-        "EX-03",
-        "EX-04"
+        "BL-A07",
+        "BL-A08",
+        "BL-A11"
       ],
       "description": "Create/reuse reception handoff, transfer ownership to staff and quiesce AI work. Existing staff ownership must be preserved.",
       "authorization": "Verified conversation/patient/workspace injected by runtime; staff ownership always wins.",
@@ -5430,5 +4511,16 @@
         "additionalProperties": false
       }
     }
-  ]
+  ],
+  "pilot_authorization": {
+    "status": "pending_owner_authorization",
+    "approved_tools": [],
+    "note": "Owner approval of the product scope and WP-13 implementation does not authorize Muse or Voice Transcribe provider dispatch, spend, an integrated pilot, W3, deployment or clinic activation. Those require a separate explicit owner gate."
+  },
+  "acceptance_runner": {
+    "status": "pending_wp_acceptance",
+    "target_manifest": "tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json",
+    "legacy_runners": "blocked",
+    "note": "The historical 90-conversation Muse text smoke and 8-tool integrated W2 runner are not compatible with the owner-approved 13-tool scope. Do not dispatch until WP-ACCEPTANCE migrates the runner and graders."
+  }
 }

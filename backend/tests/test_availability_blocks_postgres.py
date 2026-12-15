@@ -11,7 +11,6 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 
 import app.api.routes.booking as booking_routes
-from app.agent_v3.availability_adapter import find_availability_v3
 from app.api.dependencies.security import WorkspaceAccess, get_workspace_reader
 from app.database.base import Base
 from app.database.session import SessionLocal, engine
@@ -40,6 +39,7 @@ from app.schemas.booking import (
     AvailabilityBlockCreate,
     QuickAppointmentCreate,
 )
+from app.services.availability_windows import find_availability_v3
 from app.services.booking import calculate_availability
 
 
@@ -1085,6 +1085,7 @@ def _v3_availability(
     date_range=None,
     doctor_id: UUID | None = None,
     laser_device_key: str | None = None,
+    reference_device_key: str | None = None,
     device_ref: str | None = None,
     branch_ref_override: str | None = None,
     service_ref_override: str | None = None,
@@ -1124,6 +1125,7 @@ def _v3_availability(
         doctor_ref=doctor_ref_override,
         doctor_ref_by_id={fixture.doctor_id: "doctor_fixture"},
         laser_device_key=laser_device_key,
+        reference_device_key=reference_device_key,
         device_ref=device_ref,
         device_key_by_ref=({device_ref: laser_device_key} if device_ref and laser_device_key else None),
         active_reschedule=active_reschedule,
@@ -1324,7 +1326,7 @@ def test_I15_2b_postgres_three_day_windows_are_merged_and_grouped(block_fixture)
         windows = result["data"]["dynamic_windows"]
         assert len({row["local_date"] for row in windows}) == 3
         assert [row["local_date"] for row in windows] == [day.isoformat() for day in days]
-        assert all(row["start_local"] == "09:00" and row["end_local"] == "18:00" for row in windows)
+        assert all(row["start_local"] == "09:00" and row["end_local"] == "19:00" for row in windows)
         assert all(row["available_slot_count"] > 1 for row in windows)
         assert result["data"]["next_cursor"] is None
         assert "nearest" not in result["data"]
@@ -1701,23 +1703,13 @@ def test_I15_2c_postgres_crossed_branch_service_and_doctor_refs_are_rejected(blo
         assert crossed_doctor["error"]["code"] == "doctor_ref_mismatch"
 
 
-@pytest.mark.skip(
-    reason=(
-        "UNVERIFIED: DoctorAvailabilityWindow is deprecated and is not consumed by "
-        "the current booking engine; no authoritative ad hoc doctor-leave source was found."
-    )
-)
+@pytest.mark.skip(reason="not applicable: no source in product — docs/agent-v3/DELIVERY_PLAN.md#resource-backlog")
 def test_I15_2c_postgres_ad_hoc_doctor_leave_removes_slots(block_fixture):
     _require_postgres()
     raise AssertionError("Owner must identify the authoritative doctor-leave source before this test is enabled.")
 
 
-@pytest.mark.skip(
-    reason=(
-        "UNVERIFIED: no room inventory/occupancy model or booking-engine query "
-        "was identified; do not invent a storage convention."
-    )
-)
+@pytest.mark.skip(reason="not applicable: no source in product — docs/agent-v3/DELIVERY_PLAN.md#resource-backlog")
 def test_I15_2c_postgres_room_occupancy_conflicts_remove_slots(block_fixture):
     _require_postgres()
     raise AssertionError("Owner must identify the authoritative room-occupancy source before this test is enabled.")
@@ -1798,7 +1790,7 @@ def test_I15_2c_postgres_doctor_working_hours_constrain_branch_windows(block_fix
         assert result["outcome"] == "ok"
         assert result["data"]["dynamic_windows"]
         assert all(
-            window["start_local"] >= "10:00" and window["end_local"] <= "16:00"
+            window["start_local"] >= "10:00" and window["end_local"] <= "17:00"
             for window in result["data"]["dynamic_windows"]
         )
 
@@ -2018,26 +2010,163 @@ def test_I15_2c_postgres_shared_service_category_resource_block_removes_slots(bl
         )
 
 
-def test_I15_2c_postgres_device_required_without_selection_requests_clarification(block_fixture):
+
+def test_relative_range_uses_branch_midnight(block_fixture):
     _require_postgres()
     with SessionLocal() as db:
         day = block_fixture.booking_date
-        before = _all_table_counts(db)
-        result = _v3_availability(
+        db.get(Branch, block_fixture.branch_a_id).timezone = "Africa/Cairo"
+        db.flush()
+        args = dict(
+            branch_id=block_fixture.branch_a_id,
+            service_id=block_fixture.service_id,
+            now=datetime.combine(day - timedelta(days=1), time(23), tzinfo=UTC),
+        )
+        relative = _v3_availability(
+            db, block_fixture, **args, date_range={"kind": "from_today", "days": 1}
+        )
+        assert relative["data"]["dynamic_windows"]
+        assert relative == _v3_availability(
             db,
             block_fixture,
-            branch_id=block_fixture.branch_a_id,
-            service_id=block_fixture.laser_service_id,
+            **args,
+            date_range={"start_date": day, "end_date": day, "max_days": 1, "cursor": None},
+        )
+        for count in (0, 8, True):
+            assert (
+                _v3_availability(
+                    db, block_fixture, **args, date_range={"kind": "from_today", "days": count}
+                )["error"]["code"]
+                == "invalid_relative_range"
+            )
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_device_selection(block_fixture, count):
+    _require_postgres()
+    f = block_fixture
+    with SessionLocal() as db:
+        devices = db.scalars(
+            select(ClinicLaserDevice)
+            .where(ClinicLaserDevice.workspace_id == f.workspace_id)
+            .order_by(ClinicLaserDevice.device_key)
+        ).all()
+        for device in devices[count:]:
+            device.is_active = False
+        db.flush()
+        args = dict(
+            branch_id=f.branch_a_id,
+            service_id=f.laser_service_id,
+            requested_date=f.booking_date,
+            doctor_id=f.doctor_id,
+        )
+        before = _all_table_counts(db)
+        result = _v3_availability(db, f, **args)
+        if count == 0:
+            assert result["error"]["code"] == "no_compatible_device"
+        elif count == 1:
+            assert result["outcome"] == "ok"
+        else:
+            assert result["outcome"] == "needs_choice"
+            options = result["data"]["device_options"]
+            assert [o["price_minor"] for o in options] == [120000, 125000]
+            assert all(o["availability"]["dynamic_windows"] for o in options)
+            inherited = _v3_availability(db, f, **args, reference_device_key=f.device_a_key)
+            assert inherited["data"] == options[0]["availability"]
+            explicit = _v3_availability(
+                db, f, **args, laser_device_key=f.device_b_key, reference_device_key=f.device_a_key
+            )
+            assert explicit["data"] == options[1]["availability"]
+        assert before == _all_table_counts(db)
+
+
+@pytest.mark.parametrize("limit", [BranchWorkingHour, DoctorWorkingHour])
+def test_I15_T16_postgres_v3_matches_legacy_start_window_semantics(block_fixture, limit):
+    _require_postgres()
+    with SessionLocal() as db:
+        fixture = block_fixture
+        day = fixture.booking_date
+        service = db.get(Service, fixture.service_id)
+        service.buffer_before_minutes = 10
+        service.buffer_after_minutes = 10
+        hours = db.scalars(
+            select(limit).filter_by(
+                branch_id=fixture.branch_a_id,
+                weekday=day.weekday(),
+            )
+        ).one()
+        hours.start_time = time(10)
+        hours.end_time = time(17)
+        db.flush()
+
+        workspace = db.get(Workspace, fixture.workspace_id)
+        branch = db.get(Branch, fixture.branch_a_id)
+        now = _at(day - timedelta(days=1), 8)
+        _legacy_timezone, legacy_slots = calculate_availability(
+            db=db,
+            workspace=workspace,
+            branch_id=fixture.branch_a_id,
+            service_id=fixture.service_id,
+            booking_date=day,
+            doctor_id=fixture.doctor_id,
+            now=now,
+            preloaded_branch=branch,
+            preloaded_service=service,
+            busy_before_override=timedelta(minutes=10),
+            busy_after_override=timedelta(minutes=10),
+        )
+        legacy_starts = [slot.start_at.strftime("%H:%M") for slot in legacy_slots]
+        assert legacy_starts
+        assert legacy_starts[0] == "10:00"
+        assert legacy_starts[-1] == "17:00"
+
+        before = _all_table_counts(db)
+        windows = _v3_availability(
+            db,
+            fixture,
+            branch_id=fixture.branch_a_id,
+            service_id=fixture.service_id,
+            doctor_id=fixture.doctor_id,
             date_range={
                 "start_date": day.isoformat(),
                 "end_date": day.isoformat(),
                 "max_days": 1,
                 "cursor": None,
             },
-            doctor_id=block_fixture.doctor_id,
+            now=now,
         )
-        after = _all_table_counts(db)
-        assert after == before
-        assert result["outcome"] == "needs_clarification"
-        assert result["error"]["code"] == "device_required"
-        assert result["customer_visible"]["next_question"] == "Which compatible device should I check?"
+        assert windows["outcome"] == "ok"
+        rows = windows["data"]["dynamic_windows"]
+        assert len(rows) == 1
+        assert rows[0]["start_local"] == legacy_starts[0]
+        assert rows[0]["end_local"] == "18:00"
+        assert rows[0]["available_slot_count"] == len(legacy_starts)
+
+        for clock in legacy_starts:
+            exact = _v3_availability(
+                db,
+                fixture,
+                branch_id=fixture.branch_a_id,
+                service_id=fixture.service_id,
+                doctor_id=fixture.doctor_id,
+                requested_date=day,
+                requested_time=clock,
+                now=now,
+            )
+            assert exact["outcome"] == "ok"
+            assert exact["data"]["exact_slot_available"] is True
+            assert exact["data"]["exact_slot"]["local_start"] == clock
+
+        closing = _v3_availability(
+            db,
+            fixture,
+            branch_id=fixture.branch_a_id,
+            service_id=fixture.service_id,
+            doctor_id=fixture.doctor_id,
+            requested_date=day,
+            requested_time="17:00",
+            now=now,
+        )
+        assert closing["data"]["exact_slot_available"] is True
+        assert closing["data"]["exact_slot"]["local_start"] == "17:00"
+        assert before == _all_table_counts(db)

@@ -1,6 +1,6 @@
 """Compatibility re-exports; the V3 resolver lives in backend/app/agent_v3."""
 
-from app.agent_v3.time_resolution import (
+from app.services.requested_time import (
     BranchDay,
     filter_time_starts,
     merge_starts_into_windows,

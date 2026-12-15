@@ -2,7 +2,7 @@ import unittest
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
-from app.agent_v3.time_resolution import (
+from app.services.requested_time import (
     ExactTimeExpression,
     filter_time_starts,
     is_time_correction,

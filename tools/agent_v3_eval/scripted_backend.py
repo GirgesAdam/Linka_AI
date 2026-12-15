@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
-from app.agent_v3.time_resolution import (
+from app.services.requested_time import (
     BranchDay,
     is_time_correction,
     merge_starts_into_windows,

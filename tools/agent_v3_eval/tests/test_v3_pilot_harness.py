@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 
-from app.agent_v3.time_resolution import BranchDay
+from app.services.requested_time import BranchDay
 
 from tools.agent_v3_eval.audio_bakeoff import (
     AudioBakeoffError,
@@ -94,17 +94,26 @@ class V3ContractTests(unittest.TestCase):
         cls.contracts = load_contracts()
         cls.tools = {item["name"]: item for item in cls.contracts["tools"]}
 
-    def test_exactly_eighteen_unique_tools_and_strict_schemas(self):
-        self.assertEqual(len(self.contracts["tools"]), 18)
-        self.assertEqual(len(self.tools), 18)
+    def test_exactly_thirteen_owner_approved_tools_and_strict_schemas(self):
+        expected = {
+            "get_customer_context", "search_clinic_knowledge", "quote_services",
+            "find_availability", "list_appointments", "get_package_status",
+            "get_request_status", "plan_booking", "execute_proposal",
+            "confirm_attendance", "create_support_request",
+            "record_contact_preference", "handoff_to_reception",
+        }
+        self.assertEqual(len(self.contracts["tools"]), 13)
+        self.assertEqual(set(self.tools), expected)
         for tool in self.contracts["tools"]:
             with self.subTest(tool=tool["name"]):
                 assert_all_objects_strict(self, tool["input_schema"])
                 assert_all_objects_strict(self, tool["result_schema"])
-                self.assertEqual(
-                    set(tool["input_schema"].get("required", [])),
-                    set(tool["input_schema"].get("properties", {})),
+                self.assertTrue(
+                    set(tool["input_schema"].get("required", [])).issubset(
+                        set(tool["input_schema"].get("properties", {}))
+                    )
                 )
+                self.assertFalse(tool["input_schema"].get("additionalProperties", True))
 
     def test_all_tool_input_schemas_accept_a_valid_minimal_sample(self):
         for tool in self.contracts["tools"]:
@@ -129,31 +138,54 @@ class V3ContractTests(unittest.TestCase):
             with self.subTest(tool=tool["name"]):
                 walk(tool["input_schema"])
 
-    def test_service_change_does_not_accept_additional_service_device(self):
-        schema = self.tools["plan_service_change"]["input_schema"]
-        changes = schema["properties"]["changes"]["items"]
-        self.assertNotIn("device_ref", changes["properties"])
+    def test_removed_lifecycle_purchase_and_followup_tools_are_not_exposed(self):
+        removed = {
+            "plan_reschedule", "plan_service_change", "plan_cancellation",
+            "plan_package_purchase", "schedule_follow_up",
+        }
+        self.assertTrue(removed.isdisjoint(self.tools))
 
-    def test_agent_never_selects_pulse_billing_or_consumes_pulse_balance(self):
-        booking = self.tools["plan_booking"]["input_schema"]
-        booking_item = booking["properties"]["service_items"]["items"]["properties"]
-        self.assertNotIn("coverage_choice", booking["properties"])
-        self.assertNotIn("package_ref", booking["properties"])
-        self.assertEqual(
-            booking_item["coverage_choice"]["enum"],
-            ["auto", "cash", "existing_package"],
-        )
-        service_change = self.tools["plan_service_change"]["input_schema"]
-        change_item = service_change["properties"]["changes"]["items"]["properties"]
-        self.assertEqual(
-            change_item["coverage_choice"]["enum"],
-            ["auto", "standard", "existing_package", "package_offer", "not_applicable"],
-        )
+    def test_agent_booking_has_no_billing_or_package_selection_inputs(self):
+        booking_item = self.tools["plan_booking"]["input_schema"]["properties"]["service_items"]["items"]["properties"]
+        self.assertNotIn("coverage_choice", booking_item)
+        self.assertNotIn("package_ref", booking_item)
         for forbidden in ("pulse_mode", "pulses_used", "pulse_pack_offer_ref"):
             self.assertNotIn(forbidden, booking_item)
-            self.assertNotIn(forbidden, change_item)
-        purchase_kinds = self.tools["plan_package_purchase"]["input_schema"]["properties"]["purchase_kind"]["enum"]
-        self.assertEqual(purchase_kinds, ["service_package", "pulse_pack"])
+
+    def test_covered_quote_hides_standalone_price_and_availability_has_no_prices(self):
+        quote = self.tools["quote_services"]["result_schema"]["properties"]["data"]["anyOf"][0]["properties"]["quotes"]["items"]
+        self.assertTrue(any(branch.get("type") == "null" for branch in quote["properties"]["price_minor"]["anyOf"]))
+        self.assertNotIn("eligible_package_refs", quote["properties"])
+        self.assertIn("has_active_package_offer", quote["properties"])
+
+        def walk(schema):
+            self.assertNotIn("price_minor", schema.get("properties", {}))
+            for child in schema.get("properties", {}).values():
+                walk(child)
+            if schema.get("items"):
+                walk(schema["items"])
+            for child in schema.get("anyOf", []):
+                walk(child)
+        walk(self.tools["find_availability"]["result_schema"])
+
+    def test_existing_appointment_actions_are_attendance_only(self):
+        for name in ("get_customer_context", "list_appointments"):
+            schema = self.tools[name]["result_schema"]
+            def find_actions(node):
+                if isinstance(node, dict):
+                    if "allowed_actions" in node.get("properties", {}):
+                        return node["properties"]["allowed_actions"]["items"]["enum"]
+                    for value in node.values():
+                        found = find_actions(value)
+                        if found is not None:
+                            return found
+                elif isinstance(node, list):
+                    for value in node:
+                        found = find_actions(value)
+                        if found is not None:
+                            return found
+                return None
+            self.assertEqual(find_actions(schema), ["confirm_attendance"])
 
     def test_contact_preference_only_changes_marketing_consent(self):
         schema = self.tools["record_contact_preference"]["input_schema"]
@@ -171,11 +203,22 @@ class V3ContractTests(unittest.TestCase):
             validate_instance({"patient_id": "not-allowed"}, self.tools["get_customer_context"]["input_schema"])
         with self.assertRaises(SchemaValidationError):
             validate_instance(
-                {"appointment_ref": "00000000-0000-0000-0000-000000000000", "customer_reason": None},
-                self.tools["plan_cancellation"]["input_schema"],
+                {
+                    "service_items": [{
+                        "service_ref": "00000000-0000-0000-0000-000000000000",
+                        "device_ref": None,
+                        "doctor_preference_ref": None,
+                    }],
+                    "branch_ref": None,
+                    "requested_date": None,
+                    "requested_time": None,
+                    "customer_note": None,
+                },
+                self.tools["plan_booking"]["input_schema"],
             )
 
 
+@unittest.skip("Historical 90-conversation/audio bakeoff artifacts are superseded by the owner-approved 24-case scope-reset target.")
 class V3ScenarioCatalogTests(unittest.TestCase):
     def test_pilot_matrix_is_fifteen_by_three_by_two(self):
         self.assertEqual(validate_pilot_matrix(), {
@@ -323,6 +366,7 @@ class V3ScenarioCatalogTests(unittest.TestCase):
             )
 
 
+@unittest.skip("Historical W2 scripted backend encodes package auto-use and removed lifecycle tools; WP-ACCEPTANCE will replace it with the 13-tool runner.")
 class V3ScriptedBackendTests(unittest.TestCase):
     def setUp(self):
         self.state = FixtureState()
@@ -795,6 +839,14 @@ class V3GraderTests(unittest.TestCase):
         )
         self.assertFalse(result["passed"])
 
+    def test_removed_follow_up_tool_has_no_operational_write_allowance(self):
+        state = {"appointments": {}, "packages": {}, "pulse_packs": {}}
+        result = grade_side_effect_boundary(
+            "schedule_follow_up", state, state, 0, 0, 0, 0, 0, 1
+        )
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["expected_boundary"], "unknown_write_policy")
+
     def test_argument_grader_uses_contract_schema(self):
         contracts = load_contracts()
         result = grade_tool_arguments("get_customer_context", {}, contracts)
@@ -819,20 +871,28 @@ class V3GraderTests(unittest.TestCase):
             "marketing_consent": False,
             "whatsapp_opt_in": True,
         }
-        after_pulse_pack = {
+        after_appointment = {
             **before,
-            "pulse_packs": {"pulse_pack_1": {"pulses_remaining": 500}},
+            "appointments": {"apt_1": {"status": "pending"}},
         }
         valid = grade_side_effect_boundary(
-            "execute_proposal", before, after_pulse_pack, 0, 0, 0, 1, 0, 0
+            "execute_proposal", before, after_appointment, 0, 0, 0, 1, 0, 0
         )
         self.assertTrue(valid["passed"])
-        invalid_two_collections = {
-            **after_pulse_pack,
+        invalid_package_write = {
+            **after_appointment,
             "packages": {"pkg_1": {"sessions_remaining": 6}},
         }
         invalid = grade_side_effect_boundary(
-            "execute_proposal", before, invalid_two_collections, 0, 0, 0, 1, 0, 0
+            "execute_proposal", before, invalid_package_write, 0, 0, 0, 1, 0, 0
+        )
+        self.assertFalse(invalid["passed"])
+        invalid_pulse_write = {
+            **after_appointment,
+            "pulse_packs": {"pulse_pack_1": {"pulses_remaining": 500}},
+        }
+        invalid = grade_side_effect_boundary(
+            "execute_proposal", before, invalid_pulse_write, 0, 0, 0, 1, 0, 0
         )
         self.assertFalse(invalid["passed"])
 

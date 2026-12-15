@@ -148,7 +148,7 @@ def candidate_clocks(expression: ExactTimeExpression) -> tuple[str, ...]:
 
 def _hours_contain(candidate: str, intervals: Sequence[tuple[str, str]]) -> bool:
     minute = clock_minute(candidate)
-    return any(clock_minute(start) <= minute < clock_minute(end) for start, end in intervals)
+    return any(clock_minute(start) <= minute <= clock_minute(end) for start, end in intervals)
 
 
 def resolve_time_expression(

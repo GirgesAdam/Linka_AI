@@ -66,10 +66,12 @@ class Settings(BaseSettings):
     agent_max_tool_rounds: int = Field(default=2, ge=1, le=4)
     agent_prefetch_reads_enabled: bool = True
 
-    # Every live customer turn goes through app.services.agent_runtime. "disabled"
-    # is the only accepted mode until Agent V3 passes its gates and the owner
-    # approves cutover: inbound is stored for staff and no AI reply is created.
-    agent_runtime_mode: Literal["disabled"] = "disabled"
+    # W1 can only be selected by the isolated test facade. Live dispatch remains off.
+    agent_runtime_mode: Literal["disabled", "v3"] = "disabled"
+    agent_v3_clinics: tuple[str, ...] = ()
+    agent_v3_proposal_ttl_hours: int = Field(default=24, ge=1, le=168)
+    # Owner decision 2026-12-15 (BL-A14): booking task details live 48h.
+    agent_v3_task_ttl_hours: int = Field(default=48, ge=1, le=168)
 
     # Agent V2 is a frozen reference. This flag only lets offline reference
     # tooling call V2 directly; no production path reads it and V2 never falls back.
