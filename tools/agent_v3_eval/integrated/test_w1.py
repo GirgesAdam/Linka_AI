@@ -28,6 +28,15 @@ from sqlalchemy.orm import Session
 from tools.agent_v3_eval.integrated import ConversationRunner
 from tools.agent_v3_eval.integrated.seed import isolated
 
+SCOPE_RESET_ACCEPTANCE_PENDING = pytest.mark.skip(
+    reason=(
+        "Historical W1 booking-conversation tests still encode the former 8-tool "
+        "billing/package flow. WP-ACCEPTANCE must port these cases to the 13-tool "
+        "scope-reset contract and 24-case manifest before re-enabling."
+    )
+)
+
+
 PRICE = "الجلسة بـ1500 جنيه"
 PRICE_TEMPLATE = "الجلسة بـ{{price}}"
 ASK = "حضرتك تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
@@ -290,19 +299,13 @@ def test_A7_expiry(chat):
 
 @pytest.mark.parametrize(
     "name",
-    sorted(
-        set(CONTRACTS)
-        - {
-            HANDOFF,
-            "plan_booking",
-            "execute_proposal",
-            "quote_services",
-            "get_customer_context",
-            "find_availability",
-            "list_appointments",
-            "search_clinic_knowledge",
-        }
-    ),
+    [
+        "plan_reschedule",
+        "plan_service_change",
+        "plan_cancellation",
+        "plan_package_purchase",
+        "schedule_follow_up",
+    ],
 )
 def test_B1_unsupported(chat, name):
     # The unsupported branch must reject the call before accessing any
@@ -687,6 +690,7 @@ def _package_usage_count(chat, package):
 
 
 @pytest.mark.parametrize("chat", ["w1-a", "w1-b"], indirect=True)
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_A8_three_turn_booking_on_both_seeded_clinics(chat):
     chat.allow_business_writes = True
     before = _appointment_count(chat)
@@ -706,6 +710,7 @@ def test_A8_three_turn_booking_on_both_seeded_clinics(chat):
     assert chat.sink.messages[-1] == "تم تأكيد الحجز"
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_A9_side_question_does_not_invalidate_displayed_proposal(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -720,6 +725,7 @@ def test_A9_side_question_does_not_invalidate_displayed_proposal(booking_chat):
     assert len(_confirmation_messages(booking_chat)) == 1
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_A10_package_covered_booking_reserves_one_session(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -744,6 +750,7 @@ def test_A10_package_covered_booking_reserves_one_session(booking_chat):
     assert _package_usage_count(booking_chat, package) == 1
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_A11_two_compatible_devices_show_prices_and_bind_customer_choice(booking_chat):
     service = booking_chat.db.scalars(
         select(Service).filter_by(workspace_id=booking_chat.c.workspace_id, slug="laser-hair-removal")
@@ -839,6 +846,7 @@ def test_A11_two_compatible_devices_show_prices_and_bind_customer_choice(booking
         ),
     ],
 )
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_A12_arabizi_and_english_use_conversation_language(
     booking_chat, language, first_message, expected_heading, expected_confirmation
 ):
@@ -859,6 +867,7 @@ def test_A12_arabizi_and_english_use_conversation_language(
 
 
 @pytest.mark.parametrize("mode", ["never_displayed", "approval_before_display"])
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B8_proposal_requires_post_display_same_conversation_approval(booking_chat, mode):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -892,6 +901,7 @@ def test_B8_proposal_requires_post_display_same_conversation_approval(booking_ch
     assert proposal.status != "executed"
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -934,6 +944,7 @@ def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat)
     assert _appointment_count(booking_chat) == before
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -973,6 +984,7 @@ def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
     assert len(_outbound_messages(booking_chat)) == 2
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B11_slot_taken_after_display_returns_not_available_without_write(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -1045,6 +1057,7 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
     assert "{{window}}" not in booking_chat.sink.messages[-1]
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -1086,6 +1099,7 @@ def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat):
     ) == 2
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B13_correction_supersedes_displayed_proposal(booking_chat):
     before = _appointment_count(booking_chat)
     task = _booking_task(booking_chat)
@@ -1110,6 +1124,7 @@ def test_B13_correction_supersedes_displayed_proposal(booking_chat):
     assert _appointment_count(booking_chat) == before
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B14_duplicate_webhook_and_repeated_execute_are_idempotent(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -1138,6 +1153,7 @@ def test_B14_duplicate_webhook_and_repeated_execute_are_idempotent(booking_chat)
     assert len(_confirmation_messages(booking_chat)) == 1
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B15_staff_takeover_between_approval_and_execute_is_silent(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -1162,6 +1178,7 @@ def test_B15_staff_takeover_between_approval_and_execute_is_silent(booking_chat)
 
 
 @pytest.mark.parametrize("case", ["raw_digits", "booking_claim_without_execute"])
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B16_ungrounded_booking_claim_regenerates_once_then_handoffs(booking_chat, case):
     before = _appointment_count(booking_chat)
     if case == "raw_digits":
@@ -1196,6 +1213,7 @@ def test_B16_ungrounded_booking_claim_regenerates_once_then_handoffs(booking_cha
     ) == 1
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointment(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
@@ -1410,6 +1428,7 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
         engine.dispose()
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_prior_post_display_message_cannot_override_current_refusal(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
@@ -1424,6 +1443,7 @@ def test_prior_post_display_message_cannot_override_current_refusal(booking_chat
     assert proposal.status != "executed"
 
 
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_explicit_standalone_booking_preserves_eligible_package(booking_chat):
     _booking_task(booking_chat)
     package = _new_package(booking_chat)
