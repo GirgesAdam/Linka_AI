@@ -1,43 +1,60 @@
-# Linka Agent V3 | 14 December 2026
+# Linka Agent V3 — status | 15 December 2026
 
-## Actual state, 14 December 2026
+## Current checkpoint
 
-The integrated Muse pilot was required before Phase 4. W1 and W2 proceeded with FakeModel first. This is a gate deviation. #383 implemented dispatch safeguards and #384 added fake audio ingress. #387 prepared the 24-case text pilot. It has not run on Muse. No W3 before the owner reviews the report and explicitly gives Go. The six-clip audio decision, 600-case benchmark and ADR-001/002 acceptance remain separate.
+**WP-SCOPE complete (PR #390)** | **WP-13 runtime in Draft PR #391; WP-13 acceptance in a Draft PR stacked on #391**
 
-Eight of 18 tools have runtime handlers. `get_customer_context`, `search_clinic_knowledge`, `quote_services`, `find_availability`, `list_appointments`, `plan_booking`, `execute_proposal`, `handoff_to_reception`. The other ten remain blocked. Booking notifications, consecutive visit planning and full doctor ranking are outstanding. The [acceptance register](traceability.csv) has 318 unique cases, 20 `evidence_fake_model` and 298 `not_implemented`. All 13 audio/media cases remain unpassed. No integrated acceptance is claimed.
+- PR #390 was merged into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`. It is **not** on `main`.
+- [PR #391](https://github.com/GirgesAdam/Linka_AI/pull/391) (Draft, `feat/v3-wp13-13-tool-runtime-2026-12-14`, head `692479e9`) implements the 13-tool runtime. CI run 49442647305 and Vault run 49442647303 passed on that head, but 17 core PostgreSQL booking-journey tests were skipped and the five new handlers had no database tests.
+- [PR #392](https://github.com/GirgesAdam/Linka_AI/pull/392) (Draft, branch `claude/project-thread-kqmjd8`, base `feat/v3-wp13-13-tool-runtime-2026-12-14`) restores those tests on the 13-tool contract, adds behavior tests for the new handlers, and implements the 15 December owner decisions. Nothing is merged into `main`.
 
-## Pull request status
+## WP-13 acceptance evidence (local PostgreSQL 16, same steps as the CI W1 job)
 
-#379 merged with commit [96c8d83deb19454c15284afe9a62a5c50ceefc27](https://github.com/GirgesAdam/Linka_AI/commit/96c8d83deb19454c15284afe9a62a5c50ceefc27). Railway skipped tia-api and tia-whatsapp. PR #368 merged as documentation only on 13 December 2026 at 915722c782afb4b232e58d16ba1870a52b84a1fb. All five checks passed on eedd25dfea83c55b6ebbaba828eb7ad24bcd5eb5. Architecture approval was separate.
+| Suite | Result |
+|---|---|
+| `tools/agent_v3_eval/integrated/test_w1.py` | 47 passed, 0 skipped (was 30 passed, 17 skipped) |
+| `tools/agent_v3_eval/integrated/test_wp13_behavior.py` (new) | 18 passed |
+| Whole CI W1 step (integrated + runtime-disabled + availability + time resolution) | 156 passed, 26 skipped |
+| `tools/agent_v3_eval/tests` (offline) | 160 ran, OK |
+| Backend `pytest -q` | 3,638 passed, 0 failed |
 
-| Draft | Reconciled SHA | Verification |
-| --- | --- | --- |
-| [#378](https://github.com/GirgesAdam/Linka_AI/pull/378) | b4930e5b34e4a1d1d413603b9f0b0ecd5b34aa06 | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49337080160) |
-| [#380](https://github.com/GirgesAdam/Linka_AI/pull/380) | 82c0758a7a7bf39d513f699eac01043ebd33eac5 | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49337713075) |
-| [#381](https://github.com/GirgesAdam/Linka_AI/pull/381) | 4b26f17d1c44e21913953a8b3de66520b26cb11c | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49338488667) |
-| [#382](https://github.com/GirgesAdam/Linka_AI/pull/382) | d50269f0490f8590a14dc62bf93cf30ad85e20dc | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49339199017) |
-| [#383](https://github.com/GirgesAdam/Linka_AI/pull/383) | 3816904f6a555dda21efd9869f337f247ff29fbf | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49340039333) |
-| [#384](https://github.com/GirgesAdam/Linka_AI/pull/384) | 6062d87d0fbc05dac6a424e0fa58630da2ce5aef | [Passed](https://github.com/GirgesAdam/Linka_AI/actions/runs/49340939408) |
-| [#387](https://github.com/GirgesAdam/Linka_AI/pull/387) | [Live head](https://github.com/GirgesAdam/Linka_AI/pull/387/commits) | [Current checks](https://github.com/GirgesAdam/Linka_AI/pull/387/checks) |
+Restored on the new contract: A8 (both seeded clinics), A9, A10 (rewritten: covered booking creates the appointment with **zero** package usage, even for an unpaid package), A11 (rewritten: device options without prices, price bound from the chosen device), A12 (Arabizi and English), B8–B17 including the staff takeover between approval and execution (B15) and the two-conversation race for one slot (B17), and the stale-approval test. `test_explicit_standalone_booking_preserves_eligible_package` was removed because the Agent no longer chooses the payment method (BL-A02).
 
-The self-reference uses GitHub's current head and checks. Exact hashes and run IDs are recorded in PR bodies after CI. Historical W2 evidence on 246c5e92 and the [offline replay on 985eb7d3](https://github.com/GirgesAdam/Linka_AI/actions/runs/49330981586/job/151800413828) document earlier revisions only.
+New behavior tests: `confirm_attendance` (in window, outside window, another patient, cancelled, already confirmed, stale message ref), `create_support_request` (created once per message, human-owned), `get_request_status` (one customer only, no staff notes), `record_contact_preference` (marketing consent changes, WhatsApp opt-in does not and is rejected), `get_package_status` (no writes), one active task (old task paused, its proposal superseded and no longer executable), task TTL 48h, proposal TTL 24h, and BL-A13 including the decline path (other devices listed with prices; one remaining device offered directly; decline kept on the task).
 
-- [#366](https://github.com/GirgesAdam/Linka_AI/pull/366#issuecomment-7706331118) closed unmerged with branch retained.
-- [#371](https://github.com/GirgesAdam/Linka_AI/pull/371#issuecomment-7706360562) closed unmerged with branch retained.
-- [#374](https://github.com/GirgesAdam/Linka_AI/pull/374#issuecomment-7706328053) closed unmerged with branch retained.
-- #385 closed. [#386](https://github.com/GirgesAdam/Linka_AI/pull/386) remains open outside the merge sequence. Its package entitlement snapshots and selection checks differ from #387. Review separately against OD-04 and PU-04.
+Financial audit: every booking test compares row counts of `package_usages`, `pulse_usages`, `appointment_pulse_settlements`, `payment_transactions`, `payment_allocations`, `vault_ledger_entries`, `vault_transfers`, `vault_pending_payments`, `patient_packages` and `patient_pulse_packs` before and after. None changes.
 
-## Merge and rollback
+Mutation check: reverting the BL-A13 code or its decline path, the 48h TTL, or letting consent write WhatsApp opt-in makes the matching tests fail.
 
-1. Confirm each PR against the latest main and obtain separate owner approval.
-2. Use merge commits in order #378, #380, #381, #382, #383, #384, #387, then the W2 contract approval draft. Preserve branches, verify the next base and repeat checks after each merge.
-3. Before each merge, record both running Railway revisions and confirm the effective runtime is disabled on tia-api and tia-whatsapp with an empty V3 clinic allow-list. Check that no staged credential change will ship. Stop if unverified. Before #381 and #382 verify recoverable backups and assess DDL locks. Auto-deploy may migrate the shared production schema even with V3 off. 0103 adds V3 turn and task storage. 0104 adds booking proposals and displays. Neither grants clinic access.
-4. After each merge, inspect both deployment logs, health, Alembic head, worker errors, queue backlog and dispatch suppression. Record redacted proof of AGENT_RUNTIME_MODE=disabled and the empty allow-list on both services. Confirm no new agent sends or live model calls. Production settings have not been verified here.
-5. On regression stop the sequence, keep runtime disabled, obtain rollback approval and restore both previous service revisions. Retain additive tables. Rehearse any necessary schema reversal on a backup, 0104 before 0103, with separate data-loss review and approval. Recheck both services and the actual migration head.
+## Review notes (15 Dec, Claude review of the stack; not an independent human review)
 
+- **Fixed:** `quote_services` (since #391) and `find_availability` (since the BL-A13 decline flag) had input properties missing from `required`. MuseGateway sends tools with `strict: true`, which requires every property to be required, so a real Muse request would likely have been rejected. All fields are now required and nullable, and `test_every_tool_input_schema_is_valid_for_strict_function_calling` guards every tool.
+- **Fixed:** the `device_options` claim from `quote_services` renders only for quotes of a single service.
+- **Landing on `main` with the Agent off:** `agent_runtime_enabled()` always returns False; legacy and unauthorized V3 outbounds are cancelled at dispatch; Muse needs `approved_for_phase3` plus the protected `muse-eval` workflow on `main`; production media ingest passes no audio adapter, so behavior is unchanged. Migrations 0103/0104 only add new tables and run only through the manual protected migration workflow. Code that touches V3 tables either runs in the test facade only or checks the tables exist first, so a deploy before the migration is safe.
 
-## Owner gates
+## Remaining skips (documented, not booking-journey)
 
-Confirm the required reviewer in muse-eval and discard the staged Railway META_MODEL_API_KEY change before rollout. Review the scoped contract PR. Separately authorize one manual dispatch on main with spend_ceiling_usd = 1.00. No other run is authorized. Confirm doctor absence recording, room constraints and additional-service device choice.
+- 24 cases in `test_wp4_replay.py` replay the historical 8-tool W2 manifest. WP-ACCEPTANCE replaces them with the scope-reset 24-case manifest.
+- 2 cases in `test_availability_blocks_postgres.py` cover a resource source that is out of scope (room occupancy / ad-hoc leave).
+- Offline: diagnostic controls, supplemental and architecture-quality clock tests remain skipped until WP-ACCEPTANCE.
 
-See [delivery](DELIVERY_PLAN.md), [acceptance](ACCEPTANCE_PLAN.md), [owner amendments](BL_AMENDMENTS.md), [smoke evidence](MUSE_SMOKE_49144832139.md) and [handoff](SESSION_HANDOFF.md).
+## Not yet implemented
+
+1. **WP-RECEPTION-PACKAGE:** staff-only assignment of an owned package to an existing primary service or additional-service line.
+2. **WP-MULTI-SERVICE:** one Appointment with one common doctor; until then the whole multi-service request is handed to reception.
+3. **WP-AGENT-PERMISSIONS:** handoff-without-write tests for lifecycle changes and more takeover races (B15 is the first).
+4. **WP-VOICE:** Voice Transcribe → the same Ember 1.1 runtime.
+5. **WP-ACCEPTANCE:** scorer, runner and graders on the 338-row crosswalk and the new 24-case manifest.
+
+## Pilot and authorization state
+
+- `pilot_authorization.status = pending_owner_authorization`; approved tool list is empty. No Muse or Voice Transcribe request has been made on the 13-tool runtime.
+- `META_MODEL_API_KEY` stays on Railway production by owner decision (15 Dec). The runtime is disabled and the clinic allow-list is empty.
+- Pilot spend: default $1.00, hard cap $4.50 per run. Each paid run still needs separate explicit owner approval.
+- No merge, deployment, WhatsApp send, real appointment or financial transaction, clinic activation, W3 or 600-case benchmark is authorized.
+
+## Next steps
+
+1. Owner review of the WP-13 acceptance PR, then of #391 with it.
+2. WP-RECEPTION-PACKAGE (can start from `main` in parallel if the owner prefers; see master plan section 9).
+3. WP-MULTI-SERVICE, WP-AGENT-PERMISSIONS, WP-VOICE, WP-ACCEPTANCE, then the separately approved pilot.

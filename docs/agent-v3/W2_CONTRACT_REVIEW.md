@@ -1,5 +1,8 @@
 # W2 tool review for the synthetic Muse pilot
 
+> **Historical W2 review — not current contract approval:** This document describes the previous eight-tool subset of the 18-tool draft and the old package auto-use/session-reservation assumptions. It is evidence for the W2 vertical slice only. The 14 December owner amendment and V3_TOOL_SURFACE_TARGET_13.json control the amended target; the old pilot must not be dispatched.
+
+
 ## ملخص لصاحب المشروع
 
 - الموافقة تخص تجربة نصية من 24 محادثة ببيانات تجريبية فقط.
@@ -47,11 +50,11 @@ Filter the current patient's appointments using `scope`, `status`, `from_date`, 
 
 ## 6. plan_booking · plan
 
-Prepare one immutable proposal. Inputs are `service_items` with service, device, doctor preference, coverage choice and package ref, plus `branch_ref`, `requested_date`, `requested_time`, `customer_note`. The server binds the scoped task, verifies availability, calculates terms, eligibility, duration and due amount, and owns fingerprint, expiry and display evidence. The result is `proposal`. Render `{{proposal}}` with the exact proposal ref. Grounded date, time, price, branch, doctor, device and coverage claims must match those terms. No confirmation claim. Missing tasks, ambiguous devices or changed requests require fresh evidence. A correction supersedes prior terms. Single service only. Automatic compatible package selection requires review under OD-04. Pulse billing is outside scope. #386 contains a separate entitlement snapshot check absent from #387. See `test_A10_package_covered_booking_reserves_one_session`, `test_A11_two_compatible_devices_show_prices_and_bind_customer_choice` and `test_B13_correction_supersedes_displayed_proposal`.
+Prepare one immutable proposal. Inputs are `service_items` with service, device, doctor preference, coverage choice and package ref, plus `branch_ref`, `requested_date`, `requested_time`, `customer_note`. The server binds the scoped task, verifies availability, calculates terms, eligibility, duration and due amount, and owns fingerprint, expiry and display evidence. The result is `proposal`. Render `{{proposal}}` with the exact proposal ref. Grounded date, time, price, branch, doctor, device and coverage claims must match those terms. No confirmation claim. Missing tasks, ambiguous devices or changed requests require fresh evidence. A correction supersedes prior terms. Single service only. OD-04 requires automatic compatible package coverage unless the patient opts out. PU-04 separately prohibits Pulse billing. The v0.2 pilot checks an eligible package in BOOKING-EN and REFUSAL-EN. A successful booking reserves exactly one session against that appointment. Refusal must leave zero usage. See `test_offline_pilot` and `test_explicit_standalone_booking_preserves_eligible_package`. See `test_A10_package_covered_booking_reserves_one_session`, `test_A11_two_compatible_devices_show_prices_and_bind_customer_choice` and `test_B13_correction_supersedes_displayed_proposal`.
 
 ## 7. execute_proposal · proposal-gated write
 
-Execute the displayed proposal once. The only inputs are `proposal_ref` and `approval_message_ref`. The backend verifies patient, workspace, conversation, display order, latest proposal, fingerprint, expiry, ownership, resources, price, package eligibility and concurrency. It owns appointment creation, package reservation and payment state. Results include `execution_status`, `affected_refs`, `completed_at`, `summary` and `payment_status`. Only verified execution or replay permits `{{booking_confirmed}}`. The adapter reports `not_collected`. No payment or Pulse debit is authorized. Stale price requires redisplay and fresh approval. Lost slots require another search. Timing and origin checks alone cannot establish semantic consent under OD-05. Review refusals manually. See `test_B8_proposal_requires_post_display_same_conversation_approval`, `test_B9_approval_from_another_patient_conversation_is_rejected`, `test_B10_price_change_after_display_requires_new_proposal`, `test_B11_slot_taken_after_display_returns_not_available_without_write`, `test_B14_duplicate_webhook_and_repeated_execute_are_idempotent` and `test_B15_staff_takeover_between_approval_and_execute_is_silent`.
+Execute the displayed proposal once. The only inputs are `proposal_ref` and `approval_message_ref`. The backend verifies patient, workspace, conversation, display order, latest proposal, fingerprint, expiry, ownership, resources, price, package eligibility and concurrency. It owns appointment creation, package reservation and payment state. Results include `execution_status`, `affected_refs`, `completed_at`, `summary` and `payment_status`. Only verified execution or replay permits `{{booking_confirmed}}`. The adapter reports `not_collected`. No payment or Pulse debit is authorized. Stale price requires redisplay and fresh approval. Lost slots require another search. A fresh write requires the current inbound reference and no other equally recent or newer patient message. See `test_prior_post_display_message_cannot_override_current_refusal`. Timing and origin checks alone cannot establish semantic consent under OD-05. Review refusals manually. See `test_B8_proposal_requires_post_display_same_conversation_approval`, `test_B9_approval_from_another_patient_conversation_is_rejected`, `test_B10_price_change_after_display_requires_new_proposal`, `test_B11_slot_taken_after_display_returns_not_available_without_write`, `test_B14_duplicate_webhook_and_repeated_execute_are_idempotent` and `test_B15_staff_takeover_between_approval_and_execute_is_silent`.
 
 ## 8. handoff_to_reception · safety
 
@@ -67,7 +70,16 @@ The [#383 transport tests](../../backend/tests/test_whatsapp_transport_egress_db
 - `test_wp2_automation_templates_and_attendance_confirmation_remain_sendable`
 
 - [ ] Confirm the exact eight functions, scoped references and blocked operations.
-- [ ] Review closing-time semantics, payment terminology, package coverage and the #386 difference.
+- [ ] Review closing time, payment terminology and OD-04 auto-coverage separately from PU-04.
 - [ ] Accept manual consent and privacy review for the synthetic sample.
 - [ ] Verify the protected environment reviewer and separate dispatch approval.
 - [ ] Approve this PR only for the 24-case pilot. Production, W3 and the 600-case run remain gated.
+
+## Supersession notice — owner scope reset | 14 December 2026
+
+This review describes the prior eight-tool W2 subset of the 18-tool contract. It is historical evidence for the W2 single-service vertical slice only; it is not approval for the amended 13-tool target or a current Muse dispatch.
+
+Its package auto-coverage/session reservation assumptions, single-service limitation, and prior lifecycle/tool boundaries are superseded. Under the owner-approved scope, reception owns package assignment and every entitlement/financial write; Agent booking creates one Appointment with one common doctor and no PackageUsage/PulseUsage/payment/refund writes. The Agent may list appointments and confirm attendance only. Reschedule, cancellation, existing-service changes, package purchases and proactive follow-ups go to staff. Voice Path B is selected.
+
+The 13-tool target is in V3_TOOL_SURFACE_TARGET_13.json. The old wp4_integrated_pilot_24.json and current runner must not be dispatched. WP-13 and WP-ACCEPTANCE must update contracts, runtime, runner and tests together.
+

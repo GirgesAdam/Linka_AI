@@ -13,6 +13,14 @@ from tools.agent_v3_eval.integrated import run_pilot as pilot
 from tools.agent_v3_eval.integrated.seed import isolated
 from tools.agent_v3_eval.integrated.test_w1 import SEARCH, _reply_to_execution, handoff
 
+SCOPE_RESET_ACCEPTANCE_PENDING = pytest.mark.skip(
+    reason=(
+        "This replay suite consumes the historical 8-tool W2 manifest and package "
+        "auto-use expectations. WP-ACCEPTANCE must migrate the runner, graders and "
+        "24-case scope-reset manifest before it can run."
+    )
+)
+
 
 def tape(runner, approval):
     db = runner.db
@@ -103,6 +111,7 @@ def tape(runner, approval):
 @pytest.mark.parametrize(
     "case", pilot.load_manifest()["cases"], ids=lambda c: c["case_id"]
 )
+@SCOPE_RESET_ACCEPTANCE_PENDING
 def test_offline_pilot(case, monkeypatch):
     engine = create_engine(settings.database_url)
     isolated(engine)
@@ -128,6 +137,11 @@ def test_offline_pilot(case, monkeypatch):
             record["critical_failures"],
             record.get("runtime_call_traces"),
         )
+        if case["case_id"] in {"BOOKING-EN", "REFUSAL-EN"}:
+            assert record["db_assertions"]["package_terms_intact"]
+            assert record["db_assertions"]["displayed_coverage_matches"]
+            assert record["db_assertions"]["reservation_matches_appointment"]
+            assert record["package_usage_delta"] == int(case["case_id"] == "BOOKING-EN")
         assert guard.snapshot()["settled_requests"] == 0
     finally:
         engine.dispose()

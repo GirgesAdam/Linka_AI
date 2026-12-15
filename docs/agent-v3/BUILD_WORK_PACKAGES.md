@@ -1,91 +1,139 @@
-# Phase 4 build work packages and release steps
+# Linka Agent V3 — build work packages
 
-[Delivery review](DELIVERY_PLAN.md) · [Evaluation](ACCEPTANCE_PLAN.md) · [Domain interface review](PHASE3_CONTRACT_REVIEW.md) · [Draft contracts](V3_TOOL_CONTRACTS.json)
+**Status (15 Dec 2026):** WP-SCOPE complete (PR #390). WP-13 runtime in Draft PR #391; WP-13 acceptance tests and the BL-A13/BL-A14 owner decisions in Draft PR #392 stacked on it. Sequence: WP-13 → WP-RECEPTION-PACKAGE → WP-MULTI-SERVICE → WP-AGENT-PERMISSIONS → WP-VOICE → WP-ACCEPTANCE → WP-PILOT. No provider dispatch, spend, deployment or clinic activation is authorized.  
+**Controlling scope:** OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md.  
+**Rule:** one Agent V3 reasoning loop, Muse Ember 1.1 only; Voice Transcribe is a separate transcription step.
 
-These are proposed engineering details for the five approved slices. Each slice requires separate authorization. Start each PR by pinning the base revision and input/output examples. Close it after comparing before-and-after state and reviewing the reply. The tables identify when each tool enters the integrated runtime. The current W2 runtime has executable handlers for 8 of the 18 contracted tools only: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, plan_booking, execute_proposal and handoff_to_reception. The other ten are contract-only and must not be treated as implemented or pilot-supported. WP4 runs only supported paths on the real W2 runtime; it is prepared but not dispatched until owner approval.
+## WP-SCOPE — documentation and target contracts
 
-## S0 — Disabled-by-default runtime
+**Status:** Complete. The owner-approved scope/plan reset was merged through PR #390 into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 
-**Input** is a verified channel message and server-supplied conversation ownership. **Output** is a traceable turn result or a safe handoff. Tests must never book or send messages to real customers.
+**Purpose:** make every active plan and evaluation artifact agree with the owner-approved scope before changing runtime behavior.
 
-| Work | Implementation | Exit evidence |
-|---|---|---|
-| 0.1 Runtime boundary | Keep `agent_runtime` as the only entry point. Add v3 mode and an empty clinic allow-list. In CI, check traceability and prohibit `backend/app/agent_v3/` from importing V2 or its helpers. | Disabled mode routes to reception without a holding reply. No V1 or V2 fallback. |
-| 0.2 Dispatch protection | Rebuild the unique safeguard from [#366](https://github.com/GirgesAdam/Linka_AI/pull/366) on the current base. Check the source of queued messages at dispatch even if runtime mode changed. | Four independent groups must pass. Always block V1/V2 replies, allow valid V3 replies in isolation, preserve staff replies, and preserve authorized templates and attendance replies. #366 closed after verification on #383. |
-| 0.3 Context and tasks | `context` rebuilds bounded context from clinic facts, tasks and linked messages. `tasks` stores each goal, its facts and sources, and last activity. Save outbound message ID, template, version and linked entity early. | A complaint interrupts a booking. Resume without re-asking for valid facts. After seven inactive days mark the task expired and retain the row. Revalidate price, availability and approval on recovery. |
-| 0.4 Runtime and gateway | Implement `runtime`, `model_gateway`, `tools`, `reply` and `records` with a replayable fake model. One registry links risk, permissions and contracts to capability and test IDs. Block effects from unimplemented tools. | Reject out-of-scope references. Test timeouts, schema failure, step limits and staff takeover. No silent provider switch or keyword-based intent routing. |
-| 0.5 Audio ingress | Provide fake direct-audio and transcription adapters. Produce auditable text and follow the text path. Keep raw audio out of logs. | Failed or critically ambiguous transcription triggers handoff. For audio plus an image, preserve reliable text and refer the attachment without claiming to understand it. No live provider activation in S0. |
-| 0.6 Recovery | Use a conversation lease and duplicate suppression. Trace each turn through domain outcome and reply. Recheck human ownership and the sending window before dispatch. | Test concurrent messages and ownership changes between drafting and dispatch. No duplicate reply or data leakage. |
+Deliverables:
+- Canonical architecture, delivery, build, acceptance, status and handoff documents aligned.
+- Target 13-tool inventory in V3_TOOL_SURFACE_TARGET_13.json.
+- Target contract requirements in V3_TOOL_CONTRACTS.md.
+- Scope-aware 318-row crosswalk plus new acceptance cases in traceability_scope_reset.csv. Preserve the original traceability.csv as the historical 318-row baseline until the scorer is migrated.
+- Revised 24-case pilot matrix and preparation-only manifest. Preserve the current 8-tool W2 fixture as historical offline evidence; do not dispatch it.
+- Explicit supersession notes in older contract reviews and architecture-quality notes.
 
-**Proposed migrations.** Inventory existing tables first. Add missing task and run fields only. Index workspace, conversation, status and activity time. Enforce uniqueness of a logical turn per scoped inbound message and link recovery attempts to that turn. Test upgrades against empty and pre-seeded synthetic databases and verify that the previous application version tolerates additive changes. Roll back by disabling the path while preserving audit records. Do not create independent long-term agent memory outside clinic records.
+**Exit:** no active plan tells an engineer to expose 18 tools, auto-reserve package usage, create consecutive multi-doctor Agent appointments, let the Agent reschedule/cancel/change services, schedule proactive AI follow-ups, or run the old audio bakeoff.
 
-## S1 — Read clinic facts and isolate proposal testing
+## WP-13 — 13-tool contract and runtime realignment
 
-**S1a.** Input consists of verified patient and clinic identity and scoped references. Output contains filtered facts, provenance and validity limits. Only bounded operational handoff is allowed. Test two patients, two clinics and crossed references.
+**Dependency:** WP-SCOPE merged.  
+**Status:** Runtime in #391; acceptance tests in the stacked PR (see STATUS.md). Owner review pending.  
+**Current code reality:** the active JSON contract, exact-name schema loader, MuseGateway and registry have been updated to the 13-tool surface. All 13 names have registry handlers, including the five previously missing customer/package/support/consent/attendance handlers. The former W2 integrated runner remains historical and fail-closed.
 
-| Tool | Dependency and boundary | Exit test |
-|---|---|---|
-| `get_customer_context` | Project minimal data from patient_history and patient_timeline and link relevant outbound messages. | Return only necessary facts for the current patient and reject another patient's reference. |
-| `search_clinic_knowledge` | Use active, approved clinic content only. | Never invent absent facts or follow embedded instructions in retrieved content. |
-| `quote_services` | Use a dedicated read interface for prices in minor currency units and per-service coverage. Do not invoke checkout. | Quote two services with different coverage without booking, changing balances or trusting a model-supplied price. |
-| `find_availability` | Bind calculate_availability and find_exact_slot to the branch, local date, service, device and eligible doctor. | Run the [eight o'clock cases](ACCEPTANCE_PLAN.md). A busy resource blocks the slot. Derive alternative windows from real availability. |
-| `list_appointments` | Enforce patient identity, date and status filters before limiting results. Avoid unrestricted staff permissions. | Test a stale reference, a cancelled appointment and another patient's appointment. Keep option sets distinct. |
-| `get_package_status` | Separate session packages, Pulse packs and active offers. | Return allowed balances and eligibility without exposing a financial ledger or consuming usage. |
-| `get_request_status` | Intersect request reference, kind, conversation and patient when joining CRM and handoff data. | A matching kind never exposes a request from another conversation. |
-| `handoff_to_reception` | Create or reuse a handoff with reason, linked entity, verified facts and missing facts. Preserve the current staff owner. | Repeated input creates no duplicate handoff. Stop AI writes and sends after transfer. No support task in S1. |
+### Tool inventory
 
-**Dependency order.** Build the following modules under `backend/app/services/` without importing V2. The customer can provide facts in any order.
+Read: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, get_package_status, get_request_status.
 
-1. `branch_selection` honors explicit requests, prefers the last suitable actual attendance over a saved preference and applies the single-active-branch rule. Never silently replace an unsuitable prior branch. If the customer requests a nonexistent branch at a single-branch clinic, obtain consent for the available branch.
-2. `device_resolution` resolves each service separately. Honor explicit choices, inherit a compatible device where applicable, select the sole compatible option or present choices with prices. Review any candidate changes from #349 independently before reuse.
-3. `availability_windows` evaluates appointments, resources, rooms and buffers. For exact times, check eligible candidates and show proven availability without assigning a doctor permanently. Mark the test unresolved if eligibility cannot be proven. S2 uses the same eligibility source for ranking.
-4. Compare appointment, financial, package and CRM state before and after each read. Tool names alone cannot prove safety. Test a side question followed by booking resumption with refreshed facts.
+Plan: plan_booking only.
 
-**S1b, proposed scope extension.** After read verification, exercise a booking proposal in an isolated store. Persist its immutable terms and outbound display reference only. No reservation, execution, balance change, customer send or support task. Test the same proposal after changing price, availability, package coverage, owner and expiry. A side question preserves the task without granting approval. Require integrated review and explicit S2 authorization before enabling transactional tests.
+Proposal-gated booking write: execute_proposal only.
 
-## S2 — First complete booking transaction
+Independently authorized: confirm_attendance, create_support_request, record_contact_preference, handoff_to_reception.
 
-| Tool | When to use it | Required proof |
-|---|---|---|
-| `plan_booking` | The customer requests booking and sufficient facts are available. | Persist only the proposal, including every service, device, doctor, branch, time, duration, price and coverage detail. No slot hold or success notification. |
-| `execute_proposal` | The customer saw the proposal and subsequently approved those same facts in the same conversation. | Book exactly once or reject without partial effects. Extend the permitted proposal types explicitly in S3 and S4. |
+Remove from the model-facing contract: plan_reschedule, plan_service_change, plan_cancellation, plan_package_purchase, schedule_follow_up. Do not delete staff/admin services merely because the Agent no longer has a tool for them.
 
-1. **Selection.** `doctor_selection` checks eligibility, availability and customer requests. For automatic selection, prioritize verified history for the same services and patient, summing previous completions for multi-service requests. Break ties by fewest appointments on the requested day, nearest slot, then doctor ID. Test ties and a previously used doctor who is no longer eligible.
-2. **Visit composition.** `visit_planning` prefers one eligible doctor for all services. Otherwise propose consecutive appointments in one visit. Build the complete list over the single-service booking interface. Check coverage per service and respect explicit customer choices. An active compatible package with sufficient remaining sessions may be used even when reception still needs to collect a balance. Never consume Pulse.
-3. **Approval evidence.** Bind each proposal to scope, fingerprint, expiry, display evidence and the approval message. An inquiry or time choice alone is insufficient. Material changes invalidate prior approval. Redisplay when needed and hand off any case requiring financial reconciliation.
-4. **Execution.** Lock the proposal and recheck ownership, authorization, availability, pricing and coverage. Pass `commit=False` where supported inside one transaction. Adapt internally committing services and test rollback before integration. Persist the result and idempotency key in the transaction. Enforce a single execution per proposal even with two distinct approval messages.
-5. **After success.** Tie booking notifications and `campaign_attribution.record_direct_campaign_booking_conversion` to a recorded result and suppress duplicates. After a post-commit disconnect, reconcile and rebuild the reply from that result. Never rebook or claim success when the outcome is uncertain.
+### Required contract/runtime changes
 
-**Exit test.** Exercise concurrent requests for the last slot, failure on the second component, two approvals, staff takeover, changed price or balance, and a post-commit disconnect. Check appointments, group membership, package usage, notifications and campaign attribution in both success and failure states. Never charge or refund.
+1. **Implemented in the WP-13 candidate:** active JSON contract is exactly 13 tools; schema loader enforces the exact allow-list; MuseGateway exposes 13 tools and remains blocked by pending owner authorization; registry contains all 13 handlers and risk tiers. Contract/runtime tests have been added; fresh CI is pending.
+2. Remove coverage_choice and package_ref from plan_booking inputs. The model cannot choose cash, an existing package or Pulse.
+3. quote_services must return backend-verified per-service package coverage and the correct customer-display price. A covered item has no standalone amount due in the booking proposal. An uncovered item shows the verified service price. Unknown eligibility never becomes a coverage claim. Package offer prices are shown only after the customer asks.
+4. Keep get_package_status read-only. It may answer explicit questions about owned packages, remaining sessions, expiry/status, service/device applicability, package offers, Pulse balances/packs and read-only refund/settlement estimates when asked.
+5. **Implemented:** execute_proposal creates the appointment/service record only. It does not pass a package ID, reserve/consume a package session, consume Pulse, buy a package, write payment/refund/settlement rows or choose billing. The canonical appointment service retains its existing standard default context; reception applies the actual package/billing treatment at the visit.
+6. Keep the exact display → explicit same-conversation approval → write-time revalidation sequence. Price, coverage, doctor, device, branch, time, service list, ownership or availability changes invalidate the old approval.
+7. Appointment lookup exposes only Agent-allowed actions. Remove reschedule/cancel/service-change actions from model-facing output; those requests route to reception.
+8. Implement confirm_attendance with the existing owner and time-window checks. Implement bounded non-medical create_support_request and scoped get_request_status. record_contact_preference changes marketing_consent only, never WhatsApp channel opt-in.
+9. Keep handoff_to_reception idempotent and preserve staff ownership. Unsupported or uncertain operations fail closed.
+10. Enforce one active execution task per conversation; side questions and corrections preserve the current task, while separate execution goals are sequential.
+11. Keep the 24-hour configurable proposal TTL and the approved time/availability v0.3 behavior, including last-allowed-start closing semantics.
 
-## S3 — Attendance and appointment changes
+12. **BL-A13 / BL-A14 (15 Dec):** prefer the single package device when the customer names none; booking task TTL 48 hours.
 
-Build `visit_groups` independently. Lock group members in a consistent order and check every member at display and execution. Reuse S2 approval semantics for rescheduling, service changes and cancellation. Attendance has its own authorization.
+**Exit (evidence in the acceptance PR; owner review pending):** exact 13 names and handlers are implemented in the candidate; fresh CI and focused tests must pass; verify tenant/patient ownership, approval, idempotency and races; confirm no forbidden package/Pulse/payment/lifecycle/follow-up write is reachable. WP-ACCEPTANCE still must migrate the scorer and integrated runner.
 
-| Tool | Agreed behavior | Paired tests |
-|---|---|---|
-| `confirm_attendance` | Accept the customer's request for the right appointment on the prior local day or on the appointment day before the start. Create a real handoff if the appointment cannot be found. | Inside the window versus exactly at start, a reminder reply requesting postponement, and a missing appointment with a persisted handoff. |
-| `plan_reschedule` | Recheck clinician, resources, time and pricing. Fully preserve discounts and payments or hand off when reconciliation is required. | Transferable discount versus one member changing price. No partial group move. |
-| `plan_service_change` | Resolve the exact line. Verify that the service itself has not started, even after check-in. Preserve the original duration. A different doctor requires a consecutive appointment with the same visit_group_id. | Started versus unstarted service. Clarify duplicate matching lines. Refer removal of the internal primary service to staff without promoting a substitute. |
-| `plan_cancellation` | Require a valid reason with no policy override. Any paid or package-linked member routes the group to reception without cancellation or refund. | Eligible unprotected booking versus payment added after display. No mutation in the second case. |
+## WP-RECEPTION-PACKAGE — existing package assignment by reception
 
-**OD-21 and OD-02 apply to different operations.** The existing `appointment_commerce.remove_additional_service` rejects package-backed lines. Add a dedicated operation that locks the line and usage, confirms a reserved, unused session with no linked payment or reconciliation, and releases it once as part of the approved change. Concurrent consumption, financial impact or uncertainty requires handoff. Cancelling an entire appointment linked to a package always belongs to staff.
+**Dependency:** separate staff-only implementation; never expose as an Agent tool.
 
-## S4 — Support, follow-ups, templates and purchases
+Add two staff operations:
+1. Assign an already-owned package to the primary service of an existing appointment.
+2. Convert an already-created standard additional-service line to an already-owned package.
 
-| Tool | Preconditions | Evidence |
-|---|---|---|
-| `create_support_request` | Server-owned type and priority with clear staff assignment. | A complaint during booking preserves the interrupted task and creates one request despite duplicate delivery. |
-| `schedule_follow_up` | Future local time, contact policy and appropriate consent. | Reject past times and duplicates. With runtime disabled, route free-text AI follow-ups to staff and preserve approved reminders. |
-| `record_contact_preference` | Explicit customer intent and recorded provenance. Change only marketing_consent. | Test withdrawal, renewed consent and ambiguity. Message receipt alone changes nothing. Preserve other preferences. |
-| `plan_package_purchase` | Active offer and explicit request. Separate session packages from Pulse offers. | After valid approval, register the purchase as `not_collected` without collecting payment, consuming Pulse or refunding money. |
+Backend:
+- Lock appointment/service line and package within one transaction.
+- Verify workspace and patient ownership, exact service/device/date, package active status, purchase time and remaining sessions.
+- Reuse existing eligibility/reservation primitives; do not duplicate package rules.
+- Prevent concurrent last-session allocation and support idempotent retry.
+- If money is already applied to the service, require explicit staff refund/reconciliation first. Never rewrite or discard payment history.
+- Upcoming appointment: reserve one session. Completed visit: consume exactly one session only when retrospective application is valid. Do both atomically with the assignment.
+- Record staff actor and audit event; refresh financial snapshots.
+- No new package purchase, payment collection, Pulse choice or unrelated service-line mutation.
 
-Link the template record to the exact version received and its target entity. Test replies to an older template after a newer one, unexpected answers and two intents in one message. A matching template reply alone never grants approval. Recheck ownership and the 24-hour window at dispatch. Before exiting, verify the approved audio path in isolation against the same conversation identity and authorization rules as text.
+UI:
+- Show only packages owned by the same patient and compatible with that service/device/date.
+- Keep existing-package assignment distinct from purchasing a new offer.
+- Show validation failures and payment/reconciliation blockers clearly.
 
-## Phases 5 through 7
+Tests:
+valid primary/additional assignment; wrong patient/workspace; wrong service/device; expired/inactive package; package purchased after appointment; insufficient sessions; already-linked package; released/consumed usage; completed visit; existing payment/allocation; idempotent retry; concurrent last-session attempts; audit actor; UI selection and failure states.
 
-1. **Verification.** Use a single candidate revision, isolated PostgreSQL and synthetic data. Close all 318 acceptance cases and architecture checks. Review conversations, races and provider failures. After a fix, identify affected tests and re-establish candidate evidence. Do not combine passes across revisions into a single release claim.
-2. **Readiness.** Record branch, revision, migrations and recovery plan. Check Railway, Vercel, CI, reception behavior and alerts. Rehearse shutdown in isolation. The owner reviews failures, cost, latency and handoffs and sets the observation window and limits before activation.
-3. **Limited activation.** Consider a separately authorized staff-only draft review period with zero autonomous sends or business writes before activation. Obtain separate approvals for deployment, the key and clinic activation. Verify matching tia-api and tia-whatsapp revisions and allow one clinic only. The owner deploys Vercel manually. Synthetic tests must never create real bookings or messages.
-4. **Critical incident.** Stop expansion and follow the approved shutdown plan to clear the allow-list and restore reception routing. Reconcile pending operations before any resend. Preserve records, keep V1 and V2 disabled and never reverse financial operations automatically.
-5. **Removal.** After documented production success and separate authorization, inventory dependencies and remove V2 in a dedicated PR. Check for broken imports and regressions in shared domain services and channels.
+## WP-MULTI-SERVICE — one Appointment, one common doctor
+
+Extend the W2 single-service vertical slice. Preserve up to five service items unless separately changed by the owner.
+
+- Quote and validate each service independently.
+- Resolve devices independently where applicable.
+- Resolve one common doctor who can perform every requested service.
+- Respect a customer-named doctor if eligible and available for all services. Never silently substitute.
+- With no named doctor, select the first common eligible/available doctor in stable backend order. Do not use customer history or daily workload ranking.
+- Check all requested services and required resources against the same branch/date/start and the common doctor.
+- Persist all approved service items on one Appointment record. Do not create visit groups or consecutive Agent appointments.
+- If there is no common doctor, hand off the entire request before any appointment write.
+- Execute atomically: a failure in any service leaves no partial Appointment or service item.
+- Approval binds the exact full service list, common doctor, devices, branch, date/time and per-service price/coverage facts.
+
+**Exit tests:** common-doctor success; no-common-doctor handoff; named-doctor success/failure; stable deterministic selection; device conflict; service conflict; price/coverage drift; slot loss; partial-write rollback; duplicate webhook; repeated execute; staff takeover; one appointment with all service items.
+
+## WP-AGENT-PERMISSIONS — staff-owned lifecycle and follow-up
+
+- Agent may list appointments and confirm attendance only.
+- Reschedule, cancellation, existing-appointment service changes, doctor/device changes and package assignment are reception/staff operations.
+- Agent may create non-medical support requests, read request status, record marketing consent/withdrawal and hand off.
+- Medical concerns route to reception.
+- Agent does not schedule proactive follow-ups. Staff tasks and approved template reminders/confirmations remain in their existing systems.
+- Marketing consent and WhatsApp channel opt-in remain separate.
+- Verify staff ownership wins every race; no delayed AI reply or write after takeover.
+
+## WP-VOICE — selected Path B
+
+- Retrieve and transcribe incoming voice notes with Muse Voice Transcribe.
+- Pass the transcript to the same Muse Ember 1.1 Agent/tool loop.
+- Attach transcript/metadata to the original inbound message; do not create a second customer message or bypass idempotency/order.
+- Treat transcript as untrusted text. Critical ambiguity in service, device, date, time or approval means clarification/handoff, never a write.
+- Apply the same tenant, identity, task, grounding, approval and ownership checks as typed messages.
+- Images, video, documents and stickers go to reception without Agent analysis.
+- Remove the native-Ember-audio vs transcription bakeoff from the plan; Path B is the owner-selected path. Test Path B accuracy and critical booking entities directly.
+
+## WP-ACCEPTANCE — traceability and pilot reset
+
+- Reclassify all 318 source acceptance rows in traceability_scope_reset.csv as Agent runtime, Agent rewrite, Agent handoff-only, staff workflow, template automation or unsupported resource-source cases.
+- Keep original source IDs and historical evidence; do not inherit a pass where the expected behavior changed.
+- Add the new BL-A02–BL-A12 cases, especially price/coverage disclosure, no entitlement writes, one common doctor, no split booking, reception package assignment, lifecycle handoff, Path B and one active task.
+- Replace the old 24-case pilot assumptions with the 13-tool 24-case target in PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json.
+- Keep the current wp4_integrated_pilot_24.json and 8-tool runner as historical W2 offline evidence. It is not a valid dispatch manifest for the amended scope.
+- Run FakeModel/PostgreSQL tests first. Paid Muse/Voice Transcribe calls require separate owner authorization, environment protection, reviewer, spend ceiling and synthetic-only checks.
+
+## Release gates
+
+1. WP-SCOPE reviewed and complete.
+2. WP-13, WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE, WP-AGENT-PERMISSIONS and WP-VOICE implemented in separate reviewable PRs with tests.
+3. Acceptance and pilot artifacts match the implemented 13-tool revision.
+4. Offline PostgreSQL and FakeModel tests pass on one exact candidate SHA.
+5. Owner separately authorizes any integrated Muse/Voice Transcribe dispatch and spend.
+6. Owner reviews report and transcripts, then separately decides Go/No-Go for W3.
+7. No production merge, deployment, clinic allow-list or V2 removal without separate authorization.

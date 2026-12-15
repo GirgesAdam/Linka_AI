@@ -1,11 +1,64 @@
-# Linka handoff | 14 December 2026
+# Linka Agent V3 — session handoff | 15 December 2026
 
-The integrated Muse pilot was required before Phase 4. W1 and W2 proceeded with FakeModel first. This is a gate deviation. #383 implemented dispatch safeguards and #384 added fake audio ingress. #387 prepared the 24-case text pilot. It has not run on Muse. No W3 before the owner reviews the report and explicitly gives Go. The six-clip audio decision, 600-case benchmark and ADR-001/002 acceptance remain separate.
+## Latest resume point (15 Dec 2026)
 
-Eight of 18 tools have runtime handlers. `get_customer_context`, `search_clinic_knowledge`, `quote_services`, `find_availability`, `list_appointments`, `plan_booking`, `execute_proposal`, `handoff_to_reception`. The other ten remain blocked. Booking notifications, consecutive visit planning and full doctor ranking are outstanding. The [acceptance register](traceability.csv) has 318 unique cases, 20 `evidence_fake_model` and 298 `not_implemented`. All 13 audio/media cases remain unpassed. No integrated acceptance is claimed.
+- **Owner decisions:** BL-A13 (offer the package device first), OD-17 kept (unpaid package still covers), BL-A14 (task 48h, proposal 24h), `META_MODEL_API_KEY` stays on Railway, pilot spend $1 default / $4.50 cap. Recorded in BL_AMENDMENTS.md and DECISION_LOG.md.
+- **Base:** `feat/v3-wp13-13-tool-runtime-2026-12-14` @ `692479e9` (PR #391, Draft). Work branch `claude/project-thread-kqmjd8`, Draft PR #392 stacked on #391. Nothing goes to `main`.
+- **Verified locally:** W1 PostgreSQL 47/47 (no skips), new behavior suite 18/18, CI W1 step 156 passed, backend 3,638 passed. CI on the PR head must confirm.
+- **Unverified:** real Muse behavior; WP-ACCEPTANCE manifest; multi-service.
+- **Next:** owner review; then WP-RECEPTION-PACKAGE.
+- **Approvals needed:** any merge, deploy, provider call or spend.
 
-[Current stack, CI, closures and rollback](STATUS.md). Main 96c8d83deb19454c15284afe9a62a5c50ceefc27 contains #379. Both services skipped that commit. #366, #371 and #374 are closed. #386 stays open outside the stack. See the [earlier test history](https://github.com/GirgesAdam/Linka_AI/blob/8994b9a9815a2796dd243a49831570a01ee7904f/docs/agent-v3/SESSION_HANDOFF.md) for prior runs.
+## Read first
 
-#387 reconciled at 79c47b51246083dfbece5be284353bbe19dead1f. [CI](https://github.com/GirgesAdam/Linka_AI/actions/runs/49341969365) and [Vault](https://github.com/GirgesAdam/Linka_AI/actions/runs/49341969315) passed. Main is its verified ancestor. Scratch merge-tree returned 2d59396d237f3266cd8cf02e0d2cd37ed7879c2a with no conflicts. Links, tables, 28 decisions, 18 tools and 318 IDs checked.
+1. `OWNER_SCOPE_AMENDMENT_2026-12-14.md`
+2. `BL_AMENDMENTS.md` and `DECISION_LOG.md`
+3. `DELIVERY_PLAN.md` and `BUILD_WORK_PACKAGES.md`
+4. `V3_TOOL_CONTRACTS.json`, `V3_TOOL_CONTRACTS.md` and `V3_TOOL_SURFACE_TARGET_13.json`
+5. `traceability_scope_reset.csv` and `PHASE3_PILOT_MATRIX.md`
+6. `STATUS.md` and the live WP-13 branch/PR state
 
-The [contract review](W2_CONTRACT_REVIEW.md) proposes exact eight-tool authorization on this draft only. Owner approval is pending. Verify the draft's own checks and use the PR body for final head and run IDs. Keep the remaining ten tools blocked. Confirm the environment reviewer, discard the staged Railway credential change and obtain separate owner approvals for merges and a single USD 1 dispatch. No dispatch or W3 approval is implied.
+## Owner-approved scope to preserve
+
+- One Agent, Muse Ember 1.1 only; no sub-agents and no fallback model.
+- Voice Path B: Muse Voice Transcribe → the same Muse Ember 1.1 runtime.
+- Exactly 13 Agent tools. Removed: `plan_reschedule`, `plan_service_change`, `plan_cancellation`, `plan_package_purchase`, `schedule_follow_up`.
+- Reception owns all package/Pulse assignment, entitlement usage, purchases, payments, refunds, settlement and reconciliation writes.
+- Covered service: hide standalone session price and tell the customer reception will deduct/apply the package session at the visit. Uncovered service: show verified standalone price and ask whether the customer wants package-offer prices. Unknown coverage is never asserted.
+- Multi-service booking must be one Appointment with one common eligible/available doctor. Until WP-MULTI-SERVICE is implemented, hand off the entire request; never split or create a partial Agent booking.
+- Named doctor preference is respected only when valid for all requested services. Without a preference, backend chooses first common eligible/available doctor in stable order; no history/workload ranking.
+- Agent can list appointments and confirm attendance only. Existing-appointment lifecycle changes go to reception.
+- Follow-ups are staff-owned; approved template reminders/confirmations remain.
+- Non-medical support creates a human-owned CRM task. Marketing consent never changes WhatsApp channel opt-in.
+- One active execution task per conversation.
+- Last-allowed-start closing semantics and 24-hour configurable proposal TTL remain. Booking task TTL is 48 hours (BL-A14).
+- If the eligible package is tied to one device, offer only that device first (BL-A13). On a decline, list the other devices with prices.
+
+## Repository state
+
+- Scope/plan PR #390 is merged into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
+- WP-13 branch: `feat/v3-wp13-13-tool-runtime-2026-12-14`.
+- Candidate commits: contract/gateway/schema loader, production registry/reply/task state, and focused 13-tool tests. Check the live branch head; it will advance with documentation and CI fixes.
+- WP-13 draft PR #391 is open against `fix/v3-pilot-package-approval-evidence`.
+- The first CI run found three Ruff issues in new tests; they were fixed in commit `5b54e53d`. Fresh CI and Vault Financial PostgreSQL 17.6 are running. The previous passing CI belonged to PR #390 and is not WP-13 evidence.
+
+## Important implementation boundaries
+
+- Active contract and schema loader now require exactly 13 names.
+- MuseGateway exposes 13 tools but `pilot_authorization` remains pending and blocks provider dispatch.
+- Package/Pulse reads are read-only. Booking creates appointment/service rows only; it does not assign a package, consume Pulse, buy a package or record financial transactions.
+- The current WP-13 booking slice supports one service. Multi-service is handed off until the common-doctor atomic work package is implemented.
+- The old W2 integrated runner and `wp4_integrated_pilot_24.json` are historical 8-tool artifacts. The runner now fails closed against the new contract.
+- The new `wp4_scope_reset_pilot_24.json` is preparation-only. WP-ACCEPTANCE must migrate the runner, graders and tests before it can run.
+- Reception package conversion for an existing primary service and an existing additional-service line is required but not yet implemented.
+
+## Next work
+
+1. Open a new draft PR for the WP-13 branch against `fix/v3-pilot-package-approval-evidence`; do not merge it.
+2. Run and inspect CI plus Vault PostgreSQL 17.6; fix failures in isolated commits.
+3. Implement reception package conversion, multi-service/common-doctor booking, Voice Path B and acceptance-runner migration as separate reviewable packages.
+4. Keep FakeModel/PostgreSQL/TestSink only until offline gates pass. No Muse or Voice Transcribe call or spend without a separate explicit owner authorization.
+
+## Do not do
+
+No merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate.

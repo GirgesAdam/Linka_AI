@@ -14,3 +14,44 @@ This file records explicit owner amendments to the Business Logic v1.7 handover.
 - **Source handling:** Do not edit Business Logic v1.7 source. This explicit amendment is linked from STATUS.md and DELIVERY_PLAN.md.
 
 Any broader change to working-hours semantics requires a separate explicit owner decision.
+
+
+## BL-A02–BL-A11 — Owner-approved V3 scope reset | 14 December 2026
+
+The owner approved a simplified Agent scope and reception-owned billing model on 14 December 2026. The full, controlling amendment and implementation plan are recorded in [OWNER_SCOPE_AMENDMENT_2026-12-14.md](OWNER_SCOPE_AMENDMENT_2026-12-14.md).
+
+In summary: the Agent may report verified per-service package coverage and answer read-only package/Pulse questions, but it cannot select or apply billing, reserve/consume entitlements, buy packages, collect payments or refund. Reception owns those operations. Multi-service booking remains in scope; service prices are hidden for items covered by an eligible customer-owned package, and package offer prices are shown only after the customer asks. The Agent retains a 13-tool surface, deterministic first-eligible doctor selection, read/list and attendance-confirmation scope, staff-owned follow-ups, transcription Path B, one active task, and the existing verified resource sources.
+
+The same amendment records the confirmed reception UI/API gap for assigning an already-owned package to an existing primary appointment or an already-created additional-service line. These are required staff-only implementation items.
+
+This amendment does not edit the Business Logic v1.7 source. Where its scope decisions conflict with older OD wording or the earlier 18-tool contract, this dated owner amendment governs V3. The consolidated architecture, delivery/build/acceptance plans, 13-tool target inventory, scope-aware traceability crosswalk and revised 24-case pilot target are tracked in draft PR #390. Active runtime contract, schema loader, gateway, registry, scorer, runner and application implementation remain separate follow-on work.
+
+
+## BL-A12 — Multi-service booking requires one common doctor | 14 December 2026
+
+- **Authority:** Explicit owner selection of option A on 14 December 2026.
+- **Decision:** All services requested for one visit must be represented by one Appointment record and assigned to one doctor who is eligible and available for every requested service.
+- **No common doctor:** If no single doctor can perform all requested services, the Agent must hand off the complete request to reception. It must not split the request into consecutive appointments, create a visit group, or silently substitute a doctor.
+- **Service validation:** Validate and quote each requested service independently before presenting the complete proposal. Execute all approved service items as one atomic appointment operation.
+- **Supersedes for Agent V3:** The multi-doctor consecutive-appointment behavior in OD-14 and OD-22. Reception may coordinate a different arrangement manually outside the Agent flow.
+- **Unchanged:** Multi-service booking remains in scope. A single appointment is not permission to bypass service, doctor, device, branch, time, availability, approval, tenant or idempotency checks.
+- **Source handling:** Business Logic v1.7 remains unchanged; this dated owner amendment controls the V3 Agent behavior.
+
+
+## BL-A13 — Offer the package device first | 15 December 2026
+
+- **Authority:** Explicit owner decision recorded on 15 December 2026.
+- **Decision:** When the customer asks for a service and owns an eligible package for that service that is tied to one specific device, the Agent asks only whether the customer wants to book the session on that device from their package. It does not list the other compatible devices and their prices in that case.
+- **Decline or other device (owner follow-up, 15 December 2026):** If the customer declines the package device, the Agent lists the **other** compatible devices with their verified prices (OD-08a) and binds the customer's choice. If only one other device exists, it is offered directly. If the customer names another device, that device is used. The decline is remembered on the booking task, so the Agent does not offer the package device again for that request.
+- **Meaning of approval:** Approving the displayed proposal means the customer wants the booking on that device. The actual package deduction stays with reception (BL-A02). The Agent never reserves or consumes the package session.
+- **Implementation:** `Gate._preferred_package_device` in `backend/app/agent_v3/tools/registry.py`. `quote_services` and `find_availability` prefer the package device when no device is named; `plan_booking` uses it when the task has no device and the displayed proposal names it. The optional `package_device_declined` input on both read tools excludes that device after a decline. Packages that cover any device, or several different devices, do not steer the choice.
+- **Evidence:** `test_package_device_is_offered_first_and_booked_without_using_the_package`, `test_customer_can_decline_package_device_and_choose_another`, `test_decline_lists_the_other_devices_with_prices`, `test_decline_with_one_other_device_books_that_device` and `test_inactive_package_does_not_steer_device` in `tools/agent_v3_eval/integrated/test_wp13_behavior.py`.
+
+## BL-A14 — Booking task lives 48 hours, proposal lives 24 hours | 15 December 2026
+
+- **Authority:** Explicit owner decision recorded on 15 December 2026.
+- **Supersedes for V3:** The 168-hour booking-flow lifetime in ST-05, only for the V3 booking task.
+- **Decision:** The booking task (service, device, date, time and other details the customer gave) expires 48 hours after its last activity. After that the customer starts the booking again. The booking proposal (the final summary awaiting approval) still expires 24 hours after creation.
+- **On return within the window:** availability and price are verified again at planning and at execution, as before.
+- **Implementation:** `agent_v3_task_ttl_hours` (default 48, configurable 1–168) in `backend/app/core/config.py`, used by `load_tasks`; `agent_v3_proposal_ttl_hours` stays 24.
+- **Evidence:** `test_task_ttl_is_48_hours`, `test_proposal_ttl_is_24_hours` and `test_B12_expired_proposal_is_replaced_and_redisplayed`.

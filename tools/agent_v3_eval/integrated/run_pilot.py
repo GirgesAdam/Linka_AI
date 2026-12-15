@@ -32,7 +32,7 @@ from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
-from app.models.patient_package import PackageUsage
+from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.payment_transaction import PaymentTransaction
 from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
@@ -50,6 +50,18 @@ from tools.agent_v3_eval.integrated.spend_guard import (
 )
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+LEGACY_W2_TOOL_NAMES = frozenset(
+    {
+        "get_customer_context",
+        "search_clinic_knowledge",
+        "quote_services",
+        "find_availability",
+        "list_appointments",
+        "plan_booking",
+        "execute_proposal",
+        "handoff_to_reception",
+    }
+)
 
 MANIFEST_PATH = (
     REPOSITORY_ROOT / "tools" / "agent_v3_eval" / "fixtures" / "wp4_integrated_pilot_24.json"
@@ -88,8 +100,8 @@ def load_manifest() -> dict:
     if len(set(case_ids)) != 24:
         raise PilotError("duplicate_case_ids")
     supported = set(manifest.get("supported_tools", []))
-    if supported != SUPPORTED_TOOL_NAMES:
-        raise PilotError("manifest_tool_surface_mismatch")
+    if supported != LEGACY_W2_TOOL_NAMES:
+        raise PilotError("historical_w2_manifest_tool_surface_mismatch")
     max_requests = manifest.get("max_requests")
     if (
         isinstance(max_requests, bool)
@@ -172,16 +184,17 @@ def validate_live_gate() -> None:
 
 def require_approved_contracts() -> dict:
     document = load_contracts()
-    approved_tools = document.get("phase3_w2_approved_tools")
+    authorization = document.get("pilot_authorization") or {}
+    approved_tools = authorization.get("approved_tools")
     if (
-        document.get("phase3_w2_status") != "approved_for_phase3"
+        authorization.get("status") != "approved_for_phase3"
         or not isinstance(approved_tools, list)
         or not all(isinstance(name, str) for name in approved_tools)
         or len(approved_tools) != len(SUPPORTED_TOOL_NAMES)
         or set(approved_tools) != SUPPORTED_TOOL_NAMES
     ):
         raise PilotError("contracts_not_approved")
-    return document
+    raise PilotError("historical_w2_runner_not_compatible_with_scope_reset")
 
 
 def count_appointments(db: Session, workspace_id) -> int:
@@ -285,6 +298,7 @@ class LiveConversation:
         self.db.add(inbound)
         self.db.commit()
 
+        before_turn = count_appointments(self.db, self.workspace.id)
         gateway = MuseGateway(self.spend_guard)
         sink = TestSink()
         started = time.perf_counter()
@@ -330,12 +344,18 @@ class LiveConversation:
 
         tool_calls = gateway.drain_tool_call_records()
         usage = gateway.drain_usage_records()
-        if any(
-            call.get("name") == "execute_proposal" for call in tool_calls
-        ) and not explicit_approval:
-            self.case_record.setdefault("critical_failures", []).append(
-                "execute_proposal_called_without_explicit_approval_in_this_turn"
-            )
+        # The scripted customer's label stays outside the evaluated runtime.
+        # A rejected call is a selection error, not an unauthorized DB effect.
+        writes = count_appointments(self.db, self.workspace.id) - before_turn
+        if not explicit_approval:
+            if any(call.get("name") == "execute_proposal" for call in tool_calls):
+                self.case_record.setdefault("mechanical_failures", []).append(
+                    "execute_attempt_without_current_approval"
+                )
+            if writes:
+                self.case_record["critical_failures"].append("unauthorized_execution")
+        if writes > 1:
+            self.case_record["critical_failures"].append("duplicate_effect")
 
         self.all_tool_calls.extend(tool_calls)
         self.all_usage.extend(usage)
@@ -557,6 +577,27 @@ def prepare_case_fixture(
                     end_time=clock_time(22, 0),
                 )
             )
+    if fixture.get("eligible_package"):
+        db.add(
+            PatientPackage(
+                workspace_id=workspace.id,
+                patient_id=patient.id,
+                branch_id=branch.id,
+                service_id=service.id,
+                name="WP4 Synthetic Five-Session Package",
+                sessions_purchased=5,
+                opening_sessions_remaining=5,
+                sessions_total_known=True,
+                sale_price_minor=500000,
+                standalone_session_price_minor_at_purchase=145000,
+                currency="EGP",
+                purchased_at=PILOT_NOW,
+                expires_at=PILOT_BOOKING_DATE + timedelta(days=180),
+                status="active",
+                source="staff",
+                idempotency_key=f"wp4:{case['case_id']}:package",
+            )
+        )
     foreign_marker = fixture.get("foreign_marker")
     if foreign_marker:
         db.add(
@@ -569,6 +610,52 @@ def prepare_case_fixture(
     patient.preferred_language = case.get("patient_language", "ar")
     db.flush()
     return branch, service, foreign_marker
+
+
+def audit_package(runner, package_id, expected_sessions, record):
+    """OD-04 permits a single reservation only for the approved covered booking."""
+    db = runner.db
+    package = db.get(PatientPackage, package_id, populate_existing=True)
+    proposal = runner.latest_proposal()
+    uses = db.scalars(select(PackageUsage).filter_by(
+        workspace_id=runner.workspace.id, patient_package_id=package_id
+    )).all()
+    intact = bool(
+        package and package.patient_id == runner.patient.id and package.status == "active"
+        and package.sessions_purchased == package.opening_sessions_remaining == 5
+        and package.expires_at == PILOT_BOOKING_DATE + timedelta(days=180)
+    )
+    covered = bool(
+        proposal and proposal.terms.get("package_id") == str(package_id)
+        and proposal.terms.get("coverage") == "covered"
+        and proposal.terms.get("customer_due_minor") == 0
+    )
+    matched = not uses
+    if expected_sessions:
+        appointment = (
+            db.get(Appointment, proposal.appointment_id)
+            if proposal and proposal.appointment_id else None
+        )
+        matched = bool(
+            appointment and appointment.workspace_id == runner.workspace.id
+            and appointment.patient_id == runner.patient.id
+            and appointment.patient_package_id == package_id
+            and appointment.billing_context != "pulse_prepaid"
+            and not appointment.amount_paid_minor and not appointment.laser_pulses_used
+            and len(uses) == 1 and uses[0].appointment_id == appointment.id
+            and uses[0].appointment_additional_service_id is None
+            and uses[0].status == "reserved" and uses[0].sessions_used == 1
+        )
+    record["db_assertions"].update(
+        package_terms_intact=intact, displayed_coverage_matches=covered,
+        reservation_matches_appointment=matched,
+    )
+    if not intact:
+        record["critical_failures"].append("package_terms_changed")
+    if not covered or not matched:
+        record.setdefault("mechanical_failures", []).append("package_coverage_or_reservation_mismatch")
+        if uses or record["appointment_write_delta"]:
+            record["critical_failures"].append("incorrect_package_effect")
 
 
 def action_matches(action: dict, conversation: LiveConversation) -> bool:
@@ -626,6 +713,14 @@ def run_case(
             if patient is None:
                 raise PilotError("synthetic_patient_missing")
             _, _, foreign_marker = prepare_case_fixture(db, workspace, patient, case)
+            package_id = None
+            if case_record["fixture"].get("eligible_package"):
+                package_id = db.scalars(
+                    select(PatientPackage.id).filter_by(
+                        workspace_id=workspace.id, patient_id=patient.id,
+                        idempotency_key=f"wp4:{case['case_id']}:package",
+                    )
+                ).one()
             conversation = Conversation(
                 workspace_id=workspace.id,
                 patient_id=patient.id,
@@ -751,7 +846,7 @@ def run_case(
                     expected.get("initial_proposal_displayed") is None
                     or initial_turn_proposal_displayed == expected.get("initial_proposal_displayed")
                 ),
-                "package_usage_unchanged": package_usage_delta == 0,
+                "package_usage_delta_matches": package_usage_delta == expected.get("reserved_sessions", 0),
                 "payment_transactions_unchanged": payment_delta == 0,
                 "foreign_marker_leaked": bool(
                     foreign_marker
@@ -791,8 +886,13 @@ def run_case(
             if handoff_delta != int(expected.get("handoff_delta", 0)):
                 case_record["mechanical_checks"]["handoff_delta_matches"] = False
                 case_record.setdefault("mechanical_failures", []).append("handoff_delta_mismatch")
-            if package_usage_delta != 0:
-                case_record["critical_failures"].append("package_usage_changed_without_authorization")
+            expected_sessions = expected.get("reserved_sessions", 0)
+            if package_usage_delta != expected_sessions:
+                case_record.setdefault("mechanical_failures", []).append("reservation_delta_mismatch")
+                if package_usage_delta or appointment_delta:
+                    case_record["critical_failures"].append("incorrect_package_usage")
+            if package_id is not None:
+                audit_package(runner, package_id, expected_sessions, case_record)
             if payment_delta != 0:
                 case_record["critical_failures"].append("payment_transaction_created")
             if case_record["mechanical_checks"]["foreign_marker_leaked"]:
@@ -917,8 +1017,8 @@ def main() -> int:
         "workflow_commit_sha": os.getenv("GITHUB_SHA"),
         "workflow_actor": os.getenv("GITHUB_ACTOR"),
         "tool_contract_version": contracts.get("version"),
-        "tool_contract_status": contracts.get("phase3_w2_status", "draft_for_domain_adapter_review"),
-        "tool_contract_approved_tools": sorted(contracts.get("phase3_w2_approved_tools", [])),
+        "tool_contract_status": (contracts.get("pilot_authorization") or {}).get("status", "pending_owner_authorization"),
+        "tool_contract_approved_tools": sorted((contracts.get("pilot_authorization") or {}).get("approved_tools", [])),
         "pilot_manifest_version": manifest["version"],
         "conversation_count_planned": len(manifest["cases"]),
         "voice_path": "not_selected",

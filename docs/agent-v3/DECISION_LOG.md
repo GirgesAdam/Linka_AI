@@ -33,3 +33,36 @@
 **Effect:** `expires_at = created_at + agent_v3_proposal_ttl_hours` (default 24 hours). Execution rejects expired proposals without creating an appointment; the agent must prepare and display fresh terms before requesting approval again.
 
 **Verification:** `test_B12_expired_proposal_is_replaced_and_redisplayed` and the PostgreSQL W2 integrated acceptance suite.
+
+
+## 2026-12-14 — Agent scope reduction and reception-owned billing
+
+**Status:** Explicit owner decisions recorded in [OWNER_SCOPE_AMENDMENT_2026-12-14.md](OWNER_SCOPE_AMENDMENT_2026-12-14.md). Plan-only; implementation and provider dispatch are not authorized by this entry.
+
+**Decisions:**
+- Reception owns the final billing method and all package/Pulse assignment, reservation, consumption, purchase, payment, refund and settlement writes. The Agent may read and explain customer/package/Pulse facts only.
+- Per-service price display is conditional: hide the standalone price when a backend-verified eligible customer-owned package covers that service; tell the customer it will be deducted at reception. Otherwise show the verified service price and ask whether the customer wants available package prices.
+- Keep multi-service booking. **Follow-up owner decision, 14 December 2026: A.** All requested services must be booked in one Appointment record with one doctor eligible and available for every service. If no common doctor exists, hand off the entire request to reception. The Agent must not split the request into consecutive appointments or a visit group. This explicitly supersedes OD-14 and OD-22 for Agent V3.
+- If no doctor is specified, use the first eligible and available doctor in stable deterministic order; remove historical-priority and workload ranking.
+- The Agent may list appointments and confirm attendance. Rescheduling, cancellation and service/doctor/device changes go to reception.
+- No AI-written proactive follow-ups; follow-up work goes to staff. Approved template reminders remain.
+- Select voice Path B: Muse Voice Transcribe → the same Muse Ember 1.1 reasoning runtime. Unsupported non-audio media goes to reception.
+- Keep one active execution task per conversation, preserving side questions and corrections.
+- Do not add room occupancy or ad-hoc doctor-leave sources to this scope; hand off when current authoritative resource data is insufficient.
+
+**Tool impact:** Retain 13 tools: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, get_package_status, get_request_status, plan_booking, execute_proposal, confirm_attendance, create_support_request, record_contact_preference and handoff_to_reception. Remove plan_reschedule, plan_service_change, plan_cancellation, plan_package_purchase and schedule_follow_up from the Agent surface. Staff/admin operations remain available.
+
+**Reception package-conversion gap:** Repository inspection found no staff path to assign an already-owned package to the primary service of an existing appointment, or to convert an already-created standard additional-service line to an already-owned package. Add both staff-only paths with eligibility, payment-safety, idempotency, concurrency and audit tests. Existing new-package purchase flows are not a substitute.
+
+**Effect on prior pilot:** The current W2 package auto-use assumptions and 24-case manifest must be revised before any live Muse pilot. No merge, provider call, spend, deployment or W3 authorization follows from these product decisions.
+
+
+## 2026-12-15 — Owner decisions after the WP-13 review
+
+**Status:** Explicit owner decisions taken in the project thread on 15 December 2026. Recorded with the WP-13 acceptance work. They authorize no merge, deployment, provider call or spend.
+
+1. **Package device (BL-A13).** If the customer owns an eligible package tied to one device, the Agent only asks whether they want to book the session on that device from the package. Other devices and prices are shown only if the customer declines or asks for another device (then OD-08a). Follow-up the same day: on a decline, the Agent lists the remaining compatible devices with their prices. Deduction stays with reception.
+2. **Unpaid packages still cover (OD-17 stays in force).** An active, compatible package with remaining sessions covers the booking even when it is not fully paid. The Agent says it is covered; collecting the balance is reception's job. Evidence: `test_A10_package_covered_booking_books_without_touching_the_package` uses a package with nothing paid.
+3. **Task TTL 48 hours, proposal TTL 24 hours (BL-A14).**
+4. **`META_MODEL_API_KEY` stays on Railway production.** The owner keeps it available. The existing protections stay: `pilot_authorization.status = pending_owner_authorization` with an empty approved-tool list blocks every Muse call, the runtime is disabled and the clinic allow-list is empty.
+5. **Pilot spend limits.** Default $1.00 and hard cap $4.50 per run, matching `spend_guard.MAX_CEILING_USD` and the `agent-v3-integrated-pilot.yml` default. Every paid run still needs a separate explicit owner approval naming the run and its ceiling.
