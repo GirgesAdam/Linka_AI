@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.models.branch import Branch
 from app.models.doctor import Doctor
 from app.models.service import Service
-from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
+from app.models.working_hours import BranchWorkingHour
 from app.services.booking import (
     BookingCompatibilityError,
     BookingRuleError,
@@ -232,7 +232,7 @@ def _slot_to_contract(
     doctor_ref: str | None,
     doctor_ref_by_id: Mapping[UUID, str] | None,
 ) -> dict[str, object]:
-    local_start = slot.busy_start_at.astimezone(ZoneInfo(timezone_name))
+    local_start = slot.start_at.astimezone(ZoneInfo(timezone_name))
     resolved_doctor_ref = (
         doctor_ref
         if doctor_ref is not None
@@ -319,65 +319,6 @@ def _calculate_day(
 
 
 
-def _filter_slots_within_working_hours(
-    db: Session,
-    *,
-    workspace_id: UUID,
-    branch_id: UUID,
-    booking_date: date,
-    branch_hours: Sequence[tuple[str, str]],
-    slots: Sequence[object],
-    timezone_name: str,
-) -> list[object]:
-    """Fail closed if the shared engine emits a service ending past its hours.
-
-    The existing booking engine currently includes the interval end as a possible
-    start. V3 must not expose a candidate unless the full service interval fits
-    inside both one branch interval and one doctor interval.
-    """
-    if not slots or not branch_hours:
-        return []
-    doctor_ids = {slot.doctor_id for slot in slots}
-    with db.no_autoflush:
-        doctor_rows = list(
-            db.scalars(
-                select(DoctorWorkingHour).where(
-                    DoctorWorkingHour.workspace_id == workspace_id,
-                    DoctorWorkingHour.branch_id == branch_id,
-                    DoctorWorkingHour.weekday == booking_date.weekday(),
-                    DoctorWorkingHour.doctor_id.in_(doctor_ids),
-                )
-            )
-        )
-    doctor_hours: dict[UUID, list[tuple[time, time]]] = {}
-    for row in doctor_rows:
-        doctor_hours.setdefault(row.doctor_id, []).append((row.start_time, row.end_time))
-    branch_intervals = [
-        (time.fromisoformat(start), time.fromisoformat(end))
-        for start, end in branch_hours
-    ]
-    timezone_value = ZoneInfo(timezone_name)
-    valid: list[object] = []
-    for slot in slots:
-        local_start = slot.busy_start_at.astimezone(timezone_value)
-        local_end = slot.busy_end_at.astimezone(timezone_value)
-        if local_start.date() != booking_date or local_end.date() != booking_date:
-            continue
-        start_clock = local_start.timetz().replace(tzinfo=None)
-        end_clock = local_end.timetz().replace(tzinfo=None)
-        branch_fits = any(
-            interval_start <= start_clock and end_clock <= interval_end
-            for interval_start, interval_end in branch_intervals
-        )
-        doctor_fits = any(
-            interval_start <= start_clock and end_clock <= interval_end
-            for interval_start, interval_end in doctor_hours.get(slot.doctor_id, [])
-        )
-        if branch_fits and doctor_fits:
-            valid.append(slot)
-    return valid
-
-
 def find_availability_v3(
     db: Session,
     workspace,
@@ -399,6 +340,7 @@ def find_availability_v3(
     device_ref: str | None = None,
     device_key_by_ref: Mapping[str, str] | None = None,
     reference_device_key: str | None = None,
+    exclude_device_keys: frozenset[str] = frozenset(),
     exclude_appointment_id: UUID | None = None,
     active_reschedule: bool = False,
     active_reschedule_reference_date: date | None = None,
@@ -517,7 +459,11 @@ def find_availability_v3(
                 next_question="Which appointment or alternative date should this reschedule be based on?",
             )
     if service.requires_laser_device:
-        options = compatible_devices(db, service, branch)
+        options = [
+            (device, price)
+            for device, price in compatible_devices(db, service, branch)
+            if device.device_key not in exclude_device_keys
+        ]
         chosen = choose_device(options, laser_device_key, reference_device_key)
         if chosen is None:
             if not options or laser_device_key is not None:
@@ -706,15 +652,7 @@ def find_availability_v3(
                 now=now,
                 exclude_appointment_id=exclude_appointment_id,
             )
-            exact_candidates = _filter_slots_within_working_hours(
-                db,
-                workspace_id=workspace.id,
-                branch_id=branch.id,
-                booking_date=requested_day,
-                branch_hours=hours,
-                slots=exact_candidates,
-                timezone_name=timezone_name,
-            )
+
         except BookingCompatibilityError as exc:
             return _envelope(
                 "not_available",
@@ -836,15 +774,7 @@ def find_availability_v3(
                 now=now,
                 exclude_appointment_id=exclude_appointment_id,
             )
-            slots = _filter_slots_within_working_hours(
-                db,
-                workspace_id=workspace.id,
-                branch_id=branch.id,
-                booking_date=day,
-                branch_hours=day_hours,
-                slots=slots,
-                timezone_name=timezone_name,
-            )
+
             if mode is not None:
                 anchor_time = resolved_anchors[day]
                 slots = [

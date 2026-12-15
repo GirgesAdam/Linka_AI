@@ -1,0 +1,165 @@
+{
+  "title": "Linka Agent V3 — owner-approved target tool surface",
+  "version": "target-13.0-implemented-candidate",
+  "date": "2026-12-14",
+  "status": "implemented_runtime_candidate_pending_pilot_authorization",
+  "authority": "OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md",
+  "runtime_compatibility": {
+    "active_contract_file": "V3_TOOL_CONTRACTS.json",
+    "active_contract_status": "The active 13-tool JSON contract, schema loader, MuseGateway and registry are aligned on the WP-13 candidate branch; CI and remaining work packages are pending.",
+    "warning": "This inventory is a reference document and is not loaded by runtime. The active contract is V3_TOOL_CONTRACTS.json. Muse/Voice Transcribe provider dispatch and spend remain blocked pending a separate explicit owner authorization.",
+    "target_file_is_loaded_by_runtime": false
+  },
+  "architecture": {
+    "reasoning_model": "muse-ember-1.1",
+    "agent_count": 1,
+    "sub_agents": false,
+    "fallback_model": false,
+    "voice_path": [
+      "Muse Voice Transcribe",
+      "Muse Ember 1.1"
+    ],
+    "non_audio_media": "reception_handoff"
+  },
+  "tools": [
+    {
+      "name": "get_customer_context",
+      "risk_tier": "read",
+      "purpose": "Verified customer context and the one active task.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "search_clinic_knowledge",
+      "risk_tier": "read",
+      "purpose": "Approved active customer-visible clinic catalog and content.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "quote_services",
+      "risk_tier": "read",
+      "purpose": "Current per-service price, verified package coverage and customer-display price.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "find_availability",
+      "risk_tier": "read",
+      "purpose": "Complete service-list availability using one common eligible/available doctor and verified resources.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "list_appointments",
+      "risk_tier": "read",
+      "purpose": "Only the verified customer's appointments and Agent-allowed actions.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "get_package_status",
+      "risk_tier": "read",
+      "purpose": "Customer-scoped package/Pulse facts and offers; read-only, only relevant details when asked.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "get_request_status",
+      "risk_tier": "read",
+      "purpose": "Current customer's handoff/support-task status.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "plan_booking",
+      "risk_tier": "plan",
+      "purpose": "New booking proposal for one to five services, one Appointment, one common doctor; no billing choice.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "execute_proposal",
+      "risk_tier": "proposal_gated_booking_write",
+      "purpose": "Exact displayed and explicitly approved new booking; appointment/service items only.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": [
+        "package_usage",
+        "pulse_usage",
+        "package_purchase",
+        "payment",
+        "refund",
+        "settlement",
+        "billing_context_mutation",
+        "partial_multi_service_commit"
+      ]
+    },
+    {
+      "name": "confirm_attendance",
+      "risk_tier": "independent_write",
+      "purpose": "Explicit customer confirmation of own eligible appointment within the allowed window.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "create_support_request",
+      "risk_tier": "independent_write",
+      "purpose": "Deduplicated non-medical support task; medical concerns go to reception.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "record_contact_preference",
+      "risk_tier": "independent_write",
+      "purpose": "Explicit marketing_consent only; never WhatsApp channel opt-in.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    },
+    {
+      "name": "handoff_to_reception",
+      "risk_tier": "safety_handoff",
+      "purpose": "Reception handoff preserving staff ownership.",
+      "authorization": "Runtime-injected identity; tenant/patient-scoped refs; backend validation and audit.",
+      "forbidden": []
+    }
+  ],
+  "removed_tools": [
+    {
+      "name": "plan_reschedule",
+      "replacement": "handoff_to_reception",
+      "reason": "Appointment lifecycle is reception-owned."
+    },
+    {
+      "name": "plan_service_change",
+      "replacement": "handoff_to_reception",
+      "reason": "Existing appointment service changes are reception-owned."
+    },
+    {
+      "name": "plan_cancellation",
+      "replacement": "handoff_to_reception",
+      "reason": "Appointment cancellation is reception-owned."
+    },
+    {
+      "name": "plan_package_purchase",
+      "replacement": "handoff_to_reception",
+      "reason": "Package purchases and all entitlement/financial writes are reception-owned."
+    },
+    {
+      "name": "schedule_follow_up",
+      "replacement": "staff_task_or_approved_template_automation",
+      "reason": "Proactive follow-ups are staff-owned; approved appointment templates remain."
+    }
+  ],
+  "global_invariants": [
+    "Reception owns all package/Pulse assignment, reservation, consumption, purchase, payment, refund, settlement and reconciliation writes.",
+    "A verified package-covered service does not display its standalone session price; uncovered services display the verified price.",
+    "Package offer prices are shown only after the customer asks.",
+    "All services in one Agent visit are one Appointment with one common eligible/available doctor.",
+    "No common doctor means full reception handoff; never create consecutive Agent appointments, visit groups or partial bookings.",
+    "Without a named doctor, select the first common eligible/available doctor in stable backend order; no historical or workload ranking.",
+    "One active execution task per conversation.",
+    "Voice uses Muse Voice Transcribe followed by the same Muse Ember 1.1 reasoning runtime.",
+    "No room occupancy or dated/ad-hoc doctor-leave inference; hand off if authoritative resource facts are unavailable.",
+    "All writes are tenant/patient scoped, idempotent, ownership checked and audited."
+  ]
+}

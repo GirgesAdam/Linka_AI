@@ -1,5 +1,8 @@
 from app.models.activity_event import ActivityEvent
 from app.models.agent_action import AgentAction
+from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
+from app.models.agent_v3_run import Run
+from app.models.agent_v3_task import Task
 from app.models.analytics_saved_view import AnalyticsSavedView
 from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
@@ -90,6 +93,10 @@ __all__ = [
     "ActivityEvent",
     "AnalyticsSavedView",
     "AgentAction",
+    "V3BookingProposal",
+    "V3BookingProposalDisplay",
+    "Run",
+    "Task",
     "Appointment",
     "AppointmentAdditionalService",
     "AppointmentProductLine",

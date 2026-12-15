@@ -1233,11 +1233,14 @@ def claim_dispatches(
         if other_processing is not None:
             continue
 
-        if legacy_agent_dispatch_blocked(message):
+        if legacy_agent_dispatch_blocked(message, workspace_id=workspace.id):
             cancel_dispatch_for_ownership(
                 dispatch,
                 message,
-                reason="Cancelled because the customer agent runtime is disabled.",
+                reason=(
+                    "Cancelled because the outbound lacks authorized V3 provenance "
+                    "for this workspace."
+                ),
             )
             reconcile_ai_followup_dispatch(db, dispatch=dispatch, message=message)
             continue

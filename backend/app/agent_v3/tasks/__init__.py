@@ -1,25 +1,14 @@
 """Only validated availability requests may supply W1 booking constraints."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Literal
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import JSON, DateTime, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import select
 
-from app.database.base import Base, UUIDPrimaryKeyMixin
-
-
-class Task(UUIDPrimaryKeyMixin, Base):
-    __tablename__ = "v3_tasks"
-    workspace_id: Mapped[UUID]
-    conversation_id: Mapped[UUID]
-    goal: Mapped[str]
-    status: Mapped[str]
-    entities: Mapped[dict] = mapped_column(JSON)
-    constraints: Mapped[dict] = mapped_column(JSON)
-    last_activity: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+from app.core.config import settings
+from app.models.agent_v3_proposal import V3BookingProposal
+from app.models.agent_v3_task import Task
 
 
 class Update(BaseModel):
@@ -40,12 +29,43 @@ def load_tasks(db, c, now):
         )
         .order_by(Task.last_activity.desc())
     ).all()
+    ttl = timedelta(hours=settings.agent_v3_task_ttl_hours)
     expired = [
         row
         for row in rows
-        if row.status != "expired" and now - row.last_activity >= timedelta(days=7)
+        if row.status != "expired" and now - row.last_activity >= ttl
     ]
     return rows, expired
+
+
+def _pause_other_open_tasks(db, c, *, keep_task_id, now):
+    other_tasks = db.scalars(
+        select(Task)
+        .where(
+            Task.workspace_id == c.workspace_id,
+            Task.conversation_id == c.id,
+            Task.status == "open",
+        )
+        .with_for_update()
+    ).all()
+    for other in other_tasks:
+        if keep_task_id is not None and other.id == keep_task_id:
+            continue
+        other.status = "paused"
+        other.last_activity = now
+        proposals = db.scalars(
+            select(V3BookingProposal)
+            .where(
+                V3BookingProposal.workspace_id == c.workspace_id,
+                V3BookingProposal.conversation_id == c.id,
+                V3BookingProposal.task_id == other.id,
+                V3BookingProposal.status == "ready_for_approval",
+            )
+            .with_for_update()
+        ).all()
+        for existing in proposals:
+            existing.status = "superseded"
+            existing.superseded_at = now
 
 
 def apply_update(db, c, proposal, active, requests, now):
@@ -59,16 +79,49 @@ def apply_update(db, c, proposal, active, requests, now):
         raise ValueError("invalid task source")
     if proposal.task_ref is not None:
         task = active[proposal.task_ref]
+        if proposal.status == "open":
+            _pause_other_open_tasks(db, c, keep_task_id=task.id, now=now)
     else:
         if proposal.status != "open":
             raise ValueError("new task must be open")
+        _pause_other_open_tasks(db, c, keep_task_id=None, now=now)
         task = Task(workspace_id=c.workspace_id, conversation_id=c.id, goal=proposal.goal)
         db.add(task)
-    task.status = proposal.status
-    task.last_activity = now
-    task.entities = {k: v for k, v in args.items() if k.endswith("_ref") and v is not None}
-    task.constraints = {
+    new_entities = {k: v for k, v in args.items() if k.endswith("_ref") and v is not None}
+    new_constraints = {
         k: args[k]
         for k in ("requested_date", "requested_time", "date_range")
         if args[k] is not None
     }
+    if args.get("package_device_declined") or (
+        task.id is not None
+        and task.constraints.get("package_device_declined")
+        and task.entities.get("service_ref") == new_entities.get("service_ref")
+    ):
+        # BL-A13: remember the decline so planning never re-offers that device.
+        new_constraints["package_device_declined"] = True
+    if (
+        task.id is not None
+        and (
+            task.entities != new_entities
+            or task.constraints != new_constraints
+            or task.status != proposal.status
+        )
+    ):
+        active_proposals = db.scalars(
+            select(V3BookingProposal)
+            .where(
+                V3BookingProposal.workspace_id == c.workspace_id,
+                V3BookingProposal.conversation_id == c.id,
+                V3BookingProposal.task_id == task.id,
+                V3BookingProposal.status == "ready_for_approval",
+            )
+            .with_for_update()
+        ).all()
+        for existing in active_proposals:
+            existing.status = "superseded"
+            existing.superseded_at = now
+    task.status = proposal.status
+    task.last_activity = now
+    task.entities = new_entities
+    task.constraints = new_constraints

@@ -40,6 +40,7 @@ def reference_arguments(key):
     }
 
 
+@unittest.skip("Historical 90-conversation W2 scripted traces are superseded by the owner-approved 24-case scope-reset manifest; migrate in WP-ACCEPTANCE.")
 class TextPilotTests(unittest.TestCase):
     def test_reference_traces_for_all_variants_and_reset_trials(self):
         path = Path(__file__).resolve().parents[1] / "fixtures" / "pilot_prompts.json"

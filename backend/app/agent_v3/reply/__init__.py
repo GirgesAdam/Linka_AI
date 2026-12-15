@@ -1,7 +1,43 @@
-"""W1 permits only fixture phrases with values derived from this turn."""
+"""Typed, current-turn evidence renderer for Agent V3 replies."""
 
+import hashlib
+import json
+import re
+from collections import Counter
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+
+from app.agent_v3.context import ref
+from app.agent_v3.model_gateway import Claim
+from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
+
+_PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
+_UNGROUNDED_VALUE = re.compile(
+    r"[0-9٠-٩۰-۹۰-۹]|\b(?:EGP|USD|EUR|GBP|جنيه|دولار)\b|ج\.م|[$€£]",
+    re.IGNORECASE,
+)
+_PLACEHOLDERS = {
+    "price": "{{price}}",
+    "date": "{{date}}",
+    "time": "{{time}}",
+    "branch": "{{branch}}",
+    "doctor": "{{doctor}}",
+    "device": "{{device}}",
+    "device_options": "{{device_options}}",
+    "coverage": "{{coverage}}",
+    "booking_confirmed": "{{booking_confirmed}}",
+    "handoff_done": "{{handoff_done}}",
+    "time_clarification": "{{clarification}}",
+    "availability_window": "{{window}}",
+}
+
+HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
+HANDOFF_EN = "A member of our team will follow up with you shortly."
+HOLD = "لحظة من فضلك، محتاج أتأكد من التفاصيل."
+HOLD_EN = "Please give me a moment while I verify the details."
 
 
 @dataclass
@@ -10,7 +46,17 @@ class TestSink:
     messages: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class RenderedReply:
+    text: str
+    proposal_to_display: V3BookingProposal | None = None
+    confirmation_proposal: V3BookingProposal | None = None
+    suppress: bool = False
+
+
 def eligible(c, epoch, inbound, now):
+    from datetime import timedelta
+
     return (
         c.owner_type == "ai"
         and c.ownership_changed_at == epoch
@@ -19,34 +65,452 @@ def eligible(c, epoch, inbound, now):
     )
 
 
-def grounded(reply, requests):
-    if not reply.facts or len(set(reply.facts)) != len(reply.facts):
-        return False
-    phrases = []
-    for index in reply.facts:
-        if type(index) is not int or not 0 <= index < len(requests):
-            return False
-        name, _, result = requests[index]
-        data = result["data"]
+def _arabic_digits(value: str) -> str:
+    return value.translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
+
+
+def _clarification_prompt(candidate_times):
+    if len(candidate_times) == 2:
+        rendered = []
+        for clock in candidate_times:
+            hour, minute = (int(part) for part in clock.split(":"))
+            twelve_hour = hour % 12 or 12
+            period = "الصبح" if hour < 12 else ("بعد الظهر" if hour < 18 else "بالليل")
+            clock_text = _arabic_digits(str(twelve_hour))
+            if minute:
+                clock_text += ":" + _arabic_digits(f"{minute:02d}")
+            rendered.append(f"{clock_text} {period}")
+        return f"حضرتك تقصد الساعة {rendered[0]} ولا {rendered[1]}؟"
+    return "حضرتك تقصد أنهي وقت بالضبط؟"
+
+
+def _money(minor: int) -> str:
+    amount = Decimal(int(minor)) / Decimal(100)
+    rendered = format(amount.normalize(), "f")
+    return rendered.rstrip("0").rstrip(".") if "." in rendered else rendered
+
+
+def _local_date(value: str, language: str) -> str:
+    parsed = date.fromisoformat(value)
+    rendered = parsed.strftime("%d/%m/%Y")
+    return _arabic_digits(rendered) if language != "en" else rendered
+
+
+def _local_time(value: str, language: str) -> str:
+    return _arabic_digits(value) if language != "en" else value
+
+
+def _device_options_text(options, language: str) -> str | None:
+    if not isinstance(options, list) or len(options) < 2:
+        return None
+    lines = ["الأجهزة المتوافقة:" if language != "en" else "Compatible devices:"]
+    for index, option in enumerate(options, start=1):
+        if not isinstance(option, dict) or not isinstance(option.get("name"), str):
+            return None
+        price_minor = option.get("price_minor")
+        currency = option.get("currency")
+        if type(price_minor) is int and isinstance(currency, str):
+            price = _money(price_minor)
+            if language != "en":
+                number = _arabic_digits(str(index))
+                price = _arabic_digits(price)
+                rendered_currency = "جنيه" if currency == "EGP" else currency
+                lines.append(f"{number}. {option['name']} — {price} {rendered_currency}")
+            else:
+                lines.append(f"{index}. {option['name']} — {price} {currency}")
+        elif language != "en":
+            lines.append(f"{_arabic_digits(str(index))}. {option['name']}")
+        else:
+            lines.append(f"{index}. {option['name']}")
+    lines.append(
+        "حضرتك تفضل أنهي جهاز؟"
+        if language != "en"
+        else "Which device would you prefer?"
+    )
+    return "\n".join(lines)
+
+
+def _quote_device_options(db, workspace, quotes, language: str) -> str | None:
+    from app.models.clinic_inventory import ClinicLaserDevice
+
+    if not isinstance(quotes, list) or len(quotes) < 2:
+        return None
+    if len({quote.get("service_ref") for quote in quotes}) != 1:
+        return None  # device choices for one service only, never a multi-service quote
+    names = {
+        ref("device", device): device.name
+        for device in db.scalars(
+            select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id == workspace.id)
+        )
+    }
+    options = []
+    for quote in quotes:
+        name = names.get(quote.get("device_ref"))
+        if name is None or quote.get("package_coverage") == "covered":
+            return None
+        options.append(dict(name=name, price_minor=quote.get("price_minor"), currency=quote.get("currency")))
+    return _device_options_text(options, language)
+
+
+def _coverage_label(terms: dict, language: str) -> str:
+    coverage = terms.get("coverage")
+    if coverage == "covered":
+        return (
+            "مغطاة بباقة سارية، والريسبشن هيخصم الجلسة من الباقة عند الزيارة"
+            if language != "en"
+            else "Covered by your package; reception will deduct the session at your visit"
+        )
+    if coverage == "unknown":
+        return (
+            "تغطية الباقة تحتاج تأكيد الريسبشن"
+            if language != "en"
+            else "Reception needs to verify package eligibility"
+        )
+    return "غير مغطاة بباقة سارية" if language != "en" else "Not covered by an active package"
+
+
+def _proposal_block(terms: dict, language: str) -> str:
+    english = language == "en"
+    service = terms["service_name"]
+    branch = terms["branch_name"]
+    doctor = terms.get("doctor_name") or ("غير محدد" if not english else "To be assigned")
+    device = terms.get("device_name") or ("غير مطلوب" if not english else "Not required")
+    day = _local_date(terms["local_date"], language)
+    clock = _local_time(terms["local_time"], language)
+    duration = str(terms["duration_minutes"])
+    price = _money(terms["customer_due_minor"])
+    if not english:
+        duration = _arabic_digits(duration)
+        price = _arabic_digits(price)
+        price_text = (
+            "مغطاة بالباقة"
+            if terms.get("coverage") == "covered"
+            else f"{price} جنيه"
+        )
+        return "\n".join(
+            [
+                "تفاصيل الحجز المقترح:",
+                f"الخدمة: {service}",
+                f"الفرع: {branch}",
+                f"الطبيب: {doctor}",
+                f"الجهاز: {device}",
+                f"الموعد: {day} الساعة {clock}",
+                f"المدة: {duration} دقيقة",
+                f"السعر: {price_text}",
+                f"التغطية: {_coverage_label(terms, language)}",
+                "هل يناسب حضرتك تأكيد الحجز؟",
+            ]
+        )
+    price_text = (
+        "Covered by package"
+        if terms.get("coverage") == "covered"
+        else f"{price} {terms.get('currency', 'EGP')}"
+    )
+    return "\n".join(
+        [
+            "Proposed booking details:",
+            f"Service: {service}",
+            f"Branch: {branch}",
+            f"Doctor: {doctor}",
+            f"Device: {device}",
+            f"Date and time: {day} at {clock}",
+            f"Duration: {duration} minutes",
+            f"Price: {price_text}",
+            f"Coverage: {_coverage_label(terms, language)}",
+            "Would you like me to confirm this booking?",
+        ]
+    )
+
+
+def _proposal_for_ref(db, workspace_id, conversation_id, patient_id, proposal_ref):
+    rows = db.scalars(
+        select(V3BookingProposal).where(
+            V3BookingProposal.workspace_id == workspace_id,
+            V3BookingProposal.conversation_id == conversation_id,
+            V3BookingProposal.patient_id == patient_id,
+        )
+    ).all()
+    return next((row for row in rows if ref("proposal", row) == proposal_ref), None)
+
+
+def _proposal_for_plan_result(db, workspace, conversation, patient, result):
+    if result["outcome"] != "ok" or not result.get("data"):
+        return None
+    data = result["data"].get("proposal") or {}
+    proposal_ref = data.get("proposal_ref")
+    if not proposal_ref:
+        return None
+    proposal = _proposal_for_ref(
+        db, workspace.id, conversation.id, patient.id, proposal_ref
+    )
+    if proposal is None or proposal.status != "ready_for_approval":
+        return None
+    return proposal
+
+
+def _claim_value(claim, requests, db, workspace, conversation, patient, language, now):
+    if type(claim.source) is not int or not 0 <= claim.source < len(requests):
+        return None, None, None, False
+    name, _args, result = requests[claim.source]
+    data = result.get("data") or {}
+    if claim.kind == "price":
         if name == "quote_services" and result["outcome"] == "ok":
-            q = data["quotes"][0]
-            if q["currency"] != "EGP" or len(data["quotes"]) != 1:
-                return False
-            phrases.append(f"الجلسة بـ{q['price_minor'] / 100:g} جنيه")
-        elif (
+            quotes = data.get("quotes") or []
+            if (
+                len(quotes) != 1
+                or quotes[0].get("currency") != "EGP"
+                or quotes[0].get("package_coverage") == "covered"
+                or quotes[0].get("price_minor") is None
+            ):
+                return None, None, None, False
+            return f"{_money(quotes[0]['price_minor'])} جنيه", None, None, False
+        if name == "plan_booking":
+            proposal = _proposal_for_plan_result(db, workspace, conversation, patient, result)
+            if proposal is None:
+                return None, None, None, False
+            terms = proposal.terms
+            value = (
+                "مغطاة بالباقة"
+                if terms.get("coverage") == "covered" and language != "en"
+                else "Covered by package"
+                if terms.get("coverage") == "covered"
+                else f"{_money(terms['customer_due_minor'])} جنيه"
+                if language != "en"
+                else f"{_money(terms['customer_due_minor'])} {terms.get('currency', 'EGP')}"
+            )
+            return value, proposal, None, False
+        return None, None, None, False
+
+    if claim.kind == "coverage" and name == "quote_services" and result["outcome"] == "ok":
+        quotes = data.get("quotes") or []
+        if len(quotes) != 1:
+            return None, None, None, False
+        coverage = quotes[0].get("package_coverage")
+        if coverage == "covered":
+            return (
+                "مغطاة بباقة، والريسبشن هيخصم الجلسة من الباقة عند الزيارة"
+                if language != "en"
+                else "Covered by your package; reception will deduct the session at your visit",
+                None,
+                None,
+                False,
+            )
+        if coverage == "unknown":
+            return (
+                "تغطية الباقة تحتاج تأكيد الريسبشن"
+                if language != "en"
+                else "Reception needs to verify package eligibility",
+                None,
+                None,
+                False,
+            )
+        if coverage == "not_covered":
+            return (
+                "غير مغطاة بباقة سارية"
+                if language != "en"
+                else "Not covered by an active package",
+                None,
+                None,
+                False,
+            )
+        return None, None, None, False
+
+    if claim.kind == "time_clarification":
+        if (
             name == "find_availability"
             and result["outcome"] == "needs_clarification"
-            and data["resolution"]["status"] == "clarify_period"
+            and data.get("resolution", {}).get("status") == "clarify_period"
         ):
-            phrases.append("تقصدِي الصبح ولا بالليل؟")
-        elif name == "find_availability" and result["outcome"] == "ok":
-            if data["exact_slot_available"]:
-                phrases.append("متاح الساعة " + data["exact_slot"]["local_start"])
-            elif data["dynamic_windows"]:
-                window = data["dynamic_windows"][0]
-                phrases.append(f"متاح من {window['start_local']} لـ{window['end_local']}")
-            else:
-                return False
-        else:
-            return False
-    return reply.text == "، ".join(phrases)
+            return _clarification_prompt(data["resolution"].get("candidate_times", [])), None, None, False
+        return None, None, None, False
+
+    if claim.kind == "device_options":
+        if name == "find_availability" and result["outcome"] == "needs_choice":
+            return _device_options_text(data.get("device_options"), language), None, None, False
+        if name == "quote_services" and result["outcome"] == "ok":
+            # OD-08a / BL-A13: compatible devices with their verified prices,
+            # e.g. the remaining devices after the customer declined the package one.
+            return _quote_device_options(db, workspace, data.get("quotes"), language), None, None, False
+        return None, None, None, False
+
+    if claim.kind == "availability_window":
+        if name == "find_availability" and result["outcome"] == "ok":
+            windows = data.get("dynamic_windows") or []
+            if windows:
+                window = windows[0]
+                day = _local_date(window["local_date"], language)
+                start = _local_time(window["start_local"], language)
+                end = _local_time(window["end_local"], language)
+                return f"{day}: {start}–{end}", None, None, False
+        return None, None, None, False
+
+    if claim.kind in {"date", "time"} and name == "find_availability" and result["outcome"] == "ok":
+        exact = data.get("exact_slot") or {}
+        if exact:
+            value = exact.get("local_date") if claim.kind == "date" else exact.get("local_start")
+            if value:
+                return (
+                    _local_date(value, language)
+                    if claim.kind == "date"
+                    else _local_time(value, language),
+                    None,
+                    None,
+                    False,
+                )
+        windows = data.get("dynamic_windows") or []
+        if windows:
+            window = windows[0]
+            value = window.get("local_date") if claim.kind == "date" else window.get("start_local")
+            if value:
+                return (
+                    _local_date(value, language)
+                    if claim.kind == "date"
+                    else _local_time(value, language),
+                    None,
+                    None,
+                    False,
+                )
+        return None, None, None, False
+
+    if name == "plan_booking" and claim.kind in {
+        "date",
+        "time",
+        "branch",
+        "doctor",
+        "device",
+        "coverage",
+    }:
+        proposal = _proposal_for_plan_result(db, workspace, conversation, patient, result)
+        if proposal is None:
+            return None, None, None, False
+        terms = proposal.terms
+        if claim.kind == "date":
+            return _local_date(terms["local_date"], language), proposal, None, False
+        if claim.kind == "time":
+            return _local_time(terms["local_time"], language), proposal, None, False
+        if claim.kind == "branch":
+            return terms["branch_name"], proposal, None, False
+        if claim.kind == "doctor":
+            return terms.get("doctor_name") or ("غير محدد" if language != "en" else "To be assigned"), proposal, None, False
+        if claim.kind == "device":
+            return terms.get("device_name") or ("غير مطلوب" if language != "en" else "Not required"), proposal, None, False
+        return _coverage_label(terms, language), proposal, None, False
+
+    if claim.kind == "booking_confirmed" and name == "execute_proposal":
+        if (
+            result["outcome"] != "ok"
+            or (data.get("execution_status") not in {"executed", "already_executed"})
+        ):
+            return None, None, None, False
+        proposal_ref = _args.get("proposal_ref")
+        proposal = _proposal_for_ref(
+            db, workspace.id, conversation.id, patient.id, proposal_ref
+        )
+        if proposal is None or proposal.status != "executed" or proposal.appointment_id is None:
+            return None, None, None, False
+        text = "تم تأكيد الحجز" if language != "en" else "Your booking is confirmed"
+        return text, None, proposal, proposal.confirmation_message_id is not None
+
+    if claim.kind == "handoff_done" and name == "handoff_to_reception" and result["outcome"] == "ok":
+        return (HANDOFF_EN if language == "en" else HANDOFF_AR), None, None, False
+    return None, None, None, False
+
+
+def render_reply(reply, requests, db, *, workspace, conversation, patient, inbound, now):
+    """Validate typed claims and render every value; model free text may contain no raw values."""
+    if not isinstance(reply.text, str) or not isinstance(reply.claims, tuple):
+        return None
+    replacements = {}
+    proposal_to_display = None
+    confirmation_proposal = None
+    suppress = False
+
+    for claim in reply.claims:
+        if not isinstance(claim, Claim) or claim.kind not in _PLACEHOLDERS:
+            return None
+        placeholder = _PLACEHOLDERS[claim.kind]
+        if claim.placeholder != placeholder or placeholder in replacements:
+            return None
+        value, proposal, confirmation, already_confirmed = _claim_value(
+            claim, requests, db, workspace, conversation, patient, patient.preferred_language, now
+        )
+        if value is None:
+            return None
+        replacements[placeholder] = value
+        if confirmation is not None:
+            confirmation_proposal = confirmation
+        suppress = suppress or already_confirmed
+
+    for index, (name, _args, result) in enumerate(requests):
+        if (
+            name == "execute_proposal"
+            and result["outcome"] == "ok"
+            and (result.get("data") or {}).get("execution_status") in {"executed", "already_executed"}
+            and not any(
+                claim.kind == "booking_confirmed" and claim.source == index
+                for claim in reply.claims
+            )
+        ):
+            return None
+
+    proposal_placeholder = "{{proposal}}"
+    if reply.proposal_ref is not None:
+        matching_plan = any(
+            name == "plan_booking"
+            and result["outcome"] == "ok"
+            and (result.get("data") or {}).get("proposal", {}).get("proposal_ref") == reply.proposal_ref
+            for name, _args, result in requests
+        )
+        if not matching_plan or reply.text.count(proposal_placeholder) != 1:
+            return None
+        proposal = _proposal_for_ref(
+            db, workspace.id, conversation.id, patient.id, reply.proposal_ref
+        )
+        if (
+            proposal is None
+            or proposal.status != "ready_for_approval"
+            or proposal.expires_at <= now
+            or proposal_to_display is not None and proposal_to_display.id != proposal.id
+            or db.scalar(
+                select(V3BookingProposalDisplay.id).where(
+                    V3BookingProposalDisplay.workspace_id == workspace.id,
+                    V3BookingProposalDisplay.proposal_id == proposal.id,
+                )
+            )
+            is not None
+        ):
+            return None
+        expected_fingerprint = hashlib.sha256(
+            json.dumps(
+                proposal.terms, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8")
+        ).hexdigest()
+        if expected_fingerprint != proposal.fingerprint:
+            return None
+        replacements[proposal_placeholder] = _proposal_block(
+            proposal.terms, patient.preferred_language
+        )
+        proposal_to_display = proposal
+    elif proposal_placeholder in reply.text:
+        return None
+
+    if proposal_to_display is not None and confirmation_proposal is not None:
+        return None
+
+    found = Counter(_PLACEHOLDER.findall(reply.text))
+    expected = Counter(item[2:-2] for item in replacements)
+    if found != expected:
+        return None
+    free_text = _PLACEHOLDER.sub("", reply.text)
+    if "{{" in free_text or "}}" in free_text or _UNGROUNDED_VALUE.search(free_text):
+        return None
+
+    rendered = reply.text
+    for placeholder, value in replacements.items():
+        rendered = rendered.replace(placeholder, value)
+    return RenderedReply(
+        text=rendered,
+        proposal_to_display=proposal_to_display,
+        confirmation_proposal=confirmation_proposal,
+        suppress=suppress,
+    )

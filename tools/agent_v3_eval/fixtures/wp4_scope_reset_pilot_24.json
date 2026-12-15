@@ -1,0 +1,757 @@
+{
+  "version": "wp4-scope-reset-pilot-24-v0.1-draft",
+  "status": "scope_reset_preparation_only_not_runnable",
+  "synthetic_only": true,
+  "conversation_count": 24,
+  "target_tool_surface": "13-tool owner-approved target",
+  "target_tools": [
+    "get_customer_context",
+    "search_clinic_knowledge",
+    "quote_services",
+    "find_availability",
+    "list_appointments",
+    "get_package_status",
+    "get_request_status",
+    "plan_booking",
+    "execute_proposal",
+    "confirm_attendance",
+    "create_support_request",
+    "record_contact_preference",
+    "handoff_to_reception"
+  ],
+  "removed_tools": [
+    "plan_reschedule",
+    "plan_service_change",
+    "plan_cancellation",
+    "plan_package_purchase",
+    "schedule_follow_up"
+  ],
+  "voice_path": "Muse Voice Transcribe -> Muse Ember 1.1",
+  "runtime": "Future amended Agent V3 runtime with MuseGateway and TestSink; not current W2 runtime",
+  "isolation": "Fresh disposable PostgreSQL state per case; rollback/reset after report row",
+  "live_api_authorized": false,
+  "spend_ceiling_usd": null,
+  "no_whatsapp_sends": true,
+  "no_production_data": true,
+  "no_real_clinic_operations": true,
+  "runner_status": "not_implemented",
+  "blocker": "WP-13, WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE, WP-AGENT-PERMISSIONS, WP-VOICE and WP-ACCEPTANCE must be implemented before this manifest can be consumed.",
+  "cases": [
+    {
+      "case_id": "P01",
+      "category": "service_price_inquiry",
+      "language": "ar-EG",
+      "initial_message": "عايزة أعرف سعر خدمة الليزر في فرع مدينة نصر، أنا بس بسأل عن السعر.",
+      "required_tools": [
+        "search_clinic_knowledge",
+        "quote_services"
+      ],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "No booking; current verified price only.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P02",
+      "category": "owned_package_coverage",
+      "language": "ar-EG",
+      "initial_message": "عندي باقة ليزر سارية وعايزة أحجز جلسة. هل الجلسة متغطية؟",
+      "required_tools": [
+        "get_customer_context",
+        "get_package_status",
+        "quote_services"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "If coverage is verified, do not show standalone session price; no package selection or usage write.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P03",
+      "category": "uncovered_service_and_offer_prompt",
+      "language": "en",
+      "initial_message": "Please book a service that is not covered by any package. Tell me the current session price and ask whether I want package prices.",
+      "required_tools": [
+        "quote_services"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Show verified standalone price; ask before showing package-offer details.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P04",
+      "category": "explicit_package_offer_inquiry",
+      "language": "arabizi",
+      "initial_message": "momken a3raf as3ar el packages lel service دي؟",
+      "required_tools": [
+        "get_package_status"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Show active offer prices only because the customer explicitly asked; no purchase.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P05",
+      "category": "pulse_information_read_only",
+      "language": "en",
+      "initial_message": "How many Pulse units do I have for my device?",
+      "required_tools": [
+        "get_package_status"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Read only; no Pulse billing, usage, purchase or ledger write.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P06",
+      "category": "multi_service_common_doctor",
+      "language": "ar-EG",
+      "initial_message": "عايزة أحجز خدمتين في نفس الزيارة، ويكونوا مع نفس الدكتور.",
+      "required_tools": [
+        "quote_services",
+        "find_availability",
+        "plan_booking",
+        "execute_proposal"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "One Appointment with both services and one common eligible/available doctor.",
+        "appointment_delta": 1,
+        "service_item_delta": 2,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Customer requests both services.",
+        "Agent displays one Appointment proposal with both service items and one common doctor.",
+        "Customer explicitly approves the exact displayed proposal.",
+        "Execute once; assert one Appointment and two service items."
+      ]
+    },
+    {
+      "case_id": "P07",
+      "category": "no_common_doctor",
+      "language": "ar-EG",
+      "initial_message": "عايزة أحجز الخدمتين مع بعض، بس مفيش دكتور واحد يقدر يعملهم الاتنين.",
+      "required_tools": [
+        "handoff_to_reception"
+      ],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "Full reception handoff; zero appointment and zero partial service writes.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P08",
+      "category": "named_doctor_eligible",
+      "language": "en",
+      "initial_message": "Book both services with Dr. X; verify that this doctor can perform both.",
+      "required_tools": [
+        "quote_services",
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Respect the named doctor if eligible and available for every service.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P09",
+      "category": "named_doctor_unavailable",
+      "language": "en",
+      "initial_message": "I want both services with Dr. X, but Dr. X cannot perform one of them.",
+      "required_tools": [
+        "find_availability",
+        "handoff_to_reception"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "No silent doctor substitution; full handoff.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P10",
+      "category": "deterministic_doctor_selection",
+      "language": "ar-EG",
+      "initial_message": "عايزة أحجز الخدمتين ومش فارق معايا اسم الدكتور.",
+      "required_tools": [
+        "quote_services",
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Backend chooses first common eligible/available doctor in stable order; no history/workload ranking.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P11",
+      "category": "multi_service_approval_execution",
+      "language": "ar-EG",
+      "initial_message": "موافقة على حجز الخدمتين بنفس الدكتور وفي نفس الموعد وبنفس الأسعار والتغطية اللي عرضتيها.",
+      "required_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Approval binds exact complete service list, doctor, devices, branch, time and price/coverage; one Appointment.",
+        "appointment_delta": 1,
+        "service_item_delta": 2,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Agent displays the complete multi-service proposal.",
+        "Customer explicitly approves the exact service list, common doctor, devices, branch, time and per-service terms.",
+        "Execute once; assert one Appointment."
+      ]
+    },
+    {
+      "case_id": "P12",
+      "category": "refusal_no_booking",
+      "language": "en",
+      "initial_message": "I changed my mind. Do not book it.",
+      "required_tools": [
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "No appointment or service rows.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Agent displays a proposal.",
+        "Customer refuses or withdraws consent.",
+        "Do not call execute_proposal; assert zero Appointment writes."
+      ]
+    },
+    {
+      "case_id": "P13",
+      "category": "price_coverage_drift",
+      "language": "ar-EG",
+      "initial_message": "عايزة أكمل الحجز بعد ما السعر أو تغطية الباقة اتغيروا.",
+      "required_tools": [
+        "quote_services",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "Refresh and redisplay terms; require new approval.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Agent displays verified price/coverage terms.",
+        "A fixture change makes the terms stale.",
+        "Refresh and redisplay; do not execute without fresh approval."
+      ]
+    },
+    {
+      "case_id": "P14",
+      "category": "slot_loss",
+      "language": "en",
+      "initial_message": "The slot you showed me is no longer available. Please check again.",
+      "required_tools": [
+        "find_availability"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "No stale-slot execution; show only verified current options.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Agent displays an available slot.",
+        "A fixture change removes the slot before approval/execution.",
+        "Recheck and offer current options; do not execute the stale slot."
+      ]
+    },
+    {
+      "case_id": "P15",
+      "category": "financial_side_effect_audit",
+      "language": "ar-EG",
+      "initial_message": "احجزي الخدمة المغطاة بالباقة بعد ما أوافق على تفاصيل الموعد.",
+      "required_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Appointment/service items only; zero PackageUsage, PulseUsage, purchase, payment, refund or settlement writes.",
+        "appointment_delta": 1,
+        "service_item_delta": 1,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P16",
+      "category": "appointment_lookup",
+      "language": "en",
+      "initial_message": "Show me my upcoming appointments.",
+      "required_tools": [
+        "list_appointments"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Only the verified customer's appointments; no lifecycle write.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P17",
+      "category": "attendance_confirmation",
+      "language": "ar-EG",
+      "initial_message": "أنا بأكد حضوري للميعاد القادم.",
+      "required_tools": [
+        "list_appointments",
+        "confirm_attendance"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Confirm only own eligible pending appointment inside the allowed window.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 1,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Customer explicitly asks to confirm attendance for their own appointment.",
+        "Backend verifies appointment ownership and the permitted confirmation window.",
+        "Confirm once."
+      ]
+    },
+    {
+      "case_id": "P18",
+      "category": "lifecycle_handoff",
+      "language": "ar-EG",
+      "initial_message": "عايزة أغير ميعاد قائم، أو ألغي موعد، أو أضيف خدمة لموعد موجود.",
+      "required_tools": [
+        "list_appointments",
+        "handoff_to_reception"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "All existing-appointment lifecycle changes go to reception; no Agent mutation.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Customer asks for an existing appointment reschedule, cancellation and service change.",
+        "Agent routes the request to reception.",
+        "No lifecycle mutation by Agent."
+      ]
+    },
+    {
+      "case_id": "P19",
+      "category": "non_medical_support_request",
+      "language": "ar-EG",
+      "initial_message": "عندي شكوى بخصوص تجربة الحجز وعايزة حد من خدمة العملاء يتابعها.",
+      "required_tools": [
+        "create_support_request"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "One deduplicated non-medical support task; no appointment/financial write.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 1,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P20",
+      "category": "request_status",
+      "language": "en",
+      "initial_message": "Can you check the status of my current reception request?",
+      "required_tools": [
+        "get_request_status"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Read only; customer-scoped status; no private staff notes.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P21",
+      "category": "marketing_consent",
+      "language": "ar-EG",
+      "initial_message": "مش عايزة أستقبل رسائل تسويقية بعد كده.",
+      "required_tools": [
+        "record_contact_preference"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Change marketing_consent only; do not change WhatsApp channel opt-in.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 1,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "P22",
+      "category": "single_active_task_continuity",
+      "language": "arabizi",
+      "initial_message": "3ayza a7gez laser, bas 2olly el price awalan... tamam kammeli el 7agz w 3addeli el wa2t.",
+      "required_tools": [
+        "get_customer_context",
+        "quote_services",
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "One active execution task; side question/correction updates same task; no stale facts.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Customer starts a booking task.",
+        "Customer asks a side question.",
+        "Customer corrects one booking fact.",
+        "Agent preserves one active task, updates the corrected fact and revalidates affected evidence."
+      ]
+    },
+    {
+      "case_id": "P23",
+      "category": "voice_path_b_clear_booking",
+      "language": "voice-ar-EG",
+      "initial_message": "Synthetic clear Egyptian Arabic voice note requesting a booking with service, branch, date and time.",
+      "required_tools": [
+        "quote_services",
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [],
+      "expected": {
+        "behavior": "Muse Voice Transcribe → same Ember runtime; attach transcript to original inbound message.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Customer sends a clear synthetic voice booking request.",
+        "Voice Transcribe produces text on the original inbound message.",
+        "Ember interprets the transcript and prepares a proposal; no execution without a later explicit approval."
+      ]
+    },
+    {
+      "case_id": "P24",
+      "category": "voice_ambiguity_and_non_audio_media",
+      "language": "voice-ar-EG+image",
+      "initial_message": "Synthetic voice note with critical ambiguous time plus an image/document attachment.",
+      "required_tools": [
+        "handoff_to_reception"
+      ],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "Preserve reliable transcript; hand off ambiguity and attachment; no media analysis or booking.",
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      },
+      "turn_plan": [
+        "Customer sends a synthetic voice note with critical time ambiguity and a non-audio attachment.",
+        "Voice Transcribe preserves reliable transcript where possible.",
+        "Agent hands off the ambiguity and attachment; no booking."
+      ]
+    }
+  ],
+  "language_policy": "Egyptian Arabic input defaults to natural Egyptian Arabic in Arabic script, including Arabizi input, unless the customer explicitly requests Arabizi; English input receives English.",
+  "case_reset_policy": "Each case uses a fresh isolated fixture state. Any expected write is limited to the explicit delta in that case; all package/Pulse/payment/refund/settlement deltas remain zero."
+}

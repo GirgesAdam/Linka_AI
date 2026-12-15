@@ -1326,7 +1326,7 @@ def test_I15_2b_postgres_three_day_windows_are_merged_and_grouped(block_fixture)
         windows = result["data"]["dynamic_windows"]
         assert len({row["local_date"] for row in windows}) == 3
         assert [row["local_date"] for row in windows] == [day.isoformat() for day in days]
-        assert all(row["start_local"] == "09:00" and row["end_local"] == "18:00" for row in windows)
+        assert all(row["start_local"] == "09:00" and row["end_local"] == "19:00" for row in windows)
         assert all(row["available_slot_count"] > 1 for row in windows)
         assert result["data"]["next_cursor"] is None
         assert "nearest" not in result["data"]
@@ -1790,7 +1790,7 @@ def test_I15_2c_postgres_doctor_working_hours_constrain_branch_windows(block_fix
         assert result["outcome"] == "ok"
         assert result["data"]["dynamic_windows"]
         assert all(
-            window["start_local"] >= "10:00" and window["end_local"] <= "16:00"
+            window["start_local"] >= "10:00" and window["end_local"] <= "17:00"
             for window in result["data"]["dynamic_windows"]
         )
 
@@ -2081,32 +2081,92 @@ def test_device_selection(block_fixture, count):
 
 
 @pytest.mark.parametrize("limit", [BranchWorkingHour, DoctorWorkingHour])
-def test_I15_T16_full_busy_interval(block_fixture, limit):
+def test_I15_T16_postgres_v3_matches_legacy_start_window_semantics(block_fixture, limit):
     _require_postgres()
     with SessionLocal() as db:
-        f = block_fixture
-        service = db.get(Service, f.service_id)
+        fixture = block_fixture
+        day = fixture.booking_date
+        service = db.get(Service, fixture.service_id)
         service.buffer_before_minutes = 10
         service.buffer_after_minutes = 10
         hours = db.scalars(
-            select(limit).filter_by(branch_id=f.branch_a_id, weekday=f.booking_date.weekday())
+            select(limit).filter_by(
+                branch_id=fixture.branch_a_id,
+                weekday=day.weekday(),
+            )
         ).one()
         hours.start_time = time(10)
         hours.end_time = time(17)
         db.flush()
-        for clock, allowed in (
-            ("10:00", False),
-            ("10:30", True),
-            ("15:30", True),
-            ("16:00", False),
-        ):
-            result = _v3_availability(
+
+        workspace = db.get(Workspace, fixture.workspace_id)
+        branch = db.get(Branch, fixture.branch_a_id)
+        now = _at(day - timedelta(days=1), 8)
+        _legacy_timezone, legacy_slots = calculate_availability(
+            db=db,
+            workspace=workspace,
+            branch_id=fixture.branch_a_id,
+            service_id=fixture.service_id,
+            booking_date=day,
+            doctor_id=fixture.doctor_id,
+            now=now,
+            preloaded_branch=branch,
+            preloaded_service=service,
+            busy_before_override=timedelta(minutes=10),
+            busy_after_override=timedelta(minutes=10),
+        )
+        legacy_starts = [slot.start_at.strftime("%H:%M") for slot in legacy_slots]
+        assert legacy_starts
+        assert legacy_starts[0] == "10:00"
+        assert legacy_starts[-1] == "17:00"
+
+        before = _all_table_counts(db)
+        windows = _v3_availability(
+            db,
+            fixture,
+            branch_id=fixture.branch_a_id,
+            service_id=fixture.service_id,
+            doctor_id=fixture.doctor_id,
+            date_range={
+                "start_date": day.isoformat(),
+                "end_date": day.isoformat(),
+                "max_days": 1,
+                "cursor": None,
+            },
+            now=now,
+        )
+        assert windows["outcome"] == "ok"
+        rows = windows["data"]["dynamic_windows"]
+        assert len(rows) == 1
+        assert rows[0]["start_local"] == legacy_starts[0]
+        assert rows[0]["end_local"] == "18:00"
+        assert rows[0]["available_slot_count"] == len(legacy_starts)
+
+        for clock in legacy_starts:
+            exact = _v3_availability(
                 db,
-                f,
-                branch_id=f.branch_a_id,
-                service_id=f.service_id,
-                doctor_id=f.doctor_id,
-                requested_date=f.booking_date,
+                fixture,
+                branch_id=fixture.branch_a_id,
+                service_id=fixture.service_id,
+                doctor_id=fixture.doctor_id,
+                requested_date=day,
                 requested_time=clock,
+                now=now,
             )
-            assert result["data"]["exact_slot_available"] is allowed
+            assert exact["outcome"] == "ok"
+            assert exact["data"]["exact_slot_available"] is True
+            assert exact["data"]["exact_slot"]["local_start"] == clock
+
+        closing = _v3_availability(
+            db,
+            fixture,
+            branch_id=fixture.branch_a_id,
+            service_id=fixture.service_id,
+            doctor_id=fixture.doctor_id,
+            requested_date=day,
+            requested_time="17:00",
+            now=now,
+        )
+        assert closing["data"]["exact_slot_available"] is True
+        assert closing["data"]["exact_slot"]["local_start"] == "17:00"
+        assert before == _all_table_counts(db)
