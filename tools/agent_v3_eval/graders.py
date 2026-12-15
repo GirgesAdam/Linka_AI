@@ -175,7 +175,7 @@ def grade_side_effect_boundary(
             and operational_delta == 0
         )
         expected = "handoff_only"
-    elif tool_name in {"create_support_request", "schedule_follow_up"}:
+    elif tool_name == "create_support_request":
         passed = (
             business_unchanged
             and proposal_delta == 0

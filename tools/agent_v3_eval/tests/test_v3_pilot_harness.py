@@ -839,6 +839,14 @@ class V3GraderTests(unittest.TestCase):
         )
         self.assertFalse(result["passed"])
 
+    def test_removed_follow_up_tool_has_no_operational_write_allowance(self):
+        state = {"appointments": {}, "packages": {}, "pulse_packs": {}}
+        result = grade_side_effect_boundary(
+            "schedule_follow_up", state, state, 0, 0, 0, 0, 0, 1
+        )
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["expected_boundary"], "unknown_write_policy")
+
     def test_argument_grader_uses_contract_schema(self):
         contracts = load_contracts()
         result = grade_tool_arguments("get_customer_context", {}, contracts)
