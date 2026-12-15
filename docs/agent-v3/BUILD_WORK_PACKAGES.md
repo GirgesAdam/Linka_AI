@@ -1,10 +1,12 @@
 # Linka Agent V3 — build work packages
 
-**Status:** Revised target plan, 14 December 2026. No implementation authorization is implied by this document.  
+**Status (15 Dec 2026):** WP-SCOPE complete (PR #390). WP-13 runtime in Draft PR #391; WP-13 acceptance tests and the BL-A13/BL-A14 owner decisions in Draft PR #392 stacked on it. Sequence: WP-13 → WP-RECEPTION-PACKAGE → WP-MULTI-SERVICE → WP-AGENT-PERMISSIONS → WP-VOICE → WP-ACCEPTANCE → WP-PILOT. No provider dispatch, spend, deployment or clinic activation is authorized.  
 **Controlling scope:** OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md.  
 **Rule:** one Agent V3 reasoning loop, Muse Ember 1.1 only; Voice Transcribe is a separate transcription step.
 
 ## WP-SCOPE — documentation and target contracts
+
+**Status:** Complete. The owner-approved scope/plan reset was merged through PR #390 into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 
 **Purpose:** make every active plan and evaluation artifact agree with the owner-approved scope before changing runtime behavior.
 
@@ -20,8 +22,9 @@ Deliverables:
 
 ## WP-13 — 13-tool contract and runtime realignment
 
-**Dependency:** WP-SCOPE target reviewed.  
-**Current code reality:** the old runtime has eight executable handlers; the five missing target handlers are get_package_status, get_request_status, confirm_attendance, create_support_request and record_contact_preference.
+**Dependency:** WP-SCOPE merged.  
+**Status:** Runtime in #391; acceptance tests in the stacked PR (see STATUS.md). Owner review pending.  
+**Current code reality:** the active JSON contract, exact-name schema loader, MuseGateway and registry have been updated to the 13-tool surface. All 13 names have registry handlers, including the five previously missing customer/package/support/consent/attendance handlers. The former W2 integrated runner remains historical and fail-closed.
 
 ### Tool inventory
 
@@ -37,11 +40,11 @@ Remove from the model-facing contract: plan_reschedule, plan_service_change, pla
 
 ### Required contract/runtime changes
 
-1. Update the active 18-tool JSON contract to the approved 13-tool target in the same implementation PR as the runtime changes. Update the schema loader's exact count, MuseGateway tool list, registry, capability references, risk tiers and all contract tests together.
+1. **Implemented in the WP-13 candidate:** active JSON contract is exactly 13 tools; schema loader enforces the exact allow-list; MuseGateway exposes 13 tools and remains blocked by pending owner authorization; registry contains all 13 handlers and risk tiers. Contract/runtime tests have been added; fresh CI is pending.
 2. Remove coverage_choice and package_ref from plan_booking inputs. The model cannot choose cash, an existing package or Pulse.
 3. quote_services must return backend-verified per-service package coverage and the correct customer-display price. A covered item has no standalone amount due in the booking proposal. An uncovered item shows the verified service price. Unknown eligibility never becomes a coverage claim. Package offer prices are shown only after the customer asks.
 4. Keep get_package_status read-only. It may answer explicit questions about owned packages, remaining sessions, expiry/status, service/device applicability, package offers, Pulse balances/packs and read-only refund/settlement estimates when asked.
-5. execute_proposal creates the appointment and its requested service items only. It must not create PackageUsage/PulseUsage, reserve or consume a package session, buy a package, write payment/refund/settlement rows or set a billing context.
+5. **Implemented:** execute_proposal creates the appointment/service record only. It does not pass a package ID, reserve/consume a package session, consume Pulse, buy a package, write payment/refund/settlement rows or choose billing. The canonical appointment service retains its existing standard default context; reception applies the actual package/billing treatment at the visit.
 6. Keep the exact display → explicit same-conversation approval → write-time revalidation sequence. Price, coverage, doctor, device, branch, time, service list, ownership or availability changes invalidate the old approval.
 7. Appointment lookup exposes only Agent-allowed actions. Remove reschedule/cancel/service-change actions from model-facing output; those requests route to reception.
 8. Implement confirm_attendance with the existing owner and time-window checks. Implement bounded non-medical create_support_request and scoped get_request_status. record_contact_preference changes marketing_consent only, never WhatsApp channel opt-in.
@@ -49,7 +52,9 @@ Remove from the model-facing contract: plan_reschedule, plan_service_change, pla
 10. Enforce one active execution task per conversation; side questions and corrections preserve the current task, while separate execution goals are sequential.
 11. Keep the 24-hour configurable proposal TTL and the approved time/availability v0.3 behavior, including last-allowed-start closing semantics.
 
-**Exit:** exact 13 names are exposed; all other names are rejected; strict input/result schemas pass; no forbidden package/Pulse/payment/lifecycle/follow-up write can be reached through Agent tools; tenant, patient, ownership, approval, idempotency and race tests pass.
+12. **BL-A13 / BL-A14 (15 Dec):** prefer the single package device when the customer names none; booking task TTL 48 hours.
+
+**Exit (evidence in the acceptance PR; owner review pending):** exact 13 names and handlers are implemented in the candidate; fresh CI and focused tests must pass; verify tenant/patient ownership, approval, idempotency and races; confirm no forbidden package/Pulse/payment/lifecycle/follow-up write is reachable. WP-ACCEPTANCE still must migrate the scorer and integrated runner.
 
 ## WP-RECEPTION-PACKAGE — existing package assignment by reception
 

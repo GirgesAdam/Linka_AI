@@ -1,6 +1,6 @@
 # Owner-approved V3 scope amendment — 14 December 2026
 
-**Status:** Owner decisions recorded; plan-only amendment. Implementation contracts and tests are not yet changed by this document.
+**Status:** Owner decisions recorded. This document remains the controlling product-scope authority; implementation progress is tracked in STATUS.md and the WP-13 branch.
 
 **Authority:** The owner's answers to the D1–D9 scope cards and the explicit package/Pulse billing instruction on 14 December 2026. This amendment takes precedence over conflicting earlier V3 interpretations and over Business Logic v1.7 only for the clauses identified below. The original source handover remains unchanged.
 
@@ -204,9 +204,9 @@ Acceptance tests must cover valid conversion, wrong patient, wrong service/devic
 
 ## 6. Explicitly not authorized by this amendment
 
-This amendment authorizes recording the scope and planning the work only. It does not authorize merging any PR, deploying, changing Railway, dispatching a model/provider workflow, spending API budget, changing secrets, enabling a clinic, or beginning W3. Those actions continue to require separate owner authorization.
+This amendment does not itself authorize arbitrary PR merges, provider dispatch/spend, deployment, Railway changes, secret changes, clinic activation or W3. PR #390 was merged only after separate explicit owner approval. WP-13 PR #391 remains a draft and must not be merged without a separate owner decision. Provider dispatch/spend and all production operations require their own explicit owner gate.
 
 ## Documentation alignment checkpoint | 14 December 2026
 
-The scope, architecture, delivery, build, acceptance, traceability and handoff plans are consolidated in draft PR #390. The target 13-tool inventory, scope-aware 318-row crosswalk and revised 24-case preparation manifest are planning artifacts only. The active 18-tool runtime JSON and current W2 runner are intentionally unchanged until WP-13 updates the contract, loader, gateway, registry, tests and runner together. No implementation, merge, provider dispatch, spend, deployment or W3 is authorized by this documentation update.
+The scope/plan reset was merged through PR #390 into fix/v3-pilot-package-approval-evidence. A WP-13 implementation candidate now aligns the active 13-tool contract, schema loader, MuseGateway and registry on feat/v3-wp13-13-tool-runtime-2026-12-14. This amendment remains the product-scope authority; see STATUS.md for CI and implementation state. The historical W2 runner is fail-closed, and no Muse/Voice Transcribe dispatch, spend, deployment, clinic activation or W3 is authorized.
 

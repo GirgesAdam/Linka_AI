@@ -1,13 +1,13 @@
 {
   "title": "Linka Agent V3 — owner-approved target tool surface",
-  "version": "target-13.0-draft",
+  "version": "target-13.0-implemented-candidate",
   "date": "2026-12-14",
-  "status": "planning_only_not_runtime_contract",
+  "status": "implemented_runtime_candidate_pending_pilot_authorization",
   "authority": "OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md",
   "runtime_compatibility": {
     "active_contract_file": "V3_TOOL_CONTRACTS.json",
-    "active_contract_status": "historical 18-tool draft used by current schema loader and W2 runtime",
-    "warning": "Do not replace or reduce the active file alone. WP-13 must update contract, schema loader, MuseGateway, registry, tests, evaluator and pilot runner together.",
+    "active_contract_status": "The active 13-tool JSON contract, schema loader, MuseGateway and registry are aligned on the WP-13 candidate branch; CI and remaining work packages are pending.",
+    "warning": "This inventory is a reference document and is not loaded by runtime. The active contract is V3_TOOL_CONTRACTS.json. Muse/Voice Transcribe provider dispatch and spend remain blocked pending a separate explicit owner authorization.",
     "target_file_is_loaded_by_runtime": false
   },
   "architecture": {

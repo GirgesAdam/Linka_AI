@@ -18,10 +18,10 @@ A scripted simulator or FakeModel result is not integrated Muse evidence. Eviden
 
 - The four-request Muse compatibility probe and historical ten-conversation smoke remain historical evidence. They do not prove the amended 13-tool contract or Path B.
 - W1/W2 tests use FakeModel and TestSink. W2 is a single-service/single-appointment vertical slice.
-- The current runtime has eight executable handlers from the former 18-tool contract. Five tools in the target 13-tool surface remain unimplemented, and the existing eight require scope changes.
-- The current 24-case manifest/runner and #388/#389 pilot assumptions still encode the earlier package auto-use/coverage behavior and old eight-tool runtime. Do not dispatch them.
+- The WP-13 candidate now has the exact 13-tool active contract, schema loader, MuseGateway and registry handlers. Fresh CI and focused regression tests are pending; the old integrated W2 runner remains historical and fail-closed.
+- The old `wp4_integrated_pilot_24.json` and #388/#389 assumptions still encode earlier package auto-use/coverage behavior and the old eight-tool runtime. Do not dispatch them. The new `wp4_scope_reset_pilot_24.json` is preparation-only and is not yet consumed by a compatible runner.
 - The 318-row traceability.csv is the immutable source baseline for the previous scorer. The revised scope-aware crosswalk is traceability_scope_reset.csv. The previous scorer requires exactly 318 rows and the old 18-tool contract; migrate it only in the implementation PR.
-- No Muse or Voice Transcribe provider call, spend, deployment, merge or W3 is authorized by this plan.
+- No Muse or Voice Transcribe provider call or spend has been made for the WP-13 candidate. The contract's pilot authorization remains pending. No deployment, clinic activation, W3 or 600-case benchmark is authorized.
 
 ## 3. Amended Agent acceptance rules
 

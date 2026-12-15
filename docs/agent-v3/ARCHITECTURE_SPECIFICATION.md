@@ -150,13 +150,14 @@ ADR-001 and ADR-002 remain conditional on integrated evidence under the amended 
 
 ## 9. Delivery order
 
-1. WP-SCOPE documentation/target alignment (PR #390).
-2. WP-13 active 13-tool contract/runtime.
+1. WP-SCOPE documentation/target alignment (PR #390, complete).
+2. WP-13 active 13-tool contract/runtime (#391) and its PostgreSQL acceptance tests.
 3. WP-RECEPTION-PACKAGE staff-only package conversion.
 4. WP-MULTI-SERVICE single-Appointment/common-doctor booking.
-5. WP-AGENT-PERMISSIONS and WP-VOICE.
-6. WP-ACCEPTANCE and revised 24-case pilot preparation.
-7. Separately authorized integrated pilot; owner Go/No-Go.
-8. W3, production readiness, deployment and clinic activation only after separate approval.
+5. WP-AGENT-PERMISSIONS.
+6. WP-VOICE.
+7. WP-ACCEPTANCE and revised 24-case pilot preparation.
+8. Separately authorized integrated pilot; owner Go/No-Go.
+9. W3, production readiness, deployment and clinic activation only after separate approval.
 
 See DELIVERY_PLAN.md, BUILD_WORK_PACKAGES.md, ACCEPTANCE_PLAN.md, STATUS.md and SESSION_HANDOFF.md for sequencing and actual evidence.

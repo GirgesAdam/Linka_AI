@@ -13,9 +13,11 @@ The current target is a 13-tool Agent V3 scope and a 24-case synthetic pilot. Re
 
 ## Important compatibility warning
 
-The current runtime evaluator and integrated runner still use the previous 8-tool W2 subset from the 18-tool contract. The existing fixture tools/agent_v3_eval/fixtures/wp4_integrated_pilot_24.json and current run_pilot.py are historical W2 artifacts. They encode the earlier package auto-use/coverage assumptions and are not valid for the amended 13-tool pilot. Do not dispatch them.
+The active Agent V3 runtime contract, schema loader, MuseGateway tool surface and registry now implement the owner-approved 13-tool scope candidate. Muse/Voice Transcribe dispatch remains blocked by pending owner authorization.
 
-The target manifest tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json is preparation-only and is not consumed by the current runner. It must not be treated as a runnable manifest until WP-13 and WP-ACCEPTANCE update the active contract, schema loader, MuseGateway, registry, runner, graders and tests together.
+The existing fixture tools/agent_v3_eval/fixtures/wp4_integrated_pilot_24.json and current run_pilot.py remain historical W2 artifacts using the former 8-tool subset and package auto-use assumptions. The old runner is explicitly fail-closed against the new contract; do not dispatch it.
+
+The target manifest tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json remains preparation-only. It is not runnable until WP-ACCEPTANCE migrates the runner, graders and integration tests to the 13-tool contract and the separate reception-package, multi-service and voice work packages are complete.
 
 ## Evaluation rules
 
