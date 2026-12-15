@@ -14,7 +14,11 @@ import httpx
 from sqlalchemy.engine import make_url
 
 from app.agent_v3.tasks import Update
-from app.agent_v3.tools.schema_validation import EXPECTED_TOOL_NAMES, load_contracts, validate_instance
+from app.agent_v3.tools.schema_validation import (
+    EXPECTED_TOOL_NAMES,
+    load_contracts,
+    validate_instance,
+)
 from app.core.config import settings
 
 PROMPT_VERSION = "v3.0-owner-scope-reset-13-tools"

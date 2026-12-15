@@ -25,16 +25,16 @@ from app.models.patient_package import PatientPackage
 from app.models.service import Service
 from app.models.service_package_offer import ServicePackageOffer
 from app.models.staff import Staff
-from app.services.appointment_creation import create_appointment_operation
 from app.services.activity import record_activity_event
 from app.services.appointment_confirmation import can_customer_confirm_appointment
+from app.services.appointment_creation import create_appointment_operation
 from app.services.appointment_operations import (
     AppointmentOperationError,
     confirm_appointment_operation,
 )
-from app.services.crm_tasks import create_crm_task
 from app.services.booking import resolve_timezone
 from app.services.campaign_attribution import record_direct_campaign_booking_conversion
+from app.services.crm_tasks import create_crm_task
 from app.services.device_resolution import compatible_devices, device_reference
 from app.services.handoffs import create_handoff
 from app.services.patient_packages import list_patient_packages
