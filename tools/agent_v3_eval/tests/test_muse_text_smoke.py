@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from app.agent_v3.tools.schema_validation import EXPECTED_TOOL_NAMES, load_contracts
+
 from tools.agent_v3_eval.muse_text_smoke import (
     CAMPAIGN,
     DEFAULT_MODEL,
@@ -71,9 +72,11 @@ class SmokeTests(unittest.TestCase):
             "status": "approved_for_phase3",
             "approved_tools": sorted(EXPECTED_TOOL_NAMES),
         }
-        with patch("tools.agent_v3_eval.muse_text_smoke.load_contracts", return_value=document):
-            with self.assertRaisesRegex(StopRun, "legacy_text_smoke_runner_incompatible"):
-                definitions()
+        with (
+            patch("tools.agent_v3_eval.muse_text_smoke.load_contracts", return_value=document),
+            self.assertRaisesRegex(StopRun, "legacy_text_smoke_runner_incompatible"),
+        ):
+            definitions()
 
     def test_reject_rerun_without_contacting_provider(self):
         with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}, clear=True), self.assertRaises(SystemExit):

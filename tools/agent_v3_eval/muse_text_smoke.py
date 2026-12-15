@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from app.agent_v3.tools.schema_validation import EXPECTED_TOOL_NAMES
+
 from tools.agent_v3_eval.compatibility_probe import (
     DEFAULT_MODEL,
     build_stateless_replay_input,
