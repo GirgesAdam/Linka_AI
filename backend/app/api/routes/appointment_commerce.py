@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.security import WorkspaceAccess, get_workspace_access
@@ -14,12 +15,16 @@ from app.integrations.clinic.authority import (
     require_tia_workspace_domain_write,
 )
 from app.models.appointment_additional_service import AppointmentAdditionalService
+from app.models.patient_package import PatientPackage
 from app.schemas.patient_packages import PatientPackageRead
 from app.services.appointment_commerce import (
     AppointmentCommerceError,
     AppointmentCommerceNotFound,
     add_additional_service,
+    link_existing_package_to_additional_service,
+    link_existing_package_to_appointment,
     list_additional_services,
+    list_linkable_packages,
     purchase_package_for_additional_service,
     purchase_package_for_appointment,
     remove_additional_service,
@@ -89,6 +94,28 @@ class AdditionalServiceRead(BaseModel):
 
 class AppointmentPackagePurchase(BaseModel):
     offer_id: UUID
+
+
+class ExistingPackageLink(BaseModel):
+    patient_package_id: UUID
+
+
+class ExistingPackageLinkRead(BaseModel):
+    appointment_id: UUID
+    line_id: UUID | None
+    patient_package_id: UUID
+    usage_id: UUID
+    usage_status: str
+    package: PatientPackageRead
+
+
+class LinkablePackageTarget(BaseModel):
+    target: Literal["primary", "additional_service"]
+    line_id: UUID | None
+    service_id: UUID
+    laser_device_key: str | None
+    payment_block: str | None
+    packages: list[PatientPackageRead]
 
 
 def _require_local_write(db: Session, workspace_id: UUID) -> None:
@@ -255,3 +282,121 @@ def buy_package_for_additional_service(
     except AppointmentCommerceError as exc:
         db.rollback()
         _raise(exc)
+
+
+@router.get(
+    "/appointments/{appointment_id}/linkable-packages",
+    response_model=list[LinkablePackageTarget],
+)
+def get_linkable_packages(
+    appointment_id: UUID,
+    access: Annotated[WorkspaceAccess, Depends(get_workspace_access)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[LinkablePackageTarget]:
+    try:
+        targets = list_linkable_packages(
+            db, workspace_id=access.workspace.id, appointment_id=appointment_id
+        )
+        return [
+            LinkablePackageTarget(
+                target=item["target"],
+                line_id=item["line_id"],
+                service_id=item["service_id"],
+                laser_device_key=item["laser_device_key"],
+                payment_block=item["payment_block"],
+                packages=[package_read(db, package) for package in item["packages"]],
+            )
+            for item in targets
+        ]
+    except AppointmentCommerceError as exc:
+        _raise(exc)
+
+
+@router.post(
+    "/appointments/{appointment_id}/existing-package",
+    response_model=ExistingPackageLinkRead,
+)
+def link_existing_package_to_primary_service(
+    appointment_id: UUID,
+    payload: ExistingPackageLink,
+    access: Annotated[WorkspaceAccess, Depends(get_workspace_access)],
+    db: Annotated[Session, Depends(get_db)],
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", max_length=128)
+    ] = None,
+) -> ExistingPackageLinkRead:
+    _require_local_write(db, access.workspace.id)
+    try:
+        appointment, usage = link_existing_package_to_appointment(
+            db,
+            workspace_id=access.workspace.id,
+            appointment_id=appointment_id,
+            patient_package_id=payload.patient_package_id,
+            created_by_user_id=access.user.id,
+            idempotency_key=idempotency_key,
+        )
+        db.commit()
+    except AppointmentCommerceError as exc:
+        db.rollback()
+        _raise(exc)
+    package = _committed_package(db, access.workspace.id, usage.patient_package_id)
+    return ExistingPackageLinkRead(
+        appointment_id=appointment.id,
+        line_id=None,
+        patient_package_id=usage.patient_package_id,
+        usage_id=usage.id,
+        usage_status=usage.status,
+        package=package_read(db, package),
+    )
+
+
+@router.post(
+    "/appointments/{appointment_id}/additional-services/{line_id}/existing-package",
+    response_model=ExistingPackageLinkRead,
+)
+def link_existing_package_to_additional_line(
+    appointment_id: UUID,
+    line_id: UUID,
+    payload: ExistingPackageLink,
+    access: Annotated[WorkspaceAccess, Depends(get_workspace_access)],
+    db: Annotated[Session, Depends(get_db)],
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", max_length=128)
+    ] = None,
+) -> ExistingPackageLinkRead:
+    _require_local_write(db, access.workspace.id)
+    try:
+        line, usage = link_existing_package_to_additional_service(
+            db,
+            workspace_id=access.workspace.id,
+            appointment_id=appointment_id,
+            line_id=line_id,
+            patient_package_id=payload.patient_package_id,
+            created_by_user_id=access.user.id,
+            idempotency_key=idempotency_key,
+        )
+        db.commit()
+    except AppointmentCommerceError as exc:
+        db.rollback()
+        _raise(exc)
+    package = _committed_package(db, access.workspace.id, usage.patient_package_id)
+    return ExistingPackageLinkRead(
+        appointment_id=line.appointment_id,
+        line_id=line.id,
+        patient_package_id=usage.patient_package_id,
+        usage_id=usage.id,
+        usage_status=usage.status,
+        package=package_read(db, package),
+    )
+
+
+def _committed_package(db: Session, workspace_id: UUID, package_id: UUID) -> PatientPackage:
+    package = db.scalar(
+        select(PatientPackage).where(
+            PatientPackage.workspace_id == workspace_id,
+            PatientPackage.id == package_id,
+        )
+    )
+    if package is None:  # pragma: no cover - FK guarantees existence
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Package not found.")
+    return package

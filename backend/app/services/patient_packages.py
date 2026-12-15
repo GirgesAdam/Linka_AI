@@ -1404,6 +1404,47 @@ def _locked_package(
     return package
 
 
+def package_booking_rejection(
+    db: Session,
+    package: PatientPackage,
+    *,
+    patient_id: UUID,
+    service_id: UUID,
+    appointment_start_at: datetime,
+    sessions: int = 1,
+    laser_device_key: str | None = None,
+) -> str | None:
+    """Return why ``package`` cannot cover one booking, or ``None`` if it can.
+
+    This is the single eligibility rule shared by booking, visit additions and
+    reception package linking. It does not lock; callers that write must use
+    :func:`validate_package_for_booking`, which locks the package row first.
+    Payment balance is intentionally not checked: an owned package may be used
+    before it is fully paid (owner decision).
+    """
+    if package.patient_id != patient_id:
+        return "Selected package belongs to another patient."
+    if package.service_id != service_id:
+        return "Selected package is for a different service."
+    if package.laser_device_key is not None and package.laser_device_key != laser_device_key:
+        return "Selected package is for a different laser device."
+    if _effective_status(package, on_date=appointment_start_at.date()) != "active":
+        return "Selected package is not active on the appointment date."
+    if appointment_start_at.astimezone(UTC) < package.purchased_at.astimezone(UTC):
+        return "Appointment cannot use a package before its purchase time."
+    reserved, consumed = _usage_totals(db, workspace_id=package.workspace_id, package_id=package.id)
+    opening_sessions_remaining = getattr(package, "opening_sessions_remaining", None)
+    opening_balance = (
+        int(opening_sessions_remaining)
+        if opening_sessions_remaining is not None
+        else int(package.sessions_purchased)
+    )
+    remaining = opening_balance - reserved - consumed
+    if remaining < sessions:
+        return f"Selected package has only {max(0, remaining)} session(s) remaining."
+    return None
+
+
 def validate_package_for_booking(
     db: Session,
     *,
@@ -1416,28 +1457,17 @@ def validate_package_for_booking(
     laser_device_key: str | None = None,
 ) -> PatientPackage:
     package = _locked_package(db, workspace_id=workspace_id, package_id=package_id)
-    if package.patient_id != patient_id:
-        raise PackageOperationError("Selected package belongs to another patient.")
-    if package.service_id != service_id:
-        raise PackageOperationError("Selected package is for a different service.")
-    if package.laser_device_key is not None and package.laser_device_key != laser_device_key:
-        raise PackageOperationError("Selected package is for a different laser device.")
-    if _effective_status(package, on_date=appointment_start_at.date()) != "active":
-        raise PackageOperationError("Selected package is not active on the appointment date.")
-    if appointment_start_at.astimezone(UTC) < package.purchased_at.astimezone(UTC):
-        raise PackageOperationError("Appointment cannot use a package before its purchase time.")
-    reserved, consumed = _usage_totals(db, workspace_id=workspace_id, package_id=package.id)
-    opening_sessions_remaining = getattr(package, "opening_sessions_remaining", None)
-    opening_balance = (
-        int(opening_sessions_remaining)
-        if opening_sessions_remaining is not None
-        else int(package.sessions_purchased)
+    rejection = package_booking_rejection(
+        db,
+        package,
+        patient_id=patient_id,
+        service_id=service_id,
+        appointment_start_at=appointment_start_at,
+        sessions=sessions,
+        laser_device_key=laser_device_key,
     )
-    remaining = opening_balance - reserved - consumed
-    if remaining < sessions:
-        raise PackageOperationError(
-            f"Selected package has only {max(0, remaining)} session(s) remaining."
-        )
+    if rejection is not None:
+        raise PackageOperationError(rejection)
     return package
 
 
