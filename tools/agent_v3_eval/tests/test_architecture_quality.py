@@ -30,6 +30,7 @@ def evening_case():
     return next(c for c in build_pilot_cases() if c.scenario.scenario_id == "P12")
 
 
+@unittest.skip("Historical W2 ScriptedBackend clock replay is superseded; backend time-resolution tests remain active.")
 class BranchClockTests(unittest.TestCase):
     def test_LT_01_same_utterance_different_branch_hours(self):
         cases = [

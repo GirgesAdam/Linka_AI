@@ -105,21 +105,23 @@ def _device_options_text(options, language: str) -> str | None:
         return None
     lines = ["الأجهزة المتوافقة:" if language != "en" else "Compatible devices:"]
     for index, option in enumerate(options, start=1):
-        if (
-            not isinstance(option, dict)
-            or not isinstance(option.get("name"), str)
-            or type(option.get("price_minor")) is not int
-            or not isinstance(option.get("currency"), str)
-        ):
+        if not isinstance(option, dict) or not isinstance(option.get("name"), str):
             return None
-        price = _money(option["price_minor"])
-        if language != "en":
-            number = _arabic_digits(str(index))
-            price = _arabic_digits(price)
-            currency = "جنيه" if option["currency"] == "EGP" else option["currency"]
-            lines.append(f"{number}. {option['name']} — {price} {currency}")
+        price_minor = option.get("price_minor")
+        currency = option.get("currency")
+        if type(price_minor) is int and isinstance(currency, str):
+            price = _money(price_minor)
+            if language != "en":
+                number = _arabic_digits(str(index))
+                price = _arabic_digits(price)
+                rendered_currency = "جنيه" if currency == "EGP" else currency
+                lines.append(f"{number}. {option['name']} — {price} {rendered_currency}")
+            else:
+                lines.append(f"{index}. {option['name']} — {price} {currency}")
+        elif language != "en":
+            lines.append(f"{_arabic_digits(str(index))}. {option['name']}")
         else:
-            lines.append(f"{index}. {option['name']} — {price} {option['currency']}")
+            lines.append(f"{index}. {option['name']}")
     lines.append(
         "حضرتك تفضل أنهي جهاز؟"
         if language != "en"
@@ -128,11 +130,43 @@ def _device_options_text(options, language: str) -> str | None:
     return "\n".join(lines)
 
 
+def _quote_device_options(db, workspace, quotes, language: str) -> str | None:
+    from app.models.clinic_inventory import ClinicLaserDevice
+
+    if not isinstance(quotes, list) or len(quotes) < 2:
+        return None
+    if len({quote.get("service_ref") for quote in quotes}) != 1:
+        return None  # device choices for one service only, never a multi-service quote
+    names = {
+        ref("device", device): device.name
+        for device in db.scalars(
+            select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id == workspace.id)
+        )
+    }
+    options = []
+    for quote in quotes:
+        name = names.get(quote.get("device_ref"))
+        if name is None or quote.get("package_coverage") == "covered":
+            return None
+        options.append(dict(name=name, price_minor=quote.get("price_minor"), currency=quote.get("currency")))
+    return _device_options_text(options, language)
+
+
 def _coverage_label(terms: dict, language: str) -> str:
-    if terms.get("coverage") == "covered":
-        name = terms.get("package_name") or ("الباقة" if language != "en" else "the package")
-        return f"مغطاة بالباقة: {name}" if language != "en" else f"Covered by package: {name}"
-    return "دفع مباشر" if language != "en" else "Self-pay"
+    coverage = terms.get("coverage")
+    if coverage == "covered":
+        return (
+            "مغطاة بباقة سارية، والريسبشن هيخصم الجلسة من الباقة عند الزيارة"
+            if language != "en"
+            else "Covered by your package; reception will deduct the session at your visit"
+        )
+    if coverage == "unknown":
+        return (
+            "تغطية الباقة تحتاج تأكيد الريسبشن"
+            if language != "en"
+            else "Reception needs to verify package eligibility"
+        )
+    return "غير مغطاة بباقة سارية" if language != "en" else "Not covered by an active package"
 
 
 def _proposal_block(terms: dict, language: str) -> str:
@@ -222,7 +256,12 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
     if claim.kind == "price":
         if name == "quote_services" and result["outcome"] == "ok":
             quotes = data.get("quotes") or []
-            if len(quotes) != 1 or quotes[0].get("currency") != "EGP":
+            if (
+                len(quotes) != 1
+                or quotes[0].get("currency") != "EGP"
+                or quotes[0].get("package_coverage") == "covered"
+                or quotes[0].get("price_minor") is None
+            ):
                 return None, None, None, False
             return f"{_money(quotes[0]['price_minor'])} جنيه", None, None, False
         if name == "plan_booking":
@@ -242,6 +281,40 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             return value, proposal, None, False
         return None, None, None, False
 
+    if claim.kind == "coverage" and name == "quote_services" and result["outcome"] == "ok":
+        quotes = data.get("quotes") or []
+        if len(quotes) != 1:
+            return None, None, None, False
+        coverage = quotes[0].get("package_coverage")
+        if coverage == "covered":
+            return (
+                "مغطاة بباقة، والريسبشن هيخصم الجلسة من الباقة عند الزيارة"
+                if language != "en"
+                else "Covered by your package; reception will deduct the session at your visit",
+                None,
+                None,
+                False,
+            )
+        if coverage == "unknown":
+            return (
+                "تغطية الباقة تحتاج تأكيد الريسبشن"
+                if language != "en"
+                else "Reception needs to verify package eligibility",
+                None,
+                None,
+                False,
+            )
+        if coverage == "not_covered":
+            return (
+                "غير مغطاة بباقة سارية"
+                if language != "en"
+                else "Not covered by an active package",
+                None,
+                None,
+                False,
+            )
+        return None, None, None, False
+
     if claim.kind == "time_clarification":
         if (
             name == "find_availability"
@@ -254,6 +327,10 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
     if claim.kind == "device_options":
         if name == "find_availability" and result["outcome"] == "needs_choice":
             return _device_options_text(data.get("device_options"), language), None, None, False
+        if name == "quote_services" and result["outcome"] == "ok":
+            # OD-08a / BL-A13: compatible devices with their verified prices,
+            # e.g. the remaining devices after the customer declined the package one.
+            return _quote_device_options(db, workspace, data.get("quotes"), language), None, None, False
         return None, None, None, False
 
     if claim.kind == "availability_window":

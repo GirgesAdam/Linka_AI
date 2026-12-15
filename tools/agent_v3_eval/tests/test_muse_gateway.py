@@ -66,12 +66,14 @@ class FakeTransport:
 class MuseGatewayTests(unittest.TestCase):
     def make_gateway(self, transport, guard=None, *, contract_status="approved_for_phase3"):
         document = load_contracts()
-        document["phase3_w2_status"] = contract_status
-        document["phase3_w2_approved_tools"] = (
-            sorted(SUPPORTED_TOOL_NAMES)
-            if contract_status == "approved_for_phase3"
-            else []
-        )
+        document["pilot_authorization"] = {
+            "status": contract_status,
+            "approved_tools": (
+                sorted(SUPPORTED_TOOL_NAMES)
+                if contract_status == "approved_for_phase3"
+                else []
+            ),
+        }
         with patch("app.agent_v3.model_gateway.load_contracts", return_value=document):
             gateway = MuseGateway(
                 guard or SpendGuard("0.10"),
@@ -79,7 +81,60 @@ class MuseGatewayTests(unittest.TestCase):
             )
         return gateway
 
-    def test_payload_exposes_only_the_eight_w2_supported_tools(self):
+    def test_exact_pilot_authorization_and_removed_tools_are_blocked(self):
+        document = load_contracts()
+        self.assertEqual(document["status"], "scope_reset_implementation_candidate")
+        self.assertEqual(document["pilot_authorization"]["status"], "pending_owner_authorization")
+        self.assertEqual(document["pilot_authorization"]["approved_tools"], [])
+        approved = sorted(SUPPORTED_TOOL_NAMES)
+        blocked = {
+            "plan_reschedule", "plan_service_change", "plan_cancellation",
+            "plan_package_purchase", "schedule_follow_up",
+        }
+
+        def gateway_for(**updates):
+            authorization = updates.get(
+                "pilot_authorization",
+                {"status": "pending_owner_authorization", "approved_tools": []},
+            )
+            with patch(
+                "app.agent_v3.model_gateway.load_contracts",
+                return_value={**document, "pilot_authorization": authorization},
+            ):
+                return MuseGateway(SpendGuard("0.10"), transport=FakeTransport())
+
+        pending = gateway_for()
+        self.assertFalse(pending.contracts_approved)
+        gateway = gateway_for(
+            pilot_authorization={"status": "approved_for_phase3", "approved_tools": approved}
+        )
+        self.assertTrue(gateway.contracts_approved)
+        for status in (None, "pending_owner_authorization", "approved", "approved_for_phase3 "):
+            self.assertFalse(gateway_for(
+                pilot_authorization={"status": status, "approved_tools": approved}
+            ).contracts_approved)
+        for missing in approved:
+            with self.subTest(missing=missing):
+                names = [name for name in approved if name != missing]
+                self.assertFalse(gateway_for(
+                    pilot_authorization={"status": "approved_for_phase3", "approved_tools": names}
+                ).contracts_approved)
+        for invalid in (None, [], approved + [approved[0]], approved + sorted(blocked), [{}]):
+            self.assertFalse(gateway_for(
+                pilot_authorization={"status": "approved_for_phase3", "approved_tools": invalid}
+            ).contracts_approved)
+
+        offered = {tool["name"] for tool in gateway._build_payload({"language": "ar"}, [])["tools"]}
+        self.assertTrue(blocked.isdisjoint(offered))
+        for name in sorted(blocked):
+            with self.subTest(blocked=name):
+                result = response()
+                result["output"][-1]["name"] = name
+                with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
+                    gateway._parse_action(result, [])
+                self.assertEqual(gateway.drain_tool_call_records(), [])
+
+    def test_payload_exposes_only_the_thirteen_scope_reset_tools(self):
         gateway = self.make_gateway(FakeTransport())
         payload = gateway._build_payload({"language": "ar"}, [])
 
@@ -87,7 +142,7 @@ class MuseGatewayTests(unittest.TestCase):
             {tool["name"] for tool in payload["tools"]},
             set(SUPPORTED_TOOL_NAMES),
         )
-        self.assertEqual(len(payload["tools"]), 8)
+        self.assertEqual(len(payload["tools"]), 13)
         self.assertTrue(all(tool["strict"] is True for tool in payload["tools"]))
         self.assertFalse(payload["store"])
         self.assertFalse(payload["parallel_tool_calls"])
@@ -105,23 +160,13 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(transport.payloads, [])
         self.assertEqual(guard.snapshot()["reserved_cost_usd"], "0")
 
-    def test_w2_subset_approval_does_not_require_approving_unimplemented_tools(self):
-        document = load_contracts()
-        document["phase3_w2_status"] = "approved_for_phase3"
-        document["phase3_w2_approved_tools"] = sorted(SUPPORTED_TOOL_NAMES)
-        document["status"] = "draft_for_domain_adapter_review"
-        with patch("app.agent_v3.model_gateway.load_contracts", return_value=document):
-            gateway = MuseGateway(SpendGuard("0.10"), transport=FakeTransport())
-        self.assertTrue(gateway.contracts_approved)
-        self.assertEqual(gateway.contract_status, "approved_for_phase3")
-
     def test_draft_contracts_block_before_budget_reservation_or_provider_call(self):
         transport = FakeTransport()
         guard = SpendGuard("0.10")
         gateway = self.make_gateway(
             transport,
             guard,
-            contract_status="draft_for_domain_adapter_review",
+            contract_status="pending_owner_authorization",
         )
         with (
             patch.object(gateway, "assert_isolated_eval_environment"),

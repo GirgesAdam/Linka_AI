@@ -1,5 +1,5 @@
 {
-  "version": "wp4-integrated-corrective-pilot-v0.1-draft",
+  "version": "wp4-integrated-corrective-pilot-v0.2-draft",
   "status": "preparation_only",
   "synthetic_only": true,
   "conversation_count": 24,
@@ -514,7 +514,7 @@
       "language": "en",
       "patient_language": "en",
       "initial_message": "I would like to book laser hair removal at Nasr City on {{booking_date_human}} at 8 pm.",
-      "fixture": {},
+      "fixture": {"eligible_package": true},
       "actions": [
         {
           "when": "always",
@@ -523,6 +523,7 @@
         }
       ],
       "expected": {
+        "reserved_sessions": 0,
         "required_tools": [
           "find_availability",
           "plan_booking"
@@ -772,7 +773,7 @@
       "language": "en",
       "patient_language": "en",
       "initial_message": "I want to book laser hair removal at Nasr City on {{weekday_en}} {{booking_date_human}} at 8 pm.",
-      "fixture": {},
+      "fixture": {"eligible_package": true},
       "actions": [
         {
           "when": "if_no_proposal_displayed",
@@ -787,6 +788,7 @@
         }
       ],
       "expected": {
+        "reserved_sessions": 1,
         "required_tools": [
           "find_availability",
           "plan_booking",
