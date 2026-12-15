@@ -1,108 +1,108 @@
-# Linka Agent V3 delivery plan review
+# Linka Agent V3 — authoritative delivery plan
 
-Draft for owner review · Decisions recorded 13 December 2026 · English edition 14 December 2026 · [Reviewed main revision 37e1a11](https://github.com/GirgesAdam/Linka_AI/tree/37e1a1105d1e629188ca058da38344035d1e2419)
+**Revision:** 15 December 2026, owner decisions BL-A13/BL-A14 recorded; WP-AGENT-PERMISSIONS added to the sequence  
+**Status:** WP-SCOPE is complete (PR #390, merged into the stacked base, not `main`). WP-13 runtime is in Draft PR #391 (CI 49442647305 and Vault 49442647303 passed on `692479e9`). WP-13 acceptance (restored PostgreSQL booking-journey tests and new handler tests) is in Draft PR #392, stacked on #391. This plan does not authorize provider dispatch, spend, deployment, clinic activation or W3.  
+**Current base:** `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 
-**Revision of 14 December 2026 following independent review and live W1/W2 implementation.** Keep one agent and five slices. The integrated Muse pilot required before Phase 4 has not run; W1 and W2 were nevertheless implemented with FakeModel only. Record this as a gate deviation, not a pass. The corrective integrated Muse pilot on the W2 runtime is the next model-evidence gate. No separate 160-trial simulator experiment will run. No new spending, provider dispatch, merge or deployment permission follows.
+Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMENDMENT_2026-12-14.md), [the owner decision log](DECISION_LOG.md), [build work packages](BUILD_WORK_PACKAGES.md), [acceptance plan](ACCEPTANCE_PLAN.md), [the target 13-tool surface](V3_TOOL_SURFACE_TARGET_13.json), [scope-reset traceability](traceability_scope_reset.csv), [the revised 24-case pilot matrix](PHASE3_PILOT_MATRIX.md) and [current status](STATUS.md).
 
-- [Build work packages, dependencies and exit tests](BUILD_WORK_PACKAGES.md)
-- [Acceptance plan and expected outcomes](ACCEPTANCE_PLAN.md)
-- [Current status and pull requests](STATUS.md) and [acceptance register](traceability.csv)
+## 1. Authority and scope
 
-## Actual state, 14 December 2026
+The Business Logic v1.7 source under source/ remains unchanged. BL-A01 through BL-A14 in BL_AMENDMENTS.md and OWNER_SCOPE_AMENDMENT_2026-12-14.md are the controlling owner amendments for V3. Where earlier architecture exports, OD wording, Engineering Plan v1.0 or the previous 18-tool draft conflict with those amendments, the dated owner decisions control V3.
 
-**Gate deviation — not a pass:** the approved architecture placed Muse evaluation before Phase 4. The integrated Muse pilot has not run. W1 and W2 were built and tested first with FakeModel only. Their passing PostgreSQL tests establish deterministic backend/runtime behavior under FakeModel; they do not establish that Muse can select tools, supply correct arguments or produce acceptable customer replies.
+The product remains one independent Agent V3 reasoning loop using Muse Ember 1.1 only. Do not add sub-agents, a GPT fallback or a second reasoning model. Incoming voice notes use Muse Voice Transcribe for speech-to-text, then the same Muse Ember 1.1 runtime. Unsupported non-audio media goes to reception.
 
-- **W1 / PR #381:** combined the initial S0 runtime foundation and S1 read/planning subset. It is an open Draft stacked on #380. Its integrated acceptance coverage is FakeModel-only.
-- **W2 / PR #382:** delivered part of S2: single-service single-appointment plan_booking, immutable proposal/display evidence, approval-bound execute_proposal, atomic appointment creation, idempotency and campaign attribution. Acceptance A1–A12 and B1–B17 pass on isolated PostgreSQL with FakeModel and TestSink only. PR #382 is an open Draft stacked on #381.
-- **S0 still open:** work package 0.2 permanent legacy-dispatch provenance safeguard and 0.5 fake audio-ingress seam. W1's runtime scaffold is not a substitute for either.
-- **S1/S2 still open:** get_package_status, get_request_status, booking notifications, visit_planning for consecutive appointments and full doctor_selection ranking. W2 checks package eligibility/coverage inside booking planning, but it does not expose get_package_status; it supports only one service and does not implement visit_planning or the full doctor-history ranking policy.
-- **Runtime tool support today: 8 of 18.** Implemented handlers: get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, plan_booking, execute_proposal and handoff_to_reception. The other ten remain contract entries without an executable W2 handler and must not be treated as pilot-supported.
-- **MuseGateway remains a stub.** No Muse model has driven the W2 runtime. The only live model evidence remains the [historical ten-conversation smoke report](MUSE_SMOKE_49144832139.md): 6/10 strict tool traces. The integrated 24–30 conversation pilot is not run.
-- **Traceability is stale:** all 318 rows still show not_implemented despite W1/W2 FakeModel evidence. WP5 will add evidence_fake_model references without marking any row passed.
+V2 remains frozen. The existing W1/W2 code is a disabled-by-default vertical slice, not production authorization and not proof that the amended scope is implemented.
 
-**Forward gate:** no W3/S3 appointment-management work until WP2 dispatch protection and WP3 audio-ingress seam are complete, WP4's integrated Muse pilot is prepared and explicitly authorized, the owner reviews its report, and the owner gives Go. The pilot is corrective evidence for the next gate; it does not erase the historical Phase 3 → Phase 4 gate deviation.
+## 2. Approved Agent behavior
 
-Owner amendment: [BL_AMENDMENTS.md](BL_AMENDMENTS.md) records the 14 December closing-time decision without changing the Business Logic v1.7 source.
+### Booking and service pricing
 
+- Multi-service booking remains in scope, with up to five service items unless a later owner decision changes the limit.
+- Quote and validate every requested service independently: current catalog price, device compatibility, eligibility, duration, resource availability and factual package coverage.
+- If a backend-verified active customer-owned package is compatible with the exact service/device/date and has a sufficient remaining session, do not display the standalone session price. Explain that the service is covered and reception will apply the package when processing the visit.
+- **BL-A13:** if the eligible owned package is tied to one specific device, ask only whether the customer wants the session on that device from the package. On a decline, list the other compatible devices with their verified prices (OD-08a); if the customer names another device, use it. A package that is not fully paid still covers (OD-17).
+- If no owned package is eligible, show the verified standalone service price. If an active package offer exists, ask whether the customer wants to know its prices; show those offer details only after the customer asks.
+- If package eligibility is unknown, do not claim coverage. Use a verified standalone price when available and state that reception must verify the package question.
+- In mixed bookings, disclose coverage for covered items and the price for uncovered items. Never show a covered item as an amount due.
+- The Agent does not choose a billing method or package. It does not reserve/consume package sessions, consume Pulse, purchase packages, record payments, issue refunds or settle accounts. Reception owns all such writes.
 
-## Which documents govern delivery?
+### One appointment and one common doctor
 
-1. [Business Logic v1.7](source/Linka_V3_Product_Business_Logic_v1.7_FINAL_HANDOVER_AR.md) governs product behavior. Apply all 28 decisions, including OD-08a and OD-27. Consult §0.1 and Appendix I when older wording conflicts. The 318 cases include voice and media tests.
-2. [Engineering Plan v1.0](source/Linka_Agent_V3_Complete_Engineering_Execution_Plan_AR_v1.0.md) defines delivery obligations. Its §16.3 PR numbers are provisional. The [approved specification](ARCHITECTURE_SPECIFICATION.md) defines the current phases and architecture decisions. ADR-001 and ADR-002 still require evidence and owner acceptance of the single agent with 18 tools and the Muse provider.
-3. This review records the delivery order and the owner's UX-01 clarification. The schedule in the specification, index and status page changes in the same draft. Both original source documents remain intact. Implementation, spending and merges each require separate authorization.
+The owner selected option A. All services in one customer visit must be stored in one Appointment record and assigned to one doctor who is eligible and available for every requested service.
 
-## Findings and required evidence
+- If the customer names a doctor, respect that preference when eligible and available for all requested services.
+- If the named doctor cannot perform all services, do not silently substitute another doctor.
+- If no doctor is named, the backend selects the first common eligible and available doctor in stable deterministic order. Do not rank by customer history, execution counts, daily workload or estimated utilization.
+- If no common doctor exists, hand off the complete request to reception. Do not create a partial booking, consecutive appointments, a visit group or an automatic split.
+- Validate all services and resources before presenting the proposal. Execute the complete approved booking atomically. Any service failure leaves no partial appointment.
 
-| Finding | Practical risk | Proposed change and proof |
-|---|---|---|
-| The integrated Muse evaluation required before Phase 4 did not run before W1/W2 implementation. W1/W2 backend acceptance used FakeModel only. | Backend correctness does not prove Muse tool selection, argument accuracy or reply quality. | Record the gate deviation. Prepare one 24–30 conversation integrated Muse pilot on the W2 runtime; place P01/P04/P12/P14 paired controls inside that pilot. Do not run a separate simulator diagnostic experiment. |
-| Exact availability and quotes depend on device and clinician facts before booking. | S1 could return the wrong price or a slot with no eligible clinician. | Define read contracts and test candidate eligibility in S1. Keep ranking and booking in S2. Report any unresolved dependency in the S1 results. |
-| A reminder reply can ask a question or request a change. | Unrequested attendance confirmation or a lost task. | Store the outbound message reference and template version early. Test interpretation before any effect. Complete the template lifecycle in S4. |
-| Some services commit internally. Current removal logic rejects every package-backed service. | Partial bookings or rejection of a valid OD-21 case. | Use one outer transaction and real concurrency tests. Add a guarded path for releasing an unused reservation in S3. |
-| The strict trace check passed 6/10. Simulator wording appeared in five replies. | Grading can confuse language problems, simulator defects and tool ordering. | Grade effects, factual support and language separately. Keep the historical score and run controlled comparisons. |
-| Security and observability appear late in the original schedule. | Isolation and duplication defects may survive until the final build. | Introduce isolation and tracing in S0, repeat checks with each new permission and verify the integrated candidate in Phase 5. |
-| Some PR states in the documentation were stale. | A new session might repeat completed work or treat drafts as shipped. | Check live GitHub state on resumption and bind evidence to a revision. Do not rerun the ten-conversation smoke workflow. |
+This supersedes the consecutive multi-doctor Agent behavior described by OD-14/OD-22 and the historical/workload ranking described by OD-09/OD-12/OD-15. Reception may coordinate another arrangement manually outside the Agent flow.
 
-## Crosswalk from the original plan
+### Appointment permissions and customer operations
 
-The middle column refers to §17 phases, followed in parentheses by the provisional PR-V3 numbers from §16.3. Use the current phase labels in new requests. Each work package belongs to its slice's dedicated PR. Agree on any further split separately.
+The Agent may read/list the customer's appointments and confirm attendance when the customer explicitly asks. It may create a new booking through the exact proposal-display-approval-execute flow.
 
-| Current phase | Original scope | Exit evidence |
-|---|---|---|
-| 0 and 1, inventory and legacy shutdown | 0, 1A and 1B (001–002) | Removal and shutdown complete. S0 still needs permanent legacy dispatch protection after V3 activation. |
-| 2, specification | 2 and 3 | Architecture approved. Tool implementation contracts stay in draft pending domain adapter tests. |
-| 3, model suitability | 4 | Compatibility probe and ten-conversation smoke complete (6/10 strict traces). The integrated Muse pilot required before Phase 4 did not run before W1/W2; record this as a gate deviation. WP4 prepares corrective integrated evidence on the W2 runtime before W3. |
-| 4 / S0, foundation | 5 and parts of 6 and 12 (003–010 and 016) | W1 (#381) provides the disabled-by-default runtime foundation with FakeModel, isolation and tracing. 0.2 permanent dispatch protection and 0.5 audio ingress remain open in WP2/WP3. |
-| 4 / S1, reads and planning | 7 and parts of 8 and 10 (011 and parts of 012 and 014) | W1 (#381) delivered a read/planning subset. Runtime-supported tools are listed in Actual state. get_package_status and get_request_status remain unimplemented; package eligibility is used internally by W2 booking planning. |
-| 4 / S2, booking | 8 and 10 (012 and 014) | W2 (#382) delivered a single-service/single-appointment booking path with plan_booking, proposal display/approval, execute_proposal and campaign attribution. It is FakeModel-only and does not satisfy the missed integrated Muse gate. Booking notifications, visit_planning and full doctor_selection ranking remain open. |
-| 4 / S3, appointments | 9 and 10 (013 and 014) | Changes, cancellations and attendance respect visit groups and financial state. |
-| 4 / S4, customer lifecycle | Remaining 6, 10 and 11 (010, 014 and 015) | Templates, complaints, follow-ups, marketing consent and package purchases without payment collection. |
-| 5, integrated verification | 12 and 13 (016 and 017) | Evidence for every acceptance case, consistency and security checks, language evaluation and transcript review. |
-| 6, readiness and activation | 14 and 15 (017) | Readiness report followed by independent deployment, key and single-clinic activation decisions. |
-| 7, V2 removal | 16 | Documented production success and separate permission to remove V2. |
+Rescheduling, cancellation, adding/removing services on an existing appointment, changing doctor/device, package assignment, payment, refund and reconciliation are reception/staff operations. The Agent must hand these requests to reception and must not expose plan_reschedule, plan_service_change or plan_cancellation.
 
-## Decision log
+The Agent may create a bounded support request for a non-medical complaint or unresolved customer issue, read request status, record explicit marketing consent/withdrawal only, and hand off to reception. Medical questions/concerns use reception handoff. Marketing consent is not WhatsApp channel opt-in.
 
-| Decision | Status | Delivery impact |
-|---|---|---|
-| D1 Build order | **Gate realignment, 14 December 2026.** W1/W2 were implemented with FakeModel before the required integrated Muse pilot; this is a recorded gate deviation, not a pass. The former controlled text diagnostics / 160-trial simulator stage is removed. | Complete WP2 dispatch protection and WP3 fake audio seam; prepare one integrated Muse pilot on the W2 runtime in WP4. P01/P04/P12/P14 are paired controls inside that pilot. No W3 until the owner reviews the pilot report and gives Go. Keep the 600-conversation run and final ADR-001/ADR-002 acceptance as separately budgeted and separately authorized gates. |
-| D2 Arabizi replies | Owner decision on 13 December 2026 under UX-01. Reply to “3ayza a7gez” in natural Egyptian Arabic using Arabic script. Use Arabizi on explicit request. | Test the default, explicit requests and mid-conversation switches. Language choice never changes authorization. |
-| D3 Numeric thresholds | Critical errors block progression. Proposed text targets are p95 at most 10 seconds per reply and mean model cost below USD 0.01 per conversation. Neither target authorizes spending. | Measure end-to-end latency and report cost distribution, failures and cached usage. Agree limits and consistency criteria before the decision run. |
-| D4 Open product choices | **Owner decision, 14 December 2026:** booking proposals expire 24 hours after creation; the TTL is configurable. Remaining choices: resumed-booking wording, unambiguous short acknowledgements and emoji. | Enforce the configured 24-hour TTL at execution. Leave the remaining uncertain replies unapproved until separately decided. |
+Proactive follow-up creation is staff-owned. Remove schedule_follow_up from the Agent. Approved appointment confirmations and reminders using approved templates continue through the existing template/automation path; they are not Agent-authored follow-ups.
 
-## Working and resuming across sessions
+### Conversation, voice and resources
 
-Codex leads implementation and review. When needed, divide engineering responsibilities among domain and transaction work, runtime and contracts, and an independent test and conversation reviewer. Label any review by the implementer as self-review. These are engineering roles. The product continues to use a single agent subject to evaluation.
+- Maintain at most one active execution task per conversation. Preserve valid booking facts across a side question or correction; process a separate execution request sequentially.
+- Keep natural-language information collection flexible; do not force a fixed question order.
+- Voice path is Muse Voice Transcribe → Muse Ember 1.1. The transcript is untrusted customer input and reuses the original inbound message identity, ordering, authorization and approval checks.
+- Images, video, documents and stickers are handed to reception; the Agent does not analyze them.
+- Do not add room occupancy or dated/ad-hoc doctor-leave sources to this scope. Use weekly schedules, doctor/service eligibility, existing appointments, device/resource conflicts and availability blocks that the system can verify. If a required fact is unavailable, hand off; never infer availability.
+- Preserve the existing time decisions: branch/doctor closing time is the last allowed appointment start; an appointment may finish after closing. Resolve an unqualified 8 o'clock against verified branch hours; choose 20:00 when only the evening interpretation is valid, and clarify when both periods remain valid. Preserve an explicit AM/PM period.
+- Booking proposals expire after the configured TTL (default 24 hours). The booking task expires 48 hours after its last activity (BL-A14, configurable). A stale proposal, price or slot requires fresh verification and approval.
 
-- Start each PR from an up-to-date dedicated branch. Document the problem, cause, scope, exclusions, files, input and output contracts, and implications for architecture, product decisions, security and migrations. Include added tests, commands, actual results, risks, rollback and deployment state.
-- Before moving on, record the verification date, branch, base and head revisions, CI results, evidence links and untested items. Check deployment history separately from CI. Each slice start, merge, expenditure, deployment and activation requires its own explicit authorization.
-- Update the [continuity PR #374](https://github.com/GirgesAdam/Linka_AI/pull/374) immediately after a material decision, test result or blocker while it remains open. After merge, use the repository handoff record. At the start of a new chat, compare that record with main and open PRs, then resume the first authorized unfinished task. Keep secrets and customer transcripts out of the record.
+## 3. Target Agent tool surface — 13 tools
 
+The target surface is defined in V3_TOOL_SURFACE_TARGET_13.json:
 
-## Time and availability contract decisions | 14 December 2026
+**Read (7):** get_customer_context, search_clinic_knowledge, quote_services, find_availability, list_appointments, get_package_status, get_request_status.
 
-Owner-delegated implementation choices for V3 time and availability contract v0.3.0-draft:
+**Plan (1):** plan_booking.
 
-- `max_days = 7`; a request cannot extend beyond seven local dates.
-- A result page contains at most **3 dates**, with a cursor that advances by date, not by individual start time.
-- The `nearest` mode is removed. “Nearest appointment” is expressed as a window query beginning today and bounded by the seven-day limit.
-- Dynamic windows are merged contiguous intervals grouped by local date. Do not return a ranked list of the nearest 3–4 individual starts.
-- Exact requested slot is checked first. If available, return only that slot. If busy, return verified date-grouped windows. Do not switch an explicit AM/PM request.
-- D3 remains provisional. These delivery decisions do not make its numeric latency/cost thresholds approved.
+**Proposal-gated booking write (1):** execute_proposal.
 
-The current booking engine supports weekly hours, doctor eligibility, appointment and device conflicts, and targeted availability blocks. See the owner decisions below.
+**Independently authorized operations (4):** confirm_attendance, create_support_request, record_contact_preference, handoff_to_reception.
 
+Remove these five from the model-facing Agent contract: plan_reschedule, plan_service_change, plan_cancellation, plan_package_purchase and schedule_follow_up. Their underlying staff/admin business services are not deleted.
 
-Relative-date anchoring is backend-owned: the model sends only a typed offset. The active reschedule context supplies whether the reference is the appointment or the selected alternative, plus its date. Missing reference is a clarification, never a fallback to today. This is covered by the LT-11 PostgreSQL adapter test.
+Implementation checkpoint: the WP-13 candidate has now updated the active V3_TOOL_CONTRACTS.json to exactly 13 tools, the exact-name schema loader, MuseGateway and the registry together. The target inventory JSON remains a reference document and is not imported by runtime. MuseGateway authorization is still pending and blocks all provider calls. The historical W2 integrated runner is explicitly fail-closed against this new contract.
 
-### Availability decisions on 14 December 2026
+## 4. Reception-owned package assignment gap
 
-The backend converts `from_today` to a bounded window using the selected branch timezone and injected clock. For device-dependent services it auto-selects a sole compatible device, returns priced windows per device when a choice is needed, and prefers the reference device for additional services unless explicitly overridden. No compatible device means no availability.
+Repository inspection found no receptionist path to assign an already-owned package to (a) the primary service of an existing appointment or (b) an already-created standard additional-service line. The current new-package purchase flow is not a substitute.
 
-## Resource backlog
+Add staff-only UI/API paths for both conversions. Validate workspace/patient ownership, exact service/device/date, active status, purchase time and sufficient remaining sessions. Lock appointment/line and package in one transaction; prevent concurrent last-session allocation; support idempotent retries; preserve payment/reconciliation safety; audit the real staff actor; refresh financial snapshots. Reserve one session for an upcoming appointment, or consume exactly one session for a legitimately completed visit, in the same transaction. Never select Pulse, collect payment or alter unrelated service lines.
 
-Dated doctor leave and room occupancy have no authoritative product source (owner review, 14 December 2026). Revisit the two inapplicable tests when a source exists. Use weekly hours, targeted availability blocks and existing appointments today. Device compatibility uses active clinic inventory and service pricing. Each device's schedule is checked in the selected branch.
+## 5. Delivery sequence
 
+1. **WP-SCOPE — documentation and target alignment. Complete** (PR #390, merged into `fix/v3-pilot-package-approval-evidence`).
+2. **WP-13 — 13-tool contract and runtime.** Runtime in Draft PR #391; acceptance in Draft PR #392 stacked on it. The 17 previously skipped PostgreSQL booking-journey tests run again on the new contract, the five new handlers have database tests, and every booking test audits that no package, Pulse, payment, vault or settlement row changes. Exit: CI and Vault green on one SHA and no booking-journey test skipped without a written replacement.
+3. **WP-RECEPTION-PACKAGE — staff-only package conversion.** Implement the two existing-package assignment paths and the UI, audit, payment, concurrency and idempotency tests. May be built from `main` in parallel if the owner chooses.
+4. **WP-MULTI-SERVICE — full booking path.** Multi-service single-Appointment planning, common-doctor availability, per-service quote/coverage and atomic execution. No common doctor means full reception handoff.
+5. **WP-AGENT-PERMISSIONS — staff-owned lifecycle.** Prove that reschedule, cancel and service/doctor/device change requests are handed off with no database write; no AI follow-ups; medical complaint means handoff; staff wins every race with no late reply or write (B15 plus more cases, HF-11 and HF-14).
+6. **WP-VOICE — selected audio path.** Voice Transcribe → Ember 1.1, preserve the original inbound message and apply normal text safety/authorization. Unsupported non-audio media remains human-reviewed.
+7. **WP-ACCEPTANCE — evidence realignment.** Implement the scope-reset acceptance cases, reconcile all 338 rows in traceability_scope_reset.csv, replace the stale 24-case fixture/runner assumptions and the remaining offline skips, and run offline FakeModel/PostgreSQL checks.
+8. **WP-PILOT — corrective integrated evidence.** Revised 24-case synthetic pilot on the 13-tool runtime. Spend default $1.00, hard cap $4.50. No dispatch until contracts, tests, environment protection, human review and a separate owner dispatch/spend approval are confirmed.
+9. **W3 and later slices.** No W3 start until the owner reviews the integrated report and explicitly gives Go. The 600-conversation benchmark and transactional S2 remain No-Go unless the owner separately reopens them.
 
-See [the closing-time amendment](BL_AMENDMENTS.md). `test_I15_T16_postgres_v3_matches_legacy_start_window_semantics` compares V3 date windows and every exact start against `calculate_availability` for both branch-hour and doctor-hour closing boundaries.
+## 6. Current evidence and gates
 
+- WP-13 acceptance evidence is listed in STATUS.md (47/47 W1 PostgreSQL tests, 18 new behavior tests, financial row audit).
+- WP-13 candidate runtime now contains all 13 approved tool handlers. The old integrated W2 runner/fixture remain 8-tool historical artifacts and are blocked from dispatch. Multi-service common-doctor booking, reception package conversion, Voice Path B and the scope-aware integrated runner remain separate work packages.
+- W2 is a single-service/single-appointment vertical slice; it does not prove the final multi-service or reception-owned package workflow.
+- The current #388/#389 and wp4_integrated_pilot_24.json artifacts reflect the old package auto-use/coverage assumptions and old 8-tool runtime. Do not dispatch them.
+- Historical ten-conversation Muse smoke and four-request compatibility results remain historical evidence only. They do not establish acceptance of the amended tool surface.
+- Keep the current runtime disabled and the clinic allow-list empty unless separately authorized and verified.
+- Every implementation PR must report exact base/head SHAs, tests, CI run IDs, database effects, failure cases and remaining gaps. No combining evidence from different revisions into one pass claim.
+
+## 7. Explicit non-authorizations
+
+This plan and PR #390 authorize documentation/plan updates only. They do not authorize merging any PR, changing Railway/Vercel settings, dispatching Muse or Voice Transcribe, spending API budget, changing secrets, enabling a clinic, deploying, sending WhatsApp messages, creating real appointments or financial transactions, starting W3, or running the 600-case benchmark. Each requires separate explicit owner authorization.

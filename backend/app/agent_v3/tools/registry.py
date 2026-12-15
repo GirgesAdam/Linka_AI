@@ -2,8 +2,7 @@
 
 import hashlib
 import json
-from datetime import date, datetime, time, timedelta
-from uuid import UUID
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -17,23 +16,33 @@ from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDis
 from app.models.appointment import Appointment
 from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice
+from app.models.crm_task import CRMTask
 from app.models.doctor import Doctor
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.patient_package import PatientPackage
 from app.models.service import Service
+from app.models.service_package_offer import ServicePackageOffer
 from app.models.staff import Staff
+from app.services.activity import record_activity_event
+from app.services.appointment_confirmation import can_customer_confirm_appointment
 from app.services.appointment_creation import create_appointment_operation
-from app.services.appointment_operations import AppointmentOperationError
+from app.services.appointment_operations import (
+    AppointmentOperationError,
+    confirm_appointment_operation,
+)
 from app.services.booking import resolve_timezone
 from app.services.campaign_attribution import record_direct_campaign_booking_conversion
+from app.services.crm_tasks import create_crm_task
 from app.services.device_resolution import compatible_devices, device_reference
 from app.services.handoffs import create_handoff
-from app.services.patient_packages import (
-    PackageOperationError,
-    list_patient_packages,
-    validate_package_for_booking,
+from app.services.patient_packages import list_patient_packages
+from app.services.pulse_billing import (
+    list_patient_pulse_balances,
+    list_patient_pulse_packs,
+    list_pulse_billing_settings,
+    list_pulse_pack_offers,
 )
 
 CONTRACTS = {t["name"]: t for t in load_contracts()["tools"]}
@@ -43,8 +52,24 @@ READ = {
     "quote_services",
     "find_availability",
     "list_appointments",
+    "get_package_status",
+    "get_request_status",
+}
+PLAN = {"plan_booking"}
+PROPOSAL_WRITES = {"execute_proposal"}
+INDEPENDENT_WRITES = {
+    "confirm_attendance",
+    "create_support_request",
+    "record_contact_preference",
 }
 HANDOFF = "handoff_to_reception"
+TOOL_TIERS = {
+    **{name: "read" for name in READ},
+    "plan_booking": "plan",
+    "execute_proposal": "write_high",
+    **{name: "write_medium" for name in INDEPENDENT_WRITES},
+    HANDOFF: "safety_handoff",
+}
 
 
 def envelope(data, outcome="ok", *, error_code=None, error_message=None, summary=None):
@@ -66,6 +91,20 @@ def _fingerprint(terms):
     return hashlib.sha256(
         json.dumps(terms, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     ).hexdigest()
+
+
+def _strip_price_fields(value):
+    if isinstance(value, dict):
+        return {key: _strip_price_fields(child) for key, child in value.items() if key != "price_minor"}
+    if isinstance(value, list):
+        return [_strip_price_fields(child) for child in value]
+    return value
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 class Gate:
@@ -125,22 +164,17 @@ class Gate:
 
     def execute(self, call):
         name, args = call.name, call.arguments
-        contract = CONTRACTS[name]
-        supported_plans = {"plan_booking"}
-        supported_writes = {"execute_proposal"}
-        if name not in READ and name != HANDOFF and name not in supported_plans | supported_writes:
+        contract = CONTRACTS.get(name)
+        if contract is None:
+            raise ValueError("tool_not_supported")
+        expected_tier = TOOL_TIERS.get(name)
+        if expected_tier is None:
             rejected = envelope(None, "not_supported", error_code="tool_not_supported")
             validate_instance(rejected, contract["result_schema"])
             return rejected
         validate_instance(args, contract["input_schema"])
-        tier = (
-            "safety_handoff" if name == HANDOFF
-            else "plan" if name in supported_plans
-            else "write_high" if name in supported_writes
-            else "read"
-        )
         if (
-            contract["risk_tier"] != tier
+            contract["risk_tier"] != expected_tier
             or not contract["capability_ids"]
             or not contract["business_logic_refs"]
         ):
@@ -162,87 +196,254 @@ class Gate:
             dict(items=sorted(matches, key=lambda m: (len(m["name"]), m["name"]))[:limit])
         )
 
-    def quote_services(self, branch_ref, items):
+    def _package_coverage(self, service, device, appointment_start):
+        if appointment_start is None:
+            return "unknown"
+        packages = list_patient_packages(
+            self.db,
+            workspace_id=self.workspace.id,
+            patient_id=self.patient.id,
+            service_id=service.id,
+            usable_only=True,
+            on_date=appointment_start.date(),
+        )
+        device_key = getattr(device, "device_key", None)
+        for package in packages:
+            if package.laser_device_key is not None and package.laser_device_key != device_key:
+                continue
+            if _as_utc(package.purchased_at) > _as_utc(appointment_start):
+                continue
+            return "covered"
+        return "not_covered"
+
+    def _package_device_keys(self, service, on_date, appointment_start=None):
+        """Device keys of the customer's usable packages for this service.
+
+        BL-A13 (owner decision 2026-12-15): when the customer owns an eligible
+        package that is tied to a specific device, the agent offers that device
+        first instead of listing every compatible device and its price. Payment
+        status does not matter (OD-17); deduction stays with reception (BL-A02).
+        Returns an empty set when no package applies, and None when a usable
+        package covers any device (there is then no single device to prefer).
+        """
+        keys = set()
+        for package in list_patient_packages(
+            self.db,
+            workspace_id=self.workspace.id,
+            patient_id=self.patient.id,
+            service_id=service.id,
+            usable_only=True,
+            on_date=on_date,
+        ):
+            if appointment_start is not None and _as_utc(package.purchased_at) > _as_utc(appointment_start):
+                continue
+            if package.laser_device_key is None:
+                return None
+            keys.add(package.laser_device_key)
+        return keys
+
+    def _preferred_package_device(self, service, branch, requested_date, appointment_start=None):
+        """The single compatible device the customer's package is tied to, if any."""
+        if service is None or branch is None or not service.requires_laser_device:
+            return None
+        on_date = None
+        if isinstance(requested_date, str):
+            try:
+                on_date = date.fromisoformat(requested_date)
+            except ValueError:
+                on_date = None
+        if on_date is None:
+            on_date = self.now.astimezone(ZoneInfo(self.workspace.timezone)).date()
+        keys = self._package_device_keys(service, on_date, appointment_start)
+        if not keys or len(keys) != 1:
+            return None
+        (key,) = keys
+        for candidate, _price in compatible_devices(self.db, service, branch):
+            if candidate.device_key == key:
+                return candidate
+        return None
+
+    def quote_services(
+        self, branch_ref, items, requested_date=None, requested_time=None, package_device_declined=False
+    ):
         branch = self.resolve("branch", branch_ref)
+        if branch_ref is not None and branch is None:
+            return envelope(None, "not_found", error_code="branch_not_found")
+        quote_start = None
+        if requested_date is not None and requested_time is not None:
+            zone = resolve_timezone(self.workspace, branch)
+            quote_start = datetime.combine(
+                date.fromisoformat(requested_date),
+                time.fromisoformat(requested_time),
+                tzinfo=zone,
+            )
+
         quotes = []
         for item in items:
             service = self.resolve("service", item["service_ref"])
+            if service is None:
+                return envelope(None, "not_found", error_code="service_not_found")
             device = self.resolve("device", item["device_ref"])
-            self.resolve("doctor", item["doctor_ref"])
-            prices = [(None, service)]
+            doctor = self.resolve("doctor", item["doctor_ref"])
+            if item["device_ref"] is not None and device is None:
+                return envelope(None, "not_found", error_code="device_not_found")
+            if item["doctor_ref"] is not None and doctor is None:
+                return envelope(None, "not_found", error_code="doctor_not_found")
+
+            candidates = [(None, service)]
             if service.requires_laser_device:
-                if not branch:
-                    return envelope(None, "needs_clarification")
-                prices = [
-                    (ref("device", d), p)
-                    for d, p in compatible_devices(self.db, service, branch)
-                    if device is None or device == d
+                if branch is None:
+                    return envelope(None, "needs_clarification", error_code="branch_required")
+                preferred = (
+                    self._preferred_package_device(service, branch, requested_date, quote_start)
+                    if device is None
+                    else None
+                )
+                # BL-A13: with no explicit device, quote only the package device;
+                # after the customer declines it, quote every other device.
+                declined = preferred if package_device_declined else None
+                wanted = device or (None if package_device_declined else preferred)
+                candidates = [
+                    (device_reference(candidate_device), candidate_price)
+                    for candidate_device, candidate_price in compatible_devices(self.db, service, branch)
+                    if (wanted is None or candidate_device.id == wanted.id)
+                    and (declined is None or candidate_device.id != declined.id)
                 ]
-            elif device:
-                raise ValueError("unexpected device")
-            if not prices:
-                return envelope(None, "not_available")
-            for key, price in prices:
+            elif device is not None:
+                return envelope(None, "conflict", error_code="unexpected_device")
+
+            if not candidates:
+                return envelope(None, "not_available", error_code="service_device_not_available")
+
+            active_offers = list(
+                self.db.scalars(
+                    select(ServicePackageOffer).where(
+                        ServicePackageOffer.workspace_id == self.workspace.id,
+                        ServicePackageOffer.service_id == service.id,
+                        ServicePackageOffer.is_active.is_(True),
+                    )
+                ).all()
+            )
+            for device_ref_value, price in candidates:
+                selected_device = self.resolve("device", device_ref_value)
+                coverage = self._package_coverage(service, selected_device, quote_start)
+                price_minor = getattr(price, "price_minor", None)
+                if price_minor is None and coverage != "covered":
+                    return envelope(
+                        None,
+                        "not_available",
+                        error_code="verified_price_unavailable",
+                        summary="A verified standalone price is not available for this service/device.",
+                    )
+                has_offer = any(
+                    offer.device_key is None
+                    or selected_device is None
+                    or offer.device_key == selected_device.device_key
+                    for offer in active_offers
+                )
                 quotes.append(
                     dict(
                         service_ref=item["service_ref"],
                         service_name=service.name,
-                        device_ref=key,
+                        device_ref=device_ref_value,
                         doctor_ref=item["doctor_ref"],
-                        price_minor=price.price_minor,
+                        price_minor=None if coverage == "covered" else int(price_minor),
                         currency=price.currency,
-                        package_coverage="unknown",
-                        eligible_package_refs=[],
+                        package_coverage=coverage,
+                        has_active_package_offer=has_offer,
                     )
                 )
-        return envelope(dict(quotes=quotes, quoted_at=self.now.isoformat()))
+        return envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()))
 
-    def find_availability(self, **args):
-        objects = {k: self.resolve(k, args[k + "_ref"]) for k in self.catalog}
+    def _find_availability(self, package_device_declined=False, **args):
+        objects = {kind: self.resolve(kind, args[kind + "_ref"]) for kind in self.catalog}
+        if objects["service"] is None:
+            return envelope(None, "not_found", error_code="service_not_found")
+        preferred = None
+        if objects["device"] is None and args.get("device_ref") is None:
+            preferred = self._preferred_package_device(
+                objects["service"], objects["branch"], args.get("requested_date")
+            )
+        # BL-A13: after a decline, leave the package device out of the choice.
+        declined_key = getattr(preferred, "device_key", None) if package_device_declined else None
         return find_availability_v3(
             self.db,
             self.workspace,
             **args,
+            reference_device_key=None if package_device_declined else getattr(preferred, "device_key", None),
+            exclude_device_keys=frozenset({declined_key} - {None}),
             now=self.now,
             service_id=objects["service"].id,
             branch_id=getattr(objects["branch"], "id", None),
             doctor_id=getattr(objects["doctor"], "id", None),
             laser_device_key=getattr(objects["device"], "device_key", None),
-            device_key_by_ref={k: d.device_key for k, d in self.catalog["device"].items()},
+            device_key_by_ref={key: device.device_key for key, device in self.catalog["device"].items()},
             branch_ref_by_id=self.ids["branch"],
             service_ref_by_id=self.ids["service"],
             doctor_ref_by_id=self.ids["doctor"],
         )
 
+    def find_availability(self, **args):
+        return _strip_price_fields(self._find_availability(**args))
+
     def list_appointments(self, scope, status=None, from_date=None, to_date=None, max_results=5):
         rows = []
-        for key, a in self.appointments.items():
-            if status and status != a.status:
+        for key, appointment in self.appointments.items():
+            if status and status != appointment.status:
                 continue
             if scope == "upcoming" and (
-                a.start_at < self.now or a.status not in ("pending", "confirmed")
+                appointment.start_at < self.now
+                or appointment.status not in ("pending", "confirmed")
             ):
                 continue
-            if scope == "past" and a.start_at >= self.now:
+            if scope == "past" and appointment.start_at >= self.now:
                 continue
-            branch = self.catalog["branch"][self.ids["branch"][a.branch_id]]
+            branch = self.catalog["branch"].get(self.ids["branch"].get(appointment.branch_id))
+            if branch is None:
+                branch = self.db.scalar(
+                    select(Branch).where(
+                        Branch.workspace_id == self.workspace.id,
+                        Branch.id == appointment.branch_id,
+                    )
+                )
+            if branch is None:
+                continue
+            service = self.catalog["service"].get(self.ids["service"].get(appointment.service_id))
+            if service is None:
+                service = self.db.scalar(
+                    select(Service).where(
+                        Service.workspace_id == self.workspace.id,
+                        Service.id == appointment.service_id,
+                    )
+                )
+            if service is None:
+                continue
             zone = resolve_timezone(self.workspace, branch)
-            local = a.start_at.astimezone(zone)
+            local = appointment.start_at.astimezone(zone)
             day = local.date().isoformat()
             if scope == "today" and local.date() != self.now.astimezone(zone).date():
                 continue
             if (from_date and day < from_date) or (to_date and day > to_date):
                 continue
+            allowed_actions = []
+            if appointment.status == "pending" and can_customer_confirm_appointment(
+                self.db,
+                workspace_id=self.workspace.id,
+                branch_id=appointment.branch_id,
+                start_at=appointment.start_at,
+                now=self.now,
+            ):
+                allowed_actions = ["confirm_attendance"]
             rows.append(
                 dict(
                     appointment_ref=key,
-                    service_name=self.catalog["service"][self.ids["service"][a.service_id]].name,
-                    doctor_name=self.names.get(self.ids["doctor"].get(a.doctor_id)),
+                    service_name=service.name,
+                    doctor_name=self.names.get(self.ids["doctor"].get(appointment.doctor_id)),
                     branch_name=branch.name,
                     local_date=day,
                     local_start=local.strftime("%H:%M"),
-                    status=a.status,
-                    allowed_actions=[],
+                    status=appointment.status,
+                    allowed_actions=allowed_actions,
                 )
             )
         if scope == "past":
@@ -250,21 +451,65 @@ class Gate:
         return envelope(dict(appointments=rows[:max_results], timezone=self.workspace.timezone))
 
     def get_customer_context(self):
+        local_date = self.now.astimezone(ZoneInfo(self.workspace.timezone)).date()
         packages = list_patient_packages(
             self.db,
             workspace_id=self.workspace.id,
             patient_id=self.patient.id,
-            on_date=self.now.astimezone(ZoneInfo(self.workspace.timezone)).date(),
+            on_date=local_date,
         )
-        requests = self.db.scalars(
-            select(HandoffRequest)
-            .where(
-                HandoffRequest.workspace_id == self.workspace.id,
-                HandoffRequest.patient_id == self.patient.id,
-                HandoffRequest.status.in_(("pending", "claimed")),
+        services_by_id = {
+            service.id: service
+            for service in self.db.scalars(
+                select(Service).where(Service.workspace_id == self.workspace.id)
+            ).all()
+        }
+        handoffs = list(
+            self.db.scalars(
+                select(HandoffRequest)
+                .where(
+                    HandoffRequest.workspace_id == self.workspace.id,
+                    HandoffRequest.patient_id == self.patient.id,
+                    HandoffRequest.conversation_id == self.c.id,
+                    HandoffRequest.status.in_(("pending", "claimed")),
+                )
+                .limit(5)
+            ).all()
+        )
+        support_tasks = list(
+            self.db.scalars(
+                select(CRMTask)
+                .where(
+                    CRMTask.workspace_id == self.workspace.id,
+                    CRMTask.patient_id == self.patient.id,
+                    CRMTask.conversation_id == self.c.id,
+                    CRMTask.status.in_(("pending", "in_progress")),
+                )
+                .limit(5)
+            ).all()
+        )
+        open_requests = [
+            dict(
+                request_ref=ref("handoff", row),
+                kind="handoff",
+                status=row.status,
+                created_at=row.created_at.isoformat(),
+                updated_at=row.updated_at.isoformat(),
+                summary=row.category,
             )
-            .limit(5)
-        )
+            for row in handoffs
+        ] + [
+            dict(
+                request_ref=ref("support", row),
+                kind="support_task",
+                status=row.status,
+                created_at=row.created_at.isoformat(),
+                updated_at=row.updated_at.isoformat(),
+                summary=row.title,
+            )
+            for row in support_tasks
+        ]
+        open_requests.sort(key=lambda item: item["created_at"], reverse=True)
         return envelope(
             dict(
                 display_name=self.patient.first_name,
@@ -272,32 +517,273 @@ class Gate:
                 upcoming_appointments=self.list_appointments("upcoming")["data"]["appointments"],
                 packages=[
                     dict(
-                        package_ref=ref("package", p),
-                        name=p.name,
-                        service_name=self.catalog["service"][
-                            self.ids["service"][p.service_id]
-                        ].name,
-                        sessions_remaining=p.sessions_remaining,
-                        status=p.status,
-                        expires_on=p.expires_at.isoformat() if p.expires_at else None,
+                        package_ref=ref("package", package),
+                        name=package.name,
+                        service_name=services_by_id.get(package.service_id).name
+                        if services_by_id.get(package.service_id) is not None
+                        else "Service",
+                        sessions_remaining=package.sessions_remaining,
+                        status=package.effective_status,
+                        expires_on=package.expires_at.isoformat() if package.expires_at else None,
                     )
-                    for p in packages[:5]
+                    for package in packages[:5]
                 ],
                 last_attended_branch=None,
-                open_requests=[
-                    dict(
-                        request_ref=ref("request", r),
-                        kind="handoff",
-                        status=r.status,
-                        created_at=r.created_at.isoformat(),
-                        updated_at=r.updated_at.isoformat(),
-                        summary=r.category,
-                    )
-                    for r in requests
-                ],
+                open_requests=open_requests[:10],
                 recent_outbound_messages=[],
             )
         )
+
+    def get_package_status(
+        self,
+        service_ref,
+        include_offers,
+        include_refund_quotes,
+        include_pulse_details,
+    ):
+        service = self.resolve("service", service_ref) if service_ref is not None else None
+        if service_ref is not None and service is None:
+            return envelope(None, "not_found", error_code="service_not_found")
+        local_date = self.now.astimezone(ZoneInfo(self.workspace.timezone)).date()
+        package_reads = list_patient_packages(
+            self.db,
+            workspace_id=self.workspace.id,
+            patient_id=self.patient.id,
+            service_id=service.id if service is not None else None,
+            on_date=local_date,
+            include_financials=include_refund_quotes,
+        )
+        services_by_id = {
+            row.id: row
+            for row in self.db.scalars(
+                select(Service).where(Service.workspace_id == self.workspace.id)
+            ).all()
+        }
+        devices_by_key = {
+            row.device_key: row
+            for row in self.db.scalars(
+                select(ClinicLaserDevice).where(
+                    ClinicLaserDevice.workspace_id == self.workspace.id
+                )
+            ).all()
+        }
+        device_refs_by_key = {key: ref("device", row) for key, row in devices_by_key.items()}
+        packages = [
+            dict(
+                package_ref=ref("package", package),
+                name=package.name,
+                service_name=services_by_id[package.service_id].name
+                if package.service_id in services_by_id
+                else "Service",
+                sessions_remaining=int(package.sessions_remaining),
+                status=package.effective_status,
+                expires_on=package.expires_at.isoformat() if package.expires_at else None,
+            )
+            for package in package_reads[:30]
+        ]
+        offers = []
+        if include_offers:
+            offer_rows = list(
+                self.db.scalars(
+                    select(ServicePackageOffer).where(
+                        ServicePackageOffer.workspace_id == self.workspace.id,
+                        ServicePackageOffer.is_active.is_(True),
+                    )
+                ).all()
+            )
+            for offer in offer_rows:
+                offer_service = services_by_id.get(offer.service_id)
+                service_key = self.ids["service"].get(offer.service_id)
+                if offer_service is None or service_key is None:
+                    continue
+                if service is not None and offer.service_id != service.id:
+                    continue
+                device_ref_value = (
+                    device_refs_by_key.get(offer.device_key)
+                    if offer.device_key is not None
+                    else None
+                )
+                if offer.device_key is not None and device_ref_value is None:
+                    continue
+                offers.append(
+                    dict(
+                        offer_ref=ref("offer", offer),
+                        service_ref=service_key,
+                        service_name=offer_service.name,
+                        device_ref=device_ref_value,
+                        sessions_count=int(offer.sessions_count),
+                        price_minor=int(offer.price_minor),
+                        currency=offer.currency,
+                    )
+                )
+        refund_quotes = []
+        if include_refund_quotes:
+            for package in package_reads[:10]:
+                target = package.cancellation_default_charge_minor
+                pending_payments = int(package.pending_vault_payment_count or 0)
+                reliable = target is not None and package.sessions_total_known and pending_payments == 0
+                net_collected = max(
+                    int(package.amount_paid_minor or 0) - int(package.amount_refunded_minor or 0),
+                    0,
+                )
+                estimated_refund = max(net_collected - int(target), 0) if reliable else None
+                refund_quotes.append(
+                    dict(
+                        package_ref=ref("package", package),
+                        settlement_target_minor=int(target) if reliable else None,
+                        estimated_refund_minor=estimated_refund,
+                        currency=package.currency,
+                        quote_status="available" if reliable else "requires_human_review",
+                    )
+                )
+
+        pulse_balances = []
+        pulse_packs = []
+        pulse_pack_offers = []
+        pulse_overage_prices = []
+        if include_pulse_details:
+            for balance in list_patient_pulse_balances(
+                self.db,
+                workspace_id=self.workspace.id,
+                patient_id=self.patient.id,
+            )[:20]:
+                device_ref_value = device_refs_by_key.get(balance.device_key)
+                if device_ref_value is not None:
+                    pulse_balances.append(
+                        dict(
+                            device_ref=device_ref_value,
+                            device_name=balance.device_name,
+                            remaining_pulses=int(balance.pulses_remaining),
+                        )
+                    )
+            for pack in list_patient_pulse_packs(
+                self.db,
+                workspace_id=self.workspace.id,
+                patient_id=self.patient.id,
+            )[:20]:
+                device_ref_value = device_refs_by_key.get(pack.device_key)
+                if device_ref_value is None:
+                    continue
+                pulse_packs.append(
+                    dict(
+                        pulse_pack_ref=ref("pulse_pack", pack),
+                        device_ref=device_ref_value,
+                        device_name=pack.device_name,
+                        pulses_purchased=int(pack.pulses_purchased),
+                        pulses_consumed=int(pack.pulses_consumed),
+                        pulses_remaining=int(pack.pulses_remaining),
+                        expires_on=pack.expires_at.isoformat() if pack.expires_at else None,
+                        effective_status=pack.effective_status,
+                    )
+                )
+            for offer in list_pulse_pack_offers(
+                self.db,
+                workspace_id=self.workspace.id,
+                active_only=True,
+            )[:30]:
+                device_ref_value = device_refs_by_key.get(offer.device_key)
+                if device_ref_value is None:
+                    continue
+                pulse_pack_offers.append(
+                    dict(
+                        offer_ref=ref("pulse_offer", offer),
+                        device_ref=device_ref_value,
+                        device_name=offer.device_name,
+                        pulses_count=int(offer.pulses_count),
+                        price_minor=int(offer.price_minor),
+                        currency=offer.currency,
+                        is_active=bool(offer.is_active),
+                    )
+                )
+            for setting in list_pulse_billing_settings(
+                self.db,
+                workspace_id=self.workspace.id,
+            )[:20]:
+                device_ref_value = device_refs_by_key.get(setting.device_key)
+                if device_ref_value is None:
+                    continue
+                pulse_overage_prices.append(
+                    dict(
+                        device_ref=device_ref_value,
+                        device_name=setting.device_name,
+                        overage_price_minor=(
+                            int(setting.overage_price_minor)
+                            if setting.overage_price_minor is not None
+                            else None
+                        ),
+                        currency=setting.currency,
+                    )
+                )
+        return envelope(
+            dict(
+                packages=packages,
+                pulse_balances=pulse_balances,
+                offers=offers[:30],
+                refund_quotes=refund_quotes,
+                pulse_packs=pulse_packs,
+                pulse_pack_offers=pulse_pack_offers,
+                pulse_overage_prices=pulse_overage_prices,
+            )
+        )
+
+    def get_request_status(self, request_ref, request_kind):
+        rows = []
+        if request_kind in {"all", "handoff"}:
+            query = (
+                select(HandoffRequest)
+                .where(
+                    HandoffRequest.workspace_id == self.workspace.id,
+                    HandoffRequest.patient_id == self.patient.id,
+                    HandoffRequest.conversation_id == self.c.id,
+                )
+                .order_by(HandoffRequest.created_at.desc(), HandoffRequest.id.desc())
+            )
+            if request_ref is None:
+                query = query.limit(20)
+            handoffs = list(self.db.scalars(query).all())
+            for row in handoffs:
+                row_ref = ref("handoff", row)
+                if request_ref is None or request_ref == row_ref:
+                    rows.append(
+                        dict(
+                            request_ref=row_ref,
+                            kind="handoff",
+                            status=row.status,
+                            created_at=row.created_at.isoformat(),
+                            updated_at=row.updated_at.isoformat(),
+                            summary=(row.reason or row.category)[:500],
+                        )
+                    )
+        if request_kind in {"all", "support_task"}:
+            query = (
+                select(CRMTask)
+                .where(
+                    CRMTask.workspace_id == self.workspace.id,
+                    CRMTask.patient_id == self.patient.id,
+                    CRMTask.conversation_id == self.c.id,
+                )
+                .order_by(CRMTask.created_at.desc(), CRMTask.id.desc())
+            )
+            if request_ref is None:
+                query = query.limit(20)
+            tasks = list(self.db.scalars(query).all())
+            for row in tasks:
+                row_ref = ref("support", row)
+                if request_ref is None or request_ref == row_ref:
+                    rows.append(
+                        dict(
+                            request_ref=row_ref,
+                            kind="support_task",
+                            status=row.status,
+                            created_at=row.created_at.isoformat(),
+                            updated_at=row.updated_at.isoformat(),
+                            summary=row.title[:500],
+                        )
+                    )
+        rows.sort(key=lambda item: item["created_at"], reverse=True)
+        if request_ref is not None and not rows:
+            return envelope(None, "not_found", error_code="request_not_found")
+        return envelope(dict(requests=rows[:20]))
 
     def _proposal_by_ref(self, proposal_ref):
         rows = self.db.scalars(
@@ -334,9 +820,9 @@ class Gate:
         if len(service_items) != 1:
             return envelope(
                 None,
-                "not_supported",
-                error_code="single_service_only",
-                summary="W2 can plan one service in one appointment only.",
+                "handoff_required",
+                error_code="multi_service_requires_reception",
+                summary="The current WP-13 booking slice cannot atomically book multiple services yet. Hand off the complete request; do not create a partial appointment.",
             )
         item = service_items[0]
         service_ref = item["service_ref"]
@@ -373,6 +859,21 @@ class Gate:
             return envelope(None, "conflict", error_code="doctor_selection_changed")
         device_options = compatible_devices(self.db, service, branch)
         option_refs = {device_reference(device) for device, _price in device_options}
+        package_device_ref = None
+        if selected_device_ref is None and len(device_options) > 1:
+            preferred = self._preferred_package_device(service, branch, requested_date)
+            if preferred is not None and task.constraints.get("package_device_declined"):
+                # The customer declined the package device; the one remaining
+                # device (if exactly one) is the grounded choice, else ask.
+                others = [d for d, _price in device_options if d.id != preferred.id]
+                if len(others) == 1:
+                    package_device_ref = device_reference(others[0])
+                    selected_device_ref = package_device_ref
+            elif preferred is not None:
+                # BL-A13: the displayed proposal names the package device and
+                # asks for approval; declining lets the customer pick another.
+                package_device_ref = device_reference(preferred)
+                selected_device_ref = package_device_ref
         if device_options and selected_device_ref is None:
             if len(device_options) > 1:
                 return envelope(
@@ -382,7 +883,11 @@ class Gate:
                     summary="Select one compatible device from the current availability choices before planning.",
                 )
             selected_device_ref = device_reference(device_options[0][0])
-        if len(device_options) > 1 and task.entities.get("device_ref") != selected_device_ref:
+        if (
+            len(device_options) > 1
+            and task.entities.get("device_ref") != selected_device_ref
+            and selected_device_ref != package_device_ref
+        ):
             return envelope(None, "conflict", error_code="device_choice_not_grounded")
         if selected_device_ref is not None and selected_device_ref not in option_refs:
             return envelope(None, "conflict", error_code="device_not_compatible")
@@ -398,7 +903,7 @@ class Gate:
         if selected_doctor_ref is not None and selected_doctor_ref not in self.catalog["doctor"]:
             return envelope(None, "not_found", error_code="doctor_not_found")
 
-        availability = self.find_availability(
+        availability = self._find_availability(
             service_ref=service_ref,
             branch_ref=branch_ref,
             doctor_ref=selected_doctor_ref,
@@ -439,70 +944,7 @@ class Gate:
         appointment_start = datetime.combine(
             local_day, local_clock, tzinfo=ZoneInfo(timezone_name)
         )
-        coverage_choice = item["coverage_choice"]
-        package_ref = item["package_ref"]
-        if coverage_choice == "cash" and package_ref is not None:
-            return envelope(None, "conflict", error_code="cash_with_package_reference")
-        if coverage_choice == "auto" and package_ref is not None:
-            return envelope(None, "conflict", error_code="auto_with_package_reference")
-
-        package = None
-        if coverage_choice == "existing_package":
-            if package_ref is None:
-                return envelope(
-                    None,
-                    "needs_clarification",
-                    error_code="package_selection_required",
-                    summary="An existing package must be explicitly selected before using package coverage.",
-                )
-            package = self.packages.get(package_ref)
-            if package is None:
-                return envelope(None, "not_found", error_code="package_not_found")
-            try:
-                package = validate_package_for_booking(
-                    self.db,
-                    workspace_id=self.workspace.id,
-                    package_id=package.id,
-                    patient_id=self.patient.id,
-                    service_id=service.id,
-                    appointment_start_at=appointment_start,
-                    laser_device_key=getattr(device, "device_key", None),
-                )
-            except PackageOperationError:
-                return envelope(
-                    None,
-                    "conflict",
-                    error_code="package_not_eligible",
-                    summary="The selected package is not eligible for this patient, service, device, date or remaining balance.",
-                )
-        elif coverage_choice == "auto":
-            candidates = list_patient_packages(
-                self.db,
-                workspace_id=self.workspace.id,
-                patient_id=self.patient.id,
-                service_id=service.id,
-                usable_only=True,
-                on_date=local_day,
-            )
-            candidate_ids = {row.id for row in candidates}
-            ordered = sorted(
-                (p for p in self.packages.values() if p.id in candidate_ids),
-                key=lambda p: (p.expires_at or date.max, p.purchased_at, str(p.id)),
-            )
-            for candidate in ordered:
-                try:
-                    package = validate_package_for_booking(
-                        self.db,
-                        workspace_id=self.workspace.id,
-                        package_id=candidate.id,
-                        patient_id=self.patient.id,
-                        service_id=service.id,
-                        appointment_start_at=appointment_start,
-                        laser_device_key=getattr(device, "device_key", None),
-                    )
-                    break
-                except PackageOperationError:
-                    continue
+        coverage = self._package_coverage(service, device, appointment_start)
 
         terms = {
             "service_id": str(service.id),
@@ -523,12 +965,9 @@ class Gate:
             "start_at": appointment_start.astimezone(ZoneInfo("UTC")).isoformat(),
             "duration_minutes": int(exact["duration_minutes"]),
             "price_minor": int(exact["price_minor"]),
-            "customer_due_minor": 0 if package is not None else int(exact["price_minor"]),
+            "customer_due_minor": 0 if coverage == "covered" else int(exact["price_minor"]),
             "currency": exact["currency"],
-            "coverage": "covered" if package is not None else "cash",
-            "package_id": str(package.id) if package is not None else None,
-            "package_ref": ref("package", package) if package is not None else None,
-            "package_name": package.name if package is not None else None,
+            "coverage": coverage,
             "customer_note": customer_note,
         }
         fingerprint = _fingerprint(terms)
@@ -568,7 +1007,11 @@ class Gate:
                     proposal_status="ready_for_approval",
                     expires_at=proposal.expires_at.isoformat(),
                     approval_required=True,
-                    warnings=[],
+                    warnings=(
+                        ["Package eligibility needs reception verification."]
+                        if coverage == "unknown"
+                        else []
+                    ),
                 )
             ),
             summary="Immutable booking terms created. No appointment has been created or reserved.",
@@ -662,6 +1105,14 @@ class Gate:
                 ),
                 summary="The original booking execution was already recorded.",
             )
+        # An older post-display message cannot authorize a new write after
+        # the patient has moved on. Replays above return the existing effect.
+        if (
+            self.inbound is None
+            or approval.id != self.inbound.id
+            or any(m.id != approval.id and m.created_at >= approval.created_at for m in inbound_messages)
+        ):
+            return envelope(None, "conflict", error_code="approval_not_current")
         if proposal.status != "ready_for_approval":
             return envelope(None, "conflict", error_code="proposal_not_approvable")
         now = self.now.astimezone(ZoneInfo("UTC"))
@@ -708,8 +1159,14 @@ class Gate:
             service = self.resolve("service", terms["service_ref"])
             branch = self.resolve("branch", terms["branch_ref"])
             doctor = self.resolve("doctor", terms["doctor_ref"])
-            if terms["device_ref"] is not None:
+            device = (
                 self.resolve("device", terms["device_ref"])
+                if terms["device_ref"] is not None
+                else None
+            )
+            if terms["device_ref"] is not None and device is None:
+                proposal.status = "conflict"
+                return envelope(None, "conflict", error_code="device_not_found")
         except KeyError:
             proposal.status = "conflict"
             return envelope(None, "conflict", error_code="resource_changed")
@@ -728,7 +1185,7 @@ class Gate:
             return envelope(None, "conflict", error_code="device_inactive_or_changed")
 
         try:
-            current = self.find_availability(
+            current = self._find_availability(
                 service_ref=terms["service_ref"],
                 branch_ref=terms["branch_ref"],
                 doctor_ref=terms["doctor_ref"],
@@ -774,39 +1231,16 @@ class Gate:
             proposal.status = "conflict"
             return envelope(None, "conflict", error_code="booking_resource_changed")
 
-        package = None
-        if terms.get("package_id"):
-            package = self.db.scalar(
-                select(PatientPackage)
-                .where(
-                    PatientPackage.workspace_id == self.workspace.id,
-                    PatientPackage.id == UUID(terms["package_id"]),
-                    PatientPackage.patient_id == self.patient.id,
-                    PatientPackage.service_id == service.id,
-                )
-                .with_for_update()
+        appointment_start = datetime.fromisoformat(terms["start_at"])
+        current_coverage = self._package_coverage(service, device, appointment_start)
+        if current_coverage != terms.get("coverage"):
+            proposal.status = "conflict"
+            return envelope(
+                None,
+                "conflict",
+                error_code="package_coverage_changed",
+                summary="Package coverage changed after display. Refresh the quote and display new terms before asking for approval.",
             )
-            if package is None:
-                proposal.status = "conflict"
-                return envelope(None, "conflict", error_code="package_not_found")
-            try:
-                package = validate_package_for_booking(
-                    self.db,
-                    workspace_id=self.workspace.id,
-                    package_id=package.id,
-                    patient_id=self.patient.id,
-                    service_id=service.id,
-                    appointment_start_at=datetime.fromisoformat(terms["start_at"]),
-                    laser_device_key=terms.get("device_key"),
-                )
-            except PackageOperationError:
-                proposal.status = "conflict"
-                return envelope(
-                    None,
-                    "conflict",
-                    error_code="package_eligibility_changed",
-                    summary="Package coverage is no longer eligible. Prepare and display new terms.",
-                )
 
         if self.inbound is None:
             return envelope(None, "conflict", error_code="inbound_context_missing")
@@ -825,7 +1259,7 @@ class Gate:
                     service_id=service.id,
                     requested_start_at=appointment_start,
                     created_by_user_id=None,
-                    patient_package_id=package.id if package is not None else None,
+                    use_pulse_balance=False,
                     source="ai",
                     customer_note=terms.get("customer_note"),
                     laser_device_key=terms.get("device_key"),
@@ -854,7 +1288,7 @@ class Gate:
             return envelope(
                 None,
                 "not_available",
-                error_code="slot_or_package_revalidation_failed",
+                error_code="slot_revalidation_failed",
                 summary="The exact slot or package eligibility changed before execution. No appointment was created.",
             )
 
@@ -873,9 +1307,174 @@ class Gate:
             summary="The approved booking was created.",
         )
 
+    def confirm_attendance(self, appointment_ref, customer_request_message_ref):
+        if self.inbound is None or ref("message", self.inbound) != customer_request_message_ref:
+            return envelope(None, "conflict", error_code="customer_request_message_not_current")
+        appointment = self.appointments.get(appointment_ref)
+        if appointment is None:
+            return envelope(None, "not_found", error_code="appointment_not_found")
+        if appointment.status == "confirmed":
+            return envelope(
+                dict(
+                    appointment_ref=appointment_ref,
+                    status="already_confirmed",
+                    confirmed_at=(appointment.confirmed_at or appointment.updated_at or self.now).isoformat(),
+                )
+            )
+        try:
+            confirmed = confirm_appointment_operation(
+                self.db,
+                workspace_id=self.workspace.id,
+                appointment_id=appointment.id,
+                patient_id=self.patient.id,
+                changed_by_user_id=None,
+                reason="customer_confirmed_attendance",
+                actor_type="ai",
+                now=self.now,
+                enforce_customer_window=True,
+            )
+        except AppointmentOperationError as exc:
+            if "previous calendar day" in str(exc):
+                return envelope(
+                    None,
+                    "not_available",
+                    error_code="attendance_confirmation_window_closed",
+                    summary="Attendance can only be confirmed on the previous local calendar day or the appointment day.",
+                )
+            return envelope(
+                None,
+                "conflict",
+                error_code="appointment_not_confirmable",
+                summary="This appointment is not in a state that allows customer attendance confirmation.",
+            )
+        return envelope(
+            dict(
+                appointment_ref=appointment_ref,
+                status="confirmed",
+                confirmed_at=(confirmed.confirmed_at or self.now).isoformat(),
+            )
+        )
+
+    def create_support_request(
+        self,
+        topic,
+        summary,
+        details,
+        related_ref,
+        customer_message_ref,
+    ):
+        if self.inbound is None or ref("message", self.inbound) != customer_message_ref:
+            return envelope(None, "conflict", error_code="customer_request_message_not_current")
+        valid_refs = (
+            set(self.appointments)
+            | set(self.packages)
+            | set(self.catalog["service"])
+            | set(self.catalog["branch"])
+            | set(self.catalog["doctor"])
+            | set(self.catalog["device"])
+        )
+        if related_ref is not None and related_ref not in valid_refs:
+            return envelope(None, "not_found", error_code="related_record_not_found")
+        dedupe_key = f"agent-v3-support:{self.c.id}:{self.inbound.id}"
+        existing = self.db.scalar(
+            select(CRMTask).where(
+                CRMTask.workspace_id == self.workspace.id,
+                CRMTask.dedupe_key == dedupe_key,
+            )
+        )
+        topic_label = {
+            "complaint": "Complaint",
+            "payment": "Payment question",
+            "customer_request": "Customer request",
+            "booking_exception": "Booking exception",
+            "other": "Customer support",
+        }.get(topic, "Customer support")
+        title = f"{topic_label}: {summary}".strip()[:200]
+        description_parts = [details.strip()] if details and details.strip() else []
+        if related_ref is not None:
+            description_parts.append(f"Related record reference: {related_ref}")
+        task = create_crm_task(
+            self.db,
+            workspace_id=self.workspace.id,
+            patient_id=self.patient.id,
+            title=title,
+            due_at=self.now,
+            task_type="general",
+            priority="normal",
+            description="\n".join(description_parts) or summary,
+            conversation_id=self.c.id,
+            source="ai",
+            execution_mode="human",
+            dedupe_key=dedupe_key,
+            commit=False,
+        )
+        return envelope(
+            dict(
+                request_ref=ref("support", task),
+                status="already_exists" if existing is not None else "pending",
+                created_at=(task.created_at or self.now).isoformat(),
+                summary=task.title,
+            )
+        )
+
+    def record_contact_preference(self, preference, value, customer_request_message_ref):
+        if preference != "marketing_consent":
+            return envelope(None, "not_supported", error_code="preference_not_supported")
+        if self.inbound is None or ref("message", self.inbound) != customer_request_message_ref:
+            return envelope(None, "conflict", error_code="customer_request_message_not_current")
+        patient = self.db.scalar(
+            select(Patient)
+            .where(
+                Patient.workspace_id == self.workspace.id,
+                Patient.id == self.patient.id,
+                Patient.status == "active",
+            )
+            .with_for_update()
+        )
+        if patient is None:
+            return envelope(None, "not_found", error_code="patient_not_found")
+        same_timestamp = (
+            patient.marketing_consent_at is not None
+            and _as_utc(patient.marketing_consent_at) == _as_utc(self.now)
+        )
+        if bool(patient.marketing_consent) != bool(value) or not same_timestamp:
+            patient.marketing_consent = bool(value)
+            patient.marketing_consent_at = self.now
+            record_activity_event(
+                self.db,
+                workspace_id=self.workspace.id,
+                actor_type="ai",
+                actor_user_id=None,
+                action="patient.marketing_consent_updated",
+                entity_type="patient",
+                entity_id=patient.id,
+                summary="Customer marketing preference updated",
+                metadata={
+                    "value": bool(value),
+                    "source": "explicit_customer_request",
+                    "inbound_message_ref": customer_request_message_ref,
+                },
+            )
+            self.db.flush()
+        return envelope(
+            dict(
+                preference="marketing_consent",
+                value=bool(patient.marketing_consent),
+                recorded_at=(patient.marketing_consent_at or self.now).isoformat(),
+            )
+        )
+
     def handoff_to_reception(self, category, reason, summary, missing_information, linked_ref):
-        if linked_ref and linked_ref not in self.appointments:
-            raise ValueError("unverified appointment")
+        valid_refs = (
+            set(self.appointments)
+            | set(self.packages)
+            | set(self.catalog["service"])
+            | set(self.catalog["branch"])
+            | set(self.catalog["doctor"])
+            | set(self.catalog["device"])
+        )
+        if linked_ref and linked_ref not in valid_refs:
+            raise ValueError("unverified linked reference")
         row = create_handoff(
             self.db,
             workspace_id=self.workspace.id,
