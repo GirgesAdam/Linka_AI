@@ -310,8 +310,9 @@ def test_A7_expiry(chat):
 def test_B1_unsupported(chat, name):
     # The unsupported branch must reject the call before accessing any
     # scoped state, DB session or effect handler, even if routing is bypassed.
-    assert Gate.execute(object(), Call(name, {}))["outcome"] == "not_supported"
-    assert chat.send("احجز", Call(name, {}), Reply("تم الحجز")) == "not_supported"
+    with pytest.raises(ValueError, match="tool_not_supported"):
+        Gate.execute(object(), Call(name, {}))
+    assert chat.send("احجز", Call(name, {}), Reply("تم الحجز")) == "failed"
     chat.handoffs = 1
     assert chat.sink.messages == [HOLD]
     assert handoff_count(chat) == 1
