@@ -1,6 +1,6 @@
 # Linka Agent V3 — build work packages
 
-**Status:** WP-SCOPE was merged through PR #390. WP-13 draft PR #391 is open on `feat/v3-wp13-13-tool-runtime-2026-12-14`. The first CI run caught three Ruff issues in new tests; fixed in `5b54e53d`, with fresh CI/Vault checks running. No provider dispatch, spend, deployment or clinic activation is authorized.  
+**Status (15 Dec 2026):** WP-SCOPE complete (PR #390). WP-13 runtime in Draft PR #391; WP-13 acceptance tests and the BL-A13/BL-A14 owner decisions in a Draft PR stacked on it. Sequence: WP-13 → WP-RECEPTION-PACKAGE → WP-MULTI-SERVICE → WP-AGENT-PERMISSIONS → WP-VOICE → WP-ACCEPTANCE → WP-PILOT. No provider dispatch, spend, deployment or clinic activation is authorized.  
 **Controlling scope:** OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md.  
 **Rule:** one Agent V3 reasoning loop, Muse Ember 1.1 only; Voice Transcribe is a separate transcription step.
 
@@ -23,7 +23,7 @@ Deliverables:
 ## WP-13 — 13-tool contract and runtime realignment
 
 **Dependency:** WP-SCOPE merged.  
-**Status:** Implementation candidate committed; CI/review pending.  
+**Status:** Runtime in #391; acceptance tests in the stacked PR (see STATUS.md). Owner review pending.  
 **Current code reality:** the active JSON contract, exact-name schema loader, MuseGateway and registry have been updated to the 13-tool surface. All 13 names have registry handlers, including the five previously missing customer/package/support/consent/attendance handlers. The former W2 integrated runner remains historical and fail-closed.
 
 ### Tool inventory
@@ -52,7 +52,9 @@ Remove from the model-facing contract: plan_reschedule, plan_service_change, pla
 10. Enforce one active execution task per conversation; side questions and corrections preserve the current task, while separate execution goals are sequential.
 11. Keep the 24-hour configurable proposal TTL and the approved time/availability v0.3 behavior, including last-allowed-start closing semantics.
 
-**Exit (pending):** exact 13 names and handlers are implemented in the candidate; fresh CI and focused tests must pass; verify tenant/patient ownership, approval, idempotency and races; confirm no forbidden package/Pulse/payment/lifecycle/follow-up write is reachable. WP-ACCEPTANCE still must migrate the scorer and integrated runner.
+12. **BL-A13 / BL-A14 (15 Dec):** prefer the single package device when the customer names none; booking task TTL 48 hours.
+
+**Exit (evidence in the acceptance PR; owner review pending):** exact 13 names and handlers are implemented in the candidate; fresh CI and focused tests must pass; verify tenant/patient ownership, approval, idempotency and races; confirm no forbidden package/Pulse/payment/lifecycle/follow-up write is reachable. WP-ACCEPTANCE still must migrate the scorer and integrated runner.
 
 ## WP-RECEPTION-PACKAGE — existing package assignment by reception
 

@@ -55,3 +55,14 @@
 **Reception package-conversion gap:** Repository inspection found no staff path to assign an already-owned package to the primary service of an existing appointment, or to convert an already-created standard additional-service line to an already-owned package. Add both staff-only paths with eligibility, payment-safety, idempotency, concurrency and audit tests. Existing new-package purchase flows are not a substitute.
 
 **Effect on prior pilot:** The current W2 package auto-use assumptions and 24-case manifest must be revised before any live Muse pilot. No merge, provider call, spend, deployment or W3 authorization follows from these product decisions.
+
+
+## 2026-12-15 — Owner decisions after the WP-13 review
+
+**Status:** Explicit owner decisions taken in the project thread on 15 December 2026. Recorded with the WP-13 acceptance work. They authorize no merge, deployment, provider call or spend.
+
+1. **Package device (BL-A13).** If the customer owns an eligible package tied to one device, the Agent only asks whether they want to book the session on that device from the package. Other devices and prices are shown only if the customer declines or asks for another device (then OD-08a). Deduction stays with reception.
+2. **Unpaid packages still cover (OD-17 stays in force).** An active, compatible package with remaining sessions covers the booking even when it is not fully paid. The Agent says it is covered; collecting the balance is reception's job. Evidence: `test_A10_package_covered_booking_books_without_touching_the_package` uses a package with nothing paid.
+3. **Task TTL 48 hours, proposal TTL 24 hours (BL-A14).**
+4. **`META_MODEL_API_KEY` stays on Railway production.** The owner keeps it available. The existing protections stay: `pilot_authorization.status = pending_owner_authorization` with an empty approved-tool list blocks every Muse call, the runtime is disabled and the clinic allow-list is empty.
+5. **Pilot spend limits.** Default $1.00 and hard cap $4.50 per run, matching `spend_guard.MAX_CEILING_USD` and the `agent-v3-integrated-pilot.yml` default. Every paid run still needs a separate explicit owner approval naming the run and its ceiling.

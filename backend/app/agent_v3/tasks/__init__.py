@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal
 from app.models.agent_v3_task import Task
 
@@ -28,10 +29,11 @@ def load_tasks(db, c, now):
         )
         .order_by(Task.last_activity.desc())
     ).all()
+    ttl = timedelta(hours=settings.agent_v3_task_ttl_hours)
     expired = [
         row
         for row in rows
-        if row.status != "expired" and now - row.last_activity >= timedelta(days=7)
+        if row.status != "expired" and now - row.last_activity >= ttl
     ]
     return rows, expired
 

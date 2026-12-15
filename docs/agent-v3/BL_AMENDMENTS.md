@@ -36,3 +36,22 @@ This amendment does not edit the Business Logic v1.7 source. Where its scope dec
 - **Supersedes for Agent V3:** The multi-doctor consecutive-appointment behavior in OD-14 and OD-22. Reception may coordinate a different arrangement manually outside the Agent flow.
 - **Unchanged:** Multi-service booking remains in scope. A single appointment is not permission to bypass service, doctor, device, branch, time, availability, approval, tenant or idempotency checks.
 - **Source handling:** Business Logic v1.7 remains unchanged; this dated owner amendment controls the V3 Agent behavior.
+
+
+## BL-A13 — Offer the package device first | 15 December 2026
+
+- **Authority:** Explicit owner decision recorded on 15 December 2026.
+- **Decision:** When the customer asks for a service and owns an eligible package for that service that is tied to one specific device, the Agent asks only whether the customer wants to book the session on that device from their package. It does not list the other compatible devices and their prices in that case.
+- **Decline or other device:** If the customer declines, or names another device, OD-08a applies again: show the compatible devices and their verified prices, and bind the customer's choice.
+- **Meaning of approval:** Approving the displayed proposal means the customer wants the booking on that device. The actual package deduction stays with reception (BL-A02). The Agent never reserves or consumes the package session.
+- **Implementation:** `Gate._preferred_package_device` in `backend/app/agent_v3/tools/registry.py`. `quote_services` and `find_availability` prefer the package device when no device is named; `plan_booking` uses it when the task has no device and the displayed proposal names it. Packages that cover any device, or several different devices, do not steer the choice.
+- **Evidence:** `test_package_device_is_offered_first_and_booked_without_using_the_package`, `test_customer_can_decline_package_device_and_choose_another` and `test_inactive_package_does_not_steer_device` in `tools/agent_v3_eval/integrated/test_wp13_behavior.py`.
+
+## BL-A14 — Booking task lives 48 hours, proposal lives 24 hours | 15 December 2026
+
+- **Authority:** Explicit owner decision recorded on 15 December 2026.
+- **Supersedes for V3:** The 168-hour booking-flow lifetime in ST-05, only for the V3 booking task.
+- **Decision:** The booking task (service, device, date, time and other details the customer gave) expires 48 hours after its last activity. After that the customer starts the booking again. The booking proposal (the final summary awaiting approval) still expires 24 hours after creation.
+- **On return within the window:** availability and price are verified again at planning and at execution, as before.
+- **Implementation:** `agent_v3_task_ttl_hours` (default 48, configurable 1–168) in `backend/app/core/config.py`, used by `load_tasks`; `agent_v3_proposal_ttl_hours` stays 24.
+- **Evidence:** `test_task_ttl_is_48_hours`, `test_proposal_ttl_is_24_hours` and `test_B12_expired_proposal_is_replaced_and_redisplayed`.

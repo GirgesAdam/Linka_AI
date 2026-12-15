@@ -1,14 +1,14 @@
 # Linka Agent V3 — authoritative delivery plan
 
-**Revision:** 14 December 2026, owner scope reset consolidated  
-**Status:** Owner scope reset merged through PR #390. WP-13 draft PR #391 is open; the first Ruff-only CI failure was fixed in `5b54e53d` and fresh CI/Vault checks are running. This plan does not authorize provider dispatch, spend, deployment, clinic activation or W3.  
+**Revision:** 15 December 2026, owner decisions BL-A13/BL-A14 recorded; WP-AGENT-PERMISSIONS added to the sequence  
+**Status:** WP-SCOPE is complete (PR #390, merged into the stacked base, not `main`). WP-13 runtime is in Draft PR #391 (CI 49442647305 and Vault 49442647303 passed on `692479e9`). WP-13 acceptance (restored PostgreSQL booking-journey tests and new handler tests) is in a Draft PR stacked on #391. This plan does not authorize provider dispatch, spend, deployment, clinic activation or W3.  
 **Current base:** `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 
 Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMENDMENT_2026-12-14.md), [the owner decision log](DECISION_LOG.md), [build work packages](BUILD_WORK_PACKAGES.md), [acceptance plan](ACCEPTANCE_PLAN.md), [the target 13-tool surface](V3_TOOL_SURFACE_TARGET_13.json), [scope-reset traceability](traceability_scope_reset.csv), [the revised 24-case pilot matrix](PHASE3_PILOT_MATRIX.md) and [current status](STATUS.md).
 
 ## 1. Authority and scope
 
-The Business Logic v1.7 source under source/ remains unchanged. BL-A01 through BL-A12 in BL_AMENDMENTS.md and OWNER_SCOPE_AMENDMENT_2026-12-14.md are the controlling owner amendments for V3. Where earlier architecture exports, OD wording, Engineering Plan v1.0 or the previous 18-tool draft conflict with those amendments, the dated owner decisions control V3.
+The Business Logic v1.7 source under source/ remains unchanged. BL-A01 through BL-A14 in BL_AMENDMENTS.md and OWNER_SCOPE_AMENDMENT_2026-12-14.md are the controlling owner amendments for V3. Where earlier architecture exports, OD wording, Engineering Plan v1.0 or the previous 18-tool draft conflict with those amendments, the dated owner decisions control V3.
 
 The product remains one independent Agent V3 reasoning loop using Muse Ember 1.1 only. Do not add sub-agents, a GPT fallback or a second reasoning model. Incoming voice notes use Muse Voice Transcribe for speech-to-text, then the same Muse Ember 1.1 runtime. Unsupported non-audio media goes to reception.
 
@@ -21,6 +21,7 @@ V2 remains frozen. The existing W1/W2 code is a disabled-by-default vertical sli
 - Multi-service booking remains in scope, with up to five service items unless a later owner decision changes the limit.
 - Quote and validate every requested service independently: current catalog price, device compatibility, eligibility, duration, resource availability and factual package coverage.
 - If a backend-verified active customer-owned package is compatible with the exact service/device/date and has a sufficient remaining session, do not display the standalone session price. Explain that the service is covered and reception will apply the package when processing the visit.
+- **BL-A13:** if the eligible owned package is tied to one specific device, ask only whether the customer wants the session on that device from the package. Show the other devices and prices only if the customer declines or names another device (OD-08a). A package that is not fully paid still covers (OD-17).
 - If no owned package is eligible, show the verified standalone service price. If an active package offer exists, ask whether the customer wants to know its prices; show those offer details only after the customer asks.
 - If package eligibility is unknown, do not claim coverage. Use a verified standalone price when available and state that reception must verify the package question.
 - In mixed bookings, disclose coverage for covered items and the price for uncovered items. Never show a covered item as an amount due.
@@ -56,7 +57,7 @@ Proactive follow-up creation is staff-owned. Remove schedule_follow_up from the 
 - Images, video, documents and stickers are handed to reception; the Agent does not analyze them.
 - Do not add room occupancy or dated/ad-hoc doctor-leave sources to this scope. Use weekly schedules, doctor/service eligibility, existing appointments, device/resource conflicts and availability blocks that the system can verify. If a required fact is unavailable, hand off; never infer availability.
 - Preserve the existing time decisions: branch/doctor closing time is the last allowed appointment start; an appointment may finish after closing. Resolve an unqualified 8 o'clock against verified branch hours; choose 20:00 when only the evening interpretation is valid, and clarify when both periods remain valid. Preserve an explicit AM/PM period.
-- Booking proposals expire after the configured TTL (default 24 hours). A stale proposal, price or slot requires fresh verification and approval.
+- Booking proposals expire after the configured TTL (default 24 hours). The booking task expires 48 hours after its last activity (BL-A14, configurable). A stale proposal, price or slot requires fresh verification and approval.
 
 ## 3. Target Agent tool surface — 13 tools
 
@@ -82,17 +83,19 @@ Add staff-only UI/API paths for both conversions. Validate workspace/patient own
 
 ## 5. Delivery sequence
 
-1. **WP-SCOPE — documentation and target alignment.** Update the active plans, target tool inventory, traceability crosswalk and pilot matrix. Current work is in draft PR #390. No runtime code changes.
-2. **WP-13 — implementation candidate committed; CI/review pending.** The active 13-tool contract, loader, MuseGateway and registry are aligned. Package/Pulse reads are read-only; booking cannot select a billing method or write package/Pulse/financial records; covered prices are hidden; existing-appointment lifecycle changes are handed off; attendance/support/marketing-consent handlers are present. The current booking slice hands multi-service requests to reception until WP-MULTI-SERVICE is complete.
-3. **WP-RECEPTION-PACKAGE — staff-only package conversion.** Implement the two existing-package assignment paths and the UI, audit, payment, concurrency and idempotency tests.
-4. **WP-MULTI-SERVICE — full booking path.** Extend W2's single-service vertical slice to multi-service single-Appointment planning, common-doctor availability, per-service quote/coverage and atomic execution. No common doctor means full reception handoff.
-5. **WP-VOICE — selected audio path.** Implement Voice Transcribe → Ember 1.1, preserve the original inbound message and apply normal text safety/authorization. Unsupported non-audio media remains human-reviewed.
-6. **WP-ACCEPTANCE — evidence realignment.** Implement the scope-reset acceptance cases, reconcile all 318 source rows in traceability_scope_reset.csv, replace the stale 24-case fixture/runner assumptions and run offline FakeModel/PostgreSQL checks.
-7. **WP-PILOT — corrective integrated evidence.** Prepare the revised 24-case synthetic pilot on the amended 13-tool runtime. No dispatch until contracts, tests, environment protection, human review and a separate owner dispatch/spend authorization are confirmed.
-8. **W3 and later slices.** No W3 start until the owner reviews the integrated report and explicitly gives Go. The earlier 90-conversation design is not the current pilot plan. The 600-conversation benchmark and transactional S2 remain No-Go unless the owner separately reopens them.
+1. **WP-SCOPE — documentation and target alignment. Complete** (PR #390, merged into `fix/v3-pilot-package-approval-evidence`).
+2. **WP-13 — 13-tool contract and runtime.** Runtime in Draft PR #391; acceptance in a Draft PR stacked on it. The 17 previously skipped PostgreSQL booking-journey tests run again on the new contract, the five new handlers have database tests, and every booking test audits that no package, Pulse, payment, vault or settlement row changes. Exit: CI and Vault green on one SHA and no booking-journey test skipped without a written replacement.
+3. **WP-RECEPTION-PACKAGE — staff-only package conversion.** Implement the two existing-package assignment paths and the UI, audit, payment, concurrency and idempotency tests. May be built from `main` in parallel if the owner chooses.
+4. **WP-MULTI-SERVICE — full booking path.** Multi-service single-Appointment planning, common-doctor availability, per-service quote/coverage and atomic execution. No common doctor means full reception handoff.
+5. **WP-AGENT-PERMISSIONS — staff-owned lifecycle.** Prove that reschedule, cancel and service/doctor/device change requests are handed off with no database write; no AI follow-ups; medical complaint means handoff; staff wins every race with no late reply or write (B15 plus more cases, HF-11 and HF-14).
+6. **WP-VOICE — selected audio path.** Voice Transcribe → Ember 1.1, preserve the original inbound message and apply normal text safety/authorization. Unsupported non-audio media remains human-reviewed.
+7. **WP-ACCEPTANCE — evidence realignment.** Implement the scope-reset acceptance cases, reconcile all 338 rows in traceability_scope_reset.csv, replace the stale 24-case fixture/runner assumptions and the remaining offline skips, and run offline FakeModel/PostgreSQL checks.
+8. **WP-PILOT — corrective integrated evidence.** Revised 24-case synthetic pilot on the 13-tool runtime. Spend default $1.00, hard cap $4.50. No dispatch until contracts, tests, environment protection, human review and a separate owner dispatch/spend approval are confirmed.
+9. **W3 and later slices.** No W3 start until the owner reviews the integrated report and explicitly gives Go. The 600-conversation benchmark and transactional S2 remain No-Go unless the owner separately reopens them.
 
 ## 6. Current evidence and gates
 
+- WP-13 acceptance evidence is listed in STATUS.md (47/47 W1 PostgreSQL tests, 16 new behavior tests, financial row audit).
 - WP-13 candidate runtime now contains all 13 approved tool handlers. The old integrated W2 runner/fixture remain 8-tool historical artifacts and are blocked from dispatch. Multi-service common-doctor booking, reception package conversion, Voice Path B and the scope-aware integrated runner remain separate work packages.
 - W2 is a single-service/single-appointment vertical slice; it does not prove the final multi-service or reception-owned package workflow.
 - The current #388/#389 and wp4_integrated_pilot_24.json artifacts reflect the old package auto-use/coverage assumptions and old 8-tool runtime. Do not dispatch them.
