@@ -4490,5 +4490,11 @@
     "status": "pending_owner_authorization",
     "approved_tools": [],
     "note": "Owner approval of the product scope and WP-13 implementation does not authorize Muse or Voice Transcribe provider dispatch, spend, an integrated pilot, W3, deployment or clinic activation. Those require a separate explicit owner gate."
+  },
+  "acceptance_runner": {
+    "status": "pending_wp_acceptance",
+    "target_manifest": "tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json",
+    "legacy_runners": "blocked",
+    "note": "The historical 90-conversation Muse text smoke and 8-tool integrated W2 runner are not compatible with the owner-approved 13-tool scope. Do not dispatch until WP-ACCEPTANCE migrates the runner and graders."
   }
 }
