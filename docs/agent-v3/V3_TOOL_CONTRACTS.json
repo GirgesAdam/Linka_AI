@@ -3139,7 +3139,7 @@
         "BL-A10",
         "BL-A11"
       ],
-      "description": "Prepare a new appointment proposal only. The model cannot choose a package, cash or Pulse; reception owns billing. The current WP-13 vertical slice safely hands multi-service requests to reception until the separate atomic common-doctor work package is implemented.",
+      "description": "Prepare a new appointment proposal only. The model cannot choose a package, cash or Pulse; reception owns billing. Several services (up to five) become one Appointment with one common eligible and available doctor, chosen in stable backend order unless the customer named an eligible doctor. If no common doctor, shared device or common category exists, the result is handoff_required and nothing is written.",
       "authorization": "Verified patient/workspace/conversation; backend resolves branch/doctor/device/coverage and validates all facts.",
       "side_effects": "Proposal row and lifecycle metadata only.",
       "input_schema": {

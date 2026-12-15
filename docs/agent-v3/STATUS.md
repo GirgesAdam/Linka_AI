@@ -38,10 +38,20 @@ Mutation check: reverting the BL-A13 code or its decline path, the 48h TTL, or l
 - 2 cases in `test_availability_blocks_postgres.py` cover a resource source that is out of scope (room occupancy / ad-hoc leave).
 - Offline: diagnostic controls, supplemental and architecture-quality clock tests remain skipped until WP-ACCEPTANCE.
 
+## WP-MULTI-SERVICE evidence (local PostgreSQL 16, CI W1 steps)
+
+| Suite | Result |
+|---|---|
+| `tools/agent_v3_eval/integrated/test_multi_service.py` (new) | 21 passed |
+| Whole CI W1 step | 177 passed, 26 skipped |
+| `tools/agent_v3_eval/tests` (offline) | 161 ran, OK |
+
+Covered: common-doctor success with three services on one Appointment (longest service as the Appointment service, two additional lines, no visit group), mixed package coverage (covered item shows no price and no amount due; package untouched), no common doctor → full handoff with no proposal or write, named doctor success, named doctor not eligible → ask without substitution, conflicting named doctors, stable selection and next common doctor when the first is busy, all common doctors busy → another time, duplicate and cross-category services, shared device success, no shared device → handoff, device choice required, BL-A13 package device across services, price drift on an additional line, coverage drift, slot loss, partial-write rollback (second line fails → no Appointment and no line), duplicate webhook and repeated execute, staff takeover, and the proposal binding the full service list. Mutation checks: dropping the all-services doctor filter fails 3 tests; removing the savepoint fails the rollback test.
+
 ## Not yet implemented
 
 1. **WP-RECEPTION-PACKAGE:** staff-only assignment of an owned package to an existing primary service or additional-service line.
-2. **WP-MULTI-SERVICE:** one Appointment with one common doctor; until then the whole multi-service request is handed to reception.
+2. **WP-MULTI-SERVICE:** implemented in a Draft PR stacked on the V3 stack (see the WP-MULTI-SERVICE section below). Owner review pending.
 3. **WP-AGENT-PERMISSIONS:** handoff-without-write tests for lifecycle changes and more takeover races (B15 is the first).
 4. **WP-VOICE:** Voice Transcribe → the same Ember 1.1 runtime.
 5. **WP-ACCEPTANCE:** scorer, runner and graders on the 338-row crosswalk and the new 24-case manifest.
@@ -57,4 +67,4 @@ Mutation check: reverting the BL-A13 code or its decline path, the 48h TTL, or l
 
 1. Owner review of the WP-13 acceptance PR, then of #391 with it.
 2. WP-RECEPTION-PACKAGE (can start from `main` in parallel if the owner prefers; see master plan section 9).
-3. WP-MULTI-SERVICE, WP-AGENT-PERMISSIONS, WP-VOICE, WP-ACCEPTANCE, then the separately approved pilot.
+3. Owner review of WP-MULTI-SERVICE, then WP-AGENT-PERMISSIONS, WP-VOICE, WP-ACCEPTANCE and the separately approved pilot.

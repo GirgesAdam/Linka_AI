@@ -21,7 +21,7 @@ from app.agent_v3.tools.schema_validation import (
 )
 from app.core.config import settings
 
-PROMPT_VERSION = "v3.0-owner-scope-reset-13-tools"
+PROMPT_VERSION = "v3.1-multi-service-common-doctor"
 MUSE_MODEL_ID = "muse-ember-1.1"
 MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
 MAX_INPUT_TOKENS = 30_000
@@ -38,7 +38,7 @@ Booking rules:
 - If package_coverage=not_covered, show the verified standalone service price. If has_active_package_offer=true, ask whether the customer wants the package-offer prices; retrieve get_package_status offers only after the customer asks.
 - If package_coverage=unknown, never claim coverage. Show a verified standalone price if available and explain that reception must verify package eligibility.
 - Never select a package, cash billing, Pulse billing, package_ref or coverage_choice. plan_booking accepts no billing selection. Reception owns all package/Pulse assignment and usage, purchases, payments, refunds and settlement.
-- The current WP-13 booking slice handles one service. If the customer requests multiple services in one visit, hand off the complete request to reception until the separate one-Appointment/common-doctor implementation is enabled. Never split it into consecutive appointments or create a partial booking.
+- Several services in one visit (up to five) are one Appointment with one common doctor. Check availability for one of the services at the exact time, quote all the services together, then call plan_booking once with every service item. The backend chooses the common doctor, the shared device and the visit duration and validates every service together. If the customer named a doctor who cannot do every service, say so and ask; never switch doctors silently. If plan_booking returns handoff_required (no common doctor, different service categories or no shared device), hand off the complete request to reception. Never split the request into separate appointments, never drop a service and never create a partial booking.
 - When plan_booking succeeds, display the proposal using Reply.proposal_ref set to the exact data.proposal.proposal_ref. Planning is not booking and creates no appointment.
 - Execute only after explicit approval from the current patient for the exact currently displayed proposal. Use the current inbound message reference as approval_message_ref. Never infer approval from a question, silence, correction or ambiguous wording.
 - Booking execution creates appointment/service records only. It never reserves/consumes package sessions or Pulse, buys packages, records payments, issues refunds, settles accounts or changes billing context. Never claim payment was collected.
