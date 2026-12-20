@@ -64,3 +64,12 @@
 ## Do not do
 
 No merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate.
+
+
+## Backend CI diagnosis — 21 December 2026 (diagnostic only; no repair applied)
+
+- **Diagnostic branch:** `debug/backend-w1-failure-20261221`; **draft PR:** #396. The branch is based on `main` at `40220d23`, not on PR #395.
+- **Evidence:** the isolated W1 CI step reports 14 failed, 163 passed, 26 skipped. Temporary test-only logging captured 15 `slot_revalidation_failed` execution results; one later `proposal_not_approvable` is a follow-on after the first failed attempt marked its proposal conflicted.
+- **Root cause:** the integrated tests inject a fixed clock (`2026-12-14 10:00 UTC`) and request slots on 16/17 December. Availability planning and the proposal recheck use `Gate.now`. The final write path does not preserve that clock: `create_appointment_operation(..., now=...)` calls `find_exact_slot(...)` without a `now` argument; `find_exact_slot` calls `calculate_availability` without `now`; `calculate_availability` therefore falls back to real `datetime.now(UTC)`. On the 20 December CI rerun, the final write sees the requested test date as past, raises a booking rule error, and the execution layer wraps it as `slot_revalidation_failed`. This explains the common failure across single-service, multi-service, package/device and race tests.
+- **Candidate repair (not yet authorized/applied):** add an optional aware `now` parameter to `find_exact_slot`, pass it through to `calculate_availability`, and supply the injected `now` from `create_appointment_operation`. Audit other callers, then add a regression test proving that a fixed injected clock is used consistently through the final write. Preserve the booking rules and last-allowed-start semantics; do not work around this by moving test dates or changing fixture expectations.
+- **Gate:** no application code has been changed. No merge, deployment, provider call, production operation or clinic activation. Await owner approval before implementing the repair.
