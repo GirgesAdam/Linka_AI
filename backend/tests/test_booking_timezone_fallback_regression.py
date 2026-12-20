@@ -120,7 +120,7 @@ def _booking_context(*, current=None):
     return workspace, branch, service, doctor_id, db
 
 
-def _future_tokyo_slot():
+def _fixed_clock_tokyo_slot():
     # Deliberately historical relative to the real clock: booking writes must
     # honor the injected test clock all the way through exact-slot revalidation.
     now = datetime(2020, 1, 6, 10, 0, tzinfo=UTC)
@@ -143,7 +143,7 @@ def _use_deterministic_booking_settings(monkeypatch):
 def test_availability_uses_workspace_timezone_when_branch_timezone_is_invalid(monkeypatch):
     _use_deterministic_booking_settings(monkeypatch)
     workspace, branch, service, doctor_id, db = _booking_context()
-    now, local_date, expected_start_at = _future_tokyo_slot()
+    now, local_date, expected_start_at = _fixed_clock_tokyo_slot()
 
     timezone_name, slots = booking.calculate_availability(
         db=db,
@@ -164,7 +164,7 @@ def test_availability_uses_workspace_timezone_when_branch_timezone_is_invalid(mo
 def test_appointment_creation_uses_injected_clock_for_exact_slot_revalidation(monkeypatch):
     _use_deterministic_booking_settings(monkeypatch)
     workspace, branch, service, doctor_id, db = _booking_context()
-    now, _local_date, expected_start_at = _future_tokyo_slot()
+    now, _local_date, expected_start_at = _fixed_clock_tokyo_slot()
     patient_id = uuid4()
 
     monkeypatch.setattr(
@@ -251,7 +251,7 @@ def test_pulse_validation_call_sites_use_branch_timezone_resolution() -> None:
 def test_appointment_reschedule_uses_injected_clock_for_exact_slot_revalidation(monkeypatch):
     _use_deterministic_booking_settings(monkeypatch)
     workspace, branch, service, doctor_id, db = _booking_context()
-    now, _local_date, expected_start_at = _future_tokyo_slot()
+    now, _local_date, expected_start_at = _fixed_clock_tokyo_slot()
     current_start_at = expected_start_at + timedelta(days=1)
     current = SimpleNamespace(
         id=uuid4(),
