@@ -604,6 +604,9 @@ def _execute_call(chat, proposal, approval_ref=None):
 
 def _reply_to_execution(ctx, results):
     result = results[-1]
+    if result["outcome"] != "ok":
+        # Temporary diagnostic on the isolated backend-failure branch.
+        print("DIAG_EXECUTE_PROPOSAL_RESULT", result)
     if result["outcome"] == "ok" and (result.get("data") or {}).get("execution_status") in {
         "executed",
         "already_executed",
@@ -1370,6 +1373,9 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                 )
 
             def reply(ctx, results):
+                if results[0]["outcome"] != "ok":
+                    # Temporary diagnostic on the isolated backend-failure branch.
+                    print("DIAG_B17_EXECUTE_PROPOSAL_RESULT", results[0])
                 if results[0]["outcome"] == "ok":
                     return Reply(
                         "{{booking_confirmed}}",
