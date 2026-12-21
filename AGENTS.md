@@ -13,3 +13,11 @@ Owner decision, 2026-12-13. Codex leads engineering, planning, implementation, c
 Update the active handoff on the working branch immediately after a material decision, discovery, implementation or verification, before changing phases or pausing, and review at least every five user turns during active work. Commit and push substantive updates to GitHub without waiting for a closing message. Use a draft PR for discoverability. Do not create empty commits. If blocked, state what remains local. Never store secrets, patient data or full chat logs.
 
 Keep the latest resume point short. Include date, owner decisions, base and relevant PRs, verified evidence, unverified work, blockers, next action and approvals. Keep project milestones in STATUS.md and durable design decisions in the canonical ADRs. Preserve history through Git. Reconcile stale status before merging. Do not duplicate product rules into competing documents.
+
+## Interactive decision workflow for material changes
+
+Use `.agents/skills/linka-decision-workflow/SKILL.md` for requests involving meaningful product, business-logic, architecture, API/data-contract, security/privacy, integration, or significant UX choices. Follow its sequence: inspect current evidence, frame the decision, present viable options and trade-offs, gather owner choices, prepare an implementation plan, obtain explicit plan approval, then implement within the approved scope.
+
+Do not force this workflow onto typos, mechanical edits, narrow deterministic fixes, or requests whose requirements leave no meaningful choice. Keep simple work simple. Do not ask for information already present in the repository or conversation. Owner selection of an option is not, by itself, authorization to implement; wait for explicit approval of the plan unless the owner has already explicitly approved that exact plan and requested execution.
+
+The skill supplements this file; it does not override owner decisions, project gates, safety rules, or the restrictions above. Never expose hidden chain-of-thought: provide concise rationale, assumptions, evidence, decisions, and verification results instead.
