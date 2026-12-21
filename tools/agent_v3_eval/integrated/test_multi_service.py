@@ -552,6 +552,7 @@ def test_slot_loss_after_display_writes_nothing(multi_chat):
 
 def test_partial_write_failure_rolls_back_the_appointment_and_every_line(multi_chat, monkeypatch):
     chat = multi_chat
+    money = financial_rows(chat.db)
     before = _appointment_count(chat)
     lines_before = _all_lines(chat)
     _task(chat)
@@ -575,6 +576,7 @@ def test_partial_write_failure_rolls_back_the_appointment_and_every_line(multi_c
     assert _all_lines(chat) == lines_before
     chat.db.refresh(proposal)
     assert proposal.appointment_id is None
+    assert financial_rows(chat.db) == money
 
 
 def test_duplicate_webhook_and_repeated_execute_create_one_appointment(multi_chat):

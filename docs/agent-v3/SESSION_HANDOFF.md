@@ -3,7 +3,8 @@
 ## Latest resume point — 21 Dec 2026
 
 Owner approved Text Readiness First v1.0, Batch 1 only. Branch codex/text-batch1 from 50ff3d68 (#399). See STATUS.md for merged history and baseline CI.
-Reconcile 338 scenarios, 52 journeys and X01–10 alongside isolated critical booking tests. G1 must pass before G2. Local PG18/FakeModel RED on baseline runtime: five current non-approvals executed and confirmed; four valid, retry and stale controls passed. Row counts missed a changed package value. Block G2 pending owner authorization design and explicit plan approval. Next: strengthen snapshots and finish inventory and regression evidence. No new authorization mechanism, different-device scheduling, provider calls, merges or deployment.
+Reconcile 338 scenarios, 52 journeys and X01–10 alongside isolated critical booking tests. G1 must pass before G2. Local PG18/FakeModel RED on baseline runtime: five current non-approvals executed and confirmed; four valid, retry and stale controls passed. Row counts missed a changed package value. Block G2 pending owner authorization design and explicit plan approval. Draft #400. Full synthetic PG18 rerun after value/identity snapshot fix: 202 passed, 26 skipped, five expected safety failures still blocking. Owner selected a display-bound trusted button for design only. Await explicit implementation approval. Continue inventory.
+ No new authorization mechanism, different-device scheduling, provider calls, merges or deployment.
 ## Read first
 
 1. `OWNER_SCOPE_AMENDMENT_2026-12-14.md`
@@ -11,7 +12,7 @@ Reconcile 338 scenarios, 52 journeys and X01–10 alongside isolated critical bo
 3. `DELIVERY_PLAN.md` and `BUILD_WORK_PACKAGES.md`
 4. `V3_TOOL_CONTRACTS.json`, `V3_TOOL_CONTRACTS.md` and `V3_TOOL_SURFACE_TARGET_13.json`
 5. `traceability_scope_reset.csv` and `PHASE3_PILOT_MATRIX.md`
-6. `STATUS.md` and the live WP-13 branch/PR state
+6. `STATUS.md` and live main/PR state
 
 ## Owner-approved scope to preserve
 

@@ -694,9 +694,9 @@ FINANCIAL_TABLES = (
 
 
 def financial_rows(db):
-    """Row counts of every money or entitlement table. The agent must never move these."""
+    """Compare full synthetic rows, including identities and in-place balance changes."""
     return {
-        table: db.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()
+        table: tuple(db.scalars(text(f"SELECT to_jsonb(r)::text AS snapshot FROM {table} r ORDER BY snapshot")))
         for table in FINANCIAL_TABLES
     }
 
@@ -718,6 +718,10 @@ def test_A8_three_turn_booking_on_both_seeded_clinics(chat):
     assert proposal.status == "executed"
     assert proposal.appointment_id is not None
     assert _appointment_count(chat) == before + 1
+    booked = chat.db.get(Appointment, proposal.appointment_id)
+    assert booked.billing_context == "standard"
+    assert booked.patient_package_id is None
+    assert not booked.amount_paid_minor and not booked.laser_pulses_used
     assert len(_confirmation_messages(chat)) == 1
     assert chat.sink.messages[-1] == "تم تأكيد الحجز"
     assert financial_rows(chat.db) == money_before
