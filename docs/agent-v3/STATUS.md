@@ -2,14 +2,18 @@
 
 ## Current checkpoint (21 Dec 2026)
 
-- **Main:** `c2716c0820460f03f0258e7f249b79fb7ef98390`; PR #396 (booking clock propagation) is merged. CI run `50692138141` and Vault Financial PostgreSQL run `50692138359` passed.
-- **WP-AGENT-PERMISSIONS:** PR #397, branch `feat/v3-agent-permissions`, head `363b0d64ca930a61d6814d5c4bdc26813c08d6a3`, base `main`. It remains Draft at this checkpoint. CI and Vault checks passed; independent review found no blocking defect and recommends merge. The owner explicitly authorized a merge decision for #397 only.
-- **CI #50703087937:** Backend 3,810 passed, 69 skipped, 71 warnings; Frontend passed; Python vulnerability audit passed; Read-only Attestation PostgreSQL 17.6 passed.
-- **Vault #50703087950:** PostgreSQL 17.6 passed. Additional isolated gates: billing 16/16; package/rescheduling 74/74; unified checkout 26/26; doctor-weekly/laser 31/31.
-- **Implementation:** 24 new permission tests passed locally on isolated PostgreSQL 18 before synchronization. Six V3 write paths are guarded; no schema migration or dependency was added. No V2-specific runtime logic or activation path changed; the shared ownership transition timestamp helper now guarantees strictly increasing epochs.
-- **PR #395:** Linka Decision Workflow remains Draft and independent; untouched.
-- **Remaining gates:** real channel ingress must supply trusted timestamp/provenance evidence; delayed external-provider evidence remains unverified. An already-running atomic write can hold the Conversation lock until commit/rollback.
-- **Next:** convert #397 to Ready for Review and merge it using a merge commit. No deployment, Muse/provider call, pilot, clinic activation, or production operation is authorized.
+- **Main:** `9026f0d9004a28ebbbb61825e33802baa3538e6e`.
+- **PR #396:** booking clock propagation is merged into main.
+- **PR #397:** WP-AGENT-PERMISSIONS is merged by merge commit `e2d4151b7696`; Option C layered Human-Takeover protection is implemented. Exact PR head `4e2fc3642103`; post-merge CI `50704463477` and Vault Financial PostgreSQL 17.6 `50704463491` passed.
+- **PR #395:** Linka Decision Workflow is merged by merge commit `9026f0d9004a` at `2026-12-21T03:27:52Z`. Exact PR head `c39db0f70e16`. CI `50720477934` and Vault Financial PostgreSQL 17.6 `50720477914` both passed on that PR head.
+- **Decision workflow files now on main:** `.agents/skills/linka-decision-workflow/SKILL.md`, `.agents/skills/linka-decision-workflow/agents/openai.yaml`, and updated `AGENTS.md`. The skill's `allow_implicit_invocation: true` setting and repository instructions are present. Actual discovery/invocation in a locally running Codex session has not yet been independently smoke-tested; reload/reopen Codex on the repository and verify the skill is discoverable before relying on runtime behavior.
+- **PR #398:** documentation reconciliation remains Draft and open. Its branch is synchronized to current main; STATUS/SESSION_HANDOFF now record #395 as merged. No merge is authorized by this documentation update.
+- **Main post-#395 checks:** CI run `50721334325` passed (Backend, Frontend, Python vulnerability audit and Read-only Attestation); Vault Financial PostgreSQL 17.6 run `50721334302` passed.
+- **WP-AGENT-PERMISSIONS limits:** current runtime accepts only isolated inbound provenance (`channel_connection_id is null`). Trusted real-channel ingress and delayed external-provider evidence remain separately gated. An already-running atomic turn can hold the Conversation lock until commit/rollback. This merge does not authorize live activation.
+- **Stacked WP-13:** PR #390 is merged into `fix/v3-pilot-package-approval-evidence`; PR #391/#392 remain part of a stacked feature branch chain and are not merged into main. Verify live branch heads and dependencies before treating that work as available to main.
+- **Next:** reconcile `DELIVERY_PLAN.md` and `BUILD_WORK_PACKAGES.md` against current main and the live WP-13 branch/PR graph, then recommend the next work package. No deployment, Railway/Vercel change, secret change, Muse/provider dispatch or spend, WhatsApp send, production transaction, pilot, clinic activation, W3 or 600-case benchmark without separate owner authorization.
+
+> Historical project checkpoints are retained below for traceability; use this current checkpoint and live GitHub state for resumption.
 
 ## Historical checkpoint (15 Dec 2026)
 
