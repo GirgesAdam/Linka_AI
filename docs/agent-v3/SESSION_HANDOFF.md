@@ -15,8 +15,6 @@
 
 ## Read first
 
-## Read first
-
 1. `OWNER_SCOPE_AMENDMENT_2026-12-14.md`
 2. `BL_AMENDMENTS.md` and `DECISION_LOG.md`
 3. `DELIVERY_PLAN.md` and `BUILD_WORK_PACKAGES.md`
