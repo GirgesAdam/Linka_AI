@@ -118,6 +118,7 @@ def create_appointment_operation(
                 raise AppointmentOperationError(APPOINTMENT_IDEMPOTENCY_CONFLICT)
             return existing
 
+    occurred_at = (now or datetime.now(UTC)).astimezone(UTC)
     try:
         configured_device_price(
             db,
@@ -133,6 +134,7 @@ def create_appointment_operation(
             doctor_id=doctor_id,
             requested_start_at=requested_start_at,
             laser_device_key=laser_device_key,
+            now=occurred_at,
         )
     except (BookingRuleError, InventoryOperationError) as exc:
         raise AppointmentOperationError(str(exc)) from exc
@@ -179,7 +181,6 @@ def create_appointment_operation(
         except PulseBillingError as exc:
             raise AppointmentOperationError(str(exc)) from exc
 
-    occurred_at = (now or datetime.now(UTC)).astimezone(UTC)
     confirmation = initial_confirmation_decision(
         db,
         workspace_id=workspace.id,
