@@ -1,15 +1,15 @@
-# Linka Agent V3 — session handoff | 15 December 2026
+# Linka Agent V3 — session handoff | 21 December 2026
 
-## Latest resume point (15 Dec 2026, WP-MULTI-SERVICE)
+## Latest resume point (21 Dec 2026, WP-AGENT-PERMISSIONS)
 
-- **Owner decisions:** BL-A05/BL-A06/BL-A12 (one Appointment, one common doctor, full handoff otherwise), BL-A13, OD-17, BL-A14. No new owner decision was taken in this package.
-- **Base:** top of the V3 stack at `ac17cc56` (#381–#392 merged; #381 merged into `feat/agent-v3-time-availability-v0.3.0`). Work branch `claude/project-thread-ikoz2q`, Draft PR targets #380's branch. Merge order: #380 → #378 → this PR (retarget to `main` once #378 lands).
-- **Done:** `plan_booking` accepts up to five services; common doctor in stable order; named doctor respected only when valid for all; shared laser device; longest service is the Appointment service, the others are additional lines; atomic execution in one savepoint; per-service price/coverage in the proposal; prompt `v3.1-multi-service-common-doctor`.
-- **Verified locally:** `test_multi_service.py` 21/21; CI W1 step 177 passed, 26 skipped; offline 161 OK. CI on the PR head must confirm.
-- **Unverified:** real Muse behavior on multi-service; WP-ACCEPTANCE manifest rows for multi-service.
-- **Review points:** shared-device constraint (MS-14 vs current additional-line write), cross-category handoff (BL-A12 forbids visit groups). See BUILD_WORK_PACKAGES.md.
-- **Next:** owner review; then WP-AGENT-PERMISSIONS.
-- **Approvals needed:** any merge, deploy, provider call or spend.
+- **Owner decision:** Option C — layered Human-Takeover protection — approved, with the minimal implementation constraints in the approved plan.
+- **Main:** PR #396 (booking clock propagation) merged at `c2716c082046`; its CI and Vault Financial PostgreSQL checks passed.
+- **Active work:** PR #397, branch `feat/v3-agent-permissions`, remains **Draft**. This synchronization brings the merged #396 clock repair into the branch; CI revalidation is pending. PR #395 remains a separate Draft and is untouched.
+- **Implemented:** central Runtime ownership checks, six backend write guards, conversation-first locking, monotonic reuse of `ownership_changed_at`, stale inbound/proposal rejection, and rollback/suppression after ownership loss. No migration or dependency was added; V2 is unchanged.
+- **Verified before synchronization:** 24/24 new permission tests passed on isolated PostgreSQL 18. The selected regression with the #396 clock changes in a disposable archive returned 233 passed and 2 skipped. Re-run the checks on the synchronized PR head before treating this as final CI evidence.
+- **Remaining limits:** an already-running atomic turn can hold the conversation lock until commit/rollback; real channel ingress and delayed external-provider evidence remain separately gated.
+- **Next:** inspect the synchronized diff, run the full relevant backend/permission regression and GitHub CI, then report the exact results. Keep #397 Draft; no merge, deployment, Muse, pilot, or production activity is authorized by this task.
+
 
 ## Read first
 
@@ -54,7 +54,7 @@
 - The new `wp4_scope_reset_pilot_24.json` is preparation-only. WP-ACCEPTANCE must migrate the runner, graders and tests before it can run.
 - Reception package conversion for an existing primary service and an existing additional-service line is required but not yet implemented.
 
-## Next work
+## Historical next work (15 Dec 2026)
 
 1. Open a new draft PR for the WP-13 branch against `fix/v3-pilot-package-approval-evidence`; do not merge it.
 2. Run and inspect CI plus Vault PostgreSQL 17.6; fix failures in isolated commits.
@@ -65,19 +65,25 @@
 
 No merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate.
 
-## WP-AGENT-PERMISSIONS · 21 December 2026
 
-Owner approved layered guards, one turn transaction, conversation-first writes and a monotonic ownership timestamp subject to PostgreSQL verification. Base 40220d23 (#394), independent of draft #395 and clock repair #396. No provider, pilot, activation, merge or deployment. Local PostgreSQL 18 W1 baseline excluding pilot replay had 72 passes and 14 booking failures. New regression tests reproduced equal/regressing epochs and a late support call continuing into the next model step. Next verify epoch binding and write serialization.
+## Backend CI diagnosis and approved clock-propagation repair — 21 December 2026
 
-PostgreSQL 18 round trips with repeated and regressing clocks and synthetic inbound/proposal binding passed with the ownership suites (23 passed, delayed-support test pending runtime guard). The isolated runner stamps the backend-generated message ID, patient and UTC epoch. No schema change required by these tests. External channel admission remains disabled.
+- **Diagnostic branch:** `debug/backend-w1-failure-20261221`; PR #396 was merged into `main` at `c2716c082046` (merge commit). It was based on `40220d23` and remained separate from PR #395.
+- **Evidence:** the original isolated W1 CI step reported 14 failed, 163 passed, 26 skipped. Temporary test-only logging captured 15 `slot_revalidation_failed` execution results; one later `proposal_not_approvable` was a follow-on after an earlier failed execution marked its proposal conflicted.
+- **Root cause:** the integrated tests inject a fixed clock and request slots relative to it. The final write path lost that clock: `create_appointment_operation(..., now=...)` called `find_exact_slot(...)` without `now`; `find_exact_slot` called `calculate_availability` without `now`; availability then fell back to real `datetime.now(UTC)`. This made valid test dates appear to be in the past and surfaced as `slot_revalidation_failed`.
+- **Approved repair implemented on this branch:** `find_exact_slot` now accepts optional `now` and passes it to `calculate_availability`. `create_appointment_operation` captures one normalized `occurred_at` and uses it for both exact-slot revalidation and the initial confirmation decision. The reschedule path also passes its already-normalized `now` through exact-slot revalidation. Callers without an injected clock retain the existing real-clock default.
+- **Regression coverage:** `backend/tests/test_booking_timezone_fallback_regression.py` now uses a fixed 2020 clock and a slot two days later, deliberately historical relative to the real test-runner clock. Creation and rescheduling tests prove the injected clock reaches final exact-slot revalidation; the direct availability timezone test uses the same deterministic clock.
+- **Preserved contracts:** no fixture-date workaround, no change to booking eligibility, no change to the last-allowed-start semantics, and no business-logic or billing changes.
+- **Verification and gate:** PR #396 is merged; CI run `50692138141` and Vault Financial PostgreSQL run `50692138359` passed. This repair does not authorize a #397 merge, deployment, provider call, pilot, or production action.
 
-Runtime now rechecks at model, tool and reply boundaries. Direct Gate writes serialize on the same Conversation row as reception. PostgreSQL lock-graph tests cover six entry points, both transaction orders, timeout rollback, sink cleanup and independent reads. A local FakeModel sample measured approximately 140 ms held / 62 ms reception wait on success and 125 ms / 62 ms on rollback, including test synchronization. These are observations, not latency limits. Next verify the full regression against the base and the separate #396 clock fix.
-## WP-AGENT-PERMISSIONS � 21 December 2026
 
-Owner approved layered protection in a single turn transaction, conversation-first writes and a monotonic ownership timestamp subject to PostgreSQL verification. Base 40220d23 (#394). Draft #395 supplies the decision workflow. No V2, migration, provider, pilot, deployment, merge or activation.
+## WP-AGENT-PERMISSIONS — implementation and revalidation | 21 December 2026
 
-The isolated runner binds backend-generated inbound ID, patient and UTC ownership epoch at acceptance. Immutable proposal terms include that epoch. Runtime suppresses stale turns and rolls back staged effects. Six V3 write paths serialize on the same conversation as reception. A takeover request can wait for an already authorized write and subsequent model steps until commit or rollback.
-
-Local PostgreSQL 18 with FakeModel and TestSink passed all 24 permission cases, including equal/regressing clocks, stale evidence, independent lock probes and rollback. A sample measured about 140 ms held / 62 ms reception wait on success and 125 ms / 62 ms on rollback, including test synchronization. These are observations, not latency limits.
-
-At 021cdec the selected regression (excluding pilot replay) returned 219 passed, 2 skipped and the 14 booking failures reproduced on the base. A temporary archive with only appointment_creation.py, appointment_operations.py and booking.py from #396 (2758878e) returned 233 passed and 2 skipped. No clock fix included here. Next check live CI, then revalidate after the clock fix lands. Real channels still need trusted ingress evidence and delayed-provider approval handling before any activation.
+- **Decision:** the owner approved Option C (central Runtime guard plus backend write-boundary guards), retaining the existing turn transaction and requiring minimal changes.
+- **Implementation:** Draft PR #397 on `feat/v3-agent-permissions`. Four implementation commits: `92d2cc9` (reproduction tests), `f562fc7` (monotonic ownership epoch and evidence binding), `021cdec` (Runtime/write guards and concurrency tests), and `bab8507` (documentation/status).
+- **Protection:** Runtime checks around model calls, retries, tool dispatch/results and reply delivery; six write paths use conversation-first locking; stale inbound evidence and proposals are rejected; ownership loss suppresses the stale turn and rolls back staged writes.
+- **Scope:** 10 changed files; no schema migration, new dependency, V2 change, provider call, pilot, deployment or production operation.
+- **Local evidence before synchronization:** 24 permission tests passed on isolated PostgreSQL 18. The regression suite had 14 known booking-clock failures on the original base; the same selected suite with the three #396 clock-fix files in a disposable archive returned 233 passed and 2 skipped. These results are local evidence, not the final synchronized CI result.
+- **Clock dependency:** PR #396 fixed injected-clock propagation through exact-slot revalidation and deterministic creation/rescheduling tests; it is merged to `main` at `c2716c0820460f03f0258e7f249b79fb7ef98390`.
+- **Operational limitations:** reception can wait for a write transaction already holding the Conversation lock; the local 140 ms lock / 62 ms reception-wait sample is not a production latency guarantee. Real channel ingress must still provide trusted timestamp/provenance evidence before activation.
+- **Current gate:** synchronize #397 with the updated `main`, inspect the merged diff, and rerun the permission and booking regressions plus GitHub CI. Keep #397 Draft pending review and separate owner approval for merge. No Muse, pilot, deployment, clinic activation, or production actions.

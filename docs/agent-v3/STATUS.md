@@ -1,6 +1,15 @@
-# Linka Agent V3 — status | 15 December 2026
+# Linka Agent V3 — status | 21 December 2026
 
-## Current checkpoint
+## Current checkpoint (21 Dec 2026)
+
+- **Main:** `c2716c0820460f03f0258e7f249b79fb7ef98390`; PR #396 (booking clock propagation) is merged. CI run `50692138141` and Vault Financial PostgreSQL run `50692138359` passed.
+- **WP-AGENT-PERMISSIONS:** implementation is in Draft PR #397 on `feat/v3-agent-permissions`. The branch is being synchronized with the updated main; final CI and regression verification are pending on the synchronized head.
+- **PR #395:** the Linka Decision Workflow documentation/skill PR remains Draft and independent; it is not modified by this work.
+- **Implementation evidence:** 24/24 new ownership tests passed locally on isolated PostgreSQL 18; the selected regression with the #396 clock fix in a disposable archive returned 233 passed and 2 skipped. These are pre-sync local results, not a substitute for CI on the final head.
+- **Scope:** no migration or new dependency; Agent V2 unchanged. No Muse/provider calls, pilot, deployment, clinic activation, or production operation.
+- **Next:** verify the synchronized PR diff, rerun the backend/permission regression and GitHub CI, then report results. Keep #397 Draft until a separate owner merge decision.
+
+## Historical checkpoint (15 Dec 2026)
 
 **WP-SCOPE complete (PR #390)** | **WP-13 runtime in Draft PR #391; WP-13 acceptance in a Draft PR stacked on #391**
 
@@ -48,15 +57,11 @@ Mutation check: reverting the BL-A13 code or its decline path, the 48h TTL, or l
 
 Covered: common-doctor success with three services on one Appointment (longest service as the Appointment service, two additional lines, no visit group), mixed package coverage (covered item shows no price and no amount due; package untouched), no common doctor → full handoff with no proposal or write, named doctor success, named doctor not eligible → ask without substitution, conflicting named doctors, stable selection and next common doctor when the first is busy, all common doctors busy → another time, duplicate and cross-category services, shared device success, no shared device → handoff, device choice required, BL-A13 package device across services, price drift on an additional line, coverage drift, slot loss, partial-write rollback (second line fails → no Appointment and no line), duplicate webhook and repeated execute, staff takeover, and the proposal binding the full service list. Mutation checks: dropping the all-services doctor filter fails 3 tests; removing the savepoint fails the rollback test.
 
-## WP-AGENT-PERMISSIONS · 21 December 2026
-
-Implemented on the review branch from 40220d23. All 24 new PostgreSQL ownership and concurrency cases passed locally. The branch still reproduces 14 baseline booking failures. With the three clock fixes from draft #396 in a temporary archive, the selected regression passed (233 passed, 2 skipped). See SESSION_HANDOFF.md for scope and limitations. Review and CI remain required.
-
-## Earlier work-package snapshot
+## Not yet implemented
 
 1. **WP-RECEPTION-PACKAGE:** staff-only assignment of an owned package to an existing primary service or additional-service line.
 2. **WP-MULTI-SERVICE:** implemented in a Draft PR stacked on the V3 stack (see the WP-MULTI-SERVICE section below). Owner review pending.
-3. **WP-AGENT-PERMISSIONS:** see the review checkpoint above.
+3. **WP-AGENT-PERMISSIONS:** handoff-without-write tests for lifecycle changes and more takeover races (B15 is the first).
 4. **WP-VOICE:** Voice Transcribe → the same Ember 1.1 runtime.
 5. **WP-ACCEPTANCE:** scorer, runner and graders on the 338-row crosswalk and the new 24-case manifest.
 
