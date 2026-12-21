@@ -1,0 +1,6 @@
+interface:
+  display_name: "Linka Decision Workflow"
+  short_description: "Compare options and approve plans before material changes."
+  default_prompt: "Use $linka-decision-workflow to explore options and prepare an owner-approved implementation plan."
+policy:
+  allow_implicit_invocation: true
