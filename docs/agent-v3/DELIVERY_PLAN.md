@@ -1,8 +1,6 @@
 # Linka Agent V3 — authoritative delivery plan
 
-**Revision:** 15 December 2026, owner decisions BL-A13/BL-A14 recorded; WP-AGENT-PERMISSIONS added to the sequence  
-**Status:** WP-SCOPE is complete (PR #390, merged into the stacked base, not `main`). WP-13 runtime is in Draft PR #391 (CI 49442647305 and Vault 49442647303 passed on `692479e9`). WP-13 acceptance (restored PostgreSQL booking-journey tests and new handler tests) is in Draft PR #392, stacked on #391. This plan does not authorize provider dispatch, spend, deployment, clinic activation or W3.  
-**Current base:** `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
+**21 Dec 2026:** Text Readiness First. Only TEXT-01 (inventory) and TEXT-02 (critical safety) authorized. Investigate in parallel, pass G1 before G2. Defer Voice and pilot. See STATUS.md for current progress.
 
 Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMENDMENT_2026-12-14.md), [the owner decision log](DECISION_LOG.md), [build work packages](BUILD_WORK_PACKAGES.md), [acceptance plan](ACCEPTANCE_PLAN.md), [the target 13-tool surface](V3_TOOL_SURFACE_TARGET_13.json), [scope-reset traceability](traceability_scope_reset.csv), [the revised 24-case pilot matrix](PHASE3_PILOT_MATRIX.md) and [current status](STATUS.md).
 
@@ -75,17 +73,17 @@ Remove these five from the model-facing Agent contract: plan_reschedule, plan_se
 
 Implementation checkpoint: the WP-13 candidate has now updated the active V3_TOOL_CONTRACTS.json to exactly 13 tools, the exact-name schema loader, MuseGateway and the registry together. The target inventory JSON remains a reference document and is not imported by runtime. MuseGateway authorization is still pending and blocks all provider calls. The historical W2 integrated runner is explicitly fail-closed against this new contract.
 
-## 4. Reception-owned package assignment gap
+## 4. Reception-owned package assignment
 
-Repository inspection found no receptionist path to assign an already-owned package to (a) the primary service of an existing appointment or (b) an already-created standard additional-service line. The current new-package purchase flow is not a substitute.
+Implemented in #393. Retain the following acceptance requirements.
 
-Add staff-only UI/API paths for both conversions. Validate workspace/patient ownership, exact service/device/date, active status, purchase time and sufficient remaining sessions. Lock appointment/line and package in one transaction; prevent concurrent last-session allocation; support idempotent retries; preserve payment/reconciliation safety; audit the real staff actor; refresh financial snapshots. Reserve one session for an upcoming appointment, or consume exactly one session for a legitimately completed visit, in the same transaction. Never select Pulse, collect payment or alter unrelated service lines.
+Maintain staff-only UI/API paths for both conversions. Validate workspace/patient ownership, exact service/device/date, active status, purchase time and sufficient remaining sessions. Lock appointment/line and package in one transaction; prevent concurrent last-session allocation; support idempotent retries; preserve payment/reconciliation safety; audit the real staff actor; refresh financial snapshots. Reserve one session for an upcoming appointment, or consume exactly one session for a legitimately completed visit, in the same transaction. Never select Pulse, collect payment or alter unrelated service lines.
 
 ## 5. Delivery sequence
 
-1. **WP-SCOPE — documentation and target alignment. Complete** (PR #390, merged into `fix/v3-pilot-package-approval-evidence`).
-2. **WP-13 — 13-tool contract and runtime.** Runtime in Draft PR #391; acceptance in Draft PR #392 stacked on it. The 17 previously skipped PostgreSQL booking-journey tests run again on the new contract, the five new handlers have database tests, and every booking test audits that no package, Pulse, payment, vault or settlement row changes. Exit: CI and Vault green on one SHA and no booking-journey test skipped without a written replacement.
-3. **WP-RECEPTION-PACKAGE — staff-only package conversion.** Implement the two existing-package assignment paths and the UI, audit, payment, concurrency and idempotency tests. May be built from `main` in parallel if the owner chooses.
+1. WP-SCOPE and WP-13 incorporated through #378.
+2. WP-RECEPTION-PACKAGE implemented in #393.
+3. Verify these and the merged work below against current acceptance criteria.
 4. **WP-MULTI-SERVICE — full booking path.** Multi-service single-Appointment planning, common-doctor availability, per-service quote/coverage and atomic execution. No common doctor means full reception handoff.
 5. **WP-AGENT-PERMISSIONS — staff-owned lifecycle.** Prove that reschedule, cancel and service/doctor/device change requests are handed off with no database write; no AI follow-ups; medical complaint means handoff; staff wins every race with no late reply or write (B15 plus more cases, HF-11 and HF-14).
 6. **WP-VOICE — selected audio path.** Voice Transcribe → Ember 1.1, preserve the original inbound message and apply normal text safety/authorization. Unsupported non-audio media remains human-reviewed.
@@ -96,7 +94,7 @@ Add staff-only UI/API paths for both conversions. Validate workspace/patient own
 ## 6. Current evidence and gates
 
 - WP-13 acceptance evidence is listed in STATUS.md (47/47 W1 PostgreSQL tests, 18 new behavior tests, financial row audit).
-- WP-13 candidate runtime now contains all 13 approved tool handlers. The old integrated W2 runner/fixture remain 8-tool historical artifacts and are blocked from dispatch. Multi-service common-doctor booking, reception package conversion, Voice Path B and the scope-aware integrated runner remain separate work packages.
+- All 13 handlers are on main. Historical W2 artifacts remain blocked. Voice and runner migration are deferred.
 - W2 is a single-service/single-appointment vertical slice; it does not prove the final multi-service or reception-owned package workflow.
 - The current #388/#389 and wp4_integrated_pilot_24.json artifacts reflect the old package auto-use/coverage assumptions and old 8-tool runtime. Do not dispatch them.
 - Historical ten-conversation Muse smoke and four-request compatibility results remain historical evidence only. They do not establish acceptance of the amended tool surface.

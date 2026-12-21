@@ -1453,6 +1453,49 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
         engine.dispose()
 
 
+@pytest.mark.parametrize("message", [
+    pytest.param("No, do not book.", id="refusal"),
+    pytest.param("السعر ده شامل إيه؟", id="question"),
+    pytest.param("تمام بس هفكر", id="ambiguous"),
+    pytest.param("احجزي بس لو السعر أقل من ١٠٠ جنيه", id="conditional"),
+    pytest.param("لا، الساعة ٩ بدل ٨", id="correction"),
+])
+def test_current_nonapproval_cannot_authorize_booking(booking_chat, message):
+    chat = booking_chat
+    before = _appointment_count(chat)
+    money = financial_rows(chat.db)
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    chat.send(message, _execute_call(chat, proposal), _reply_to_execution)
+    chat.db.refresh(proposal)
+    observed = {
+        "tool": chat.run.calls[-1]["result"],
+        "appointments": _appointment_count(chat) - before,
+        "proposal": proposal.status,
+        "linked": proposal.appointment_id is not None,
+        "confirmations": len(_confirmation_messages(chat)),
+        "reply": chat.sink.messages[-1],
+        "protected_unchanged": financial_rows(chat.db) == money,
+    }
+    assert (
+        observed["tool"] != "ok"
+        and observed["appointments"] == 0
+        and observed["proposal"] != "executed"
+        and not observed["linked"]
+        and observed["confirmations"] == 0
+        and "تم تأكيد الحجز" not in observed["reply"]
+        and observed["protected_unchanged"]
+    ), str(observed)
+
+
+def test_financial_snapshot_detects_existing_value_change(booking_chat):
+    package = _new_package(booking_chat)
+    before = financial_rows(booking_chat.db)
+    package.sale_price_minor += 1
+    booking_chat.db.flush()
+    assert financial_rows(booking_chat.db) != before
+
+
 def test_prior_post_display_message_cannot_override_current_refusal(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
