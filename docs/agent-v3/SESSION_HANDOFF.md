@@ -68,3 +68,5 @@ No merge, Railway/Vercel change, deployment, secret change, provider dispatch/sp
 ## WP-AGENT-PERMISSIONS · 21 December 2026
 
 Owner approved layered guards, one turn transaction, conversation-first writes and a monotonic ownership timestamp subject to PostgreSQL verification. Base 40220d23 (#394), independent of draft #395 and clock repair #396. No provider, pilot, activation, merge or deployment. Local PostgreSQL 18 W1 baseline excluding pilot replay had 72 passes and 14 booking failures. New regression tests reproduced equal/regressing epochs and a late support call continuing into the next model step. Next verify epoch binding and write serialization.
+
+PostgreSQL 18 round trips with repeated and regressing clocks and synthetic inbound/proposal binding passed with the ownership suites (23 passed, delayed-support test pending runtime guard). The isolated runner stamps the backend-generated message ID, patient and UTC epoch. No schema change required by these tests. External channel admission remains disabled.

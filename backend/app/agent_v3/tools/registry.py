@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.agent_v3.context import ref
+from app.agent_v3.reply import epoch_key
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
@@ -114,6 +115,7 @@ class Gate:
     def __init__(self, db, workspace, c, patient, now, inbound=None):
         self.db, self.workspace, self.c, self.patient, self.now = db, workspace, c, patient, now
         self.inbound = inbound
+        self.epoch = c.ownership_changed_at
         self.catalog = {}
         for kind, model in (
             ("service", Service),
@@ -983,6 +985,9 @@ class Gate:
         ):
             return envelope(None, "conflict", error_code="proposal_scope_mismatch")
 
+        if proposal.terms.get("ownership_epoch") != epoch_key(self.epoch):
+            return envelope(None, "conflict", error_code="proposal_ownership_changed")
+
         inbound_messages = self.db.scalars(
             select(Message).where(
                 Message.workspace_id == self.workspace.id,
@@ -1586,6 +1591,7 @@ class Gate:
         return self._store_proposal(task, terms, unknown=("unknown" in coverages))
 
     def _store_proposal(self, task, terms, *, unknown):
+        terms["ownership_epoch"] = epoch_key(self.epoch)
         fingerprint = _fingerprint(terms)
         now = self.now.astimezone(ZoneInfo("UTC"))
         prior = self.db.scalars(
