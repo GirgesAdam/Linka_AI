@@ -59,12 +59,12 @@ def epoch_key(epoch):
 
 
 def eligible(c, epoch, inbound, now):
-
     return (
         c.owner_type == "ai"
         and c.ownership_changed_at == epoch
         and c.status == "open"
         and inbound is not None
+        and inbound.created_at >= epoch
         and inbound.channel_connection_id is None
         and inbound.workspace_id == c.workspace_id
         and inbound.conversation_id == c.id
