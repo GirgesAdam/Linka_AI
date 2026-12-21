@@ -3,8 +3,8 @@
 ## Latest resume point — 21 Dec 2026
 
 Owner approved Text Readiness First v1.0, Batch 1 only. Branch codex/text-batch1 from 50ff3d68 (#399). See STATUS.md for merged history and baseline CI.
-Reconcile 338 scenarios, 52 journeys and X01–10 alongside isolated critical booking tests. G1 must pass before G2. Local PG18/FakeModel RED on baseline runtime: five current non-approvals executed and confirmed; four valid, retry and stale controls passed. Row counts missed a changed package value. Block G2 pending owner authorization design and explicit plan approval. Draft #400. Full synthetic PG18 rerun after value/identity snapshot fix: 202 passed, 26 skipped, five expected safety failures still blocking. Owner selected a display-bound trusted button for design only. Await explicit implementation approval. Continue inventory.
- No new authorization mechanism, different-device scheduling, provider calls, merges or deployment.
+Reconcile 338 scenarios, 52 journeys and X01–10 alongside isolated critical booking tests. G1 must pass before G2. Local PG18/FakeModel RED on baseline runtime: five current non-approvals executed and confirmed; four valid, retry and stale controls passed. Row counts missed a changed package value. Block G2 pending owner authorization design and explicit plan approval. Draft #400. Full synthetic PG18 rerun after value/identity snapshot fix: 202 passed, 26 skipped, five expected safety failures still blocking. Owner selected a display-bound trusted button for design only. Await explicit implementation approval. All 338 rows mapped to text dispositions. 88 distinct test links and 52+10 journey IDs validated. G1 held on T33 and MD-T02/03/05/06. Offline 162 tests with 75 skips. Supplemental local PG18 package/checkout 127 and billing 16 passed. CI 50833474456 replicated five failures, Vault 50833474419 passed at 11d9f226.
+ No unapproved authorization mechanism, different-device scheduling, provider calls, merges or deployment.
 ## Read first
 
 1. `OWNER_SCOPE_AMENDMENT_2026-12-14.md`
@@ -38,6 +38,7 @@ Reconcile 338 scenarios, 52 journeys and X01–10 alongside isolated critical bo
 - Multi-service booking writes one Appointment plus additional service lines atomically; it never writes package, Pulse or financial rows.
 - The old W2 integrated runner and `wp4_integrated_pilot_24.json` are historical 8-tool artifacts. The runner now fails closed against the new contract.
 - The new `wp4_scope_reset_pilot_24.json` is preparation-only. WP-ACCEPTANCE must migrate the runner, graders and tests before it can run.
+
 ## Do not do
 
-No additional PR merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate. The current explicit merge gate covers PR #397 only.
+No additional PR merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate.

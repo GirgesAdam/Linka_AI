@@ -4,9 +4,10 @@
 
 Base 50ff3d688a3c10bc027072fc26acfe2fa34b47c8 (#399). G0 verified, main CI 50722878096 and Vault 50722877954 passed. No open PRs at baseline. Continuity #374 closed unmerged.
 WP-SCOPE and WP-13 (#390–392) reached main through #378 (329cdf0ab is an ancestor). Reception package assignment #393, multi-service #394, clock propagation #396, takeover #397, decision workflow #395 and handoff #398 are merged.
-Owner authorized TEXT-01 and TEXT-02 only. Investigate current-message authorization first. G1 and G2 pending. See SESSION_HANDOFF.md for current evidence and gates.
+Owner authorized TEXT-01 and TEXT-02 only. Draft #400. Inventory test passed for 338 rows and 52+10 journey IDs. G1 held for independent-device cases. G2 blocked by five unauthorized synthetic bookings. See SESSION_HANDOFF.md for current evidence and gates.
 
 ## Historical evidence (15 Dec, superseded where expectations changed)
+
 ## WP-13 acceptance evidence (local PostgreSQL 16, same steps as the CI W1 job)
 
 | Suite | Result |

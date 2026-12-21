@@ -97,6 +97,29 @@ The classifications are:
 
 Do not silently mark a changed source expectation as passed. The existing traceability.csv and architecture_quality.py scorer remain unchanged until WP-ACCEPTANCE migrates them together. The 318 source cases are not automatically a 318-case Agent-tool denominator after the scope reset; report Agent, staff and template tracks separately.
 
+### Batch 1 text inventory (21 December 2026)
+
+The original 15 columns are historical, including status and evidence_refs. The 20 old FakeModel labels are on source rows, not the 20 additions. Use text_expectation over conflicting source outcomes for this review. Read each row with its original scenario, amendments and evidence_limit. Never infer a missing implementation from missing evidence.
+
+- covered means the mapped deterministic assertion passed at verified_sha, within the stated scope. See [W1 CI job](https://github.com/GirgesAdam/Linka_AI/actions/runs/50833474456/job/156886488701) for 11d9f226. This job is red on the five current non-approval cases. No whole-suite or model pass.
+- partial identifies a related check only. Missing text interpretation, full variants, customer wording or evidence remain open. A failing node is a reproduction, never a pass.
+- missing gives the nearest implementation boundary and the absent check. deferred retains non-text work. obsolete retains historical V2 cutover. clarify flags independent device decisions that the current shared-device implementation cannot settle.
+- test_nodes and implementation are repository-relative paths and symbols. Shared nodes or journey IDs indicate overlap, not independent executions. Never sum overlapping rows as tests. No identical scenario strings were found. Preserve each source ID.
+
+Journey key in numeric order (52 core, 10 supplemental). These are assessment links, not a runner manifest.
+
+| IDs | Intents in order |
+|---|---|
+| Q01–08 | Address, active service, price, service comparison, ambiguous service, unknown policy, compound inquiry, price only |
+| B01–12 | Display, approval, common doctor, no common doctor, named doctor, incompatible device, stable doctor, ambiguous clock, closing start, unavailable slot, branch, empty range |
+| P01–08 | Offer invitation, coverage, balance, offer price, package device, decline device, mixed coverage, staff assignment |
+| L01–10 | Lookup, eligible attendance, ineligible attendance, reschedule, cancel, correct proposal, refuse, ambiguous approval, replay, drift |
+| S01–08 | Takeover, delayed inbound, delayed model, unauthorized payment, isolation, rollback, package debit, medical concern |
+| N01–06 | Egyptian spelling, formal Arabic, English date, Arabizi, side question, branch correction |
+| X01–10 | Request status, admin support, marketing withdrawal, Pulse balance, service change, task expiry, restart, changed terms after refusal, conflicting knowledge, unavailable resources |
+
+Keep device-specific proposals, room/leave inference and hypothetical standalone package pricing separate from verified capabilities. Use the current handoff for gate status. No Voice, runner migration, model dispatch or activation in Batch 1.
+
 ## 6. Revised integrated pilot
 
 The current target is the 24-case synthetic matrix in PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json. It exposes all 13 target tools on every Muse turn, while each scenario declares required and forbidden calls.
