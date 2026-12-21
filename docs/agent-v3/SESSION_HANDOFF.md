@@ -72,3 +72,12 @@ Owner approved layered guards, one turn transaction, conversation-first writes a
 PostgreSQL 18 round trips with repeated and regressing clocks and synthetic inbound/proposal binding passed with the ownership suites (23 passed, delayed-support test pending runtime guard). The isolated runner stamps the backend-generated message ID, patient and UTC epoch. No schema change required by these tests. External channel admission remains disabled.
 
 Runtime now rechecks at model, tool and reply boundaries. Direct Gate writes serialize on the same Conversation row as reception. PostgreSQL lock-graph tests cover six entry points, both transaction orders, timeout rollback, sink cleanup and independent reads. A local FakeModel sample measured approximately 140 ms held / 62 ms reception wait on success and 125 ms / 62 ms on rollback, including test synchronization. These are observations, not latency limits. Next verify the full regression against the base and the separate #396 clock fix.
+## WP-AGENT-PERMISSIONS · 21 December 2026
+
+Owner approved layered protection in a single turn transaction, conversation-first writes and a monotonic ownership timestamp subject to PostgreSQL verification. Base 40220d23 (#394). Draft #395 supplies the decision workflow. No V2, migration, provider, pilot, deployment, merge or activation.
+
+The isolated runner binds backend-generated inbound ID, patient and UTC ownership epoch at acceptance. Immutable proposal terms include that epoch. Runtime suppresses stale turns and rolls back staged effects. Six V3 write paths serialize on the same conversation as reception. A takeover request can wait for an already authorized write and subsequent model steps until commit or rollback.
+
+Local PostgreSQL 18 with FakeModel and TestSink passed all 24 permission cases, including equal/regressing clocks, stale evidence, independent lock probes and rollback. A sample measured about 140 ms held / 62 ms reception wait on success and 125 ms / 62 ms on rollback, including test synchronization. These are observations, not latency limits.
+
+At 021cdec the selected regression (excluding pilot replay) returned 219 passed, 2 skipped and the 14 booking failures reproduced on the base. A temporary archive with only appointment_creation.py, appointment_operations.py and booking.py from #396 (2758878e) returned 233 passed and 2 skipped. No clock fix included here. Next check live CI, then revalidate after the clock fix lands. Real channels still need trusted ingress evidence and delayed-provider approval handling before any activation.
