@@ -940,19 +940,22 @@ def test_B8_proposal_requires_post_display_same_conversation_approval(booking_ch
     assert proposal.status != "executed"
 
 
-def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat):
+@pytest.mark.parametrize("workspace", ["w1-a", "w1-b"])
+def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat, workspace):
     before = _appointment_count(booking_chat)
+    money = financial_rows(booking_chat.db)
     _booking_task(booking_chat)
     proposal = _display_booking_proposal(booking_chat)
+    foreign_workspace = booking_chat.db.scalars(select(Workspace.id).filter_by(slug=workspace)).one()
     foreign_patient = Patient(
-        workspace_id=booking_chat.c.workspace_id,
+        workspace_id=foreign_workspace,
         first_name="Foreign approval patient",
         status="active",
     )
     booking_chat.db.add(foreign_patient)
     booking_chat.db.flush()
     foreign_conversation = Conversation(
-        workspace_id=booking_chat.c.workspace_id,
+        workspace_id=foreign_workspace,
         patient_id=foreign_patient.id,
         channel="whatsapp",
         started_at=booking_chat.now,
@@ -960,7 +963,7 @@ def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat)
     booking_chat.db.add(foreign_conversation)
     booking_chat.db.flush()
     foreign_message = Message(
-        workspace_id=booking_chat.c.workspace_id,
+        workspace_id=foreign_workspace,
         conversation_id=foreign_conversation.id,
         sender_type="patient",
         direction="inbound",
@@ -980,6 +983,10 @@ def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat)
     ) == "ok"
     assert booking_chat.run.calls[-1]["result"] == "conflict"
     assert _appointment_count(booking_chat) == before
+    booking_chat.db.refresh(proposal)
+    assert proposal.appointment_id is None
+    assert not _confirmation_messages(booking_chat)
+    assert financial_rows(booking_chat.db) == money
 
 
 def test_B10_price_change_after_display_requires_new_proposal(booking_chat):

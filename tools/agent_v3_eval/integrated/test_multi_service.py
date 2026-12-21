@@ -155,6 +155,38 @@ def multi_chat(chat):
 # ------------------------------------------------------------------ success
 
 
+def test_five_services_commit_once_with_one_doctor(multi_chat):
+    chat = multi_chat
+    doctor = _doctor(chat, "مريم")
+    services = [
+        Service(workspace_id=chat.c.workspace_id, name=f"Batch service {i}",
+                slug=f"batch-service-{i}", duration_minutes=15 + i, price_minor=10000 + i)
+        for i in range(5)
+    ]
+    chat.db.add_all(services)
+    chat.db.flush()
+    for service in services:
+        chat.db.add(DoctorService(workspace_id=chat.c.workspace_id,
+                                  doctor_id=doctor.id, service_id=service.id))
+    chat.db.commit()
+    before = _appointment_count(chat)
+    money = financial_rows(chat.db)
+    _task(chat, services[0].slug)
+    proposal = _display(chat, _items(chat, *(s.slug for s in services)))
+    assert _appointment_count(chat) == before
+    assert proposal.terms["customer_due_minor"] == sum(s.price_minor for s in services)
+    assert chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution) == "ok"
+    chat.db.refresh(proposal)
+    appointment = chat.db.get(Appointment, proposal.appointment_id)
+    assert _appointment_count(chat) == before + 1
+    assert appointment.doctor_id == doctor.id
+    lines = _lines(chat, appointment.id)
+    assert len(lines) == 4
+    assert {appointment.service_id, *(line.service_id for line in lines)} == {s.id for s in services}
+    assert financial_rows(chat.db) == money
+    assert len(_confirmation_messages(chat)) == 1
+
+
 def test_common_doctor_books_one_appointment_with_every_service(multi_chat):
     chat = multi_chat
     before = _appointment_count(chat)
