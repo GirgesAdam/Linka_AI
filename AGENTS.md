@@ -14,6 +14,14 @@ Update the active handoff on the working branch immediately after a material dec
 
 Keep the latest resume point short. Include date, owner decisions, base and relevant PRs, verified evidence, unverified work, blockers, next action and approvals. Keep project milestones in STATUS.md and durable design decisions in the canonical ADRs. Preserve history through Git. Reconcile stale status before merging. Do not duplicate product rules into competing documents.
 
+## Context-efficient engineering
+
+- Use Context Mode when available. Resume prior work with `ctx_resume`. Index frequently reused project references with `ctx_index`, labeling each clean source with its Git SHA and path. Use `ctx_search` for relevant passages. Keep secrets, patient data and private logs out of the index.
+- Recheck live GitHub state as required above. Before reusing indexed material, compare its revision with HEAD and check local changes, including untracked files. Refresh changed sources and inspect affected dependencies. Verify consequential details against the current source. Reuse prior test evidence only for its verified revision and scope.
+- Analyze large files, inventories and CI logs with `ctx_execute`. Return relevant findings, counts, skips, failures and evidence references. Inspect full failure details when needed. Preserve safety checks, business rules, test coverage and traceability regardless of context cost.
+- Apply Ponytail Full by default. Reuse existing components and prefer the smallest complete change. Load only relevant Superpowers skills for each phase, including brainstorming for open choices, writing plans for complex work, TDD for behavior changes, systematic debugging for unexpected failures and verification before completion. Avoid rereading unchanged instructions already in context. Follow the Linka decision workflow below.
+- Keep progress updates brief. Report changes, verification, remaining risks and decisions. Provide full reports at milestones or on request. Review `ctx_stats` after each work package, tracking bytes returned alongside savings. Treat these as tool-output metrics, not total token usage or a savings quota.
+
 ## Interactive decision workflow for material changes
 
 Use `.agents/skills/linka-decision-workflow/SKILL.md` for requests involving meaningful product, business-logic, architecture, API/data-contract, security/privacy, integration, or significant UX choices. Follow its sequence: inspect current evidence, frame the decision, present viable options and trade-offs, gather owner choices, prepare an implementation plan, obtain explicit plan approval, then implement within the approved scope.
