@@ -66,3 +66,11 @@
 3. **Task TTL 48 hours, proposal TTL 24 hours (BL-A14).**
 4. **`META_MODEL_API_KEY` stays on Railway production.** The owner keeps it available. The existing protections stay: `pilot_authorization.status = pending_owner_authorization` with an empty approved-tool list blocks every Muse call, the runtime is disabled and the clinic allow-list is empty.
 5. **Pilot spend limits.** Default $1.00 and hard cap $4.50 per run, matching `spend_guard.MAX_CEILING_USD` and the `agent-v3-integrated-pilot.yml` default. Every paid run still needs a separate explicit owner approval naming the run and its ceiling.
+
+## 2026-12-21 — Text Readiness First, Batch 1
+
+**Owner authorization:** TEXT-01 and TEXT-02 only. Investigate critical authorization and booking risks while reconciling the 338 scenarios. G1 must precede G2. Voice and pilot remain deferred.
+
+**Independent devices (Option B):** T33 and MD-T02 require independent device selection and validation per service for Text Readiness. The shared-device restriction in current main is a blocking capability gap. Safe refusal or reception handoff cannot count as success for a compatible independent assignment. Preserve one appointment, one common doctor, atomicity and financial restrictions. Record only in Batch 1. No implementation, reopening #349 or changes to the separate worktree are authorized.
+
+**Booking consent:** Option A (a trusted display-bound confirmation button) selected for design. Implementation requires separate explicit plan approval. Current-message provenance alone does not prove approval.

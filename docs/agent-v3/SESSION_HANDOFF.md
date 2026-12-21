@@ -3,8 +3,8 @@
 ## Latest resume point — 21 Dec 2026
 
 - Owner approved TEXT-01 and TEXT-02 only. Draft #400 on codex/text-batch1 from 50ff3d68 (#399). No merge, activation, provider calls or Voice. Self-review only.
-- 338 dispositions, 52 journeys and 10 supplemental links validated. G1 held on T33 and MD-T02 pending independent-device policy. Do not touch #349 worktree. Keep covered-price exception.
-- G2 blocked. CI 50833474456 at 11d9f226 reproduced five unauthorized bookings, Vault 50833474419 passed. PG18 locally after adding five-item and cross-clinic cases: 204 passed, 26 skipped, same five failed. Offline 162 tests including 75 skips. PG18 package/checkout 127 and billing 16 passed separately.
+- 338 dispositions, 52 journeys and 10 supplemental links validated. Owner decision B recorded in DECISION_LOG.md. T33 and MD-T02 are mandatory missing capabilities, not handoff passes. G1 inventory verified separately from readiness. Do not touch #349 worktree. Keep covered-price exception.
+- G2 blocked. CI 50836125521 at 5cd4d423 reproduced five unauthorized bookings, Vault 50836125639 passed. PG18 locally after adding five-item and cross-clinic cases: 204 passed, 26 skipped, same five failed. Offline 162 tests including 75 skips. PG18 package/checkout 127 and billing 16 passed separately. Local PG18 general backend at 5cd4d423 passed 3,638 with 241 skips. Doctor scheduling passed 31 separately. See #400 for final revision checks and remaining PG17 gaps.
 - Next: owner selected display-bound confirmation button for design only. Require explicit approval before changing authorization. Repeat suite and check same-SHA CI and Vault after fixes.
 
 ## Read first

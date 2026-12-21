@@ -87,7 +87,7 @@ valid primary/additional assignment; wrong patient/workspace; wrong service/devi
 **Status:** #394 merged. Verify current constraints below.
 
 **Implementation constraints to review (not new owner decisions):**
-- Same-category laser services share one device. The canonical additional-service write (`add_additional_service`) inherits the Appointment device and refuses another one; MS-14/MS-15 describe independent per-service devices, which was proposed in #349 (closed without merge). When no single device serves every laser service the Agent hands off the complete request.
+- Same-category laser services share one device. The canonical additional-service write (`add_additional_service`) inherits the Appointment device and refuses another one; MS-14/MS-15 describe independent per-service devices, which was proposed in #349 (closed without merge). When no single device serves every laser service the Agent hands off the complete request. This blocks readiness under the 21 Dec independent-device decision in DECISION_LOG.md.
 - Services from different operational categories hand off in full. MS-06/MS-13 used visit groups for that case, which BL-A12 forbids for the Agent.
 - The exact availability check runs on the longest service with the common doctor; additional lines do not extend the reserved time (MS-10/MS-12).
 
