@@ -583,6 +583,7 @@ def reschedule_appointment_operation(
             service_id=new_service_id,
             doctor_id=new_doctor_id,
             requested_start_at=requested_start_at,
+            now=now,
             exclude_appointment_id=current.id,
             exclude_appointment_ids=exclude_appointment_ids,
             laser_device_key=new_laser_device_key,

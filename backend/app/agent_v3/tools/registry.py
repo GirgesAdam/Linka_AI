@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.agent_v3.context import ref
+from app.agent_v3.reply import eligible, epoch_key
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
@@ -16,6 +17,7 @@ from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDis
 from app.models.appointment import Appointment
 from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice
+from app.models.conversation import Conversation
 from app.models.crm_task import CRMTask
 from app.models.doctor import Doctor
 from app.models.doctor_branch import DoctorBranch
@@ -37,6 +39,7 @@ from app.services.appointment_operations import (
 )
 from app.services.booking import resolve_timezone
 from app.services.campaign_attribution import record_direct_campaign_booking_conversion
+from app.services.conversation_ownership import lock_conversation_ownership
 from app.services.crm_tasks import create_crm_task
 from app.services.device_resolution import compatible_devices, device_reference
 from app.services.handoffs import create_handoff
@@ -110,10 +113,44 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+class OwnershipLost(Exception):
+    """Stop this turn without triggering failure recovery."""
+
+
+def owns_turn(db, workspace_id, conversation_id, patient_id, epoch, inbound, now, *, write):
+    # Never take a dependent row lock through autoflush before the conversation.
+    active = select(Patient.id).filter_by(workspace_id=workspace_id, id=patient_id, status="active")
+    with db.no_autoflush:
+        if write:
+            current = lock_conversation_ownership(
+                db, workspace_id=workspace_id, conversation_id=conversation_id
+            )
+            if current is None or db.scalar(active) is None:
+                return False
+        else:
+            current = db.scalar(
+                select(Conversation)
+                .filter_by(workspace_id=workspace_id, id=conversation_id)
+                .where(active.exists())
+                .execution_options(populate_existing=True)
+            )
+        return (
+            current is not None
+            and current.patient_id == patient_id
+            and eligible(current, epoch, inbound, now)
+            and not (
+                current.agent_processing_token
+                and current.agent_processing_lease_expires_at
+                and current.agent_processing_lease_expires_at > now
+            )
+        )
+
+
 class Gate:
     def __init__(self, db, workspace, c, patient, now, inbound=None):
         self.db, self.workspace, self.c, self.patient, self.now = db, workspace, c, patient, now
         self.inbound = inbound
+        self.epoch = c.ownership_changed_at
         self.catalog = {}
         for kind, model in (
             ("service", Service),
@@ -161,6 +198,22 @@ class Gate:
                 )
             )
         }
+
+    def _authorize_write(self):
+        if not owns_turn(
+            self.db, self.workspace.id, self.c.id, self.patient.id,
+            self.epoch, self.inbound, self.now, write=True,
+        ):
+            raise OwnershipLost
+        # Direct Gate callers must supply the persisted patient inbound, too.
+        message = self.db.scalar(
+            select(Message).filter_by(
+                id=self.inbound.id, workspace_id=self.workspace.id, conversation_id=self.c.id,
+                sender_type="patient", direction="inbound", delivery_status="received",
+            ).execution_options(populate_existing=True)
+        )
+        if message is None or not eligible(self.c, self.epoch, message, self.now):
+            raise OwnershipLost
 
     def resolve(self, kind, key):
         return self.catalog[kind][key] if key is not None else None
@@ -790,7 +843,7 @@ class Gate:
 
     def _proposal_by_ref(self, proposal_ref):
         rows = self.db.scalars(
-            select(V3BookingProposal).where(
+            select(V3BookingProposal).execution_options(populate_existing=True).where(
                 V3BookingProposal.workspace_id == self.workspace.id,
                 V3BookingProposal.conversation_id == self.c.id,
                 V3BookingProposal.patient_id == self.patient.id,
@@ -973,6 +1026,8 @@ class Gate:
         return self._store_proposal(task, terms, unknown=coverage == "unknown")
 
     def execute_proposal(self, proposal_ref, approval_message_ref):
+        self._authorize_write()
+        self.db.flush()
         proposal = self._proposal_by_ref(proposal_ref)
         if proposal is None:
             return envelope(None, "conflict", error_code="proposal_not_found")
@@ -982,6 +1037,18 @@ class Gate:
             or proposal.patient_id != self.patient.id
         ):
             return envelope(None, "conflict", error_code="proposal_scope_mismatch")
+
+        if proposal.terms.get("ownership_epoch") != epoch_key(self.epoch):
+            return envelope(None, "conflict", error_code="proposal_ownership_changed")
+
+        if _fingerprint(proposal.terms) != proposal.fingerprint:
+            proposal.status = "conflict"
+            return envelope(
+                None,
+                "conflict",
+                error_code="proposal_terms_changed",
+                summary="The immutable proposal terms no longer match their recorded fingerprint.",
+            )
 
         inbound_messages = self.db.scalars(
             select(Message).where(
@@ -1018,6 +1085,8 @@ class Gate:
                 error_code="proposal_not_displayed",
                 summary="This proposal cannot be approved because its exact terms were not displayed.",
             )
+        if not eligible(self.c, self.epoch, approval, self.now):
+            return envelope(None, "conflict", error_code="approval_not_current")
         if approval.created_at <= display.displayed_at:
             return envelope(
                 None,
@@ -1079,36 +1148,6 @@ class Gate:
                 error_code="proposal_expired",
                 summary="The proposal expired. Prepare and display fresh terms before requesting approval again.",
             )
-        if _fingerprint(proposal.terms) != proposal.fingerprint:
-            proposal.status = "conflict"
-            return envelope(
-                None,
-                "conflict",
-                error_code="proposal_terms_changed",
-                summary="The immutable proposal terms no longer match their recorded fingerprint.",
-            )
-
-        current_conversation = self.db.scalars(
-            select(type(self.c))
-            .where(
-                type(self.c).workspace_id == self.workspace.id,
-                type(self.c).id == self.c.id,
-            )
-            .execution_options(populate_existing=True)
-            .with_for_update()
-        ).one()
-        current_patient = self.db.scalar(
-            select(Patient).where(
-                Patient.workspace_id == self.workspace.id,
-                Patient.id == self.patient.id,
-                Patient.status == "active",
-            )
-        )
-        if current_conversation.owner_type != "ai" or current_conversation.status == "closed":
-            return envelope(None, "conflict", error_code="ai_ownership_lost")
-        if current_patient is None:
-            return envelope(None, "conflict", error_code="patient_inactive")
-
         terms = proposal.terms
         if terms.get("items"):
             return self._execute_multi_booking(proposal, approval, now)
@@ -1586,6 +1625,8 @@ class Gate:
         return self._store_proposal(task, terms, unknown=("unknown" in coverages))
 
     def _store_proposal(self, task, terms, *, unknown):
+        self._authorize_write()
+        terms["ownership_epoch"] = epoch_key(self.epoch)
         fingerprint = _fingerprint(terms)
         now = self.now.astimezone(ZoneInfo("UTC"))
         prior = self.db.scalars(
@@ -1630,6 +1671,7 @@ class Gate:
         )
 
     def _execute_multi_booking(self, proposal, approval, now):
+        self._authorize_write()
         terms = proposal.terms
         items = terms["items"]
 
@@ -1794,6 +1836,7 @@ class Gate:
         )
 
     def confirm_attendance(self, appointment_ref, customer_request_message_ref):
+        self._authorize_write()
         if self.inbound is None or ref("message", self.inbound) != customer_request_message_ref:
             return envelope(None, "conflict", error_code="customer_request_message_not_current")
         appointment = self.appointments.get(appointment_ref)
@@ -1849,6 +1892,7 @@ class Gate:
         related_ref,
         customer_message_ref,
     ):
+        self._authorize_write()
         if self.inbound is None or ref("message", self.inbound) != customer_message_ref:
             return envelope(None, "conflict", error_code="customer_request_message_not_current")
         valid_refs = (
@@ -1904,6 +1948,7 @@ class Gate:
         )
 
     def record_contact_preference(self, preference, value, customer_request_message_ref):
+        self._authorize_write()
         if preference != "marketing_consent":
             return envelope(None, "not_supported", error_code="preference_not_supported")
         if self.inbound is None or ref("message", self.inbound) != customer_request_message_ref:
@@ -1916,6 +1961,7 @@ class Gate:
                 Patient.status == "active",
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if patient is None:
             return envelope(None, "not_found", error_code="patient_not_found")
@@ -1951,6 +1997,7 @@ class Gate:
         )
 
     def handoff_to_reception(self, category, reason, summary, missing_information, linked_ref):
+        self._authorize_write()
         valid_refs = (
             set(self.appointments)
             | set(self.packages)

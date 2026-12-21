@@ -5,7 +5,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -54,13 +54,25 @@ class RenderedReply:
     suppress: bool = False
 
 
-def eligible(c, epoch, inbound, now):
-    from datetime import timedelta
+def epoch_key(epoch):
+    return epoch.astimezone(UTC).isoformat(timespec="microseconds")
 
+
+def eligible(c, epoch, inbound, now):
     return (
         c.owner_type == "ai"
         and c.ownership_changed_at == epoch
-        and c.status != "closed"
+        and c.status == "open"
+        and inbound is not None
+        and inbound.created_at >= epoch
+        and inbound.channel_connection_id is None
+        and inbound.workspace_id == c.workspace_id
+        and inbound.conversation_id == c.id
+        and (inbound.metadata_json or {}).get("v3_origin") == {
+            "message": str(inbound.id),
+            "patient": str(c.patient_id),
+            "epoch": epoch_key(epoch),
+        }
         and timedelta(0) <= now - inbound.created_at < timedelta(hours=24)
     )
 
@@ -537,6 +549,7 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         if (
             proposal is None
             or proposal.status != "ready_for_approval"
+            or proposal.terms.get("ownership_epoch") != epoch_key(conversation.ownership_changed_at)
             or proposal.expires_at <= now
             or proposal_to_display is not None and proposal_to_display.id != proposal.id
             or db.scalar(

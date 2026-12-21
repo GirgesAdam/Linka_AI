@@ -26,7 +26,7 @@ from app.services.patient_packages import list_patient_packages
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
-from tools.agent_v3_eval.integrated import ConversationRunner
+from tools.agent_v3_eval.integrated import ConversationRunner, persist_inbound
 from tools.agent_v3_eval.integrated.seed import isolated
 
 QUOTE_DEFAULTS = {"requested_date": None, "requested_time": None, "package_device_declined": None}
@@ -82,6 +82,7 @@ def chat(monkeypatch, request):
                 patient_id=patient,
                 channel="whatsapp",
                 started_at=now,
+                ownership_changed_at=now,
             )
             db.add(c)
             db.commit()
@@ -1283,6 +1284,7 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                     patient_id=patient_id,
                     channel="whatsapp",
                     started_at=setup_now,
+                    ownership_changed_at=setup_now,
                 )
                 db.add(conversation)
                 db.commit()
@@ -1347,8 +1349,7 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                     external_message_id=str(uuid4()),
                     created_at=approval_now,
                 )
-                db.add(inbound)
-                db.commit()
+                persist_inbound(db, inbound)
                 approval_refs.append((inbound.id, ref("message", inbound)))
 
         barrier = Barrier(2)

@@ -526,6 +526,7 @@ def find_exact_slot(
     duration_override_minutes: int | None = None,
     busy_before_override: timedelta | None = None,
     busy_after_override: timedelta | None = None,
+    now: datetime | None = None,
 ) -> SlotCandidate:
     requested_utc = requested_start_at.astimezone(UTC)
 
@@ -549,6 +550,7 @@ def find_exact_slot(
         booking_date=booking_date,
         doctor_id=doctor_id,
         exclude_appointment_id=exclude_appointment_id,
+        now=now,
         laser_device_key=laser_device_key,
         exclude_appointment_ids=exclude_appointment_ids,
         minimum_notice_minutes_override=minimum_notice_minutes_override,
