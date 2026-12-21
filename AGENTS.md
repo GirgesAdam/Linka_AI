@@ -22,6 +22,14 @@ Keep the latest resume point short. Include date, owner decisions, base and rele
 - Apply Ponytail Full by default. Reuse existing components and prefer the smallest complete change. Load only relevant Superpowers skills for each phase, including brainstorming for open choices, writing plans for complex work, TDD for behavior changes, systematic debugging for unexpected failures and verification before completion. Avoid rereading unchanged instructions already in context. Follow the Linka decision workflow below.
 - Keep progress updates brief. Report changes, verification, remaining risks and decisions. Provide full reports at milestones or on request. Review `ctx_stats` after each work package, tracking bytes returned alongside savings. Treat these as tool-output metrics, not total token usage or a savings quota.
 
+### Token Efficiency Rules
+
+- At a work package boundary, save the verified handoff before suggesting a fresh chat. Continue authorized work without requiring a restart. On resume, load only the relevant evidence alongside mandatory project checks.
+- Reuse indexed sources after revision and working tree checks. Filter inside `ctx_execute` before returning output. Start with counts, affected paths, failure IDs and evidence links. Expand ambiguous results and inspect full failures as needed.
+- Load only task-relevant skills and integrations. Keep routine work concise. Give safety, financial, authorization and architectural decisions the analysis they require. Leave user settings and plugins unchanged unless requested.
+- Combine independent read-only checks where practical. Prefer completion notifications or spaced CI polling. Recheck the exact candidate before reporting. Aim for 30 words per routine update, with more detail for risks, decisions and final evidence.
+- Never trade accuracy for token savings. Run every required test, review and verification step. Preserve original acceptance criteria, skip reporting and traceability. Never infer a pass from a summary or a prior revision.
+
 ## Interactive decision workflow for material changes
 
 Use `.agents/skills/linka-decision-workflow/SKILL.md` for requests involving meaningful product, business-logic, architecture, API/data-contract, security/privacy, integration, or significant UX choices. Follow its sequence: inspect current evidence, frame the decision, present viable options and trade-offs, gather owner choices, prepare an implementation plan, obtain explicit plan approval, then implement within the approved scope.
