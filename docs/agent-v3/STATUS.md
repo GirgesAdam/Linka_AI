@@ -3,11 +3,13 @@
 ## Current checkpoint (21 Dec 2026)
 
 - **Main:** `c2716c0820460f03f0258e7f249b79fb7ef98390`; PR #396 (booking clock propagation) is merged. CI run `50692138141` and Vault Financial PostgreSQL run `50692138359` passed.
-- **WP-AGENT-PERMISSIONS:** implementation is in Draft PR #397 on `feat/v3-agent-permissions`. The branch is being synchronized with the updated main; final CI and regression verification are pending on the synchronized head.
-- **PR #395:** the Linka Decision Workflow documentation/skill PR remains Draft and independent; it is not modified by this work.
-- **Implementation evidence:** 24/24 new ownership tests passed locally on isolated PostgreSQL 18; the selected regression with the #396 clock fix in a disposable archive returned 233 passed and 2 skipped. These are pre-sync local results, not a substitute for CI on the final head.
-- **Scope:** no migration or new dependency; Agent V2 unchanged. No Muse/provider calls, pilot, deployment, clinic activation, or production operation.
-- **Next:** verify the synchronized PR diff, rerun the backend/permission regression and GitHub CI, then report results. Keep #397 Draft until a separate owner merge decision.
+- **WP-AGENT-PERMISSIONS:** PR #397, branch `feat/v3-agent-permissions`, head `363b0d64ca930a61d6814d5c4bdc26813c08d6a3`, base `main`. It remains Draft at this checkpoint. CI and Vault checks passed; independent review found no blocking defect and recommends merge. The owner explicitly authorized a merge decision for #397 only.
+- **CI #50703087937:** Backend 3,810 passed, 69 skipped, 71 warnings; Frontend passed; Python vulnerability audit passed; Read-only Attestation PostgreSQL 17.6 passed.
+- **Vault #50703087950:** PostgreSQL 17.6 passed. Additional isolated gates: billing 16/16; package/rescheduling 74/74; unified checkout 26/26; doctor-weekly/laser 31/31.
+- **Implementation:** 24 new permission tests passed locally on isolated PostgreSQL 18 before synchronization. Six V3 write paths are guarded; no schema migration or dependency was added. No V2-specific runtime logic or activation path changed; the shared ownership transition timestamp helper now guarantees strictly increasing epochs.
+- **PR #395:** Linka Decision Workflow remains Draft and independent; untouched.
+- **Remaining gates:** real channel ingress must supply trusted timestamp/provenance evidence; delayed external-provider evidence remains unverified. An already-running atomic write can hold the Conversation lock until commit/rollback.
+- **Next:** convert #397 to Ready for Review and merge it using a merge commit. No deployment, Muse/provider call, pilot, clinic activation, or production operation is authorized.
 
 ## Historical checkpoint (15 Dec 2026)
 

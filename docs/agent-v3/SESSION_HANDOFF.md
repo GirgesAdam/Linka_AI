@@ -2,14 +2,14 @@
 
 ## Latest resume point (21 Dec 2026, WP-AGENT-PERMISSIONS)
 
-- **Owner decision:** Option C — layered Human-Takeover protection — approved, with the minimal implementation constraints in the approved plan.
+- **Owner decision:** Option C — layered Human-Takeover protection — approved. The owner has now explicitly authorized an independent review and merge decision for PR #397 only.
 - **Main:** PR #396 (booking clock propagation) merged at `c2716c082046`; its CI and Vault Financial PostgreSQL checks passed.
-- **Active work:** PR #397, branch `feat/v3-agent-permissions`, remains **Draft**. This synchronization brings the merged #396 clock repair into the branch; CI revalidation is pending. PR #395 remains a separate Draft and is untouched.
-- **Implemented:** central Runtime ownership checks, six backend write guards, conversation-first locking, monotonic reuse of `ownership_changed_at`, stale inbound/proposal rejection, and rollback/suppression after ownership loss. No migration or dependency was added; V2 is unchanged.
-- **Verified before synchronization:** 24/24 new permission tests passed on isolated PostgreSQL 18. The selected regression with the #396 clock changes in a disposable archive returned 233 passed and 2 skipped. Re-run the checks on the synchronized PR head before treating this as final CI evidence.
-- **Remaining limits:** an already-running atomic turn can hold the conversation lock until commit/rollback; real channel ingress and delayed external-provider evidence remain separately gated.
-- **Next:** inspect the synchronized diff, run the full relevant backend/permission regression and GitHub CI, then report the exact results. Keep #397 Draft; no merge, deployment, Muse, pilot, or production activity is authorized by this task.
-
+- **PR #397:** `feat/v3-agent-permissions`, head `363b0d64ca93`, base `main` at `c2716c082046`. It remains Draft at this checkpoint; CI is green and independent review found no blocking defect. Recommendation: convert to Ready for Review and merge. PR #395 remains a separate Draft and is untouched.
+- **Implemented:** Runtime ownership checks around model/retry/tool/reply boundaries; six V3 write paths protected at the backend boundary; conversation-first locking; monotonic ownership epochs; stale inbound/proposal rejection; rollback and suppression after ownership loss.
+- **Verified on synchronized head:** CI run `50703087937` passed: Backend `3,810 passed, 69 skipped, 71 warnings`; Frontend passed; Python vulnerability audit passed; Read-only Attestation on PostgreSQL 17.6 passed. Vault Financial PostgreSQL 17.6 run `50703087950` passed. Additional isolated PostgreSQL 17.6 gates passed: billing 16/16, package/rescheduling 74/74, unified checkout 26/26, doctor-weekly/laser 31/31. The 24 new permission tests also passed locally on isolated PostgreSQL 18 before synchronization.
+- **Scope:** 10 changed files; no schema migration or new dependency. No V2-specific runtime logic or activation path changed; the shared ownership transition timestamp helper now guarantees strictly increasing epochs.
+- **Remaining limits:** an already-running atomic turn can hold the conversation lock until commit/rollback. The current runtime still accepts only isolated inbound provenance (`channel_connection_id is null`); real channel ingress and delayed external-provider evidence remain separately gated. These checks do not authorize live activation.
+- **Next:** merge #397 after converting it from Draft, then update the main-branch status/handoff. Keep #395 untouched. No deployment, Muse/provider dispatch, pilot, clinic activation, or production activity is authorized.
 
 ## Read first
 
@@ -63,7 +63,7 @@
 
 ## Do not do
 
-No merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate.
+No additional PR merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate. The current explicit merge gate covers PR #397 only.
 
 
 ## Backend CI diagnosis and approved clock-propagation repair — 21 December 2026
