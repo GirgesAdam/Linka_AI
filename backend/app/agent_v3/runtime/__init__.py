@@ -21,11 +21,10 @@ from app.agent_v3.reply import (
     HOLD,
     HOLD_EN,
     TestSink,
-    eligible,
     render_reply,
 )
 from app.agent_v3.tasks import Update, apply_update
-from app.agent_v3.tools.registry import CONTRACTS, HANDOFF, Gate
+from app.agent_v3.tools.registry import CONTRACTS, HANDOFF, READ, Gate, OwnershipLost, owns_turn
 from app.models.agent_v3_proposal import V3BookingProposalDisplay
 from app.models.conversation import Conversation
 from app.models.message import Message
@@ -195,50 +194,32 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
     epoch = c.ownership_changed_at
     identity = c.patient_id
 
-    def active_patient():
-        return (
-            db.scalar(
-                select(Patient.id).filter_by(
-                    workspace_id=workspace_id, id=identity, status="active"
-                )
-            )
-            is not None
-        )
-
     calls = []
     requests = []
     output = None
     outcome = "suppressed"
     patient = None
     context = None
-    handoff_completed = False
 
-    def lock():
-        current = db.scalars(query.with_for_update()).one()
-        return (
-            eligible(current, epoch, inbound, now)
-            and current.patient_id == identity
-            and active_patient()
-            and not (
-                current.agent_processing_token
-                and current.agent_processing_lease_expires_at
-                and current.agent_processing_lease_expires_at > now
-            )
-        )
+    def authorized(*, write=False):
+        return owns_turn(db, workspace_id, conversation_id, identity, epoch, inbound, now, write=write)
 
-    if eligible(c, epoch, inbound, now) and active_patient():
+    def check(*, write=False):
+        if not authorized(write=write):
+            raise OwnershipLost
+
+    recovery = {"failed", "blocked", "not_supported", "step_limit"}
+    if authorized():
         try:
             with db.begin_nested():
                 context, patient, active, expired = build(db, c, inbound, now)
                 gate = Gate(db, workspace, c, patient, now, inbound=inbound)
                 saved_availability = False
                 for _ in range(MAX_STEPS):
+                    check()
                     action = model.step(deepcopy(context), deepcopy([r for _, _, r in requests]))
+                    check()
                     if isinstance(action, Reply):
-                        # Ownership is checked before interpreting or rendering a reply;
-                        # staff takeover and duplicate inbound remain silent.
-                        if not lock():
-                            break
                         rendered = render_reply(
                             action,
                             requests,
@@ -259,6 +240,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             )
                             retry_context = deepcopy(context)
                             retry_context["grounding_rejection_reason"] = GROUNDING_REJECTION_REASON
+                            check()
                             try:
                                 regenerated = model.step(
                                     retry_context,
@@ -266,6 +248,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                                 )
                             except Exception as exc:
                                 raise GroundingRejected from exc
+                            check()
                             if not isinstance(regenerated, Reply):
                                 raise GroundingRejected
                             action = regenerated
@@ -281,6 +264,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             )
                             if rendered is None:
                                 raise GroundingRejected
+                        check(write=True)
                         if action.update is not None:
                             if not isinstance(action.update, Update):
                                 raise ValueError("invalid task update")
@@ -310,16 +294,13 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             result="rejected",
                         )
                     )
-                    if action.name == HANDOFF and not lock():
-                        break
                     call_start = monotonic()
                     # A direct request can reach planning before the first Reply.
                     # Persist only the immediately preceding, validated exact lookup.
                     if not saved_availability and _matching_availability(action, requests):
                         open_refs = [key for key, task in active.items() if task.status == "open"]
                         if len(open_refs) <= 1:
-                            if not lock():
-                                break
+                            check(write=True)
                             update = Update(
                                 source=len(requests) - 1,
                                 task_ref=open_refs[0] if open_refs else None,
@@ -327,7 +308,11 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             apply_update(db, c, update, active, requests, now)
                             db.flush()
                             saved_availability = True
+                    check()
                     result = gate.execute(action)
+                    # A successful self-handoff deliberately changes ownership under our lock.
+                    if action.name != HANDOFF or result["outcome"] != "ok":
+                        check()
                     calls[-1]["latency_ms"] = int((monotonic() - call_start) * 1000)
                     calls[-1]["evidence"] = summarize(action.name, result)
                     calls[-1]["result"] = result["outcome"]
@@ -341,28 +326,29 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                     if action.name == HANDOFF:
                         outcome = "handoff"
                         output = _language_text(context.get("language"), HANDOFF_AR, HANDOFF_EN)
-                        handoff_completed = True
                         break
                 else:
                     outcome = "step_limit"
+                if outcome == "ok":
+                    # The reply lock is held through Run, sink delivery and commit.
+                    check()
                 if outcome in {"ok", "handoff"}:
                     for task in expired:
                         task.status = "expired"
-        except GroundingRejected:
-            outcome = "blocked"
+        except Exception as exc:
+            # begin_nested has rolled back. Never expose exception text or recover a stale turn.
+            if isinstance(exc, OwnershipLost):
+                outcome = "suppressed"
+            elif isinstance(exc, GroundingRejected):
+                outcome = "blocked"
+            else:
+                outcome = "failed"
             output = None
             for call in calls:
-                if call["name"] == "execute_proposal" and call["result"] == "ok":
-                    call["result"] = "rolled_back"
-        except Exception:
-            # The savepoint discards all staged changes. Exception text may contain PII.
-            outcome = "failed"
-            output = None
-            for call in calls:
-                if call["name"] == "execute_proposal" and call["result"] == "ok":
+                if call["result"] == "ok" and call["name"] not in READ:
                     call["result"] = "rolled_back"
 
-    if outcome in {"failed", "blocked", "not_supported", "step_limit"} and lock():
+    if outcome in recovery and authorized(write=True):
         # A failed customer turn must never end silently. Create one bounded
         # reception handoff outside the failed savepoint, then send one holding reply.
         patient = patient or db.scalars(
@@ -395,10 +381,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
             },
         )
         output = _language_text(context.get("language") if context else patient.preferred_language, HOLD, HOLD_EN)
-        handoff_completed = True
 
-    if output and not handoff_completed and not lock():
-        output = None
+    elif outcome in recovery:
         outcome = "suppressed"
     db.add(
         Run(

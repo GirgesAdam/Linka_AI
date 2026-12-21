@@ -261,6 +261,15 @@ def agent_can_reply(conversation: Conversation) -> bool:
     return _as_utc(run_epoch) == _as_utc(ownership_changed_at)
 
 
+def _next_ownership_epoch(conversation: Conversation, now: datetime | None) -> datetime:
+    # Writers serialize on the conversation row. The clock may repeat or move backwards.
+    current = _as_utc(now or _now())
+    previous = getattr(conversation, "ownership_changed_at", None)
+    if previous is None:
+        return current
+    return max(current, _as_utc(previous) + timedelta(microseconds=1))
+
+
 def transfer_to_human(
     conversation: Conversation,
     *,
@@ -271,7 +280,7 @@ def transfer_to_human(
     conversation.assigned_user_id = assigned_user_id
     conversation.status = "pending"
     conversation.closed_at = None
-    conversation.ownership_changed_at = now or _now()
+    conversation.ownership_changed_at = _next_ownership_epoch(conversation, now)
 
 
 def return_to_ai(
@@ -285,7 +294,7 @@ def return_to_ai(
     conversation.assigned_user_id = None
     conversation.status = "closed" if close else "open"
     conversation.closed_at = changed_at if close else None
-    conversation.ownership_changed_at = changed_at
+    conversation.ownership_changed_at = _next_ownership_epoch(conversation, changed_at)
 
 
 def record_customer_inbound(

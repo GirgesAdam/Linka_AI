@@ -43,6 +43,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session
 
+from tools.agent_v3_eval.integrated import persist_inbound
 from tools.agent_v3_eval.integrated.spend_guard import (
     DEFAULT_MAX_REQUESTS,
     SpendGuard,
@@ -295,8 +296,7 @@ class LiveConversation:
             external_message_id=f"wp4:{uuid4().hex}",
             created_at=self.now,
         )
-        self.db.add(inbound)
-        self.db.commit()
+        persist_inbound(self.db, inbound)
 
         before_turn = count_appointments(self.db, self.workspace.id)
         gateway = MuseGateway(self.spend_guard)
@@ -726,6 +726,7 @@ def run_case(
                 patient_id=patient.id,
                 channel="whatsapp",
                 started_at=PILOT_NOW,
+            ownership_changed_at=PILOT_NOW,
             )
             db.add(conversation)
             db.commit()

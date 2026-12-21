@@ -5,10 +5,28 @@ from uuid import uuid4
 
 from app.agent_v3.model_gateway import Call, FakeModel
 from app.agent_v3.records import Run
-from app.agent_v3.reply import TestSink
+from app.agent_v3.reply import TestSink, epoch_key
 from app.models.message import Message
 from app.services.agent_runtime import run_v3_test_turn
+from app.services.conversation_ownership import lock_conversation_ownership
 from sqlalchemy import select
+
+
+def persist_inbound(db, message):
+    """Bind a synthetic inbound at acceptance, never when replaying it."""
+    current = lock_conversation_ownership(
+        db, workspace_id=message.workspace_id, conversation_id=message.conversation_id
+    )
+    message.id = uuid4()
+    message.metadata_json = {
+        "v3_origin": {
+            "message": str(message.id),
+            "patient": str(current.patient_id),
+            "epoch": epoch_key(current.ownership_changed_at),
+        }
+    }
+    db.add(message)
+    db.commit()
 
 
 class ConversationRunner:
@@ -31,8 +49,7 @@ class ConversationRunner:
             external_message_id=str(uuid4()),
             created_at=self.now,
         )
-        self.db.add(self.inbound)
-        self.db.commit()
+        persist_inbound(self.db, self.inbound)
 
         def observe(step):
             def play(context, results):
