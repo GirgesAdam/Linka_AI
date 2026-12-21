@@ -1,15 +1,19 @@
 # Linka Agent V3 — session handoff | 21 December 2026
 
-## Latest resume point (21 Dec 2026, WP-AGENT-PERMISSIONS)
+## Latest resume point (21 Dec 2026, WP-AGENT-PERMISSIONS merged)
 
-- **Owner decision:** Option C — layered Human-Takeover protection — approved. The owner has now explicitly authorized an independent review and merge decision for PR #397 only.
-- **Main:** PR #396 (booking clock propagation) merged at `c2716c082046`; its CI and Vault Financial PostgreSQL checks passed.
-- **PR #397:** `feat/v3-agent-permissions`, head `363b0d64ca93`, base `main` at `c2716c082046`. It remains Draft at this checkpoint; CI is green and independent review found no blocking defect. Recommendation: convert to Ready for Review and merge. PR #395 remains a separate Draft and is untouched.
-- **Implemented:** Runtime ownership checks around model/retry/tool/reply boundaries; six V3 write paths protected at the backend boundary; conversation-first locking; monotonic ownership epochs; stale inbound/proposal rejection; rollback and suppression after ownership loss.
-- **Verified on synchronized head:** CI run `50703087937` passed: Backend `3,810 passed, 69 skipped, 71 warnings`; Frontend passed; Python vulnerability audit passed; Read-only Attestation on PostgreSQL 17.6 passed. Vault Financial PostgreSQL 17.6 run `50703087950` passed. Additional isolated PostgreSQL 17.6 gates passed: billing 16/16, package/rescheduling 74/74, unified checkout 26/26, doctor-weekly/laser 31/31. The 24 new permission tests also passed locally on isolated PostgreSQL 18 before synchronization.
-- **Scope:** 10 changed files; no schema migration or new dependency. No V2-specific runtime logic or activation path changed; the shared ownership transition timestamp helper now guarantees strictly increasing epochs.
-- **Remaining limits:** an already-running atomic turn can hold the conversation lock until commit/rollback. The current runtime still accepts only isolated inbound provenance (`channel_connection_id is null`); real channel ingress and delayed external-provider evidence remain separately gated. These checks do not authorize live activation.
-- **Next:** merge #397 after converting it from Draft, then update the main-branch status/handoff. Keep #395 untouched. No deployment, Muse/provider dispatch, pilot, clinic activation, or production activity is authorized.
+- **Owner decision:** Option C — layered Human-Takeover protection — approved and implemented. The explicit merge authorization for PR #397 has been exercised; any further PR merge requires a separate owner gate.
+- **Main:** `e2d4151b7696de0fa9a52d371fc75abf67d2ed94`. PR #397 merged from `feat/v3-agent-permissions` at implementation head `4e2fc3642103`; PR #396 (booking clock propagation) is included as the first parent chain through `c2716c082046`.
+- **Post-merge evidence on exact main commit:** CI run `50704463477` passed (Backend 3,810 passed / 69 skipped / 71 warnings; Frontend passed; Python vulnerability audit passed; Read-only Attestation PostgreSQL 17.6 passed). Vault Financial PostgreSQL 17.6 run `50704463491` passed. Additional PostgreSQL 17.6 gates: billing 16/16, package/rescheduling 74/74, unified checkout 26/26, doctor-weekly/laser 31/31.
+- **PR #397 implementation:** runtime rechecks ownership around model calls, retries, tool dispatch/results and reply delivery; six V3 write paths acquire the Conversation ownership lock before dependent mutations; stale inbound evidence and approvals from an earlier ownership epoch are rejected; ownership loss suppresses stale output and rolls back staged writes. Ownership epochs advance monotonically.
+- **Scope:** 10 files changed; no schema migration or new dependency. No V2-specific runtime logic or activation path changed. The 24 new permission tests also passed locally on isolated PostgreSQL 18 before synchronization.
+- **Stacked WP-13 state:** PR #390 is merged into `fix/v3-pilot-package-approval`; PR #391 and #392 are merged within the stacked WP-13 feature branch chain, **not into main**. Verify their branch graph and SHAs before treating that work as available to main.
+- **PR #395:** Linka Decision Workflow remains open and Draft against `main`, head `2c0d0ed0dfb5`; untouched.
+- **Remaining limits:** current runtime accepts only isolated inbound provenance (`channel_connection_id is null`). Trusted real-channel ingress and delayed external-provider evidence remain separately gated. If the Agent already holds the Conversation row lock, reception waits until that atomic turn commits or rolls back. These checks do not authorize live activation.
+- **Next:** review `DELIVERY_PLAN.md` and `BUILD_WORK_PACKAGES.md` against current main and the stacked WP-13 branches. Recommend the next work package and present the plan before implementation. Do not assume a stacked PR is on main.
+- **No authorization:** no deployment, Railway/Vercel change, secret change, Muse/provider dispatch or spend, WhatsApp send, production appointment/financial transaction, pilot, clinic activation, W3 or 600-case benchmark.
+
+## Read first
 
 ## Read first
 
@@ -36,7 +40,7 @@
 - Last-allowed-start closing semantics and 24-hour configurable proposal TTL remain. Booking task TTL is 48 hours (BL-A14).
 - If the eligible package is tied to one device, offer only that device first (BL-A13). On a decline, list the other devices with prices.
 
-## Repository state
+## Historical repository state — 15 Dec 2026 (superseded by the latest resume point above)
 
 - Scope/plan PR #390 is merged into `fix/v3-pilot-package-approval-evidence` at `bc3c3dcc40e09568541ed352475d6e8561d67007`.
 - WP-13 branch: `feat/v3-wp13-13-tool-runtime-2026-12-14`.
@@ -63,7 +67,7 @@
 
 ## Do not do
 
-No additional PR merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate. The current explicit merge gate covers PR #397 only.
+No additional PR merge, Railway/Vercel change, deployment, secret change, provider dispatch/spend, WhatsApp send, production appointment/financial transaction, clinic activation, W3 or 600-case benchmark without a separate explicit owner gate. The explicit merge authorization for PR #397 has been completed. Any further PR merge requires a separate owner gate.
 
 
 ## Backend CI diagnosis and approved clock-propagation repair — 21 December 2026

@@ -2,14 +2,21 @@
 
 ## Current checkpoint (21 Dec 2026)
 
-- **Main:** `c2716c0820460f03f0258e7f249b79fb7ef98390`; PR #396 (booking clock propagation) is merged. CI run `50692138141` and Vault Financial PostgreSQL run `50692138359` passed.
-- **WP-AGENT-PERMISSIONS:** PR #397, branch `feat/v3-agent-permissions`, head `363b0d64ca930a61d6814d5c4bdc26813c08d6a3`, base `main`. It remains Draft at this checkpoint. CI and Vault checks passed; independent review found no blocking defect and recommends merge. The owner explicitly authorized a merge decision for #397 only.
-- **CI #50703087937:** Backend 3,810 passed, 69 skipped, 71 warnings; Frontend passed; Python vulnerability audit passed; Read-only Attestation PostgreSQL 17.6 passed.
-- **Vault #50703087950:** PostgreSQL 17.6 passed. Additional isolated gates: billing 16/16; package/rescheduling 74/74; unified checkout 26/26; doctor-weekly/laser 31/31.
-- **Implementation:** 24 new permission tests passed locally on isolated PostgreSQL 18 before synchronization. Six V3 write paths are guarded; no schema migration or dependency was added. No V2-specific runtime logic or activation path changed; the shared ownership transition timestamp helper now guarantees strictly increasing epochs.
-- **PR #395:** Linka Decision Workflow remains Draft and independent; untouched.
-- **Remaining gates:** real channel ingress must supply trusted timestamp/provenance evidence; delayed external-provider evidence remains unverified. An already-running atomic write can hold the Conversation lock until commit/rollback.
-- **Next:** convert #397 to Ready for Review and merge it using a merge commit. No deployment, Muse/provider call, pilot, clinic activation, or production operation is authorized.
+- **Main:** `e2d4151b7696de0fa9a52d371fc75abf67d2ed94`. PR #396 (booking clock propagation) and PR #397 (Human-Takeover ownership hardening) are merged.
+- **PR #397:** merged by merge commit `e2d4151b7696` from `feat/v3-agent-permissions`; exact implementation head `4e2fc3642103`. It implements owner-approved Option C: ownership checks around model/retry/tool/reply boundaries; conversation-first locking for six V3 write paths; monotonic ownership epochs; rejection of stale inbound evidence and stale booking approvals; rollback/suppression when ownership is lost.
+- **Post-merge verification on exact main commit `e2d4151b7696`:** CI run `50704463477` passed; Vault Financial PostgreSQL 17.6 run `50704463491` passed.
+  - Backend: **3,810 passed, 69 skipped, 71 warnings**.
+  - Frontend: passed.
+  - Python vulnerability audit: passed.
+  - Read-only attestation role on PostgreSQL 17.6: passed.
+  - Additional PostgreSQL 17.6 gates: billing 16/16; package/rescheduling 74/74; unified checkout 26/26; doctor-weekly/laser 31/31.
+- **PR #397 scope:** 10 files; no schema migration or new dependency. No V2-specific runtime logic or activation path changed. The shared ownership transition timestamp helper now guarantees strictly increasing epochs.
+- **Stacked WP-13 work:** PR #390 is merged into `fix/v3-pilot-package-approval`; PR #391 and #392 are merged within the stacked WP-13 feature branch chain. These PRs are **not merged into main**. Do not treat their code as present on main without checking the branch graph and exact SHAs.
+- **PR #395:** Linka Decision Workflow remains open and Draft against `main`; head `2c0d0ed0dfb5`. It was not changed by the #397 merge or this checkpoint.
+- **Remaining limits:** the current runtime accepts only isolated inbound provenance (`channel_connection_id is null`). Trusted real-channel ingress and delayed external-provider evidence remain unverified/separately gated. If the Agent already holds the Conversation row lock, reception waits for that atomic turn to commit or roll back. This merge does not authorize live activation.
+- **Next:** reconcile `DELIVERY_PLAN.md` and `BUILD_WORK_PACKAGES.md` (both still carry 15 Dec planning snapshots) against the live branch/PR graph, then recommend the next work package. Do not infer that a stacked PR is on main, and do not start provider dispatch, deployment, pilot or clinic activation without separate owner authorization.
+
+> The section below is retained as historical project evidence. Its 15 Dec checkpoints and branch references are not current repository state.
 
 ## Historical checkpoint (15 Dec 2026)
 
