@@ -55,3 +55,11 @@ This amendment does not edit the Business Logic v1.7 source. Where its scope dec
 - **On return within the window:** availability and price are verified again at planning and at execution, as before.
 - **Implementation:** `agent_v3_task_ttl_hours` (default 48, configurable 1–168) in `backend/app/core/config.py`, used by `load_tasks`; `agent_v3_proposal_ttl_hours` stays 24.
 - **Evidence:** `test_task_ttl_is_48_hours`, `test_proposal_ttl_is_24_hours` and `test_B12_expired_proposal_is_replaced_and_redisplayed`.
+
+## BL-A15 — Independent devices and primary-only scheduling | 22 December 2026
+
+Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supersedes shared-device requirements and any inference that every device must have a free slot.
+
+- Resolve device assignments independently. Respect an explicit compatible choice for its service only. Apply BL-A13 per service. Otherwise inherit the reference device when compatible, select a sole compatible alternative or present priced choices. Never silently replace an explicit incompatible choice. Device-free services have no device.
+- On creation, the longest effective duration (including the chosen device variant) determines the primary service. Customer order breaks ties. Only that service determines duration, buffers and scheduling occupancy. Only its device reserves capacity. Additional devices can be busy elsewhere and create no reservation. No extra time or slot is added. Later additional-service edits preserve original timing.
+- Keep one appointment, one common eligible doctor, category rules, primary resource checks and atomic execution. MD-T06 concerns primary resource conflicts and doctor eligibility. Secondary-device occupancy alone is never a conflict. Preserve independent compatibility, per-line pricing, package and Pulse validation, staff-only financial writes, immutable display and trusted confirmation.
