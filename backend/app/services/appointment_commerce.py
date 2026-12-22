@@ -9,12 +9,14 @@ from sqlalchemy.orm import Session
 from app.models.activity_event import ActivityEvent
 from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
+from app.models.branch import Branch
 from app.models.clinic_inventory import AppointmentProductLine
 from app.models.doctor_service import DoctorService
 from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.pulse_billing import PulseUsage
 from app.models.service import Service
 from app.services.activity import ActivityActorType, record_activity_event
+from app.services.device_resolution import choose_device, compatible_devices
 from app.services.inventory import InventoryOperationError, configured_device_price
 from app.services.package_offers import (
     PackageOfferError,
@@ -343,6 +345,15 @@ def list_additional_services(
     )
 
 
+def _default_additional_device(db, appointment, service):
+    branch = db.get(Branch, appointment.branch_id)
+    if branch is None:
+        return None
+    return choose_device(
+        compatible_devices(db, service, branch), reference=appointment.laser_device_key,
+    )
+
+
 def add_additional_service(
     db: Session,
     *,
@@ -376,7 +387,6 @@ def add_additional_service(
     explicit_device = laser_device_key.strip() if laser_device_key is not None else None
     if explicit_device == "":
         raise AppointmentCommerceError("Select a valid additional service laser device.")
-    requested_device = explicit_device or (appointment.laser_device_key or "").strip() or None
     request_identity = {
         "service_id": str(service_id),
         "patient_package_id": str(patient_package_id) if patient_package_id else None,
@@ -511,14 +521,13 @@ def add_additional_service(
             "This additional service is already attached to the appointment."
         )
 
-    # An omitted device retains the legacy inheritance behavior. An explicit
-    # selection is validated independently and never reserves another time slot.
+    # OD-08a: inherit only if compatible. A line never reserves another slot.
     if explicit_device is not None and not service.requires_laser_device:
         raise AppointmentCommerceError("A non-laser additional service cannot select a laser device.")
-    normalized_device = requested_device if service.requires_laser_device else None
     device_key = None
     device_name = None
     if service.requires_laser_device:
+        normalized_device = explicit_device or _default_additional_device(db, appointment, service)
         if normalized_device is None:
             raise AppointmentCommerceError(
                 "Select a laser device for the additional service."

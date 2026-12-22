@@ -98,7 +98,7 @@ Extend the W2 single-service vertical slice. Preserve up to five service items u
 - Resolve one common doctor who can perform every requested service.
 - Respect a customer-named doctor if eligible and available for all services. Never silently substitute.
 - With no named doctor, select the first common eligible/available doctor in stable backend order. Do not use customer history or daily workload ranking.
-- Check all requested services and required resources against the same branch/date/start and the common doctor.
+- Check every service and its device for compatibility with the visit. Apply BL-A15 to scheduling occupancy at the selected branch/date/start with the common doctor.
 - Persist all approved service items on one Appointment record. Do not create visit groups or consecutive Agent appointments.
 - If there is no common doctor, hand off the entire request before any appointment write.
 - Execute atomically: a failure in any service leaves no partial Appointment or service item.

@@ -733,6 +733,7 @@ def test_additional_laser_service_uses_selected_or_inherited_device(monkeypatch,
     monkeypatch.setattr(
         commerce, "_require_same_operational_category", lambda *args, **kwargs: "laser"
     )
+    monkeypatch.setattr(commerce, "_default_additional_device", lambda db, appt, svc: appt.laser_device_key)
     monkeypatch.setattr(commerce, "configured_device_price", _configured_price)
     monkeypatch.setattr(
         commerce, "get_active_package_offer", lambda *args, **kwargs: offer
@@ -799,6 +800,7 @@ def test_additional_laser_service_requires_device_when_no_primary_device(monkeyp
         lambda *args, **kwargs: pytest.fail("Missing device must fail before price lookup."),
     )
 
+    monkeypatch.setattr(commerce, "_default_additional_device", lambda *_: None)
     with pytest.raises(
         commerce.AppointmentCommerceError,
         match="Select a laser device for the additional service",

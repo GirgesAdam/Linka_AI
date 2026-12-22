@@ -3514,7 +3514,8 @@ def test_pg17_staff_payment_and_refund_wait_for_reschedule_lock(
             ) == 0
 
 
-def test_pg17_independent_additional_device_price_time_and_replay(ctx):
+@pytest.mark.parametrize("omitted", [False, True])
+def test_pg17_independent_additional_device_price_time_and_replay(ctx, omitted):
     appointment_id = ctx["appointment"].id
     workspace_id = ctx["workspace"].id
 
@@ -3530,14 +3531,19 @@ def test_pg17_independent_additional_device_price_time_and_replay(ctx):
 
     with ctx["sessions"]() as db:
         before = schedule_snapshot(db)
+        if omitted:
+            inherited = db.scalars(select(ServiceDevicePrice).filter_by(
+                workspace_id=workspace_id, service_id=ctx["face"].id, device_key="candela"
+            )).one()
+            inherited.is_active = False
         db.add(ServiceDevicePrice(
             workspace_id=workspace_id, service_id=ctx["face"].id,
             device_key="other", device_name="Other",
-            duration_minutes=25, price_minor=32000, currency="EGP",
+            duration_minutes=65, price_minor=32000, currency="EGP",
         ))
         db.commit()
 
-    request = dict(key="cross-device-standard", device="other", patient_package_id=None)
+    request = dict(key="cross-device-standard", device=None if omitted else "other", patient_package_id=None)
     first = post(ctx, **request)
     assert first.status_code == 201, first.text
     assert first.json()["laser_device_key"] == "other"
@@ -3564,6 +3570,31 @@ def _configure_other_device_price(ctx, db):
         duration_minutes=25, price_minor=32000, currency="EGP",
     ))
     db.flush()
+
+
+def test_pg17_independent_device_concurrent_retries_charge_one_line(ctx):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ctx["sessions"]() as db:
+        _configure_other_device_price(ctx, db)
+        db.commit()
+    barrier = threading.Barrier(2)
+
+    def add_line():
+        barrier.wait(timeout=10)
+        return post(ctx, key="same-independent-device", device="other", patient_package_id=None)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(add_line) for _ in range(2)]
+        responses = [future.result(timeout=20) for future in requests]
+    assert [response.status_code for response in responses] == [201, 201]
+    assert len({response.json()["id"] for response in responses}) == 1
+    assert summary(ctx)["additional_services_total_minor"] == 32000
+    with ctx["sessions"]() as db:
+        line = db.scalars(select(AppointmentAdditionalService).filter_by(
+            appointment_id=ctx["appointment"].id
+        )).one()
+        assert line.laser_device_key == "other" and line.billing_context == "standard"
 
 
 def test_pg17_independent_device_new_package_isolated(ctx):
