@@ -1,11 +1,17 @@
 # Linka Agent V3 — session handoff | 21 December 2026
 
-## Latest resume point — 21 Dec 2026
+## Latest resume point — 22 Dec 2026
+
+- Draft #400 at 9aa32871 from 50ff3d68, main 2e7ab80a (#401, instructions only). CI 50837846196 W1 5 failed, 204 passed, 26 skipped. Vault 50837846215 passed.
+- Owner approved isolated Option A implementation for TEXT-02 only. Use existing display/message IDs and execution transaction, no migration or live channel changes. Deterministic click must use existing Gate without model interpretation. Any migration or live change requires separate approval.
+- Local PG18 migration round trip passed. Before fix, five nonapprovals and three typed approvals reproduced unauthorized execution. No fix verified yet. Retire on every intervening customer message except the valid click, preserve task and answer questions, redisplay only on renewed intent. Test stale clicks, concurrency and rollback. Preserve T33/MD-T02 as mandatory blockers outside Batch 1. No TEXT-03, merge, dispatch, deployment or activation.
+
+## Earlier evidence — 21 Dec 2026
 
 - Owner approved TEXT-01 and TEXT-02 only. Draft #400 on codex/text-batch1 from 50ff3d68 (#399). No merge, activation, provider calls or Voice. Self-review only.
 - 338 dispositions, 52 journeys and 10 supplemental links validated. Owner decision B recorded in DECISION_LOG.md. T33 and MD-T02 are mandatory missing capabilities, not handoff passes. G1 inventory verified separately from readiness. Do not touch #349 worktree. Keep covered-price exception.
 - G2 blocked. CI 50836125521 at 5cd4d423 reproduced five unauthorized bookings, Vault 50836125639 passed. PG18 locally after adding five-item and cross-clinic cases: 204 passed, 26 skipped, same five failed. Offline 162 tests including 75 skips. PG18 package/checkout 127 and billing 16 passed separately. Local PG18 general backend at 5cd4d423 passed 3,638 with 241 skips. Doctor scheduling passed 31 separately. See #400 for final revision checks and remaining PG17 gaps.
-- Next: owner selected display-bound confirmation button for design only. Require explicit approval before changing authorization. Repeat suite and check same-SHA CI and Vault after fixes.
+- Repeat suite and check same-SHA CI and Vault after fixes.
 
 ## Read first
 

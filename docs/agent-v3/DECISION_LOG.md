@@ -74,3 +74,7 @@
 **Independent devices (Option B):** T33 and MD-T02 require independent device selection and validation per service for Text Readiness. The shared-device restriction in current main is a blocking capability gap. Safe refusal or reception handoff cannot count as success for a compatible independent assignment. Preserve one appointment, one common doctor, atomicity and financial restrictions. Record only in Batch 1. No implementation, reopening #349 or changes to the separate worktree are authorized.
 
 **Booking consent:** Option A (a trusted display-bound confirmation button) selected for design. Implementation requires separate explicit plan approval. Current-message provenance alone does not prove approval.
+
+## 2026-12-22 — TEXT-02 isolated confirmation authorization
+
+Owner approved Option A on draft #400. Only a trusted event for the exact display can execute through the existing booking guards, independently of the model. Every intervening customer message retires the button, even when intent is missed. A valid click and duplicate delivery of the same event are excluded. Answer questions normally and retain valid task selections. On renewed intent revalidate all terms and display a fresh proposal. Never revive an old button. No live channel changes or migration without separate approval. All existing scope and readiness gates remain.
