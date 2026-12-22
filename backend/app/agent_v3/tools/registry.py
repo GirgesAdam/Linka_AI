@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from app.agent_v3.context import outbound_link, ref
 from app.agent_v3.reply import ConfirmationButton, TrustedConfirmation, eligible, epoch_key
 from app.agent_v3.tools import find_availability_v3
+from app.agent_v3.tools.clinic_info import find_sections
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
 from app.integrations.clinic.authority import (
@@ -50,6 +51,10 @@ from app.services.appointment_operations import (
 )
 from app.services.booking import resolve_timezone
 from app.services.campaign_attribution import record_direct_campaign_booking_conversion
+from app.services.clinic_knowledge_base import (
+    SINGLE_KNOWLEDGE_TITLE,
+    read_runtime_knowledge_text,
+)
 from app.services.conversation_ownership import lock_conversation_ownership
 from app.services.crm_tasks import create_crm_task
 from app.services.device_resolution import choose_device, compatible_devices, device_reference
@@ -331,9 +336,53 @@ class Gate:
                 name = self.names[key] if kind == "doctor" else row.name
                 if query.casefold() in name.casefold():
                     matches.append(dict(ref=key, kind=kind, name=name, summary=name))
-        return envelope(
-            dict(items=sorted(matches, key=lambda m: (len(m["name"]), m["name"]))[:limit])
-        )
+        matches.sort(key=lambda m: (len(m["name"]), m["name"]))
+        texts = self._clinic_text(query, topic)
+        # Keep room for the approved text when many catalog names match.
+        matches = matches[: max(1, limit - len(texts))]
+        for match in matches:
+            if match["kind"] == "doctor":
+                match["summary"] = self._doctor_summary(match["ref"])
+        return envelope(dict(items=(matches + texts)[:limit]))
+
+    def _clinic_text(self, query, topic):
+        if topic not in (None, "general", "policies", "services"):
+            return []
+        content = read_runtime_knowledge_text(self.db, workspace_id=self.workspace.id)
+        if not content:
+            return []
+        # Inactive services are included so that their text is never general text.
+        names = self.db.scalars(select(Service.name).where(Service.workspace_id == self.workspace.id)).all()
+        return [
+            dict(
+                ref="info_" + hashlib.sha256(f"{section.heading}\n{section.body}".encode()).hexdigest()[:16],
+                kind="clinic_info",
+                name=section.heading or SINGLE_KNOWLEDGE_TITLE,
+                summary=section.body,
+            )
+            for section in find_sections(content, names, query)
+        ]
+
+    def _doctor_summary(self, key):
+        """Specialization and offered services only: no biography, contact or ranking."""
+        doctor = self.catalog["doctor"][key]
+        services = self.db.scalars(
+            select(Service.name)
+            .join(DoctorService, DoctorService.service_id == Service.id)
+            .where(
+                DoctorService.workspace_id == self.workspace.id,
+                DoctorService.doctor_id == doctor.id,
+                DoctorService.is_active.is_(True),
+                Service.is_active.is_(True),
+            )
+            .order_by(Service.name)
+        ).all()
+        parts = [self.names[key]]
+        if doctor.specialization:
+            parts.append(f"Specialization: {doctor.specialization}")
+        if services:
+            parts.append("Services: " + ", ".join(services))
+        return "\n".join(parts)[:1000]
 
     def _package_coverage(self, service, device, appointment_start):
         if appointment_start is None:
@@ -467,6 +516,9 @@ class Gate:
                 selected_device = self.resolve("device", device_ref_value)
                 coverage = self._package_coverage(service, selected_device, quote_start)
                 price_minor = getattr(price, "price_minor", None)
+                if doctor is not None and not service.requires_laser_device:
+                    # The same doctor price that plan_booking puts in the proposal.
+                    price_minor, _currency = self._line_price(service, branch, None, doctor)
                 if price_minor is None and coverage != "covered":
                     return envelope(
                         None,
