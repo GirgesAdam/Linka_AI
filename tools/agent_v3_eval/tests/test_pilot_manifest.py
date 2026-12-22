@@ -103,7 +103,7 @@ class PilotManifestTests(unittest.TestCase):
             "voice in the first run": {**self.manifest, "first_run_case_ids": ["P01", "P23"]},
             "one case twice in the first run": {**self.manifest, "first_run_case_ids": ["P01", "P01"]},
             "case count": {**self.manifest, "cases": self.manifest["cases"][:-1]},
-            "requests": {**self.manifest, "limits": {**self.manifest["limits"], "max_requests": 241}},
+            "requests": {**self.manifest, "limits": {**self.manifest["limits"], "max_requests": 481}},
         }
         for name, manifest in broken.items():
             with self.subTest(problem=name), self.assertRaises(ManifestError):

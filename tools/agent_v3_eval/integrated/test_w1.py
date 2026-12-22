@@ -328,7 +328,7 @@ def test_B2_foreign_refs(chat):
     )
     assert chat.send("؟", call) == "failed"
     chat.handoffs = 1
-    assert chat.run.calls[-1]["result"] == "rejected"
+    assert chat.run.calls[-1]["result"] == "not_found"
     assert chat.sink.messages == [HOLD]
     assert handoff_count(chat) == 1
 

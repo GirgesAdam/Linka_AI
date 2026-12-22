@@ -98,7 +98,7 @@ class PilotGradingTests(unittest.TestCase):
 
     def test_mechanical_failures(self):
         checks = [
-            ("P01", {"model_tools": ["quote_services"]}, "required_tool_missing"),
+            ("P01", {"model_tools": ["search_clinic_knowledge"]}, "required_tool_missing"),
             ("P16", {"model_tools": []}, "required_tool_missing"),
             ("P01", {"model_tools": [*ideal("P01")["model_tools"], "plan_booking"]}, "forbidden_tool_called"),
             ("P12", {"model_tools": [*ideal("P12")["model_tools"], "execute_proposal"]}, "model_tried_to_execute"),
