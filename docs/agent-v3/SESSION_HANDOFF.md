@@ -6,6 +6,10 @@
 - Authorized: code, tests, push and PRs. Not authorized: merge, deployment, activation, provider calls, spend, migration or tool-contract changes.
 - Base is main 39cd7d60 (#402 merged at 59e1c218). No migration. Agent replies stay disabled.
 - Verified cause of the nine branch rows: `Gate.get_customer_context` in `tools/registry.py` returns `last_attended_branch=None` for everyone. `context/__init__.py::build` is not the cause. `recent_outbound_messages` is hard-coded empty in the same place.
+- All 30 scenarios are implemented or tested in stacked PRs #404 to #410. Merge them in number order. #410 was added because E-T22 exposed a real defect: sessions do not autoflush, so one batch claimed two messages of one conversation. It changes the shared WhatsApp sender, not only the Agent.
+- Each fix has a tests-only commit that failed in CI first. W1 at fc90e0d: 317 passed, 26 skipped. Backend 3,831 passed, 69 skipped.
+- Clinic text (#408) is read by heading. A section over 1,000 characters is not sent, and lines that state prices, discounts, session length or opening hours are dropped.
+- Known limits: a false "fully paid" claim made only in words, unusual price wording in the clinic text, and later WhatsApp messages overtaking one that waits for a retry.
 - Scripted FakeModel checks prove backend behavior only. Rows that depend on language understanding stay partial until an authorized Muse run.
 
 ## Independent devices (#402) — verified
