@@ -33,6 +33,7 @@ _PLACEHOLDERS = {
     "handoff_done": "{{handoff_done}}",
     "time_clarification": "{{clarification}}",
     "availability_window": "{{window}}",
+    "clinic_info": "{{clinic_info}}",
 }
 
 HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
@@ -408,6 +409,13 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
                 False,
             )
         return None, None, None, False
+
+    if claim.kind == "clinic_info":
+        # Approved clinic text, word for word. One claim stands for one text.
+        if name != "search_clinic_knowledge" or result["outcome"] != "ok":
+            return None, None, None, False
+        found = [item for item in data.get("items") or [] if item.get("kind") == "clinic_info"]
+        return (found[0]["summary"] if len(found) == 1 else None), None, None, False
 
     if claim.kind == "time_clarification":
         if (

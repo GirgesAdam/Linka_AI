@@ -8,15 +8,26 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.agent_v3.context import ref
+from app.agent_v3.context import outbound_link, ref
 from app.agent_v3.reply import ConfirmationButton, TrustedConfirmation, eligible, epoch_key
 from app.agent_v3.tools import find_availability_v3
+from app.agent_v3.tools.clinic_info import find_sections
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
+from app.integrations.clinic.authority import (
+    ClinicIntegrationAuthorityError,
+    domain_authority_owner,
+)
+from app.integrations.clinic.registry import (
+    ClinicAdapterConfigurationError,
+    get_clinic_adapter,
+)
+from app.integrations.clinic.tia_database import TiaDatabaseClinicAdapter
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
 from app.models.branch import Branch
+from app.models.clinic_integration import ClinicIntegration
 from app.models.clinic_inventory import ClinicLaserDevice
 from app.models.conversation import Conversation
 from app.models.crm_task import CRMTask
@@ -40,6 +51,10 @@ from app.services.appointment_operations import (
 )
 from app.services.booking import resolve_timezone
 from app.services.campaign_attribution import record_direct_campaign_booking_conversion
+from app.services.clinic_knowledge_base import (
+    SINGLE_KNOWLEDGE_TITLE,
+    read_runtime_knowledge_text,
+)
 from app.services.conversation_ownership import lock_conversation_ownership
 from app.services.crm_tasks import create_crm_task
 from app.services.device_resolution import choose_device, compatible_devices, device_reference
@@ -77,6 +92,30 @@ TOOL_TIERS = {
     **{name: "write_medium" for name in INDEPENDENT_WRITES},
     HANDOFF: "safety_handoff",
 }
+
+
+# BL IN-02: these never read or change clinic source data, so they stay
+# available when the clinic source cannot be used. Everything else is checked.
+SOURCE_INDEPENDENT = frozenset({
+    "get_request_status",
+    "create_support_request",
+    "record_contact_preference",
+    HANDOFF,
+})
+# BL IN-06/IN-08: these need Linka to own the appointments domain.
+APPOINTMENT_AUTHORITY = frozenset({
+    "find_availability",
+    "plan_booking",
+    "execute_proposal",
+    "confirm_attendance",
+})
+
+# BL I5: only recorded attendance proves a visit. New check-in and in-progress
+# transitions are no longer written, but older rows still carry them.
+ATTENDED_STATUSES = frozenset({"completed", "checked_in", "in_progress"})
+# historical_import stores every visit on the clinic's primary branch, so an
+# imported row does not show which branch the customer attended.
+IMPORTED_VISIT_PREFIX = "historical:"
 
 
 def envelope(data, outcome="ok", *, error_code=None, error_message=None, summary=None):
@@ -249,9 +288,44 @@ class Gate:
             or not contract["business_logic_refs"]
         ):
             raise ValueError("invalid registration")
-        result = getattr(self, name)(**args)
+        result = self._source_refusal(name) or getattr(self, name)(**args)
         validate_instance(result, contract["result_schema"])
         return result
+
+    def _source_refusal(self, name):
+        """Hand off when Linka's own tables are not the authorized source (E-T12 to E-T14)."""
+        if name in SOURCE_INDEPENDENT:
+            return None
+        # Refresh first: ownership can change between display and confirmation.
+        with self.db.no_autoflush:
+            integration = self.db.get(ClinicIntegration, self.workspace.id, populate_existing=True)
+        try:
+            adapter = get_clinic_adapter(db=self.db, workspace=self.workspace)
+            local = getattr(adapter, "native_delegate", adapter)
+            if not isinstance(local, TiaDatabaseClinicAdapter):
+                code = "clinic_source_not_local"
+            elif (
+                name in APPOINTMENT_AUTHORITY
+                and integration is not None
+                and domain_authority_owner(integration, "appointments") != "tia"
+            ):
+                code = "appointments_owned_externally"
+            else:
+                return None
+        except ClinicAdapterConfigurationError:
+            code = "clinic_source_unavailable"
+        except ClinicIntegrationAuthorityError:
+            code = "clinic_authority_invalid"
+        return envelope(
+            None,
+            "handoff_required",
+            error_code=code,
+            summary="Linka cannot verify or change this in the clinic's own system. Hand off to reception.",
+        )
+
+    def _payments_are_local(self):
+        integration = self.db.get(ClinicIntegration, self.workspace.id)
+        return integration is None or domain_authority_owner(integration, "payments") == "tia"
 
     def search_clinic_knowledge(self, query, topic, limit):
         matches = []
@@ -262,9 +336,53 @@ class Gate:
                 name = self.names[key] if kind == "doctor" else row.name
                 if query.casefold() in name.casefold():
                     matches.append(dict(ref=key, kind=kind, name=name, summary=name))
-        return envelope(
-            dict(items=sorted(matches, key=lambda m: (len(m["name"]), m["name"]))[:limit])
-        )
+        matches.sort(key=lambda m: (len(m["name"]), m["name"]))
+        texts = self._clinic_text(query, topic)
+        # Keep room for the approved text when many catalog names match.
+        matches = matches[: max(1, limit - len(texts))]
+        for match in matches:
+            if match["kind"] == "doctor":
+                match["summary"] = self._doctor_summary(match["ref"])
+        return envelope(dict(items=(matches + texts)[:limit]))
+
+    def _clinic_text(self, query, topic):
+        if topic not in (None, "general", "policies", "services"):
+            return []
+        content = read_runtime_knowledge_text(self.db, workspace_id=self.workspace.id)
+        if not content:
+            return []
+        # Inactive services are included so that their text is never general text.
+        names = self.db.scalars(select(Service.name).where(Service.workspace_id == self.workspace.id)).all()
+        return [
+            dict(
+                ref="info_" + hashlib.sha256(f"{section.heading}\n{section.body}".encode()).hexdigest()[:16],
+                kind="clinic_info",
+                name=section.heading or SINGLE_KNOWLEDGE_TITLE,
+                summary=section.body,
+            )
+            for section in find_sections(content, names, query)
+        ]
+
+    def _doctor_summary(self, key):
+        """Specialization and offered services only: no biography, contact or ranking."""
+        doctor = self.catalog["doctor"][key]
+        services = self.db.scalars(
+            select(Service.name)
+            .join(DoctorService, DoctorService.service_id == Service.id)
+            .where(
+                DoctorService.workspace_id == self.workspace.id,
+                DoctorService.doctor_id == doctor.id,
+                DoctorService.is_active.is_(True),
+                Service.is_active.is_(True),
+            )
+            .order_by(Service.name)
+        ).all()
+        parts = [self.names[key]]
+        if doctor.specialization:
+            parts.append(f"Specialization: {doctor.specialization}")
+        if services:
+            parts.append("Services: " + ", ".join(services))
+        return "\n".join(parts)[:1000]
 
     def _package_coverage(self, service, device, appointment_start):
         if appointment_start is None:
@@ -398,6 +516,9 @@ class Gate:
                 selected_device = self.resolve("device", device_ref_value)
                 coverage = self._package_coverage(service, selected_device, quote_start)
                 price_minor = getattr(price, "price_minor", None)
+                if doctor is not None and not service.requires_laser_device:
+                    # The same doctor price that plan_booking puts in the proposal.
+                    price_minor, _currency = self._line_price(service, branch, None, doctor)
                 if price_minor is None and coverage != "covered":
                     return envelope(
                         None,
@@ -536,6 +657,51 @@ class Gate:
                 )
         return envelope(dict(appointments=rows, timezone=self.workspace.timezone))
 
+    def _last_attended_branch(self):
+        """OD-18/OD-23: branch of the latest attended visit, or None to make the Agent ask.
+
+        An inactive branch also returns None. An older branch is never substituted
+        and preferred_branch_id is not evidence of a visit.
+        """
+        visits = [
+            row
+            for row in self.appointments.values()
+            if row.status in ATTENDED_STATUSES
+            and not (row.idempotency_key or "").startswith(IMPORTED_VISIT_PREFIX)
+        ]
+        if not visits:
+            return None
+        key = self.ids["branch"].get(max(visits, key=lambda row: row.start_at).branch_id)
+        if key is None:
+            return None
+        return dict(branch_ref=key, name=self.catalog["branch"][key].name[:120])
+
+    def _recent_outbound_messages(self):
+        """Templates already sent in this conversation, newest first."""
+        refs = {str(row.id): key for key, row in self.appointments.items()}
+        rows = self.db.scalars(
+            select(Message)
+            .where(
+                Message.workspace_id == self.workspace.id,
+                Message.conversation_id == self.c.id,
+                Message.direction == "outbound",
+                Message.delivery_status.in_(("sent", "delivered", "read")),
+                Message.metadata_json["whatsapp_template"]["name"].astext != "",
+            )
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(10)
+        )
+        return [dict(sent_at=row.created_at.isoformat(), **outbound_link(row, refs)) for row in rows]
+
+    def _complete_task(self, proposal, now):
+        # A finished booking must not stay open as the customer's current request.
+        from app.agent_v3.tasks import Task
+
+        task = self.db.get(Task, proposal.task_id) if proposal.task_id is not None else None
+        if task is not None:
+            task.status = "completed"
+            task.last_activity = now
+
     def get_customer_context(self):
         local_date = self.now.astimezone(ZoneInfo(self.workspace.timezone)).date()
         packages = list_patient_packages(
@@ -614,9 +780,9 @@ class Gate:
                     )
                     for package in packages[:5]
                 ],
-                last_attended_branch=None,
+                last_attended_branch=self._last_attended_branch(),
                 open_requests=open_requests[:10],
-                recent_outbound_messages=[],
+                recent_outbound_messages=self._recent_outbound_messages(),
             )
         )
 
@@ -704,10 +870,16 @@ class Gate:
                 )
         refund_quotes = []
         if include_refund_quotes:
+            payments_are_local = self._payments_are_local()
             for package in package_reads[:10]:
                 target = package.cancellation_default_charge_minor
                 pending_payments = int(package.pending_vault_payment_count or 0)
-                reliable = target is not None and package.sessions_total_known and pending_payments == 0
+                reliable = (
+                    payments_are_local
+                    and target is not None
+                    and package.sessions_total_known
+                    and pending_payments == 0
+                )
                 net_collected = max(
                     int(package.amount_paid_minor or 0) - int(package.amount_refunded_minor or 0),
                     0,
@@ -1343,6 +1515,7 @@ class Gate:
         proposal.appointment_id = appointment.id
         proposal.approval_message_id = approval.id
         proposal.executed_at = now
+        self._complete_task(proposal, now)
         return envelope(
             dict(
                 execution_status="executed",
@@ -1903,6 +2076,7 @@ class Gate:
         proposal.appointment_id = appointment.id
         proposal.approval_message_id = approval.id
         proposal.executed_at = now
+        self._complete_task(proposal, now)
         return envelope(
             dict(
                 execution_status="executed",

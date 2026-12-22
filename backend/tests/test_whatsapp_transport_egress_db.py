@@ -814,6 +814,81 @@ def test_two_workers_cannot_claim_same_dispatch():
                 db.commit()
         engine.dispose()
 
+def _queue_text(case, conversation, content, *, seconds: int) -> MessageDispatch:
+    message = Message(
+        workspace_id=case.workspace.id,
+        conversation_id=conversation.id,
+        channel_connection_id=case.channel.id,
+        sender_type="staff",
+        direction="outbound",
+        message_type="text",
+        content=content,
+        delivery_status="queued",
+        metadata_json={},
+    )
+    case.db.add(message)
+    case.db.flush()
+    dispatch = MessageDispatch(
+        workspace_id=case.workspace.id,
+        channel_connection_id=case.channel.id,
+        message_id=message.id,
+        status="queued",
+        attempts=0,
+        metadata_json={},
+        created_at=case.now + timedelta(seconds=seconds),
+    )
+    case.db.add(dispatch)
+    case.db.commit()
+    return dispatch
+
+
+def test_one_send_in_flight_per_conversation_even_inside_one_batch(transport_case):
+    """TEXT-03 E-T22: a later reply waits for the earlier one."""
+    case = transport_case
+    case.db.add(
+        ChannelIdentity(
+            workspace_id=case.workspace.id,
+            channel_connection_id=case.channel.id,
+            patient_id=case.patient.id,
+            external_user_id="201001112224",
+            metadata_json={},
+        )
+    )
+    conversation = _add_conversation(case, suffix="ordered")
+    first = _queue_text(case, conversation, "first", seconds=0)
+    second = _queue_text(case, conversation, "second", seconds=1)
+    other = _queue_text(case, _add_conversation(case, suffix="other"), "other", seconds=2)
+
+    def claim():
+        # The application's own session settings: nothing is flushed implicitly.
+        with Session(
+            bind=case.connection,
+            join_transaction_mode="create_savepoint",
+            autoflush=False,
+            expire_on_commit=False,
+        ) as db:
+            connection = db.get(ChannelConnection, case.channel.id)
+            items = channels.claim_dispatches(db, connection=connection, limit=10)
+            return [item.dispatch_id for item in items]
+
+    # Another conversation is not held back.
+    assert claim() == [first.id, other.id]
+    assert claim() == []
+
+    with _fresh_session(case) as db:
+        channels.record_dispatch_result(
+            db,
+            connection=db.get(ChannelConnection, case.channel.id),
+            dispatch_id=first.id,
+            result_status="sent",
+            provider_message_id=f"wamid.{uuid4()}",
+            error=None,
+            retry_after_seconds=None,
+            metadata={},
+        )
+    assert claim() == [second.id]
+
+
 def test_demo_proactive_dispatch_without_reply_test_is_cheap_skip(transport_case, monkeypatch):
     _set_demo_mode(transport_case, reply_test=False)
     _add_demo_dispatch(transport_case, reactive=False)

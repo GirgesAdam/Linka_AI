@@ -1292,6 +1292,9 @@ def claim_dispatches(
         dispatch.locked_at = now
         dispatch.last_error = None
         dispatch.next_attempt_at = None
+        # Sessions do not autoflush. Without this, the in-flight check above
+        # misses a message claimed earlier in this same batch.
+        db.flush()
 
         claimed.append(
             DispatchClaimItem(
