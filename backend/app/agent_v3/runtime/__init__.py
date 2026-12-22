@@ -28,7 +28,16 @@ from app.agent_v3.reply import (
     render_reply,
 )
 from app.agent_v3.tasks import Update, apply_update
-from app.agent_v3.tools.registry import CONTRACTS, HANDOFF, READ, Gate, OwnershipLost, owns_turn
+from app.agent_v3.tools.registry import (
+    CONTRACTS,
+    HANDOFF,
+    READ,
+    Gate,
+    OwnershipLost,
+    inbound_fingerprint,
+    owns_turn,
+    patient_inbounds,
+)
 from app.models.agent_v3_proposal import V3BookingProposalDisplay
 from app.models.conversation import Conversation
 from app.models.message import Message
@@ -76,6 +85,7 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
     if rendered.proposal_to_display is not None:
         proposal = rendered.proposal_to_display
         display_id = uuid4()
+        history = db.scalars(patient_inbounds(workspace.id, conversation.id).with_only_columns(Message.id))
         message = _outbound_message(
             db,
             workspace=workspace,
@@ -86,6 +96,7 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
             metadata={
                 "source": "agent_v3_test_sink",
                 "confirmation_button": str(display_id),
+                "inbound_fingerprint": inbound_fingerprint(history),
                 "proposal_display": {
                     "proposal_ref": ref("proposal", proposal),
                     "fingerprint": proposal.fingerprint,

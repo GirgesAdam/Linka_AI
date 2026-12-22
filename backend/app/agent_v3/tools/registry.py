@@ -99,6 +99,18 @@ def _fingerprint(terms):
     ).hexdigest()
 
 
+def patient_inbounds(workspace_id, conversation_id):
+    return select(Message).filter_by(
+        workspace_id=workspace_id, conversation_id=conversation_id,
+        sender_type="patient", direction="inbound", delivery_status="received",
+    )
+
+
+def inbound_fingerprint(ids):
+    # Arrival order can differ from message timestamps. Bind the set, without text.
+    return _fingerprint(sorted(str(value) for value in ids))
+
+
 def _strip_price_fields(value):
     if isinstance(value, dict):
         return {key: _strip_price_fields(child) for key, child in value.items() if key != "price_minor"}
@@ -1052,13 +1064,7 @@ class Gate:
             )
 
         inbound_messages = self.db.scalars(
-            select(Message).where(
-                Message.workspace_id == self.workspace.id,
-                Message.conversation_id == self.c.id,
-                Message.sender_type == "patient",
-                Message.direction == "inbound",
-                Message.delivery_status == "received",
-            )
+            patient_inbounds(self.workspace.id, self.c.id)
         ).all()
         approval = next(
             (m for m in inbound_messages if ref("message", m) == approval_message_ref),
@@ -1153,10 +1159,10 @@ class Gate:
             )
         # Even a missed refusal retires this display. The request that produced
         # it can share its timestamp. Duplicate delivery reuses the same inbound.
-        if any(
-            m.id not in (approval.id, outbound.in_reply_to_message_id)
-            and m.created_at >= display.displayed_at
-            for m in inbound_messages
+        prior = [m for m in inbound_messages if m.id != approval.id]
+        if (
+            outbound.metadata_json.get("inbound_fingerprint") != inbound_fingerprint(m.id for m in prior)
+            or any(m.id != outbound.in_reply_to_message_id and m.created_at >= display.displayed_at for m in prior)
         ):
             return envelope(None, "conflict", error_code="approval_not_current")
         task = self._latest_task()

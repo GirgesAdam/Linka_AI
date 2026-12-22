@@ -1106,7 +1106,16 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
     assert "{{window}}" not in booking_chat.sink.messages[-1]
 
 
-def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat):
+def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat, monkeypatch):
+    execute = Gate.execute
+    results_seen = []
+
+    def observe(gate, call):
+        result = execute(gate, call)
+        results_seen.append(result)
+        return result
+
+    monkeypatch.setattr(Gate, "execute", observe)
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
     expired = _display_booking_proposal(booking_chat)
@@ -1114,6 +1123,7 @@ def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat):
     booking_chat.now += timedelta(hours=24, minutes=1)
 
     assert booking_chat.click() == "ok"
+    assert results_seen[-1]["error"]["code"] == "proposal_expired"
     assert booking_chat.run.calls[-1]["result"] == "conflict"
     assert not _confirmation_messages(booking_chat)
 
@@ -1586,6 +1596,34 @@ def test_duration_drift_does_not_consume_approval(booking_chat):
     chat.click()
     assert chat.run.calls[-1]["result"] in {"conflict", "not_available"}
     assert proposal.approval_message_id is None and _appointment_count(chat) == before
+
+
+def test_duplicate_delivery_reuses_original_inbound_and_does_not_retire_display(booking_chat):
+    chat = booking_chat
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    request = chat.inbound
+    assert chat.send(request.content, external_id=request.external_message_id) == "duplicate"
+    assert chat.inbound.id == request.id
+    assert chat.click() == "ok"
+    approval = chat.inbound
+    assert chat.send(approval.content, button=chat.sink.buttons[-1],
+                     external_id=approval.external_message_id) == "duplicate"
+    chat.db.refresh(proposal)
+    assert chat.inbound.id == proposal.approval_message_id == approval.id
+    assert len(_confirmation_messages(chat)) == 1
+
+
+def test_late_arriving_refusal_with_earlier_timestamp_retires_button(booking_chat):
+    chat = booking_chat
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    chat.now -= timedelta(seconds=2)
+    assert chat.send("No", Reply("تمام.")) == "ok"
+    chat.now += timedelta(seconds=2)
+    assert chat.click() == "ok"
+    assert chat.run.calls[-1]["result"] == "conflict"
+    assert proposal.appointment_id is None and not _confirmation_messages(chat)
 
 
 def test_financial_snapshot_detects_existing_value_change(booking_chat):

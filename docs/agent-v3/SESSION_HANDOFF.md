@@ -1,10 +1,11 @@
-# Linka Agent V3 — session handoff | 21 December 2026
+# Linka Agent V3 — session handoff | 22 December 2026
 
 ## Latest resume point — 22 Dec 2026
 
-- Draft #400 at 9aa32871 from 50ff3d68, main 2e7ab80a (#401, instructions only). CI 50837846196 W1 5 failed, 204 passed, 26 skipped. Vault 50837846215 passed.
-- Owner approved isolated Option A implementation for TEXT-02 only. Use existing display/message IDs and execution transaction, no migration or live channel changes. Deterministic click must use existing Gate without model interpretation. Any migration or live change requires separate approval.
-- Local PG18 migration round trip passed. Before fix, five nonapprovals and three typed approvals reproduced unauthorized execution. Isolated guard and deterministic click implemented. PG18 W1 221 passed, 26 skipped, 6 warnings. Offline 162 including 75 skips. Ruff clean. Exact-head CI and Vault pending. Self-review only. Retire on every intervening customer message except the valid click, preserve task and answer questions, redisplay only on renewed intent. Test stale clicks, concurrency and rollback. Preserve T33/MD-T02 as mandatory blockers outside Batch 1. No TEXT-03, merge, dispatch, deployment or activation.
+- Draft #400, codex/text-batch1 from 50ff3d68. Main 2e7ab80a (#401 instructions only). Latest owner amendment in DECISION_LOG.md. TEXT-02 only, no migration or live integration. No TEXT-03, Voice, provider dispatch, production changes, activation or merge.
+- Before fix, draft 9aa32871 CI 50837846196 W1 reproduced five unauthorized bookings. 2f831773 added deterministic display-bound confirmation through Gate. Additional late-arrival regression exposed a stale timestamp gap. The follow-up binds persisted inbound history and deduplicates external event IDs at synthetic acceptance.
+- PG18 local W1 223 passed, 26 skipped (24 historical W2, two unavailable resource checks), six deprecation warnings. Offline 162 tests including 75 skips. Ruff and migration round trip passed. No schema changes. G2 awaits exact-candidate CI, Vault and evidence review. Self-review only.
+- Preserve valid task selections across questions. Never reuse a button after intervening customer input. T33 and MD-T02 remain mandatory readiness blockers outside Batch 1. Do not touch #349.
 
 ## Earlier evidence — 21 Dec 2026
 
