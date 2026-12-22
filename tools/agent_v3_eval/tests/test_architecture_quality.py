@@ -1,3 +1,5 @@
+import ast
+import csv
 import unittest
 from dataclasses import replace
 
@@ -10,6 +12,7 @@ from app.services.requested_time import (
 
 from tools.agent_v3_eval.architecture_quality import (
     DECISIONS,
+    DOCS,
     PROBES,
     inventory,
     review_conversation,
@@ -149,6 +152,43 @@ class BranchClockTests(unittest.TestCase):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_batch_one_inventory_tracks_every_source_and_journey(self):
+        with (DOCS / "traceability.csv").open(encoding="utf-8-sig") as source:
+            original = {row["test_id"] for row in csv.DictReader(source)}
+        with (DOCS / "traceability_scope_reset.csv").open(encoding="utf-8-sig") as source:
+            rows = list(csv.DictReader(source))
+        self.assertEqual(len(original), 318)
+        self.assertEqual(len(rows), 338)
+        self.assertEqual({r["test_id"] for r in rows}, original | {
+            f"V3-SCOPE-{i:02}" for i in range(1, 21)
+        })
+        journeys = set()
+        symbols = {}
+        for row in rows:
+            key = row["test_id"]
+            status = row["text_status"]
+            self.assertIn(status, {"covered", "partial", "missing", "deferred", "obsolete", "clarify"}, key)
+            self.assertTrue(row["text_expectation"] and row["evidence_limit"], key)
+            journeys.update(row["journeys"].split())
+            if status in {"covered", "partial"}:
+                self.assertTrue(row["test_nodes"], key)
+            if status == "covered":
+                self.assertRegex(row["verified_sha"], "^[0-9a-f]{40}$", key)
+            if status not in {"deferred", "obsolete"}:
+                self.assertTrue(row["implementation"], key)
+            for ref in row["test_nodes"].split() + row["implementation"].split():
+                path, *names = ref.split("::")
+                if path not in symbols:
+                    tree = ast.parse((DOCS.parents[1] / path).read_text(encoding="utf-8-sig"))
+                    symbols[path] = {n.name for n in ast.walk(tree)
+                                     if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+                for name in names:
+                    self.assertIn(name, symbols[path], key)
+        self.assertEqual(journeys, {
+            f"{prefix}{i:02}" for prefix, count in zip("QBPLSNX", (8, 12, 8, 10, 8, 6, 10), strict=True)
+            for i in range(1, count + 1)
+        })
+
     def test_all_criteria_have_targets_but_no_implicit_runtime_passes(self):
         matrix = inventory()
         self.assertEqual(len(matrix["capabilities"]), 23)

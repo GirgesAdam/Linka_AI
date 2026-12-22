@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.agent_v3.context import ref
-from app.agent_v3.reply import eligible, epoch_key
+from app.agent_v3.reply import ConfirmationButton, TrustedConfirmation, eligible, epoch_key
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
@@ -99,6 +99,18 @@ def _fingerprint(terms):
     ).hexdigest()
 
 
+def patient_inbounds(workspace_id, conversation_id):
+    return select(Message).filter_by(
+        workspace_id=workspace_id, conversation_id=conversation_id,
+        sender_type="patient", direction="inbound", delivery_status="received",
+    )
+
+
+def inbound_fingerprint(ids):
+    # Arrival order can differ from message timestamps. Bind the set, without text.
+    return _fingerprint(sorted(str(value) for value in ids))
+
+
 def _strip_price_fields(value):
     if isinstance(value, dict):
         return {key: _strip_price_fields(child) for key, child in value.items() if key != "price_minor"}
@@ -147,9 +159,10 @@ def owns_turn(db, workspace_id, conversation_id, patient_id, epoch, inbound, now
 
 
 class Gate:
-    def __init__(self, db, workspace, c, patient, now, inbound=None):
+    def __init__(self, db, workspace, c, patient, now, inbound=None, *, confirmation=None):
         self.db, self.workspace, self.c, self.patient, self.now = db, workspace, c, patient, now
         self.inbound = inbound
+        self.confirmation = confirmation
         self.epoch = c.ownership_changed_at
         self.catalog = {}
         for kind, model in (
@@ -1051,13 +1064,7 @@ class Gate:
             )
 
         inbound_messages = self.db.scalars(
-            select(Message).where(
-                Message.workspace_id == self.workspace.id,
-                Message.conversation_id == self.c.id,
-                Message.sender_type == "patient",
-                Message.direction == "inbound",
-                Message.delivery_status == "received",
-            )
+            patient_inbounds(self.workspace.id, self.c.id)
         ).all()
         approval = next(
             (m for m in inbound_messages if ref("message", m) == approval_message_ref),
@@ -1095,6 +1102,27 @@ class Gate:
                 summary="The approval message must arrive after the exact proposal was displayed.",
             )
 
+        event = self.confirmation
+        if (
+            type(event) is not TrustedConfirmation
+            or type(event.button) is not ConfirmationButton
+            or event.inbound_id != approval.id
+            or approval.id != self.inbound.id
+            or event.button.proposal_ref != proposal_ref
+            or event.button.display_id != display.id
+            or event.button.message_id != display.message_id
+            or approval.in_reply_to_message_id != display.message_id
+        ):
+            return envelope(None, "conflict", error_code="trusted_confirmation_required")
+        outbound = self.db.scalar(
+            select(Message).filter_by(
+                id=display.message_id, workspace_id=self.workspace.id, conversation_id=self.c.id,
+                sender_type="ai", direction="outbound", delivery_status="sent",
+            )
+        )
+        if outbound is None or (outbound.metadata_json or {}).get("confirmation_button") != str(display.id):
+            return envelope(None, "conflict", error_code="confirmation_not_displayed")
+
         if proposal.task_id is not None:
             latest = self.db.scalars(
                 select(V3BookingProposal)
@@ -1129,14 +1157,20 @@ class Gate:
                 ),
                 summary="The original booking execution was already recorded.",
             )
-        # An older post-display message cannot authorize a new write after
-        # the patient has moved on. Replays above return the existing effect.
+        # Even a missed refusal retires this display. The request that produced
+        # it can share its timestamp. Duplicate delivery reuses the same inbound.
+        prior = [m for m in inbound_messages if m.id != approval.id]
         if (
-            self.inbound is None
-            or approval.id != self.inbound.id
-            or any(m.id != approval.id and m.created_at >= approval.created_at for m in inbound_messages)
+            outbound.metadata_json.get("inbound_fingerprint") != inbound_fingerprint(m.id for m in prior)
+            or any(m.id != outbound.in_reply_to_message_id and m.created_at >= display.displayed_at for m in prior)
         ):
             return envelope(None, "conflict", error_code="approval_not_current")
+        task = self._latest_task()
+        if (
+            task is None or task.id != proposal.task_id
+            or self.now - task.last_activity >= timedelta(hours=settings.agent_v3_task_ttl_hours)
+        ):
+            return envelope(None, "conflict", error_code="proposal_task_not_current")
         if proposal.status != "ready_for_approval":
             return envelope(None, "conflict", error_code="proposal_not_approvable")
         now = self.now.astimezone(ZoneInfo("UTC"))

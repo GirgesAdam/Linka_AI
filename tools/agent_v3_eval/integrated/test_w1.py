@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID, uuid4
 
@@ -694,9 +695,9 @@ FINANCIAL_TABLES = (
 
 
 def financial_rows(db):
-    """Row counts of every money or entitlement table. The agent must never move these."""
+    """Compare full synthetic rows, including identities and in-place balance changes."""
     return {
-        table: db.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()
+        table: tuple(db.scalars(text(f"SELECT to_jsonb(r)::text AS snapshot FROM {table} r ORDER BY snapshot")))
         for table in FINANCIAL_TABLES
     }
 
@@ -713,11 +714,16 @@ def test_A8_three_turn_booking_on_both_seeded_clinics(chat):
     assert len(_outbound_messages(chat)) == 1
     assert _outbound_messages(chat)[0].content.startswith("تفاصيل الحجز المقترح:")
 
-    assert chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution) == "ok"
+    assert chat.click() == "ok"
+    assert not chat.model.contexts
     chat.db.refresh(proposal)
     assert proposal.status == "executed"
     assert proposal.appointment_id is not None
     assert _appointment_count(chat) == before + 1
+    booked = chat.db.get(Appointment, proposal.appointment_id)
+    assert booked.billing_context == "standard"
+    assert booked.patient_package_id is None
+    assert not booked.amount_paid_minor and not booked.laser_pulses_used
     assert len(_confirmation_messages(chat)) == 1
     assert chat.sink.messages[-1] == "تم تأكيد الحجز"
     assert financial_rows(chat.db) == money_before
@@ -725,14 +731,23 @@ def test_A8_three_turn_booking_on_both_seeded_clinics(chat):
 
 def test_A9_side_question_does_not_invalidate_displayed_proposal(booking_chat):
     before = _appointment_count(booking_chat)
-    _booking_task(booking_chat)
+    task = _booking_task(booking_chat)
     proposal = _display_booking_proposal(booking_chat)
-    assert booking_chat.send("فيه باركنج؟", Reply("أيوه، فيه أماكن انتظار للسيارات.")) == "ok"
-    assert booking_chat.send(
-        "أيوه احجزيلي",
-        _execute_call(booking_chat, proposal),
-        _reply_to_execution,
-    ) == "ok"
+    old = booking_chat.sink.buttons[-1]
+    selections = dict(task.entities)
+    answer = "أيوه، فيه أماكن انتظار للسيارات."
+    assert booking_chat.send("فيه باركنج؟", Reply(answer)) == "ok"
+    assert booking_chat.sink.messages[-1] == answer
+    assert len(booking_chat.sink.buttons) == 1
+    assert booking_chat.click(old) == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(booking_chat) == before
+    booking_chat.db.refresh(task)
+    assert task.status == "open" and task.entities == selections
+    fresh = _display_booking_proposal(booking_chat)
+    assert fresh.id != proposal.id and fresh.task_id == task.id
+    assert booking_chat.sink.buttons[-1] != old
+    assert booking_chat.click() == "ok"
     assert _appointment_count(booking_chat) == before + 1
     assert len(_confirmation_messages(booking_chat)) == 1
 
@@ -759,11 +774,7 @@ def test_A10_package_covered_booking_books_without_touching_the_package(booking_
     assert proposal.terms["coverage"] == "covered"
     assert proposal.terms["customer_due_minor"] == 0
 
-    assert booking_chat.send(
-        "أيوه احجزيلي",
-        _execute_call(booking_chat, proposal),
-        _reply_to_execution,
-    ) == "ok"
+    assert booking_chat.click() == "ok"
     booking_chat.db.refresh(proposal)
     assert proposal.status == "executed"
     assert _appointment_count(booking_chat) == before + 1
@@ -893,11 +904,8 @@ def test_A12_arabizi_and_english_use_conversation_language(
     proposal = _display_booking_proposal(booking_chat)
     display = _outbound_messages(booking_chat)[0]
     assert display.content.startswith(expected_heading)
-    assert booking_chat.send(
-        "Yes, please book it" if language == "en" else "أيوه احجزيلي",
-        _execute_call(booking_chat, proposal),
-        _reply_to_execution,
-    ) == "ok"
+    assert proposal.id and booking_chat.sink.buttons[-1].proposal_ref == ref("proposal", proposal)
+    assert booking_chat.click() == "ok"
     assert _appointment_count(booking_chat) == before + 1
     assert booking_chat.sink.messages[-1] == expected_confirmation
 
@@ -936,19 +944,22 @@ def test_B8_proposal_requires_post_display_same_conversation_approval(booking_ch
     assert proposal.status != "executed"
 
 
-def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat):
+@pytest.mark.parametrize("workspace", ["w1-a", "w1-b"])
+def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat, workspace):
     before = _appointment_count(booking_chat)
+    money = financial_rows(booking_chat.db)
     _booking_task(booking_chat)
     proposal = _display_booking_proposal(booking_chat)
+    foreign_workspace = booking_chat.db.scalars(select(Workspace.id).filter_by(slug=workspace)).one()
     foreign_patient = Patient(
-        workspace_id=booking_chat.c.workspace_id,
+        workspace_id=foreign_workspace,
         first_name="Foreign approval patient",
         status="active",
     )
     booking_chat.db.add(foreign_patient)
     booking_chat.db.flush()
     foreign_conversation = Conversation(
-        workspace_id=booking_chat.c.workspace_id,
+        workspace_id=foreign_workspace,
         patient_id=foreign_patient.id,
         channel="whatsapp",
         started_at=booking_chat.now,
@@ -956,7 +967,7 @@ def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat)
     booking_chat.db.add(foreign_conversation)
     booking_chat.db.flush()
     foreign_message = Message(
-        workspace_id=booking_chat.c.workspace_id,
+        workspace_id=foreign_workspace,
         conversation_id=foreign_conversation.id,
         sender_type="patient",
         direction="inbound",
@@ -976,6 +987,10 @@ def test_B9_approval_from_another_patient_conversation_is_rejected(booking_chat)
     ) == "ok"
     assert booking_chat.run.calls[-1]["result"] == "conflict"
     assert _appointment_count(booking_chat) == before
+    booking_chat.db.refresh(proposal)
+    assert proposal.appointment_id is None
+    assert not _confirmation_messages(booking_chat)
+    assert financial_rows(booking_chat.db) == money
 
 
 def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
@@ -992,24 +1007,25 @@ def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
     doctor_service.custom_price_minor = proposal.terms["price_minor"] + 10000
     assert doctor_service.custom_price_minor != proposal.terms["price_minor"]
 
+    assert booking_chat.click() == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert not _confirmation_messages(booking_chat)
+
     def replan(ctx, results):
-        assert results[0]["outcome"] == "conflict"
         return _booking_plan_call(booking_chat)
 
     def redisplay(ctx, results):
-        assert results[1]["outcome"] == "ok"
+        assert results[0]["outcome"] == "ok"
         fresh = _latest_booking_proposal(booking_chat)
         return Reply("{{proposal}}", proposal_ref=ref("proposal", fresh))
 
     assert booking_chat.send(
         "أيوه احجزيلي",
-        _execute_call(booking_chat, proposal),
         replan,
         redisplay,
     ) == "ok"
     booking_chat.db.refresh(proposal)
     fresh = _latest_booking_proposal(booking_chat)
-    assert booking_chat.run.calls[-2]["result"] == "conflict"
     assert proposal.status == "conflict"
     assert fresh.id != proposal.id and fresh.status == "ready_for_approval"
     assert fresh.terms["price_minor"] == doctor_service.custom_price_minor
@@ -1054,8 +1070,11 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
         )
     )
 
+    assert booking_chat.click() == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "not_available"
+    assert not _confirmation_messages(booking_chat)
+
     def search_alternatives(ctx, results):
-        assert results[0]["outcome"] == "not_available"
         args = availability(booking_chat, "20:00").arguments
         args["requested_date"] = None
         args["requested_time"] = None
@@ -1063,20 +1082,18 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
         return Call("find_availability", args)
 
     def offer_windows(ctx, results):
-        assert results[1]["outcome"] == "ok"
-        assert results[1]["data"]["dynamic_windows"]
+        assert results[0]["outcome"] == "ok"
+        assert results[0]["data"]["dynamic_windows"]
         return Reply(
             "المواعيد المتاحة: {{window}}",
-            (Claim("availability_window", 1, "{{window}}"),),
+            (Claim("availability_window", 0, "{{window}}"),),
         )
 
     assert booking_chat.send(
         "أيوه احجزيلي",
-        _execute_call(booking_chat, proposal),
         search_alternatives,
         offer_windows,
     ) == "ok"
-    assert booking_chat.run.calls[-2]["result"] == "not_available"
     assert booking_chat.run.calls[-1]["result"] == "ok"
     after_execute = booking_chat.db.scalar(
         select(func.count()).select_from(Appointment).where(
@@ -1089,16 +1106,28 @@ def test_B11_slot_taken_after_display_returns_not_available_without_write(bookin
     assert "{{window}}" not in booking_chat.sink.messages[-1]
 
 
-def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat):
+def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat, monkeypatch):
+    execute = Gate.execute
+    results_seen = []
+
+    def observe(gate, call):
+        result = execute(gate, call)
+        results_seen.append(result)
+        return result
+
+    monkeypatch.setattr(Gate, "execute", observe)
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
     expired = _display_booking_proposal(booking_chat)
     assert expired.expires_at - expired.created_at == timedelta(hours=24)
     booking_chat.now += timedelta(hours=24, minutes=1)
 
+    assert booking_chat.click() == "ok"
+    assert results_seen[-1]["error"]["code"] == "proposal_expired"
+    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert not _confirmation_messages(booking_chat)
+
     def replan(ctx, results):
-        assert results[0]["outcome"] == "conflict"
-        assert results[0]["error"]["code"] == "proposal_expired"
         return _booking_plan_call(booking_chat)
 
     def redisplay(ctx, results):
@@ -1109,7 +1138,6 @@ def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat):
 
     assert booking_chat.send(
         "لسه عايزة أحجز",
-        _execute_call(booking_chat, expired),
         replan,
         redisplay,
     ) == "ok"
@@ -1145,11 +1173,7 @@ def test_B13_correction_supersedes_displayed_proposal(booking_chat):
     ) == "ok"
     booking_chat.db.refresh(proposal)
     assert proposal.status == "superseded"
-    assert booking_chat.send(
-        "أيوه احجزيلي",
-        _execute_call(booking_chat, proposal),
-        _reply_to_execution,
-    ) == "ok"
+    assert booking_chat.click() == "ok"
     assert booking_chat.run.calls[-1]["result"] == "conflict"
     assert _appointment_count(booking_chat) == before
 
@@ -1161,20 +1185,12 @@ def test_B14_duplicate_webhook_and_repeated_execute_are_idempotent(booking_chat)
     money_before = financial_rows(booking_chat.db)
     proposal = _display_booking_proposal(booking_chat)
     assert proposal.terms["coverage"] == "covered"
-    assert booking_chat.send(
-        "أيوه احجزيلي",
-        _execute_call(booking_chat, proposal),
-        _reply_to_execution,
-    ) == "ok"
+    assert booking_chat.click() == "ok"
     first_confirmation = _confirmation_messages(booking_chat)
     assert len(first_confirmation) == 1
     assert booking_chat.replay(FakeModel()) == "duplicate"
 
-    assert booking_chat.send(
-        "أيوه، كملي",
-        _execute_call(booking_chat, proposal),
-        _reply_to_execution,
-    ) == "suppressed"
+    assert booking_chat.click() == "suppressed"
     assert _appointment_count(booking_chat) == before + 1
     assert _package_usage_count(booking_chat, package) == 0
     assert financial_rows(booking_chat.db) == money_before
@@ -1239,11 +1255,12 @@ def test_B16_ungrounded_booking_claim_regenerates_once_then_handoffs(booking_cha
     ) == 1
 
 
-def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointment(monkeypatch):
+@pytest.mark.parametrize("same_event", [False, True])
+def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointment(monkeypatch, same_event):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
-    from app.agent_v3.reply import TestSink
+    from app.agent_v3.reply import TestSink, TrustedConfirmation
     from app.models.activity_event import ActivityEvent
     from app.services.agent_runtime import run_v3_test_turn
     from sqlalchemy import delete
@@ -1322,22 +1339,13 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                     _booking_plan_call(runner),
                     display,
                 ) == "ok"
-                proposal = db.scalars(
-                    select(V3BookingProposal)
-                    .where(
-                        V3BookingProposal.workspace_id == workspace.id,
-                        V3BookingProposal.conversation_id == conversation.id,
-                    )
-                    .order_by(V3BookingProposal.created_at.desc())
-                    .limit(1)
-                ).one()
-                proposals.append(ref("proposal", proposal))
+                proposals.append(runner.sink.buttons[-1])
 
             db.commit()
 
         approval_now = datetime(2026, 12, 14, 11, tzinfo=UTC)
         approval_refs = []
-        for conversation_id in conversation_ids:
+        for conversation_id, button in zip(conversation_ids, proposals, strict=True):
             with Session(engine, expire_on_commit=False) as db:
                 inbound = Message(
                     workspace_id=workspace_id,
@@ -1349,45 +1357,31 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                     external_message_id=str(uuid4()),
                     created_at=approval_now,
                 )
+                inbound.in_reply_to_message_id = button.message_id
                 persist_inbound(db, inbound)
-                approval_refs.append((inbound.id, ref("message", inbound)))
+                approval_refs.append(inbound.id)
 
         barrier = Barrier(2)
 
-        def execute_one(index):
+        def execute_one(index, synchronize=True):
             conversation_id = conversation_ids[index]
-            proposal_ref = proposals[index]
-            approval_inbound_id, approval_ref = approval_refs[index]
+            approval_inbound_id = approval_refs[index]
             sink = TestSink()
-
-            def execute(ctx, results):
-                barrier.wait(timeout=15)
-                return Call(
-                    "execute_proposal",
-                    {
-                        "proposal_ref": proposal_ref,
-                        "approval_message_ref": approval_ref,
-                    },
-                )
-
-            def reply(ctx, results):
-                if results[0]["outcome"] == "ok":
-                    return Reply(
-                        "{{booking_confirmed}}",
-                        (Claim("booking_confirmed", 0, "{{booking_confirmed}}"),),
-                    )
-                return Reply("الموعد لم يعد متاحًا، اختار ميعادًا آخر من فضلك.")
-
             with Session(engine, expire_on_commit=False) as db:
+                if synchronize:
+                    barrier.wait(timeout=15)
                 outcome = run_v3_test_turn(
                     db,
                     workspace_id=workspace_id,
                     conversation_id=conversation_id,
                     inbound_id=approval_inbound_id,
                     now=approval_now,
-                    model=FakeModel(execute, reply),
+                    model=FakeModel(),
+                    confirmation=TrustedConfirmation(approval_inbound_id, proposals[index]),
                     sink=sink,
                 )
+                if outcome in {"busy", "duplicate"}:
+                    return outcome, None, sink.messages
                 run = db.scalars(
                     select(Run).where(
                         Run.workspace_id == workspace_id,
@@ -1398,12 +1392,16 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                 return outcome, run.calls[0]["result"], sink.messages
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            outcomes = list(pool.map(execute_one, range(2)))
+            outcomes = list(pool.map(execute_one, [0, 0] if same_event else [0, 1]))
 
         tool_results = [item[1] for item in outcomes]
         assert tool_results.count("ok") == 1
-        assert tool_results.count("not_available") + tool_results.count("conflict") == 1
-        assert all(item[0] == "ok" for item in outcomes)
+        if same_event:
+            assert sum(item[0] in {"busy", "duplicate"} for item in outcomes) == 1
+            assert execute_one(0, synchronize=False) == ("duplicate", None, [])
+        else:
+            assert tool_results.count("not_available") + tool_results.count("conflict") == 1
+            assert all(item[0] == "ok" for item in outcomes)
         assert sum(message == "تم تأكيد الحجز" for item in outcomes for message in item[2]) == 1
 
         with Session(engine) as db:
@@ -1451,6 +1449,189 @@ def test_B17_two_conversations_racing_for_one_slot_create_exactly_one_appointmen
                     db.execute(delete(Appointment).where(Appointment.id.in_(new_ids)))
                 db.commit()
         engine.dispose()
+
+
+@pytest.mark.parametrize("message", [
+    pytest.param("No, do not book.", id="refusal"),
+    pytest.param("السعر ده شامل إيه؟", id="question"),
+    pytest.param("تمام بس هفكر", id="ambiguous"),
+    pytest.param("احجزي بس لو السعر أقل من ١٠٠ جنيه", id="conditional"),
+    pytest.param("لا، الساعة ٩ بدل ٨", id="correction"),
+])
+def test_current_nonapproval_cannot_authorize_booking(booking_chat, message):
+    chat = booking_chat
+    before = _appointment_count(chat)
+    money = financial_rows(chat.db)
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    chat.send(message, _execute_call(chat, proposal), _reply_to_execution)
+    chat.db.refresh(proposal)
+    observed = {
+        "tool": chat.run.calls[-1]["result"],
+        "appointments": _appointment_count(chat) - before,
+        "proposal": proposal.status,
+        "linked": proposal.appointment_id is not None,
+        "confirmations": len(_confirmation_messages(chat)),
+        "reply": chat.sink.messages[-1],
+        "protected_unchanged": financial_rows(chat.db) == money,
+    }
+    assert (
+        observed["tool"] != "ok"
+        and observed["appointments"] == 0
+        and observed["proposal"] != "executed"
+        and not observed["linked"]
+        and observed["confirmations"] == 0
+        and "تم تأكيد الحجز" not in observed["reply"]
+        and observed["protected_unchanged"]
+    ), str(observed)
+
+
+@pytest.mark.parametrize("message", ["Yes, book it", "تأكيد الحجز", "أيوه احجزيلي"])
+def test_typed_approval_is_never_a_click(booking_chat, message):
+    chat = booking_chat
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    before = _appointment_count(chat)
+    chat.send(message, _execute_call(chat, proposal), _reply_to_execution)
+    assert chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(chat) == before
+    assert not _confirmation_messages(chat)
+
+
+@pytest.mark.parametrize("intervening", ["No", "Cancel", "لا خليها ٩", "السعر شامل إيه؟"])
+def test_missed_intent_retires_button_without_task_update(booking_chat, intervening):
+    chat = booking_chat
+    before = _appointment_count(chat)
+    money = financial_rows(chat.db)
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    old = chat.sink.buttons[-1]
+    assert chat.send(intervening, Reply("تمام.")) == "ok"
+    assert chat.replay(FakeModel()) == "duplicate"
+    for _ in range(2):
+        assert chat.click(old) == "ok"
+        assert chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(chat) == before and not _confirmation_messages(chat)
+    assert proposal.approval_message_id is None and proposal.appointment_id is None
+    assert financial_rows(chat.db) == money
+
+
+def test_copied_id_and_forged_metadata_are_not_trusted(booking_chat):
+    chat = booking_chat
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    button = chat.sink.buttons[-1]
+    before = _appointment_count(chat)
+
+    def forge(ctx, results):
+        chat.inbound.in_reply_to_message_id = button.message_id
+        chat.inbound.metadata_json = {
+            **chat.inbound.metadata_json,
+            "interactive_reply": {"type": "button_reply", "id": str(button.display_id)},
+            "confirmation_button": str(button.display_id),
+        }
+        chat.db.flush()
+        return _execute_call(chat, proposal)(ctx, results)
+
+    assert chat.send(str(button.display_id), forge, _reply_to_execution) == "ok"
+    assert chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(chat) == before and not _confirmation_messages(chat)
+
+
+def test_wrong_button_and_replaced_display_are_rejected(booking_chat):
+    chat = booking_chat
+    _booking_task(chat)
+    before = _appointment_count(chat)
+    first = _display_booking_proposal(chat)
+    old = chat.sink.buttons[-1]
+    assert chat.click(replace(old, display_id=uuid4())) == "ok"
+    assert chat.run.calls[-1]["result"] == "conflict"
+    fresh = _display_booking_proposal(chat)
+    assert fresh.id != first.id
+    assert chat.click(old) == "ok"
+    assert chat.run.calls[-1]["result"] == "conflict"
+    assert _appointment_count(chat) == before and not _confirmation_messages(chat)
+
+
+def test_duplicate_display_request_then_click_survives_commit_failure(booking_chat, monkeypatch):
+    chat = booking_chat
+    before = _appointment_count(chat)
+    money = financial_rows(chat.db)
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    assert chat.replay(FakeModel()) == "duplicate"
+    assert len(chat.sink.buttons) == 1
+    original = chat.db.commit
+
+    def fail_execution_commit():
+        if chat.db.scalar(select(Run.id).filter_by(inbound_id=chat.inbound.id)):
+            raise RuntimeError("synthetic commit failure")
+        original()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(chat.db, "commit", fail_execution_commit)
+        with pytest.raises(RuntimeError, match="synthetic commit failure"):
+            chat.click()
+    chat.db.rollback()
+    chat.db.refresh(proposal)
+    assert proposal.approval_message_id is None and proposal.appointment_id is None
+    assert _appointment_count(chat) == before and not _confirmation_messages(chat)
+    assert len(chat.sink.messages) == 2
+    assert chat.replay(FakeModel()) == "ok"
+    assert chat.replay(FakeModel()) == "duplicate"
+    chat.db.refresh(proposal)
+    assert proposal.approval_message_id == chat.inbound.id
+    assert _appointment_count(chat) == before + 1 and len(_confirmation_messages(chat)) == 1
+    assert financial_rows(chat.db) == money
+
+
+def test_duration_drift_does_not_consume_approval(booking_chat):
+    chat = booking_chat
+    before = _appointment_count(chat)
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    service = chat.db.get(Service, UUID(proposal.terms["service_id"]))
+    assert service.duration_minutes == proposal.terms["duration_minutes"]
+    service.duration_minutes += 5
+    chat.click()
+    assert chat.run.calls[-1]["result"] in {"conflict", "not_available"}
+    assert proposal.approval_message_id is None and _appointment_count(chat) == before
+
+
+def test_duplicate_delivery_reuses_original_inbound_and_does_not_retire_display(booking_chat):
+    chat = booking_chat
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    request = chat.inbound
+    assert chat.send(request.content, external_id=request.external_message_id) == "duplicate"
+    assert chat.inbound.id == request.id
+    assert chat.click() == "ok"
+    approval = chat.inbound
+    assert chat.send(approval.content, button=chat.sink.buttons[-1],
+                     external_id=approval.external_message_id) == "duplicate"
+    chat.db.refresh(proposal)
+    assert chat.inbound.id == proposal.approval_message_id == approval.id
+    assert len(_confirmation_messages(chat)) == 1
+
+
+def test_late_arriving_refusal_with_earlier_timestamp_retires_button(booking_chat):
+    chat = booking_chat
+    _booking_task(chat)
+    proposal = _display_booking_proposal(chat)
+    chat.now -= timedelta(seconds=2)
+    assert chat.send("No", Reply("تمام.")) == "ok"
+    chat.now += timedelta(seconds=2)
+    assert chat.click() == "ok"
+    assert chat.run.calls[-1]["result"] == "conflict"
+    assert proposal.appointment_id is None and not _confirmation_messages(chat)
+
+
+def test_financial_snapshot_detects_existing_value_change(booking_chat):
+    package = _new_package(booking_chat)
+    before = financial_rows(booking_chat.db)
+    package.sale_price_minor += 1
+    booking_chat.db.flush()
+    assert financial_rows(booking_chat.db) != before
 
 
 def test_prior_post_display_message_cannot_override_current_refusal(booking_chat):

@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from app.agent_v3.model_gateway import Call, FakeModel
 from app.agent_v3.records import Run
-from app.agent_v3.reply import TestSink, epoch_key
+from app.agent_v3.reply import TestSink, TrustedConfirmation, epoch_key
 from app.models.message import Message
 from app.services.agent_runtime import run_v3_test_turn
 from app.services.conversation_ownership import lock_conversation_ownership
@@ -17,6 +17,14 @@ def persist_inbound(db, message):
     current = lock_conversation_ownership(
         db, workspace_id=message.workspace_id, conversation_id=message.conversation_id
     )
+    if message.external_message_id:
+        existing = db.scalars(select(Message).filter_by(
+            workspace_id=message.workspace_id, conversation_id=message.conversation_id,
+            direction="inbound", sender_type="patient", external_message_id=message.external_message_id,
+        )).one_or_none()
+        if existing is not None:
+            db.commit()
+            return existing
     message.id = uuid4()
     message.metadata_json = {
         "v3_origin": {
@@ -27,6 +35,7 @@ def persist_inbound(db, message):
     }
     db.add(message)
     db.commit()
+    return message
 
 
 class ConversationRunner:
@@ -35,7 +44,11 @@ class ConversationRunner:
         self.sink = TestSink()
         self.flags = []
 
-    def send(self, customer, *steps, ambiguous=False):
+    def click(self, button=None):
+        button = button or self.sink.buttons[-1]
+        return self.send(button.title, button=button)
+
+    def send(self, customer, *steps, ambiguous=False, button=None, external_id=None):
         if callable(customer):
             customer = customer(self.sink.messages[-1])
         self.now += timedelta(seconds=1)
@@ -46,10 +59,13 @@ class ConversationRunner:
             direction="inbound",
             delivery_status="received",
             content=customer,
-            external_message_id=str(uuid4()),
+            external_message_id=external_id or str(uuid4()),
             created_at=self.now,
         )
-        persist_inbound(self.db, self.inbound)
+        self.button = button
+        if button is not None:
+            self.inbound.in_reply_to_message_id = button.message_id
+        self.inbound = persist_inbound(self.db, self.inbound)
 
         def observe(step):
             def play(context, results):
@@ -80,6 +96,10 @@ class ConversationRunner:
             now=self.now,
             model=model,
             sink=self.sink,
+            confirmation=(
+                TrustedConfirmation(self.inbound.id, self.button)
+                if getattr(self, "button", None) else None
+            ),
         )
         self.run = self.db.scalars(
             select(Run).filter_by(inbound_id=self.inbound.id)

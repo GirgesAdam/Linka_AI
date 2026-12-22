@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from time import monotonic
+from uuid import uuid4
 
 from sqlalchemy import select, text
 
@@ -9,6 +10,7 @@ from app.agent_v3.context import build, ref
 from app.agent_v3.model_gateway import PROMPT_VERSION as PROMPT_VERSION
 from app.agent_v3.model_gateway import (
     Call,
+    Claim,
     FakeModel,
     Gateway,
     MuseGateway,
@@ -20,11 +22,22 @@ from app.agent_v3.reply import (
     HANDOFF_EN,
     HOLD,
     HOLD_EN,
+    ConfirmationButton,
     TestSink,
+    TrustedConfirmation,
     render_reply,
 )
 from app.agent_v3.tasks import Update, apply_update
-from app.agent_v3.tools.registry import CONTRACTS, HANDOFF, READ, Gate, OwnershipLost, owns_turn
+from app.agent_v3.tools.registry import (
+    CONTRACTS,
+    HANDOFF,
+    READ,
+    Gate,
+    OwnershipLost,
+    inbound_fingerprint,
+    owns_turn,
+    patient_inbounds,
+)
 from app.models.agent_v3_proposal import V3BookingProposalDisplay
 from app.models.conversation import Conversation
 from app.models.message import Message
@@ -66,11 +79,13 @@ def _outbound_message(db, *, workspace, conversation, inbound, now, content, met
     return message
 
 
-def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendered):
+def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendered, language):
     if rendered.suppress:
         return
     if rendered.proposal_to_display is not None:
         proposal = rendered.proposal_to_display
+        display_id = uuid4()
+        history = db.scalars(patient_inbounds(workspace.id, conversation.id).with_only_columns(Message.id))
         message = _outbound_message(
             db,
             workspace=workspace,
@@ -80,6 +95,8 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
             content=rendered.text,
             metadata={
                 "source": "agent_v3_test_sink",
+                "confirmation_button": str(display_id),
+                "inbound_fingerprint": inbound_fingerprint(history),
                 "proposal_display": {
                     "proposal_ref": ref("proposal", proposal),
                     "fingerprint": proposal.fingerprint,
@@ -88,6 +105,7 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
         )
         db.add(
             V3BookingProposalDisplay(
+                id=display_id,
                 workspace_id=workspace.id,
                 conversation_id=conversation.id,
                 proposal_id=proposal.id,
@@ -97,6 +115,10 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
             )
         )
         db.flush()
+        return ConfirmationButton(
+            display_id, message.id, ref("proposal", proposal),
+            _language_text(language, "تأكيد الحجز", "Confirm booking"),
+        )
     if rendered.confirmation_proposal is not None:
         proposal = rendered.confirmation_proposal
         if proposal.confirmation_message_id is not None:
@@ -144,7 +166,29 @@ def _matching_availability(action, requests):
     )
 
 
-def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gateway, sink: TestSink):
+def _confirmation_action(event, inbound, requests, language):
+    if not requests:
+        return Call("execute_proposal", {
+            "proposal_ref": event.button.proposal_ref,
+            "approval_message_ref": ref("message", inbound),
+        })
+    if requests[0][2]["outcome"] == "ok":
+        return Reply("{{booking_confirmed}}", (Claim("booking_confirmed", 0, "{{booking_confirmed}}"),))
+    return Reply(_language_text(
+        language,
+        "تعذر تأكيد الحجز بهذا الزر. هل تريد مراجعة تفاصيل الحجز من جديد؟",
+        "This button could not confirm the booking. Would you like to review fresh details?",
+    ))
+
+
+def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gateway, sink: TestSink,
+             confirmation: TrustedConfirmation | None = None):
+    if confirmation is not None and (
+        type(confirmation) is not TrustedConfirmation
+        or type(confirmation.button) is not ConfirmationButton
+        or confirmation.inbound_id != inbound_id
+    ):
+        raise ValueError("Invalid isolated confirmation event")
     if type(sink) is not TestSink or now.utcoffset() is None:
         raise ValueError("Isolated test sink and aware timestamp required")
     if type(model) is FakeModel:
@@ -196,6 +240,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
 
     calls = []
     requests = []
+    button = None
     output = None
     outcome = "suppressed"
     patient = None
@@ -213,11 +258,15 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         try:
             with db.begin_nested():
                 context, patient, active, expired = build(db, c, inbound, now)
-                gate = Gate(db, workspace, c, patient, now, inbound=inbound)
+                gate = Gate(db, workspace, c, patient, now, inbound=inbound, confirmation=confirmation)
                 saved_availability = False
                 for _ in range(MAX_STEPS):
                     check()
-                    action = model.step(deepcopy(context), deepcopy([r for _, _, r in requests]))
+                    action = (
+                        _confirmation_action(confirmation, inbound, requests, patient.preferred_language)
+                        if confirmation is not None
+                        else model.step(deepcopy(context), deepcopy([r for _, _, r in requests]))
+                    )
                     check()
                     if isinstance(action, Reply):
                         rendered = render_reply(
@@ -230,6 +279,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             inbound=inbound,
                             now=now,
                         )
+                        if rendered is None and confirmation is not None:
+                            raise GroundingRejected
                         if rendered is None:
                             calls.append(
                                 dict(
@@ -273,13 +324,14 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             outcome = "suppressed"
                             output = None
                         else:
-                            _record_rendered_reply(
+                            button = _record_rendered_reply(
                                 db,
                                 workspace=workspace,
                                 conversation=c,
                                 inbound=inbound,
                                 now=now,
                                 rendered=rendered,
+                                language=patient.preferred_language,
                             )
                             outcome = "ok"
                             output = rendered.text
@@ -404,4 +456,6 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         if output:
             sink.messages.pop()
         raise
+    if button is not None and outcome == "ok":
+        sink.buttons.append(button)
     return outcome

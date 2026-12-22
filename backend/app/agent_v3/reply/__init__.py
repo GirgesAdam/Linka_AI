@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, date, timedelta
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import select
 
@@ -40,10 +41,27 @@ HOLD = "لحظة من فضلك، محتاج أتأكد من التفاصيل."
 HOLD_EN = "Please give me a moment while I verify the details."
 
 
+@dataclass(frozen=True)
+class ConfirmationButton:
+    display_id: UUID
+    message_id: UUID
+    proposal_ref: str
+    title: str
+
+
+@dataclass(frozen=True)
+class TrustedConfirmation:
+    """Isolated adapter evidence, never parsed from text, metadata or tool arguments."""
+
+    inbound_id: UUID
+    button: ConfirmationButton
+
+
 @dataclass
 class TestSink:
     __test__ = False
     messages: list[str] = field(default_factory=list)
+    buttons: list[ConfirmationButton] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -225,7 +243,7 @@ def _multi_proposal_block(terms: dict, language: str) -> str:
         ]
         if has_due:
             body.append(f"Total for services not covered by a package: {_money(due)} {terms.get('currency', 'EGP')}")
-        body.append("Would you like me to confirm this booking?")
+        body.append("Select “Confirm booking” to book this appointment.")
         return "\n".join(body)
     body = [
         "تفاصيل الحجز المقترح (موعد واحد):",
@@ -239,7 +257,7 @@ def _multi_proposal_block(terms: dict, language: str) -> str:
     ]
     if has_due:
         body.append(f"إجمالي الخدمات غير المغطاة بباقة: {_arabic_digits(_money(due))} جنيه")
-    body.append("هل يناسب حضرتك تأكيد الحجز؟")
+    body.append("لتأكيد الحجز، اضغط على زر «تأكيد الحجز».")
     return "\n".join(body)
 
 
@@ -274,7 +292,7 @@ def _proposal_block(terms: dict, language: str) -> str:
                 f"المدة: {duration} دقيقة",
                 f"السعر: {price_text}",
                 f"التغطية: {_coverage_label(terms, language)}",
-                "هل يناسب حضرتك تأكيد الحجز؟",
+                "لتأكيد الحجز، اضغط على زر «تأكيد الحجز».",
             ]
         )
     price_text = (
@@ -293,7 +311,7 @@ def _proposal_block(terms: dict, language: str) -> str:
             f"Duration: {duration} minutes",
             f"Price: {price_text}",
             f"Coverage: {_coverage_label(terms, language)}",
-            "Would you like me to confirm this booking?",
+            "Select “Confirm booking” to book this appointment.",
         ]
     )
 

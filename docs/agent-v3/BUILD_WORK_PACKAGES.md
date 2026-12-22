@@ -1,6 +1,6 @@
 # Linka Agent V3 — build work packages
 
-**Status (15 Dec 2026):** WP-SCOPE complete (PR #390). WP-13 runtime in Draft PR #391; WP-13 acceptance tests and the BL-A13/BL-A14 owner decisions in Draft PR #392 stacked on it. Sequence: WP-13 → WP-RECEPTION-PACKAGE → WP-MULTI-SERVICE → WP-AGENT-PERMISSIONS → WP-VOICE → WP-ACCEPTANCE → WP-PILOT. No provider dispatch, spend, deployment or clinic activation is authorized.  
+**21 Dec 2026:** TEXT-01/02 only, before Voice. Merged history in STATUS.md. G1 required before G2.
 **Controlling scope:** OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md.  
 **Rule:** one Agent V3 reasoning loop, Muse Ember 1.1 only; Voice Transcribe is a separate transcription step.
 
@@ -23,7 +23,7 @@ Deliverables:
 ## WP-13 — 13-tool contract and runtime realignment
 
 **Dependency:** WP-SCOPE merged.  
-**Status:** Runtime in #391; acceptance tests in the stacked PR (see STATUS.md). Owner review pending.  
+**Status:** #391 and #392 incorporated via #378.
 **Current code reality:** the active JSON contract, exact-name schema loader, MuseGateway and registry have been updated to the 13-tool surface. All 13 names have registry handlers, including the five previously missing customer/package/support/consent/attendance handlers. The former W2 integrated runner remains historical and fail-closed.
 
 ### Tool inventory
@@ -40,7 +40,7 @@ Remove from the model-facing contract: plan_reschedule, plan_service_change, pla
 
 ### Required contract/runtime changes
 
-1. **Implemented in the WP-13 candidate:** active JSON contract is exactly 13 tools; schema loader enforces the exact allow-list; MuseGateway exposes 13 tools and remains blocked by pending owner authorization; registry contains all 13 handlers and risk tiers. Contract/runtime tests have been added; fresh CI is pending.
+1. **Implemented on main:** active JSON contract is exactly 13 tools; schema loader enforces the exact allow-list; MuseGateway exposes 13 tools and remains blocked by pending owner authorization; registry contains all 13 handlers and risk tiers. Contract/runtime tests have been added; see STATUS.md for current evidence.
 2. Remove coverage_choice and package_ref from plan_booking inputs. The model cannot choose cash, an existing package or Pulse.
 3. quote_services must return backend-verified per-service package coverage and the correct customer-display price. A covered item has no standalone amount due in the booking proposal. An uncovered item shows the verified service price. Unknown eligibility never becomes a coverage claim. Package offer prices are shown only after the customer asks.
 4. Keep get_package_status read-only. It may answer explicit questions about owned packages, remaining sessions, expiry/status, service/device applicability, package offers, Pulse balances/packs and read-only refund/settlement estimates when asked.
@@ -54,11 +54,11 @@ Remove from the model-facing contract: plan_reschedule, plan_service_change, pla
 
 12. **BL-A13 / BL-A14 (15 Dec):** prefer the single package device when the customer names none; booking task TTL 48 hours.
 
-**Exit (evidence in the acceptance PR; owner review pending):** exact 13 names and handlers are implemented in the candidate; fresh CI and focused tests must pass; verify tenant/patient ownership, approval, idempotency and races; confirm no forbidden package/Pulse/payment/lifecycle/follow-up write is reachable. WP-ACCEPTANCE still must migrate the scorer and integrated runner.
+**Exit:** Verify all 13 contracts, ownership, approval, financial safety and current CI on one candidate.
 
 ## WP-RECEPTION-PACKAGE — existing package assignment by reception
 
-**Dependency:** separate staff-only implementation; never expose as an Agent tool.
+**Implemented in #393.** Keep these operations staff-only.
 
 Add two staff operations:
 1. Assign an already-owned package to the primary service of an existing appointment.
@@ -84,10 +84,10 @@ valid primary/additional assignment; wrong patient/workspace; wrong service/devi
 
 ## WP-MULTI-SERVICE — one Appointment, one common doctor
 
-**Status (15 Dec 2026):** implemented in a Draft PR on branch `claude/project-thread-ikoz2q`, stacked on #380. 21 PostgreSQL behavior tests cover every exit test below. Owner review pending.
+**Status:** #394 merged. Verify current constraints below.
 
 **Implementation constraints to review (not new owner decisions):**
-- Same-category laser services share one device. The canonical additional-service write (`add_additional_service`) inherits the Appointment device and refuses another one; MS-14/MS-15 describe independent per-service devices, which depends on the unmerged #349. When no single device serves every laser service the Agent hands off the complete request.
+- Same-category laser services share one device. The canonical additional-service write (`add_additional_service`) inherits the Appointment device and refuses another one; MS-14/MS-15 describe independent per-service devices, which was proposed in #349 (closed without merge). When no single device serves every laser service the Agent hands off the complete request. This blocks readiness under the 21 Dec independent-device decision in DECISION_LOG.md.
 - Services from different operational categories hand off in full. MS-06/MS-13 used visit groups for that case, which BL-A12 forbids for the Agent.
 - The exact availability check runs on the longest service with the common doctor; additional lines do not extend the reserved time (MS-10/MS-12).
 
@@ -108,6 +108,7 @@ Extend the W2 single-service vertical slice. Preserve up to five service items u
 
 ## WP-AGENT-PERMISSIONS — staff-owned lifecycle and follow-up
 
+**Status:** #397 merged for isolated turns. Trusted live ingress is still gated.
 - Agent may list appointments and confirm attendance only.
 - Reschedule, cancellation, existing-appointment service changes, doctor/device changes and package assignment are reception/staff operations.
 - Agent may create non-medical support requests, read request status, record marketing consent/withdrawal and hand off.
