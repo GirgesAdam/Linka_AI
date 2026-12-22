@@ -3,8 +3,8 @@
   "title": "Linka Agent V3 — Tool Contracts",
   "version": "0.4.0-scope-reset",
   "status": "scope_reset_implementation_candidate",
-  "architecture_approval": "Owner-approved Agent V3 scope reset dated 2026-12-14. This contract is an implementation candidate; no provider pilot or production operation is authorized.",
-  "scope": "Strict model-facing input and result JSON Schemas for exactly the 13 owner-approved Agent V3 tools. Runtime-aligned implementation candidate; separate owner authorization is required before any Muse/Voice Transcribe dispatch or spend.",
+  "architecture_approval": "Owner-approved Agent V3 scope reset dated 2026-12-14. This contract is an implementation candidate. The owner approved it on 2026-12-22 for the integrated Muse pilot only; no production operation is authorized.",
+  "scope": "Strict model-facing input and result JSON Schemas for exactly the 13 owner-approved Agent V3 tools. Runtime-aligned implementation candidate; the owner dispatches and funds every Muse run separately. Voice Transcribe is not authorized.",
   "invariants": [
     "No workspace, patient, user, conversation or raw database UUID is accepted from the model; verified identity is injected by the runtime.",
     "Entity refs are short opaque references from the current verified context and are resolved inside tenant/patient scope.",
@@ -4541,9 +4541,23 @@
     }
   ],
   "pilot_authorization": {
-    "status": "pending_owner_authorization",
-    "approved_tools": [],
-    "note": "Owner approval of the product scope and WP-13 implementation does not authorize Muse or Voice Transcribe provider dispatch, spend, an integrated pilot, W3, deployment or clinic activation. Those require a separate explicit owner gate."
+    "status": "approved_for_phase3",
+    "approved_tools": [
+      "confirm_attendance",
+      "create_support_request",
+      "execute_proposal",
+      "find_availability",
+      "get_customer_context",
+      "get_package_status",
+      "get_request_status",
+      "handoff_to_reception",
+      "list_appointments",
+      "plan_booking",
+      "quote_services",
+      "record_contact_preference",
+      "search_clinic_knowledge"
+    ],
+    "note": "Owner decision, 2026-12-22. It covers the synthetic text pilot in .github/workflows/agent-v3-integrated-pilot.yml and nothing else. It starts no run and spends nothing: the owner dispatches each run and names its ceiling. MuseGateway refuses every request outside that workflow. Voice Transcribe, W3, deployment and clinic activation stay unauthorized."
   },
   "acceptance_runner": {
     "status": "pending_wp_acceptance",

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_owner_approval:
-        description: "Owner explicitly approves this 24-conversation integrated pilot."
+        description: "Owner explicitly approves this 22-conversation integrated pilot (the two voice cases are left out)."
         required: true
         type: boolean
         default: false

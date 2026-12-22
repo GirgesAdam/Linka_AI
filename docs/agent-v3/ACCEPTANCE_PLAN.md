@@ -1,7 +1,7 @@
 # Linka Agent V3 — acceptance and evaluation plan
 
 **Revision:** 14 December 2026 owner scope reset  
-**Status:** Preparation only. No integrated pilot dispatch or production acceptance is authorized here.
+**Status:** The 22-conversation text pilot is approved, and the owner dispatches it (22 December 2026). No production acceptance is authorized here.
 
 ## 1. What counts as evidence
 
@@ -21,7 +21,7 @@ A scripted simulator or FakeModel result is not integrated Muse evidence. Eviden
 - Main includes the exact 13-tool active contract, schema loader, MuseGateway and registry handlers. See STATUS.md for current failures. As before, the old integrated W2 runner remains historical and fail-closed.
 - The old `wp4_integrated_pilot_24.json` and #388/#389 assumptions still encode earlier package auto-use/coverage behavior and the old eight-tool runtime. Do not dispatch them. The new `wp4_scope_reset_pilot_24.json` is preparation-only and is not yet consumed by a compatible runner.
 - The 318-row traceability.csv is the immutable source baseline for the previous scorer. The revised scope-aware crosswalk is traceability_scope_reset.csv. The scorer requires exactly 318 rows and loads tool references separately. Defer scorer migration to TEXT-06.
-- No Muse or Voice Transcribe provider call or spend has been made for the WP-13 candidate. The contract's pilot authorization remains pending. No deployment, clinic activation, W3 or 600-case benchmark is authorized.
+- No Muse or Voice Transcribe provider call or spend has been made for the WP-13 candidate. The pilot authorization was approved on 22 December 2026 and no run has started. No deployment, clinic activation, W3 or 600-case benchmark is authorized.
 
 ## 3. Amended Agent acceptance rules
 

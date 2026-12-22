@@ -1,4 +1,4 @@
-"""The pilot runner stays closed until the owner opens every gate. No network."""
+"""The approved pilot still runs only through the protected workflow. No network."""
 
 import contextlib
 import io
@@ -13,11 +13,16 @@ from tools.agent_v3_eval.integrated import run_pilot
 from tools.agent_v3_eval.integrated.spend_guard import MAX_CEILING_USD
 from tools.agent_v3_eval.pilot_manifest import load_manifest
 
-APPROVED = {
-    "pilot_authorization": {
-        "status": "approved_for_phase3",
-        "approved_tools": sorted(run_pilot.SUPPORTED_TOOL_NAMES),
-    }
+TOOLS = sorted(run_pilot.SUPPORTED_TOOL_NAMES)
+REFUSED_APPROVALS = {
+    "missing": None,
+    "pending": {"status": "pending_owner_authorization", "approved_tools": TOOLS},
+    "no tools": {"status": "approved_for_phase3", "approved_tools": []},
+    "one tool short": {"status": "approved_for_phase3", "approved_tools": TOOLS[:-1]},
+    "removed tool added": {"status": "approved_for_phase3", "approved_tools": [*TOOLS, "plan_cancellation"]},
+    "removed tool swapped in": {"status": "approved_for_phase3", "approved_tools": [*TOOLS[:-1], "plan_cancellation"]},
+    "repeated tool": {"status": "approved_for_phase3", "approved_tools": [*TOOLS, TOOLS[0]]},
+    "not a list": {"status": "approved_for_phase3", "approved_tools": "all"},
 }
 
 
@@ -42,38 +47,48 @@ class PilotGateTests(unittest.TestCase):
         summary = json.loads(output)
         self.assertEqual(code, 0)
         self.assertEqual((summary["cases"], summary["live_api_calls"]), (24, 0))
-        self.assertIs(summary["live_api_authorized"], False)
+        self.assertIs(summary["live_api_authorized"], True)
         self.assertEqual(summary["voice_policy"], "skip")
 
-    def test_live_and_preflight_are_refused_today(self):
-        with patch.dict("os.environ", {}, clear=True):
-            with self.assertRaisesRegex(run_pilot.PilotError, "protected_manual_workflow_required"):
-                self.run_main("--live")
-            with self.assertRaisesRegex(run_pilot.PilotError, "contracts_not_approved"):
-                self.run_main("--preflight")
+    def test_the_approval_alone_starts_nothing(self):
+        """Outside the workflow a live run is refused, and a preflight wants the disposable database."""
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            self.assertRaisesRegex(run_pilot.PilotError, "protected_manual_workflow_required"),
+        ):
+            self.run_main("--live")
+        shared = "postgresql+psycopg://user:password@db.example.com:5432/linka_w1_test"
+        with (
+            patch.object(run_pilot.settings, "environment", "test"),
+            patch.object(run_pilot.settings, "database_url", shared),
+            self.assertRaisesRegex(run_pilot.PilotError, "database_must_be_local_disposable_linka_w1_test"),
+        ):
+            self.run_main("--preflight")
+
+    def test_the_committed_contract_and_manifest_are_approved(self):
+        document = run_pilot.require_authorization(self.manifest)
+        self.assertEqual(document["pilot_authorization"]["approved_tools"], TOOLS)
 
     def test_each_owner_decision_is_needed(self):
-        with self.assertRaisesRegex(run_pilot.PilotError, "contracts_not_approved"):
-            run_pilot.require_authorization(self.manifest)
         manifest = deepcopy(self.manifest)
-        with patch.object(run_pilot, "load_contracts", return_value=APPROVED):
-            with self.assertRaisesRegex(run_pilot.PilotError, "manifest_not_authorized"):
-                run_pilot.require_authorization(manifest)
-            manifest["live_api_authorized"] = True
-            manifest["voice"]["owner_policy"] = None
-            with self.assertRaisesRegex(run_pilot.PilotError, "voice_policy_undecided"):
-                run_pilot.require_authorization(manifest)
-            manifest["voice"]["owner_policy"] = "skip"
-            self.assertEqual(run_pilot.require_authorization(manifest), APPROVED)
+        manifest["live_api_authorized"] = False
+        with self.assertRaisesRegex(run_pilot.PilotError, "manifest_not_authorized"):
+            run_pilot.require_authorization(manifest)
+        manifest = deepcopy(self.manifest)
+        manifest["voice"]["owner_policy"] = None
+        with self.assertRaisesRegex(run_pilot.PilotError, "voice_policy_undecided"):
+            run_pilot.require_authorization(manifest)
 
-    def test_a_partial_tool_approval_is_not_enough(self):
-        partial = deepcopy(APPROVED)
-        partial["pilot_authorization"]["approved_tools"].pop()
-        with (
-            patch.object(run_pilot, "load_contracts", return_value=partial),
-            self.assertRaisesRegex(run_pilot.PilotError, "contracts_not_approved"),
-        ):
-            run_pilot.require_authorization(self.manifest)
+    def test_a_partial_or_altered_approval_is_refused(self):
+        document = run_pilot.load_contracts()
+        for name, authorization in REFUSED_APPROVALS.items():
+            changed = {**document, "pilot_authorization": authorization}
+            with (
+                self.subTest(approval=name),
+                patch.object(run_pilot, "load_contracts", return_value=changed),
+                self.assertRaisesRegex(run_pilot.PilotError, "contracts_not_approved"),
+            ):
+                run_pilot.require_authorization(self.manifest)
 
     def test_manifest_limits_reach_the_gateway_and_errors_are_kept(self):
         guard = run_pilot.SpendGuard("1.00")

@@ -8,6 +8,7 @@ from datetime import date
 from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
     MANIFEST_PATH,
+    MANIFEST_STATUS,
     RECEPTION_OWNED_DELTAS,
     ManifestError,
     booking_date,
@@ -24,12 +25,12 @@ class PilotManifestTests(unittest.TestCase):
         self.manifest = load_manifest()
         self.cases = {case["case_id"]: case for case in self.manifest["cases"]}
 
-    def test_manifest_matches_the_active_contract_and_stays_unauthorized(self):
+    def test_manifest_matches_the_active_contract_and_carries_the_approval(self):
         self.assertEqual(set(self.manifest["target_tools"]), contract_tool_names())
         self.assertEqual(len(contract_tool_names()), 13)
         self.assertFalse(set(self.manifest["removed_tools"]) & contract_tool_names())
-        self.assertIs(self.manifest["live_api_authorized"], False)
-        # Owner decision, 22 December 2026. It does not authorize the run.
+        # Owner decisions, 22 December 2026. Neither of them starts a run.
+        self.assertIs(self.manifest["live_api_authorized"], True)
         self.assertEqual(self.manifest["voice"]["owner_policy"], "skip")
         self.assertEqual(sorted(self.cases), [f"P{number:02}" for number in range(1, 25)])
 
@@ -94,6 +95,9 @@ class PilotManifestTests(unittest.TestCase):
             "repeated id": change("P02", lambda c: c.update(case_id="P01")),
             "unlisted voice case": change("P01", lambda c: c.update(modality="voice")),
             "status": {**self.manifest, "status": "approved"},
+            "flag without its status": {**self.manifest, "live_api_authorized": False},
+            "status without its flag": {**self.manifest, "status": MANIFEST_STATUS[False]},
+            "flag is not a boolean": {**self.manifest, "live_api_authorized": 1},
             "tools": {**self.manifest, "target_tools": self.manifest["target_tools"][:-1]},
             "case count": {**self.manifest, "cases": self.manifest["cases"][:-1]},
             "requests": {**self.manifest, "limits": {**self.manifest["limits"], "max_requests": 241}},

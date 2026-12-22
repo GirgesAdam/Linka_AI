@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import inspect
 import json
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -13,6 +16,7 @@ from app.agent_v3.model_gateway import (
     Reply,
 )
 from app.agent_v3.tools.schema_validation import load_contracts
+from app.core.config import settings
 
 from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
 
@@ -84,9 +88,10 @@ class MuseGatewayTests(unittest.TestCase):
     def test_exact_pilot_authorization_and_removed_tools_are_blocked(self):
         document = load_contracts()
         self.assertEqual(document["status"], "scope_reset_implementation_candidate")
-        self.assertEqual(document["pilot_authorization"]["status"], "pending_owner_authorization")
-        self.assertEqual(document["pilot_authorization"]["approved_tools"], [])
         approved = sorted(SUPPORTED_TOOL_NAMES)
+        self.assertEqual(document["pilot_authorization"]["status"], "approved_for_phase3")
+        self.assertEqual(document["pilot_authorization"]["approved_tools"], approved)
+        self.assertTrue(MuseGateway().contracts_approved)
         blocked = {
             "plan_reschedule", "plan_service_change", "plan_cancellation",
             "plan_package_purchase", "schedule_follow_up",
@@ -159,6 +164,77 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "isolated_eval_required")
         self.assertEqual(transport.payloads, [])
         self.assertEqual(guard.snapshot()["reserved_cost_usd"], "0")
+
+    def test_the_approved_contract_opens_only_the_pilot_workflow(self):
+        """Every condition of the protected run is needed. Production meets none of them."""
+        workflow = {
+            "LINKA_MUSE_EVAL": "1",
+            "LINKA_MUSE_ENVIRONMENT": "muse-eval",
+            "LINKA_MUSE_OWNER_APPROVED": "1",
+            "LINKA_MUSE_CONTRACTS_REVIEWED": "1",
+            "LINKA_MUSE_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
+            "LINKA_MUSE_LIVE_API_CONFIRMED": "1",
+            "LINKA_MUSE_SYNTHETIC_ONLY": "1",
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REPOSITORY": "GirgesAdam/Linka_AI",
+            "GITHUB_ACTOR": "GirgesAdam",
+            "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_WORKFLOW": "Linka Agent V3 - Integrated Pilot",
+            "GITHUB_JOB": "run-integrated-muse-pilot",
+        }
+        local = {
+            "environment": "test",
+            "agent_runtime_mode": "v3",
+            "agent_v3_clinics": ("synthetic",),
+            "database_url": "postgresql+psycopg://user:password@localhost:5432/linka_w1_test",
+        }
+
+        def opens(env, configured):
+            transport, guard = FakeTransport(), SpendGuard("0.10")
+            gateway = MuseGateway(guard, transport=transport)
+            self.assertTrue(gateway.contracts_approved)
+            with (
+                patch.dict("os.environ", {**env, "META_MODEL_API_KEY": "synthetic"}, clear=True),
+                patch.dict(sys.modules),
+                patch.multiple(settings, **configured),
+            ):
+                sys.modules.pop("pytest", None)  # The gateway also refuses to run under pytest.
+                try:
+                    gateway.step({"language": "ar"}, [])
+                except MuseGatewayError as exc:
+                    self.assertEqual(exc.code, "isolated_eval_required")
+                    self.assertEqual(transport.payloads, [])
+                    self.assertEqual(guard.snapshot()["reserved_cost_usd"], "0")
+                    return False
+            return len(transport.payloads) == 1
+
+        self.assertTrue(opens(workflow, local))
+        for key in workflow:
+            with self.subTest(changed=key):
+                self.assertFalse(opens({**workflow, key: "other"}, local))
+        production = {
+            "environment": "production",
+            "agent_runtime_mode": "disabled",
+            "agent_v3_clinics": (),
+            "database_url": "postgresql+psycopg://user:password@db.example.com:5432/postgres",
+        }
+        for key, value in production.items():
+            with self.subTest(production=key):
+                self.assertFalse(opens(workflow, {**local, key: value}))
+        self.assertFalse(opens({}, production))
+
+    def test_no_application_code_creates_the_muse_gateway(self):
+        """Only the evaluation runner does, so a deployed service has no Muse client to call."""
+        application = Path(inspect.getfile(MuseGateway)).parents[2]
+        self.assertEqual(application.name, "app")
+        creators = [
+            str(path.relative_to(application))
+            for path in application.rglob("*.py")
+            if "MuseGateway(" in path.read_text(encoding="utf-8")
+        ]
+        self.assertEqual(creators, [])
 
     def test_draft_contracts_block_before_budget_reservation_or_provider_call(self):
         transport = FakeTransport()

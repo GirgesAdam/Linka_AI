@@ -98,3 +98,13 @@ Owner chose to start with the evaluation tooling after TEXT-03 merged. This auth
 **Stated facts:** the Agent states package offer prices, Pulse balances and appointment dates from verified results. Questions about what is left to pay on a package still go to reception with no amount, and a covered service still hides its standalone price.
 
 This authorizes code, tests, push and PRs. Merge, deployment, activation, provider calls and spend keep their separate gates.
+
+## 2026-12-22 — Muse text pilot authorization
+
+Owner asked for the authorization PR. It approves the 13 tools in `pilot_authorization` and sets `live_api_authorized` for the 22 text conversations. It takes effect when the owner merges it.
+
+**What it opens:** the `agent-v3-integrated-pilot.yml` workflow can pass its preflight and call Muse Ember 1.1, when the owner dispatches it from main with a ceiling of at most $4.50.
+
+**What stays closed:** production. This replaces the first of the three protections listed on 15 December (decision 4). The other two stand: the runtime is disabled and the clinic allow-list is empty. Three more do not depend on this file: MuseGateway requires the protected workflow and a local disposable database, no application code creates a MuseGateway, and the production image does not contain the contract file. The historical smoke script stays blocked by `acceptance_runner`.
+
+This authorizes code, tests, push and one PR. Merge, each dispatch and its spend, Voice, deployment and activation keep their separate gates.
