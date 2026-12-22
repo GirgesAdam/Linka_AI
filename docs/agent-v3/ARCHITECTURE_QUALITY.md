@@ -2,6 +2,8 @@
 
 > **Historical evidence notice — 14 December 2026:** This report evaluates the earlier simulator/W2 behavior. The owner-approved 13-tool scope, one-Appointment/common-doctor rule, reception-owned billing, staff-owned lifecycle/follow-ups and Voice Transcribe Path B supersede conflicting expectations below. Use the revised acceptance plan and 24-case matrix for current target behavior. No prior simulator pass transfers automatically.
 
+> **Scorer note — 22 December 2026:** architecture_quality.py now scores the 338-row crosswalk by track. The 318-case and 23-capability figures below describe the earlier version. The simulator tests named below (test_diagnostic_controls and the simulator part of test_time_contract) were retired in WP-ACCEPTANCE. ACCEPTANCE_PLAN.md section 5 and the evaluation README describe the current behavior.
+
 
 ## What the current evidence supports
 

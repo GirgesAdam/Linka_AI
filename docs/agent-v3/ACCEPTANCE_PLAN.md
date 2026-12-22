@@ -95,7 +95,9 @@ The classifications are:
 - template_automation: approved reminders/confirmations remain outside Agent-authored follow-up scheduling.
 - resource_out_of_scope: no new room or ad-hoc doctor-leave source; unsupported facts hand off.
 
-Do not silently mark a changed source expectation as passed. The existing traceability.csv and architecture_quality.py scorer remain unchanged until WP-ACCEPTANCE migrates them together. The 318 source cases are not automatically a 318-case Agent-tool denominator after the scope reset; report Agent, staff and template tracks separately.
+Do not silently mark a changed source expectation as passed. The original traceability.csv stays unchanged as the historical source.
+
+architecture_quality.py (WP-ACCEPTANCE, 22 December 2026) scores the 338-row crosswalk. It checks that the 318 source criteria are present and not reworded, and reports each track apart: Agent 312, staff 3, template 23. The 40 deferred and one obsolete case stay listed but are outside every pass count, so evidence for one is refused until its status changes. text_status is never read as a pass: only reviewed evidence from the integrated runtime on the same revision counts. BL-A13, BL-A14 and BL-A15 have tests but no row in the crosswalk yet, and the report names them.
 
 ### Batch 1 text inventory (21 December 2026)
 
@@ -125,6 +127,8 @@ T33 and MD-T02 were blocking gaps per DECISION_LOG.md (21 Dec) and are covered s
 The current target is the 24-case synthetic matrix in PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json. It exposes all 13 target tools on every Muse turn, while each scenario declares required and forbidden calls.
 
 The old 90-conversation matrix and the old eight-tool wp4_integrated_pilot_24.json are not dispatch targets. The 600-conversation benchmark remains No-Go unless separately reopened by the owner.
+
+The runner, graders and offline replay match this target since 22 December 2026. See the evaluation README for the commands. The items below still gate a live run.
 
 Before any integrated run:
 - WP-13 and related runtime work must be implemented and tested.

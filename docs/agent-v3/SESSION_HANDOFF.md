@@ -1,12 +1,34 @@
 # Linka Agent V3 — session handoff | 22 December 2026
 
-## Latest resume point — 22 Dec 2026 (TEXT-03)
+## Latest resume point — 22 Dec 2026 (WP-ACCEPTANCE)
+
+- Owner chose to start the evaluation tooling on 22 Dec, after TEXT-03 merged. Authorized: code, tests, push and PRs. Not authorized: merge, provider calls, spend, deployment, activation or anything that authorizes the pilot.
+- PR #411, `claude/wp-acceptance-eval` from main f0c289d3. It changes `tools/agent_v3_eval` and docs only. No backend, migration, contract or workflow change. Self-review only.
+- Commit eb8dade8: CI 51165186313 and Vault 51165186258 passed. W1 361 passed, 2 skipped (resource sources out of scope). Offline 120 passed, 0 skipped. Backend 3,832 passed, 69 skipped. Later commits in the PR are docs only. Check #411 for the final revision.
+- Done: 24-case manifest on the 13-tool contract, runner through the real runtime, grading from database facts, offline replay of every case, injected mistakes that the grader must catch, scorer on the 338-row crosswalk by track, human-review join, and the 75 skipped offline tests closed (12 run again, 63 removed with a mapping in the evaluation README).
+- FakeModel follows a script. No result here says anything about how Muse understands a customer.
+
+### Open before a pilot
+
+1. Owner choice for the voice cases P23 and P24: `skip` (22 cases) or `typed_transcript` (24 cases). Voice Transcribe is not implemented.
+2. Owner decision on the display gap. The Agent cannot state package offer prices, Pulse balances or appointment dates, because no verified claim exists for them. P04, P05 and P16 end in a reception handoff even when the model answers correctly. A fix changes the backend.
+3. A reviewed PR that approves the 13 tools in `pilot_authorization` and sets `live_api_authorized` and the voice choice in the manifest.
+4. Confirm by hand that the `muse-eval` GitHub environment has a required reviewer. It could not be read from this session.
+5. Explicit owner approval naming the run and its spend ceiling (default $1.00, cap $4.50).
+
+### Found and not changed (backend, outside this package)
+
+- The gateway defaults of 30,000 input bytes and 256 output tokens are too small for a booking. The pilot passes its own limits. Fix the defaults before any live channel use.
+- A price is rendered with "جنيه" in English replies too.
+- The prompt mentions `grounding_regeneration`, while the runtime sends `grounding_rejection_reason`.
+
+## TEXT-03 — 22 Dec 2026 (merged)
 
 - Owner approved the TEXT-03 plan on 22 Dec. Scope is the 30 scenarios that had no coverage, in six sequential PRs: (1) evidence and E-T16 mapping, (2) last attended branch, (3) external clinic authority, (4) reminder replies and task closure, (5) clinic knowledge, (6) tests for existing behavior. Decisions are in DECISION_LOG.md.
 - Authorized: code, tests, push and PRs. Not authorized: merge, deployment, activation, provider calls, spend, migration or tool-contract changes.
 - Base is main 39cd7d60 (#402 merged at 59e1c218). No migration. Agent replies stay disabled.
 - Verified cause of the nine branch rows: `Gate.get_customer_context` in `tools/registry.py` returns `last_attended_branch=None` for everyone. `context/__init__.py::build` is not the cause. `recent_outbound_messages` is hard-coded empty in the same place.
-- All 30 scenarios are implemented or tested in stacked PRs #404 to #410. Merge them in number order. #410 was added because E-T22 exposed a real defect: sessions do not autoflush, so one batch claimed two messages of one conversation. It changes the shared WhatsApp sender, not only the Agent.
+- All 30 scenarios are implemented or tested in stacked PRs #404 to #410. All of them reached main at f0c289d3. #410 was added because E-T22 exposed a real defect: sessions do not autoflush, so one batch claimed two messages of one conversation. It changes the shared WhatsApp sender, not only the Agent.
 - Each fix has a tests-only commit that failed in CI first. W1 at fc90e0d: 317 passed, 26 skipped. Backend 3,831 passed, 69 skipped.
 - Clinic text (#408) is read by heading. A section over 1,000 characters is not sent, and lines that state prices, discounts, session length or opening hours are dropped.
 - Known limits: a false "fully paid" claim made only in words, unusual price wording in the clinic text, and later WhatsApp messages overtaking one that waits for a retry.
@@ -65,8 +87,8 @@
 - MuseGateway exposes 13 tools but `pilot_authorization` remains pending and blocks provider dispatch.
 - Package/Pulse reads are read-only. Booking creates appointment/service rows only; it does not assign a package, consume Pulse, buy a package or record financial transactions.
 - Multi-service booking writes one Appointment plus additional service lines atomically; it never writes package, Pulse or financial rows.
-- The old W2 integrated runner and `wp4_integrated_pilot_24.json` are historical 8-tool artifacts. The runner now fails closed against the new contract.
-- The new `wp4_scope_reset_pilot_24.json` is preparation-only. WP-ACCEPTANCE must migrate the runner, graders and tests before it can run.
+- `wp4_integrated_pilot_24.json` is a historical 8-tool file that no code reads.
+- `wp4_scope_reset_pilot_24.json` runs offline with FakeModel. The live path refuses until contracts, manifest, voice choice, workflow and spend are approved.
 
 ## Do not do
 

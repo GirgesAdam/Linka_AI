@@ -24,7 +24,7 @@ Deliverables:
 
 **Dependency:** WP-SCOPE merged.  
 **Status:** #391 and #392 incorporated via #378.
-**Current code reality:** the active JSON contract, exact-name schema loader, MuseGateway and registry have been updated to the 13-tool surface. All 13 names have registry handlers, including the five previously missing customer/package/support/consent/attendance handlers. The former W2 integrated runner remains historical and fail-closed.
+**Current code reality:** the active JSON contract, exact-name schema loader, MuseGateway and registry have been updated to the 13-tool surface. All 13 names have registry handlers, including the five previously missing customer/package/support/consent/attendance handlers. The integrated runner was migrated in WP-ACCEPTANCE and stays blocked for live use.
 
 ### Tool inventory
 
@@ -129,11 +129,13 @@ Extend the W2 single-service vertical slice. Preserve up to five service items u
 
 ## WP-ACCEPTANCE — traceability and pilot reset
 
+**State (22 December 2026):** implemented in #411. The runner, graders, manifest and scorer use the 13-tool contract, and the 24 cases replay offline in CI. No provider call. Voice cases wait for the owner's choice. ACCEPTANCE_PLAN.md sections 5 and 6 have the details.
+
 - Reclassify all 318 source acceptance rows in traceability_scope_reset.csv as Agent runtime, Agent rewrite, Agent handoff-only, staff workflow, template automation or unsupported resource-source cases.
 - Keep original source IDs and historical evidence; do not inherit a pass where the expected behavior changed.
 - Add the new BL-A02–BL-A12 cases, especially price/coverage disclosure, no entitlement writes, one common doctor, no split booking, reception package assignment, lifecycle handoff, Path B and one active task.
 - Replace the old 24-case pilot assumptions with the 13-tool 24-case target in PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json.
-- Keep the current wp4_integrated_pilot_24.json and 8-tool runner as historical W2 offline evidence. It is not a valid dispatch manifest for the amended scope.
+- Keep wp4_integrated_pilot_24.json as historical W2 evidence. It is not a valid dispatch manifest for the amended scope. Its runner is in git history.
 - Run FakeModel/PostgreSQL tests first. Paid Muse/Voice Transcribe calls require separate owner authorization, environment protection, reviewer, spend ceiling and synthetic-only checks.
 
 ## Release gates

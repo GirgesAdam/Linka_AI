@@ -65,6 +65,7 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 
 - The contract contains exactly 13 unique names; the schema loader rejects any other inventory.
 - MuseGateway exposes those 13 tools, but `pilot_authorization.status` remains `pending_owner_authorization` and its approved tool list is empty. No Muse or Voice Transcribe request is authorized by this implementation.
-- The former integrated W2 runner and `wp4_integrated_pilot_24.json` remain historical 8-tool artifacts. The runner now fails closed against the new contract. It must not be dispatched.
-- `wp4_scope_reset_pilot_24.json` is the new 24-case preparation manifest. WP-ACCEPTANCE must migrate the runner, graders and integration tests to it before it becomes runnable.
+- `wp4_integrated_pilot_24.json` is a historical 8-tool file that no code reads. The runner, graders and offline replay use `wp4_scope_reset_pilot_24.json`.
+- A live run needs all of these in a reviewed PR: `pilot_authorization` approved for all 13 names, `live_api_authorized: true` and a voice choice in the manifest. It also needs the protected workflow and an explicit spend ceiling.
+- `acceptance_runner` in the JSON still reads `pending_wp_acceptance`. It is left as is on purpose: the historical ten-case smoke script reads it and stays blocked by it.
 - WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE and WP-VOICE remain separate implementation packages. No production data, WhatsApp send, deployment or clinic activation is permitted.
