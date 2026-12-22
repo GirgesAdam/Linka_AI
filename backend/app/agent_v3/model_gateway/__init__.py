@@ -21,7 +21,7 @@ from app.agent_v3.tools.schema_validation import (
 )
 from app.core.config import settings
 
-PROMPT_VERSION = "v3.1-multi-service-common-doctor"
+PROMPT_VERSION = "v3.2-last-attended-branch"
 MUSE_MODEL_ID = "muse-ember-1.1"
 MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
 MAX_INPUT_TOKENS = 30_000
@@ -34,6 +34,7 @@ For factual values, use typed claims grounded in the current tool-results array;
 
 Booking rules:
 - For a booking, verify the service, branch, device and requested time. Use find_availability for availability only; its result intentionally contains no prices. Use quote_services for customer-display price and date-specific package coverage. Pass exact requested_date/requested_time when known; otherwise null or omit them.
+- A branch the customer names always wins. If the customer names no branch, read get_customer_context: when last_attended_branch is present, use it and tell the customer which branch it is. When it is null, or that branch cannot provide the service, device, doctor or time, ask which branch they want. Never move to another branch silently.
 - If quote_services says package_coverage=covered, price_minor is null. Do not ask for or disclose the standalone session price. Explain that the package covers the service and reception will deduct the session at the visit.
 - If package_coverage=not_covered, show the verified standalone service price. If has_active_package_offer=true, ask whether the customer wants the package-offer prices; retrieve get_package_status offers only after the customer asks.
 - If package_coverage=unknown, never claim coverage. Show a verified standalone price if available and explain that reception must verify package eligibility.

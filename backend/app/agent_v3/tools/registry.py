@@ -79,6 +79,14 @@ TOOL_TIERS = {
 }
 
 
+# BL I5: only recorded attendance proves a visit. New check-in and in-progress
+# transitions are no longer written, but older rows still carry them.
+ATTENDED_STATUSES = frozenset({"completed", "checked_in", "in_progress"})
+# historical_import stores every visit on the clinic's primary branch, so an
+# imported row does not show which branch the customer attended.
+IMPORTED_VISIT_PREFIX = "historical:"
+
+
 def envelope(data, outcome="ok", *, error_code=None, error_message=None, summary=None):
     message = summary or ("Verified clinic response" if outcome == "ok" else "The requested operation needs attention.")
     error = (
@@ -536,6 +544,25 @@ class Gate:
                 )
         return envelope(dict(appointments=rows, timezone=self.workspace.timezone))
 
+    def _last_attended_branch(self):
+        """OD-18/OD-23: branch of the latest attended visit, or None to make the Agent ask.
+
+        An inactive branch also returns None. An older branch is never substituted
+        and preferred_branch_id is not evidence of a visit.
+        """
+        visits = [
+            row
+            for row in self.appointments.values()
+            if row.status in ATTENDED_STATUSES
+            and not (row.idempotency_key or "").startswith(IMPORTED_VISIT_PREFIX)
+        ]
+        if not visits:
+            return None
+        key = self.ids["branch"].get(max(visits, key=lambda row: row.start_at).branch_id)
+        if key is None:
+            return None
+        return dict(branch_ref=key, name=self.catalog["branch"][key].name[:120])
+
     def get_customer_context(self):
         local_date = self.now.astimezone(ZoneInfo(self.workspace.timezone)).date()
         packages = list_patient_packages(
@@ -614,7 +641,7 @@ class Gate:
                     )
                     for package in packages[:5]
                 ],
-                last_attended_branch=None,
+                last_attended_branch=self._last_attended_branch(),
                 open_requests=open_requests[:10],
                 recent_outbound_messages=[],
             )
