@@ -34,6 +34,19 @@ _PLACEHOLDERS = {
     "time_clarification": "{{clarification}}",
     "availability_window": "{{window}}",
     "clinic_info": "{{clinic_info}}",
+    "package_offers": "{{package_offers}}",
+    "pulse_balances": "{{pulse_balances}}",
+    "appointments": "{{appointments}}",
+}
+# A longer list is refused, never cut: a partial list would read as complete.
+MAX_LISTED_FACTS = 10
+_VISIT_STATUS = {
+    "pending": None,
+    "confirmed": None,
+    "completed": ("تمت", "completed"),
+    "cancelled": ("ملغي", "cancelled"),
+    "no_show": ("لم يتم الحضور", "missed"),
+    "rescheduled": ("اتنقل لموعد تاني", "moved to another time"),
 }
 
 HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
@@ -181,6 +194,96 @@ def _quote_device_options(db, workspace, quotes, language: str) -> str | None:
             return None
         options.append(dict(name=name, price_minor=quote.get("price_minor"), currency=quote.get("currency")))
     return _device_options_text(options, language)
+
+
+def _counted(number: int, language: str, english: str, one: str, two: str, few: str) -> str:
+    """A count with its unit. Arabic uses the plural only from 3 to 10."""
+    if language == "en":
+        return f"{number} {english}{'' if number == 1 else 's'}"
+    if number == 2:
+        return two
+    return f"{_arabic_digits(str(number))} {few if 3 <= number <= 10 else one}"
+
+
+def _listed(lines: list[str]) -> str:
+    return lines[0] if len(lines) == 1 else "\n".join(f"- {line}" for line in lines)
+
+
+def _package_offers_text(db, workspace, offers, language: str) -> str | None:
+    """Active package offers with the clinic's own sessions and price."""
+    from app.models.clinic_inventory import ClinicLaserDevice
+
+    if not 1 <= len(offers) <= MAX_LISTED_FACTS:
+        return None
+    devices = {
+        ref("device", device): device.name
+        for device in db.scalars(
+            select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id == workspace.id)
+        )
+    }
+    rows = []
+    for offer in offers:
+        device = devices.get(offer["device_ref"]) if offer["device_ref"] is not None else ""
+        if device is None:
+            return None
+        rows.append((offer["service_name"], device, offer["sessions_count"], offer["price_minor"], offer["currency"]))
+    lines = []
+    for service, device, count, price_minor, currency in sorted(rows):
+        name = f"{service} ({device})" if device else service
+        sessions = _counted(count, language, "session", "جلسة", "جلستين", "جلسات")
+        price = _money(price_minor)
+        if language == "en":
+            lines.append(f"{name}: {sessions} for {price} {currency}")
+        else:
+            unit = "جنيه" if currency == "EGP" else currency
+            lines.append(f"{name}: {sessions} بسعر {_arabic_digits(price)} {unit}")
+    return _listed(lines)
+
+
+def _pulse_balances_text(db, workspace, balances, language: str) -> str | None:
+    """Pulses left per device, only while Linka itself records their use."""
+    from app.integrations.clinic.authority import domain_authority_owner
+    from app.models.clinic_integration import ClinicIntegration
+
+    integration = db.get(ClinicIntegration, workspace.id)
+    if integration is not None and domain_authority_owner(integration, "payments") != "tia":
+        return None
+    if not 1 <= len(balances) <= MAX_LISTED_FACTS:
+        return None
+    return _listed([
+        f"{row['device_name']}: "
+        + _counted(row["remaining_pulses"], language, "pulse", "نبضة", "نبضتين", "نبضات")
+        for row in balances
+    ])
+
+
+def _appointments_text(appointments, limit, language: str) -> str | None:
+    """The customer's own appointments. A visit that will not happen says so."""
+    if not 1 <= len(appointments) <= MAX_LISTED_FACTS:
+        return None
+    english = language == "en"
+    lines = []
+    for visit in appointments:
+        if visit["status"] not in _VISIT_STATUS:
+            return None
+        services = " + ".join(item["service_name"] for item in visit["services"])
+        day = _local_date(visit["local_date"], language)
+        clock = _local_time(visit["local_start"], language)
+        line = (
+            f"{services}: {day} at {clock}, {visit['branch_name']}"
+            if english
+            else f"{services}: {day} الساعة {clock}، {visit['branch_name']}"
+        )
+        if visit["doctor_name"]:
+            line += f", with {visit['doctor_name']}" if english else f"، مع {visit['doctor_name']}"
+        if label := _VISIT_STATUS[visit["status"]]:
+            line += f" ({label[english]})"
+        lines.append(line)
+    text = _listed(lines)
+    if len(appointments) >= limit:
+        # The tool stops at the limit without saying whether more exist.
+        text += "\n" + ("There may be other appointments." if english else "ممكن يكون فيه مواعيد تانية.")
+    return text
 
 
 def _coverage_label(terms: dict, language: str) -> str:
@@ -416,6 +519,19 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             return None, None, None, False
         found = [item for item in data.get("items") or [] if item.get("kind") == "clinic_info"]
         return (found[0]["summary"] if len(found) == 1 else None), None, None, False
+
+    # Lists of verified facts. A price here is an offer's own price, never what is
+    # left to pay on a package the customer owns.
+    if claim.kind in {"package_offers", "pulse_balances", "appointments"}:
+        value = None
+        if result["outcome"] == "ok" and name == "get_package_status":
+            if claim.kind == "package_offers":
+                value = _package_offers_text(db, workspace, data.get("offers") or [], language)
+            elif claim.kind == "pulse_balances":
+                value = _pulse_balances_text(db, workspace, data.get("pulse_balances") or [], language)
+        elif result["outcome"] == "ok" and name == "list_appointments" and claim.kind == "appointments":
+            value = _appointments_text(data.get("appointments") or [], _args["max_results"], language)
+        return value, None, None, False
 
     if claim.kind == "time_clarification":
         if (
