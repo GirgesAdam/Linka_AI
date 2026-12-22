@@ -93,6 +93,28 @@ def apply_update(db, c, proposal, active, requests, now):
         for k in ("requested_date", "requested_time", "date_range")
         if args[k] is not None
     }
+    # Retain scoped selections across corrections to another service. Only
+    # validated availability inputs may supply choices, never model metadata.
+    if task.id is not None and task.entities.get("branch_ref") == new_entities.get("branch_ref"):
+        choices = dict(task.constraints.get("device_choices", {}))
+        declines = set(task.constraints.get("declined_package_services", []))
+        previous = task.entities.get("service_ref")
+        if previous and task.entities.get("device_ref"):
+            choices[previous] = task.entities["device_ref"]
+        if previous and task.constraints.get("package_device_declined"):
+            declines.add(previous)
+        current = new_entities.get("service_ref")
+        if args.get("package_device_declined"):
+            choices.pop(current, None)
+        elif current in choices and not new_entities.get("device_ref"):
+            new_entities["device_ref"] = choices[current]
+        if new_entities.get("device_ref"):
+            declines.discard(current)
+        choices.pop(current, None)
+        if choices:
+            new_constraints["device_choices"] = choices
+        if declines:
+            new_constraints["declined_package_services"] = sorted(declines)
     if args.get("package_device_declined") or (
         task.id is not None
         and task.constraints.get("package_device_declined")

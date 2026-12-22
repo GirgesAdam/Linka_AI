@@ -2,6 +2,14 @@
 
 ## Latest resume point — 22 Dec 2026
 
+- Owner authorized MD-01–06 only on codex/multi-device-v3 from b6854e0a (#400 merged). BL-A15 governs primary-only occupancy. No secondary reservations, migration, frozen V2 changes or edits to #349 worktree (17 local files). No TEXT-03, dispatch, expenditure, merge or deployment.
+- Draft #402 head 618e33d8 (MD-02–04 reception and BL-A15) passed all five checks. Main 529cd092 added README only. Prior #400 post-merge CI 50958839359 and Vault 50958839369 passed.
+- MD-05 implemented locally. MD-06 local PG18 W1 238 passed, 26 skipped, six warnings. Package 86 and checkout 26 passed including concurrent independent-device retries. Offline 162 including 75 skips. Frontend 78 unit tests, 15 focused checks, 10 Chrome iterations, lint, typecheck, Ruff and diff checks passed. Both disposable clusters stopped. Self-review only.
+- T33/MD-T02 pass locally but remain partial pending exact-head verification. MD-T07 partial because constraint 0095 requires laser category iff device required. Mixed categories hand off without writes.
+- Blocked before git commit by repeated automatic approval timeouts, including after explicit owner retry permission. Sixteen tracked files remain local. Check working tree and remote again. Commit and push only MD changes to #402 when permitted, verify PG17.6 CI and Vault on that SHA, pin traceability and record evidence. Do not infer success from the earlier checks.
+
+## Prior Batch 1 evidence
+
 - Draft #400, codex/text-batch1 from 50ff3d68. Main 2e7ab80a (#401 instructions only). Latest owner amendment in DECISION_LOG.md. TEXT-02 only, no migration or live integration. No TEXT-03, Voice, provider dispatch, production changes, activation or merge.
 - Before fix, draft 9aa32871 CI 50837846196 W1 reproduced five unauthorized bookings. 2f831773 added deterministic display-bound confirmation through Gate. Additional late-arrival regression exposed a stale timestamp gap. The follow-up binds persisted inbound history and deduplicates external event IDs at synthetic acceptance.
 - PG18 local W1 223 passed, 26 skipped (24 historical W2, two unavailable resource checks), six deprecation warnings. Offline 162 tests including 75 skips. Ruff and migration round trip passed. No schema changes. Self-review only.
@@ -32,7 +40,7 @@
 - Exactly 13 Agent tools. Removed: `plan_reschedule`, `plan_service_change`, `plan_cancellation`, `plan_package_purchase`, `schedule_follow_up`.
 - Reception owns all package/Pulse assignment, entitlement usage, purchases, payments, refunds, settlement and reconciliation writes.
 - Covered service: hide standalone session price and tell the customer reception will deduct/apply the package session at the visit. Uncovered service: show verified standalone price and ask whether the customer wants package-offer prices. Unknown coverage is never asserted.
-- Multi-service booking is one Appointment with one common eligible/available doctor (implemented in WP-MULTI-SERVICE). With no common doctor, shared device or common category, hand off the entire request; never split or create a partial Agent booking.
+- Multi-service booking is one Appointment with one common eligible/available doctor (implemented in WP-MULTI-SERVICE). With no common doctor or common category, hand off the entire request; never split or create a partial Agent booking.
 - Named doctor preference is respected only when valid for all requested services. Without a preference, backend chooses first common eligible/available doctor in stable order; no history/workload ranking.
 - Agent can list appointments and confirm attendance only. Existing-appointment lifecycle changes go to reception.
 - Follow-ups are staff-owned; approved template reminders/confirmations remain.

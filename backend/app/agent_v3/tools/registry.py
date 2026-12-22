@@ -15,6 +15,7 @@ from app.agent_v3.tools.schema_validation import load_contracts, validate_instan
 from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.appointment import Appointment
+from app.models.appointment_additional_service import AppointmentAdditionalService
 from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice
 from app.models.conversation import Conversation
@@ -41,7 +42,7 @@ from app.services.booking import resolve_timezone
 from app.services.campaign_attribution import record_direct_campaign_booking_conversion
 from app.services.conversation_ownership import lock_conversation_ownership
 from app.services.crm_tasks import create_crm_task
-from app.services.device_resolution import compatible_devices, device_reference
+from app.services.device_resolution import choose_device, compatible_devices, device_reference
 from app.services.handoffs import create_handoff
 from app.services.patient_packages import list_patient_packages
 from app.services.pulse_billing import (
@@ -517,7 +518,23 @@ class Gate:
             )
         if scope == "past":
             rows.reverse()
-        return envelope(dict(appointments=rows[:max_results], timezone=self.workspace.timezone))
+        rows = rows[:max_results]
+        services_by_id = {}
+        for row in rows:
+            visit = self.appointments[row["appointment_ref"]]
+            row["services"] = [dict(service_name=row["service_name"], device_name=visit.laser_device_name)]
+            services_by_id[visit.id] = row["services"]
+        if services_by_id:
+            line = AppointmentAdditionalService
+            for item in self.db.scalars(
+                select(line).where(
+                    line.workspace_id == self.workspace.id, line.appointment_id.in_(services_by_id),
+                ).order_by(line.created_at, line.id)
+            ):
+                services_by_id[item.appointment_id].append(
+                    dict(service_name=item.service_name, device_name=item.laser_device_name)
+                )
+        return envelope(dict(appointments=rows, timezone=self.workspace.timezone))
 
     def get_customer_context(self):
         local_date = self.now.astimezone(ZoneInfo(self.workspace.timezone)).date()
@@ -1415,64 +1432,65 @@ class Gate:
             return None, None
         return int(service.price_minor), service.currency
 
-    def _multi_device(self, services, service_items, branch, task, requested_date):
-        """Resolve the one device shared by every laser service, or an envelope."""
-        laser = [index for index, service in enumerate(services) if service.requires_laser_device]
-        for index, item in enumerate(service_items):
-            if index not in laser and item["device_ref"] is not None:
-                return None, envelope(None, "conflict", error_code="unexpected_device")
-        if not laser:
-            return None, None
-        options = [
-            {device_reference(device) for device, _price in compatible_devices(self.db, services[index], branch)}
-            for index in laser
-        ]
-        common = set.intersection(*options)
-        if not common:
-            return None, envelope(
-                None,
-                "handoff_required",
-                error_code="multi_service_no_common_device",
-                summary="No single compatible device serves every requested laser service. Hand off the complete request; do not split it.",
-            )
-        task_device = task.entities.get("device_ref")
-        explicit = {service_items[index]["device_ref"] for index in laser} - {None}
-        if task_device is not None:
-            explicit.add(task_device)
-        preferred = set()
-        for index in laser:
-            package_device = self._preferred_package_device(services[index], branch, requested_date)
-            if package_device is not None:
-                preferred.add(device_reference(package_device))
-        preferred &= common
-        if task.constraints.get("package_device_declined"):
-            common -= preferred
-            preferred = set()
-        if len(explicit) > 1:
-            return None, envelope(None, "conflict", error_code="device_selection_changed")
-        if explicit:
-            (device_ref,) = explicit
-            if device_ref not in common:
-                return None, envelope(
-                    None,
-                    "needs_clarification",
-                    error_code="device_not_compatible_with_all_services",
-                    summary="The chosen device cannot perform every requested service. Ask the customer or hand off; never split the visit.",
-                )
-            if len(common) > 1 and device_ref != task_device and device_ref not in preferred:
-                return None, envelope(None, "conflict", error_code="device_choice_not_grounded")
-            return device_ref, None
-        if len(preferred) == 1:
-            # BL-A13: offer the package device first; a decline is recorded on the task.
-            return next(iter(preferred)), None
-        if len(common) == 1:
-            return next(iter(common)), None
-        return None, envelope(
-            None,
-            "needs_clarification",
-            error_code="device_choice_required",
-            summary="Select one device that is compatible with every requested service before planning.",
+    def _multi_devices(self, services, service_items, branch, task, requested_date, requested_time):
+        """BL-A15: resolve commercial choices before selecting the one scheduled service."""
+        start = datetime.combine(
+            date.fromisoformat(requested_date), time.fromisoformat(requested_time),
+            tzinfo=resolve_timezone(self.workspace, branch),
         )
+        devices = [None] * len(services)
+        unresolved = {}
+        saved = task.constraints.get("device_choices", {})
+        declines = task.constraints.get("declined_package_services", [])
+        for index, (service, item) in enumerate(zip(services, service_items, strict=True)):
+            key = item["service_ref"]
+            current = key == task.entities.get("service_ref")
+            prior = task.entities.get("device_ref") if current else saved.get(key)
+            if prior and item["device_ref"] and prior != item["device_ref"]:
+                return None, envelope(None, "conflict", error_code="device_selection_changed")
+            explicit = item["device_ref"] or prior
+            if not service.requires_laser_device:
+                if explicit:
+                    return None, envelope(None, "conflict", error_code="unexpected_device")
+                continue
+            options = compatible_devices(self.db, service, branch)
+            preferred = self._preferred_package_device(service, branch, requested_date, start)
+            declined = key in declines or (current and task.constraints.get("package_device_declined"))
+            if preferred and declined:
+                options = [(d, price) for d, price in options if d.id != preferred.id]
+                preferred = None
+            by_ref = {device_reference(d): d for d, _ in options}
+            if explicit and explicit not in by_ref:
+                return None, envelope(
+                    None, "needs_clarification", error_code="device_not_compatible",
+                    summary="Quote compatible devices for the affected service. Never replace an explicit choice.",
+                )
+            if not options:
+                return None, envelope(None, "not_available", error_code="service_device_not_available")
+            if explicit:
+                devices[index] = by_ref[explicit]
+            elif preferred:
+                devices[index] = preferred
+            elif len(options) == 1:
+                devices[index] = options[0][0]
+            else:
+                unresolved[index] = options
+
+        # Only a resolved service can supply a default. Never pick an arbitrary
+        # device from the intersection or overwrite another explicit selection.
+        if unresolved:
+            known = [i for i in range(len(services)) if i not in unresolved]
+            anchor = max(known, key=lambda i: self._item_duration(services[i], branch, devices[i]), default=None)
+            reference = getattr(devices[anchor], "device_key", None) if anchor is not None else None
+            for index, options in unresolved.items():
+                selected = choose_device(options, reference=reference)
+                if selected is None:
+                    return None, envelope(
+                        None, "needs_clarification", error_code="device_choice_required",
+                        summary="Quote compatible devices and prices for the unresolved service and ask for a choice.",
+                    )
+                devices[index] = next(d for d, _ in options if d.device_key == selected)
+        return devices, None
 
     def _plan_multi_booking(self, service_items, branch_ref, requested_date, requested_time, customer_note):
         refs = [item["service_ref"] for item in service_items]
@@ -1527,10 +1545,9 @@ class Gate:
         if named_ref is not None and named_ref not in self.catalog["doctor"]:
             return envelope(None, "not_found", error_code="doctor_not_found")
 
-        device_ref, problem = self._multi_device(services, service_items, branch, task, requested_date)
+        devices, problem = self._multi_devices(services, service_items, branch, task, requested_date, requested_time)
         if problem is not None:
             return problem
-        device = self.resolve("device", device_ref)
 
         common = self._common_doctor_refs(branch, services)
         if named_ref is not None:
@@ -1552,9 +1569,14 @@ class Gate:
         else:
             candidates = common
 
-        durations = [self._item_duration(service, branch, device) for service in services]
+        durations = [
+            self._item_duration(service, branch, device)
+            for service, device in zip(services, devices, strict=True)
+        ]
         primary_index = max(range(len(services)), key=lambda index: (durations[index], -index))
         primary = services[primary_index]
+        device = devices[primary_index]
+        device_ref = device_reference(device) if device else None
         exact = None
         availability_data = None
         for doctor_ref in candidates:
@@ -1593,7 +1615,7 @@ class Gate:
         )
         items = []
         for index, service in enumerate(services):
-            item_device = device if service.requires_laser_device else None
+            item_device = devices[index]
             if index == primary_index:
                 price_minor, currency = int(exact["price_minor"]), exact["currency"]
             else:
@@ -1613,7 +1635,8 @@ class Gate:
                     "service_ref": refs[index],
                     "service_name": service.name,
                     "device_key": getattr(item_device, "device_key", None),
-                    "device_ref": device_ref if item_device is not None else None,
+                    "device_ref": device_reference(item_device) if item_device else None,
+                    "duration_minutes": durations[index],
                     "device_name": getattr(item_device, "name", None),
                     "price_minor": price_minor,
                     "currency": currency,
@@ -1656,7 +1679,16 @@ class Gate:
             "customer_note": customer_note,
             "items": items,
         }
-        return self._store_proposal(task, terms, unknown=("unknown" in coverages))
+        result = self._store_proposal(task, terms, unknown=("unknown" in coverages))
+        # Keep only validated explicit references on the task, never auto-selected
+        # defaults, old prices, slot evidence or consent.
+        choices = dict(task.constraints.get("device_choices", {}))
+        for item in service_items:
+            if item["device_ref"] and item["service_ref"] != task.entities["service_ref"]:
+                choices[item["service_ref"]] = item["device_ref"]
+        if choices:
+            task.constraints = {**task.constraints, "device_choices": choices}
+        return result
 
     def _store_proposal(self, task, terms, *, unknown):
         self._authorize_write()
@@ -1715,12 +1747,11 @@ class Gate:
 
         branch = self.catalog["branch"].get(terms["branch_ref"])
         doctor = self.catalog["doctor"].get(terms["doctor_ref"])
-        device = self.catalog["device"].get(terms["device_ref"]) if terms["device_ref"] is not None else None
+        devices = [self.catalog["device"].get(item["device_ref"]) for item in items]
         services = [self.catalog["service"].get(item["service_ref"]) for item in items]
         if (
             branch is None
             or doctor is None
-            or (terms["device_ref"] is not None and device is None)
             or any(service is None for service in services)
             or any(str(service.id) != item["service_id"] for service, item in zip(services, items, strict=True))
         ):
@@ -1729,13 +1760,27 @@ class Gate:
             return conflict("resource_changed")
         if terms["doctor_ref"] not in self._common_doctor_refs(branch, services):
             return conflict("doctor_no_longer_eligible")
-        for service in services:
-            if service.requires_laser_device and (
-                device is None or self._device_price(service, branch, device) is None
+        for service, device, item in zip(services, devices, items, strict=True):
+            if (
+                service.requires_laser_device != (device is not None)
+                or getattr(device, "device_key", None) != item["device_key"]
+                or getattr(device, "name", None) != item["device_name"]
+                or service.name != item["service_name"]
             ):
                 return conflict("device_inactive_or_changed")
+            duration = self._item_duration(service, branch, device)
+            if duration <= 0 or duration != item.get("duration_minutes"):
+                return conflict("price_or_duration_changed")
 
-        primary_index = next(index for index, item in enumerate(items) if item["role"] == "primary")
+        primary_index = max(range(len(items)), key=lambda i: items[i]["duration_minutes"])
+        if (
+            items[primary_index]["role"] != "primary"
+            or items[primary_index]["service_ref"] != terms["service_ref"]
+            or items[primary_index]["device_ref"] != terms["device_ref"]
+            or items[primary_index]["device_key"] != terms["device_key"]
+            or items[primary_index]["duration_minutes"] != terms["duration_minutes"]
+        ):
+            return conflict("booking_resource_changed")
         primary = services[primary_index]
         try:
             current = self._find_availability(
@@ -1776,7 +1821,7 @@ class Gate:
 
         appointment_start = datetime.fromisoformat(terms["start_at"])
         for index, (service, item) in enumerate(zip(services, items, strict=True)):
-            item_device = device if service.requires_laser_device else None
+            item_device = devices[index]
             if index != primary_index:
                 price_minor, currency = self._line_price(service, branch, item_device, doctor)
                 if price_minor != item["price_minor"] or currency != item["currency"]:

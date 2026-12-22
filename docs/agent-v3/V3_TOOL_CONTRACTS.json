@@ -95,6 +95,19 @@
                           "minLength": 1,
                           "maxLength": 120
                         },
+                        "services": {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "service_name": {"type": "string", "minLength": 1},
+                              "device_name": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+                            },
+                            "required": ["service_name", "device_name"],
+                            "additionalProperties": false
+                          }
+                        },
                         "doctor_name": {
                           "anyOf": [
                             {
@@ -146,6 +159,7 @@
                       "required": [
                         "appointment_ref",
                         "service_name",
+                        "services",
                         "doctor_name",
                         "branch_name",
                         "local_date",
@@ -2175,6 +2189,19 @@
                           "minLength": 1,
                           "maxLength": 120
                         },
+                        "services": {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "service_name": {"type": "string", "minLength": 1},
+                              "device_name": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+                            },
+                            "required": ["service_name", "device_name"],
+                            "additionalProperties": false
+                          }
+                        },
                         "doctor_name": {
                           "anyOf": [
                             {
@@ -2226,6 +2253,7 @@
                       "required": [
                         "appointment_ref",
                         "service_name",
+                        "services",
                         "doctor_name",
                         "branch_name",
                         "local_date",
@@ -3139,7 +3167,7 @@
         "BL-A10",
         "BL-A11"
       ],
-      "description": "Prepare a new appointment proposal only. The model cannot choose a package, cash or Pulse; reception owns billing. Several services (up to five) become one Appointment with one common eligible and available doctor, chosen in stable backend order unless the customer named an eligible doctor. If no common doctor, shared device or common category exists, the result is handoff_required and nothing is written.",
+      "description": "Prepare a new appointment proposal only. The model cannot choose a package, cash or Pulse; reception owns billing. Several services (up to five) become one Appointment with one common eligible and available doctor, chosen in stable backend order unless the customer named an eligible doctor. Select compatible devices independently per service. Only the longest effective service and its device occupy the slot. Without a common doctor or category the result is handoff_required and nothing is written.",
       "authorization": "Verified patient/workspace/conversation; backend resolves branch/doctor/device/coverage and validates all facts.",
       "side_effects": "Proposal row and lifecycle metadata only.",
       "input_schema": {

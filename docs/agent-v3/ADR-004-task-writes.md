@@ -11,6 +11,10 @@ Before mutation the runtime locks the conversation and checks the patient, owner
 
 W2 must add evidence binding for proposal approval and cannot treat task completion as domain success.
 
+## BL-A15 — independent choices | 22 December 2026
+
+In addition to validated availability inputs, a successfully validated multi-service plan may retain explicit service/device references in the same ownership-locked task. Preserve unaffected selections and scope package-device declines to their service. Recompute commercial facts and capacity for each fresh display. The task never confers approval.
+
 ## Owner scope reset — active task constraint | 14 December 2026
 
 The owner clarified that Agent V3 maintains at most one active execution task per conversation. A side question or correction preserves/updates that task; a distinct execution request is queued/handled sequentially, not opened as a parallel active task. Existing task expiry remains seven days without activity; expiry never deletes history, and stale price/availability/approval facts are revalidated. This dated constraint controls V3 if the earlier “one row per open goal” wording would permit multiple active execution tasks.

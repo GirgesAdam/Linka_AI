@@ -1,6 +1,10 @@
 # Linka Agent V3 — status | 22 December 2026
 
-## Text Readiness First — Batch 1 (21 Dec 2026)
+## Independent devices — 22 Dec 2026
+
+#400 merged at b6854e0a. Post-merge CI 50958839359 and Vault 50958839369 passed. MD-01–06 authorized under BL-A15. T33 and MD-T02 remain mandatory. See SESSION_HANDOFF.md for verification.
+
+## Historical Batch 1 baseline (21 Dec 2026)
 
 Base 50ff3d688a3c10bc027072fc26acfe2fa34b47c8 (#399). G0 verified, main CI 50722878096 and Vault 50722877954 passed. No open PRs at baseline. Continuity #374 closed unmerged.
 WP-SCOPE and WP-13 (#390–392) reached main through #378 (329cdf0ab is an ancestor). Reception package assignment #393, multi-service #394, clock propagation #396, takeover #397, decision workflow #395 and handoff #398 are merged.

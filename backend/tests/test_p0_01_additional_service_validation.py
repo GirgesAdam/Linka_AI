@@ -139,12 +139,21 @@ def test_primary_service_rejects_doctor_without_additional_service_assignment():
         _validate(db, line, primary_service_id=primary.id)
 
 
-def test_primary_service_rejects_inherited_laser_device_conflict():
+def test_primary_service_change_preserves_independent_additional_device():
     line = _line(device="candela_gentle")
     primary = _service(uuid4())
     additional = _service(line.service_id)
     db = _ValidationDb(lines=[line], scalar_values=(primary, additional, uuid4()))
-    with pytest.raises(AppointmentCommerceError, match="laser device"):
+    _validate(db, line, primary_service_id=primary.id, device="prime_lase")
+    assert line.laser_device_key == "candela_gentle"
+
+
+def test_primary_service_change_rejects_missing_additional_device():
+    line = _line(device=None)
+    primary = _service(uuid4())
+    additional = _service(line.service_id)
+    db = _ValidationDb(lines=[line], scalar_values=(primary, additional, uuid4()))
+    with pytest.raises(AppointmentCommerceError, match="missing its laser device"):
         _validate(db, line, primary_service_id=primary.id, device="prime_lase")
 
 

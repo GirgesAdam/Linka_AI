@@ -18,7 +18,7 @@ from uuid import UUID
 import pytest
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import Call, FakeModel, Reply
-from app.agent_v3.tasks import Update
+from app.agent_v3.tasks import Task, Update
 from app.agent_v3.tools import registry
 from app.models.agent_v3_proposal import V3BookingProposal
 from app.models.appointment import Appointment
@@ -38,6 +38,7 @@ from tools.agent_v3_eval.integrated.test_w1 import (
     _appointment_count,
     _confirmation_messages,
     _execute_call,
+    _new_package,
     _outbound_messages,
     _package_usage_count,
     availability,
@@ -495,14 +496,214 @@ def test_laser_services_share_the_one_common_device(multi_chat):
     assert line.laser_device_key == "w2-device-b" and line.unit_price_minor == 40000
 
 
-def test_no_shared_device_hands_off(multi_chat):
+@pytest.mark.parametrize("explicit", [True, False])
+def test_independent_devices_on_one_appointment(multi_chat, explicit):
     chat = multi_chat
     _make_laser(chat, "laser-hair-removal", [("w2-device-a", "Candela", 100000)])
     _make_laser(chat, "laser-hair-removal-underarm", [("w2-device-c", "GentleMax", 40000)])
     _task(chat, device_ref=ref("device", _device(chat, "w2-device-a")))
-    result = _gate(chat).execute(_plan(chat, _items(chat, "laser-hair-removal", "laser-hair-removal-underarm")))
-    assert result["outcome"] == "handoff_required"
-    assert result["error"]["code"] == "multi_service_no_common_device"
+    items = _items(chat, "laser-hair-removal", "laser-hair-removal-underarm")
+    if explicit:
+        for item, key in zip(items, ["w2-device-a", "w2-device-c"], strict=True):
+            item["device_ref"] = ref("device", _device(chat, key))
+    money = financial_rows(chat.db)
+    before = _appointment_count(chat)
+    proposal = _display(chat, items)
+    assert [i["device_key"] for i in proposal.terms["items"]] == ["w2-device-a", "w2-device-c"]
+    assert "Candela" in chat.sink.messages[-1] and "GentleMax" in chat.sink.messages[-1]
+    assert chat.click() == "ok" and not chat.model.contexts
+    chat.db.refresh(proposal)
+    booked = chat.db.get(Appointment, proposal.appointment_id)
+    assert booked.laser_device_key == "w2-device-a"
+    (line,) = _lines(chat, booked.id)
+    assert line.laser_device_key == "w2-device-c" and line.unit_price_minor == 40000
+    assert _appointment_count(chat) == before + 1
+    assert financial_rows(chat.db) == money
+
+
+def _distinct_devices(chat):
+    _make_laser(chat, "laser-hair-removal", [("w2-device-a", "Candela", 100000)])
+    _make_laser(chat, "laser-hair-removal-underarm", [("w2-device-c", "GentleMax", 40000)])
+    _task(chat, device_ref=ref("device", _device(chat, "w2-device-a")))
+    return _items(chat, "laser-hair-removal", "laser-hair-removal-underarm")
+
+
+@pytest.mark.parametrize("busy_key", ["w2-device-a", "w2-device-c"])
+def test_only_primary_device_blocks_at_plan_and_click(multi_chat, busy_key):
+    chat = multi_chat
+    items = _distinct_devices(chat)
+    before = _appointment_count(chat)
+    proposal = _display(chat, items)
+    start = datetime.fromisoformat(proposal.terms["start_at"])
+    other = _block(chat, _doctor(chat, "أحمد"), start)
+    other.laser_device_key = busy_key
+    chat.db.commit()
+    money = financial_rows(chat.db)
+    if busy_key == "w2-device-c":
+        # An occupied additional device remains selectable at planning and execution.
+        proposal = _display(chat, items)
+        assert chat.click() == "ok"
+        chat.db.refresh(proposal)
+        booked = chat.db.get(Appointment, proposal.appointment_id)
+        assert booked.laser_device_key == "w2-device-a" and booked.duration_minutes == 45
+        assert booked.end_at - booked.start_at == timedelta(minutes=45)
+        assert _lines(chat, booked.id)[0].laser_device_key == other.laser_device_key
+        assert _appointment_count(chat) == before + 1
+        assert len(_confirmation_messages(chat)) == 1
+    else:
+        chat.click()
+        assert chat.run.calls[-1]["result"] in {"conflict", "not_available"}
+        assert _gate(chat).execute(_plan(chat, items))["outcome"] == "not_available"
+        assert _appointment_count(chat) == before and not _confirmation_messages(chat)
+    assert financial_rows(chat.db) == money
+
+
+@pytest.mark.parametrize("duration,expected", [(45, "w2-device-a"), (65, "w2-device-c")])
+def test_device_variant_determines_primary_once(multi_chat, duration, expected):
+    chat = multi_chat
+    items = _distinct_devices(chat)
+    price = chat.db.scalars(select(ServiceDevicePrice).filter_by(
+        workspace_id=chat.c.workspace_id, device_key="w2-device-c"
+    )).one()
+    price.duration_minutes = duration
+    proposal = _display(chat, items)
+    assert proposal.terms["device_key"] == expected
+    assert proposal.terms["duration_minutes"] == duration
+    assert chat.click() == "ok"
+    chat.db.refresh(proposal)
+    booked = chat.db.get(Appointment, proposal.appointment_id)
+    assert booked.duration_minutes == duration and booked.laser_device_key == expected
+    assert _lines(chat, booked.id)[0].laser_device_key != expected
+
+
+@pytest.mark.parametrize("field,value", [("duration_minutes", 60), ("price_minor", 1), ("is_active", False)])
+def test_secondary_device_drift_invalidates_trusted_click(multi_chat, field, value):
+    chat = multi_chat
+    items = _distinct_devices(chat)
+    proposal = _display(chat, items)
+    before = _appointment_count(chat)
+    money = financial_rows(chat.db)
+    row = chat.db.scalars(select(ServiceDevicePrice).filter_by(
+        workspace_id=chat.c.workspace_id, device_key="w2-device-c"
+    )).one()
+    setattr(row, field, value)
+    chat.db.commit()
+    chat.click()
+    assert chat.run.calls[-1]["result"] == "conflict"
+    chat.db.refresh(proposal)
+    assert proposal.appointment_id is None and proposal.approval_message_id is None
+    assert _appointment_count(chat) == before and not _confirmation_messages(chat)
+    assert financial_rows(chat.db) == money
+
+
+def test_incompatible_explicit_device_is_not_substituted(multi_chat):
+    chat = multi_chat
+    items = _distinct_devices(chat)
+    items[1]["device_ref"] = ref("device", _device(chat, "w2-device-a"))
+    result = _gate(chat).execute(_plan(chat, items))
+    assert result["outcome"] == "needs_clarification"
+    assert result["error"]["code"] == "device_not_compatible"
+    assert not _proposals(chat)
+
+
+def test_device_free_service_never_inherits_a_laser_device(multi_chat):
+    # Migration 0095 makes mixed laser/device-free categories incompatible.
+    chat = multi_chat
+    _make_laser(chat, "laser-hair-removal-underarm", [("w2-device-c", "GentleMax", 40000)])
+    _task(chat)
+    items = _items(chat, "laser-hair-removal", "laser-hair-removal-underarm")
+    assert _gate(chat).execute(_plan(chat, items))["outcome"] == "handoff_required"
+    items = _items(chat, "laser-hair-removal", "hydrafacial")
+    items[1]["device_ref"] = ref("device", _device(chat, "w2-device-c"))
+    assert _gate(chat).execute(_plan(chat, items))["error"]["code"] == "unexpected_device"
+    assert not _proposals(chat)
+
+
+def test_per_service_choices_survive_question_and_targeted_correction(multi_chat):
+    chat = multi_chat
+    choices = [("w2-device-a", "Candela", 100000), ("w2-device-c", "GentleMax", 40000)]
+    for slug in ("laser-hair-removal", "laser-hair-removal-underarm"):
+        _make_laser(chat, slug, choices)
+    a, c = (ref("device", _device(chat, key)) for key in ("w2-device-a", "w2-device-c"))
+    _task(chat, device_ref=a)
+    items = _items(chat, "laser-hair-removal", "laser-hair-removal-underarm")
+    items[1]["device_ref"] = c
+    first = _display(chat, items)
+    old = chat.sink.buttons[-1]
+    assert chat.send("فيه باركنج؟", Reply("أيوه.")) == "ok"
+    items[1]["device_ref"] = None
+    fresh = _display(chat, items)
+    assert [i["device_ref"] for i in fresh.terms["items"]] == [a, c]
+    assert fresh.id != first.id
+    args = availability(chat, TIME).arguments
+    args.update(requested_date=DATE, device_ref=c)
+    task = chat.db.get(Task, fresh.task_id)
+    assert chat.send("غيري جهاز الخدمة الأولى", Call("find_availability", args),
+                     Reply("تمام.", update=Update(source=0, task_ref=ref("task", task)))) == "ok"
+    assert chat.click(old) == "ok"
+    assert chat.run.calls[-1]["result"] == "conflict"
+    latest = _display(chat, items)
+    assert [i["device_ref"] for i in latest.terms["items"]] == [c, c]
+    assert chat.click() == "ok" and len(_confirmation_messages(chat)) == 1
+
+
+@pytest.mark.parametrize("covered", [True, False])
+def test_secondary_package_is_bound_to_its_device_without_consumption(multi_chat, covered):
+    chat = multi_chat
+    items = _distinct_devices(chat)
+    package = _new_package(chat)
+    package.service_id = _service(chat, "laser-hair-removal-underarm").id
+    package.laser_device_key = "w2-device-c" if covered else "w2-device-a"
+    chat.db.commit()
+    money = financial_rows(chat.db)
+    proposal = _display(chat, items)
+    first, second = proposal.terms["items"]
+    assert first["coverage"] == "not_covered"
+    assert second["coverage"] == ("covered" if covered else "not_covered")
+    assert second["customer_due_minor"] == (0 if covered else 40000)
+    line = next(line for line in chat.sink.messages[-1].splitlines() if "GentleMax" in line)
+    assert ("مغطاة بالباقة" in line) == covered
+    assert ("٤٠٠" in line) != covered
+    assert chat.click() == "ok"
+    assert not _package_usage_count(chat, package) and financial_rows(chat.db) == money
+
+
+def test_secondary_package_preference_and_decline_do_not_change_primary(multi_chat):
+    chat = multi_chat
+    choices = [("w2-device-a", "Candela", 100000), ("w2-device-c", "GentleMax", 40000)]
+    for slug in ("laser-hair-removal", "laser-hair-removal-underarm"):
+        _make_laser(chat, slug, choices)
+    package = _new_package(chat)
+    package.service_id = _service(chat, "laser-hair-removal-underarm").id
+    package.laser_device_key = "w2-device-c"
+    chat.db.commit()
+    a = ref("device", _device(chat, "w2-device-a"))
+    _task(chat, device_ref=a)
+    items = _items(chat, "laser-hair-removal", "laser-hair-removal-underarm")
+    first = _display(chat, items)
+    assert [i["device_key"] for i in first.terms["items"]] == ["w2-device-a", "w2-device-c"]
+    task = chat.db.get(Task, first.task_id)
+    args = availability(chat, TIME).arguments
+    args.update(requested_date=DATE, service_ref=items[1]["service_ref"], package_device_declined=True)
+    assert chat.send("مش عايزة جهاز الباقة", Call("find_availability", args),
+                     Reply("تمام.", update=Update(source=0, task_ref=ref("task", task)))) == "ok"
+    fresh = _display(chat, items)
+    assert [i["device_key"] for i in fresh.terms["items"]] == ["w2-device-a", "w2-device-a"]
+    assert fresh.terms["items"][1]["coverage"] == "not_covered"
+
+
+def test_independent_device_list_readback(multi_chat):
+    chat = multi_chat
+    items = _distinct_devices(chat)
+    proposal = _display(chat, items)
+    assert chat.click() == "ok"
+    chat.db.refresh(proposal)
+    result = _gate(chat).execute(Call("list_appointments", {
+        "scope": "upcoming", "status": None, "from_date": None, "to_date": None, "max_results": 5,
+    }))
+    row = next(r for r in result["data"]["appointments"]
+               if r["appointment_ref"] == ref("appointment", chat.db.get(Appointment, proposal.appointment_id)))
+    assert [item["device_name"] for item in row["services"]] == ["Candela", "GentleMax"]
 
 
 def test_device_choice_is_required_when_several_devices_serve_every_service(multi_chat):

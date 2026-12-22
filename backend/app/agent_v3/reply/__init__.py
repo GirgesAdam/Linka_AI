@@ -216,7 +216,8 @@ def _multi_item_line(item: dict, language: str) -> str:
         value = f"{_arabic_digits(price)} جنيه"
         if item.get("coverage") == "unknown":
             value += " (تغطية الباقة تحتاج تأكيد الريسبشن)"
-    return f"- {item['service_name']}: {value}"
+    device = f" ({item['device_name']})" if item.get("device_name") else ""
+    return f"- {item['service_name']}{device}: {value}"
 
 
 def _multi_proposal_block(terms: dict, language: str) -> str:
@@ -224,7 +225,6 @@ def _multi_proposal_block(terms: dict, language: str) -> str:
     english = language == "en"
     lines = [_multi_item_line(item, language) for item in terms["items"]]
     doctor = terms.get("doctor_name") or ("To be assigned" if english else "غير محدد")
-    device = terms.get("device_name") or ("Not required" if english else "غير مطلوب")
     day = _local_date(terms["local_date"], language)
     clock = _local_time(terms["local_time"], language)
     duration = str(terms["duration_minutes"])
@@ -237,7 +237,6 @@ def _multi_proposal_block(terms: dict, language: str) -> str:
             *lines,
             f"Branch: {terms['branch_name']}",
             f"Doctor: {doctor}",
-            f"Device: {device}",
             f"Date and time: {day} at {clock}",
             f"Duration: {duration} minutes",
         ]
@@ -251,7 +250,6 @@ def _multi_proposal_block(terms: dict, language: str) -> str:
         *lines,
         f"الفرع: {terms['branch_name']}",
         f"الطبيب: {doctor}",
-        f"الجهاز: {device}",
         f"الموعد: {day} الساعة {clock}",
         f"المدة: {_arabic_digits(duration)} دقيقة",
     ]
