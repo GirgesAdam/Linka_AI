@@ -1,6 +1,6 @@
 {
   "version": "wp4-scope-reset-pilot-24-v1.1",
-  "status": "offline_replay_ready_live_not_authorized",
+  "status": "live_pilot_authorized_owner_dispatches_each_run",
   "synthetic_only": true,
   "conversation_count": 24,
   "target_tools": [
@@ -28,7 +28,7 @@
   "runtime": "Agent V3 13-tool runtime with TestSink. Offline replay uses FakeModel. A live run uses MuseGateway.",
   "isolation": "One rolled back transaction per case on the disposable linka_w1_test database, with a new synthetic customer.",
   "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
-  "live_api_authorized": false,
+  "live_api_authorized": true,
   "limits": {
     "max_requests": 240,
     "max_input_tokens_per_request": 60000,

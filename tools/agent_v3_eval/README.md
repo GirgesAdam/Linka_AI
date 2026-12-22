@@ -1,6 +1,6 @@
 # Agent V3 evaluation workspace
 
-Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the runner for a later pilot with the real model. Nothing here is authorized to call a provider.
+Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the runner for a pilot with the real model. The owner approved the 22-conversation text pilot on 22 December 2026. Only the protected GitHub workflow can start it, and the owner starts each run.
 
 ## Files
 
@@ -14,6 +14,7 @@ Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the 
 | architecture_quality.py | Scores the 338-case register, and joins a pilot report with a human review. |
 | model_grader.py | Rubric and schema for a model grader. No code calls a model with it. |
 | integrated/test_pilot_replay.py | Replays all 24 cases with FakeModel, and proves the grader catches injected mistakes. |
+| integrated/test_live_rehearsal.py | Runs the workflow commands with a stub in place of the provider: gates, 22 conversations, ceiling and report. |
 
 ## Commands
 
@@ -51,7 +52,18 @@ FakeModel follows a script. The replay proves the runtime, the runner and the gr
 4. An explicit spend ceiling is given, at most $4.50.
 5. The database is the disposable local one.
 
-Items 1 and 2 need a reviewed PR. The owner approves the run and its ceiling separately.
+Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.
+
+The approval opens nothing else. MuseGateway checks the workflow, actor, branch, first attempt, local database and test settings before every request, and no application code creates it. `test_the_approved_contract_opens_only_the_pilot_workflow` changes each condition in turn.
+
+## When a live run stops early
+
+The report is written and uploaded in every case below, with the cases that ran and the ones that did not.
+
+- Ceiling: each request reserves its worst case first (60,000 input and 1,024 output tokens, about $0.0046 at the recorded rates). When that no longer fits, the request is not sent and the run stops with `budget_guard`. The conversation it interrupted is not evidence about the model.
+- A critical failure stops the run after that conversation.
+- A provider error or a timeout (20 seconds) leaves a request with unknown cost, so the run stops.
+- GitHub "Re-run jobs" is refused. Start a new run instead.
 
 ## Request limits
 

@@ -1,8 +1,12 @@
 # Linka Agent V3 — status | 22 December 2026
 
+## Pilot authorization — 22 Dec 2026
+
+The contract and the manifest approve the 22-conversation Muse text pilot. No run has started and nothing was spent. The protected workflow was rehearsed in CI from its own commands and environment with a stub in place of the provider. Production stays closed. SESSION_HANDOFF.md has the evidence and the owner's remaining steps.
+
 ## Stated facts — 22 Dec 2026
 
-#412 lets the Agent state package offer prices, Pulse balances and appointment dates from verified results, so P04, P05 and P16 end in an answer. The two voice cases are left out of the pilot. Checked at 7bc423b6: CI 51170327220, Vault 51170327244, W1 382 passed and 2 skipped. No scenario changed status: the model's own understanding is still unverified. No provider call.
+#412 (merged at 49525053) lets the Agent state package offer prices, Pulse balances and appointment dates from verified results, so P04, P05 and P16 end in an answer. The two voice cases are left out of the pilot. Checked at 7bc423b6: CI 51170327220, Vault 51170327244, W1 382 passed and 2 skipped. No scenario changed status: the model's own understanding is still unverified. No provider call.
 
 ## WP-ACCEPTANCE — 22 Dec 2026
 
@@ -14,7 +18,7 @@ Evaluation tooling moved to the 13-tool contract in #411 (tools and docs only). 
 | Offline `tools/agent_v3_eval/tests` | 75 skipped | 120 passed, 0 skipped |
 | Backend | 69 skipped | 3,832 passed, 69 skipped |
 
-All 24 pilot cases replay with a scripted model. The register inventory did not change: 28 covered, 269 partial, 40 deferred, one obsolete. No case became a pass because of this work. The pilot itself is not authorized. SESSION_HANDOFF.md lists what is still open before one.
+All 24 pilot cases replay with a scripted model. The register inventory did not change: 28 covered, 269 partial, 40 deferred, one obsolete. No case became a pass because of this work. The pilot was not authorized at that point.
 
 ## Independent devices — 22 Dec 2026
 
@@ -83,4 +87,4 @@ Covered: common-doctor success with three services on one Appointment (longest s
 
 ## Deferred
 
-Voice, the remaining TEXT work, provider dispatch, pilot, production changes and activation remain deferred. The runner is migrated and its live path stays blocked.
+Voice, the remaining TEXT work, production changes and activation remain deferred. The pilot is approved and waits for the owner to dispatch it.

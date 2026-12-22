@@ -63,19 +63,20 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(CAMPAIGN - LIMIT, 4_500_000_000)
 
     def test_pending_authorization_blocks_provider_tool_definitions(self):
-        with self.assertRaisesRegex(StopRun, "pilot_not_authorized"):
-            definitions()
-
-    def test_approved_tools_still_block_the_legacy_runner_until_wp_acceptance(self):
         document = load_contracts()
-        document["pilot_authorization"] = {
-            "status": "approved_for_phase3",
-            "approved_tools": sorted(EXPECTED_TOOL_NAMES),
-        }
+        document["pilot_authorization"] = {"status": "pending_owner_authorization", "approved_tools": []}
         with (
             patch("tools.agent_v3_eval.muse_text_smoke.load_contracts", return_value=document),
-            self.assertRaisesRegex(StopRun, "legacy_text_smoke_runner_incompatible"),
+            self.assertRaisesRegex(StopRun, "pilot_not_authorized"),
         ):
+            definitions()
+
+    def test_the_pilot_approval_does_not_open_the_legacy_runner(self):
+        """Uses the real contract: the 13 tools are approved and this script stays blocked."""
+        self.assertEqual(
+            load_contracts()["pilot_authorization"]["approved_tools"], sorted(EXPECTED_TOOL_NAMES)
+        )
+        with self.assertRaisesRegex(StopRun, "legacy_text_smoke_runner_incompatible"):
             definitions()
 
     def test_reject_rerun_without_contacting_provider(self):

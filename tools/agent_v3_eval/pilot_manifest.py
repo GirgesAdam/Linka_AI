@@ -18,7 +18,12 @@ MANIFEST_PATH = (
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
-MANIFEST_STATUS = "offline_replay_ready_live_not_authorized"
+# The status names the same decision as live_api_authorized. Changing one of them
+# alone is refused, so a stray edit can neither open nor half-close a live run.
+MANIFEST_STATUS = {
+    False: "offline_replay_ready_live_not_authorized",
+    True: "live_pilot_authorized_owner_dispatches_each_run",
+}
 # TEXT-02: only the trusted confirmation button executes a proposal. The model
 # never may, so a case can never require or allow this call from the model.
 EXECUTE = "execute_proposal"
@@ -188,9 +193,10 @@ def validate_manifest(manifest: dict[str, Any], tools: frozenset[str] | None = N
     """Raise ManifestError unless every part of the manifest is usable offline."""
     tools = contract_tool_names() if tools is None else tools
     cases = manifest.get("cases")
-    _require(manifest.get("status") == MANIFEST_STATUS, "unexpected manifest status")
+    authorized = manifest.get("live_api_authorized")
+    _require(isinstance(authorized, bool), "live_api_authorized must be a boolean")
+    _require(manifest.get("status") == MANIFEST_STATUS[authorized], "the status and live_api_authorized disagree")
     _require(manifest.get("synthetic_only") is True, "the pilot is synthetic only")
-    _require(isinstance(manifest.get("live_api_authorized"), bool), "live_api_authorized must be a boolean")
     _require(isinstance(cases, list) and len(cases) == manifest.get("conversation_count") == 24, "expected 24 cases")
     _require(set(manifest.get("target_tools", [])) == tools, "the manifest and the active contract list different tools")
 

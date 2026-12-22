@@ -68,8 +68,8 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 ## 5. Authorization and compatibility
 
 - The contract contains exactly 13 unique names; the schema loader rejects any other inventory.
-- MuseGateway exposes those 13 tools, but `pilot_authorization.status` remains `pending_owner_authorization` and its approved tool list is empty. No Muse or Voice Transcribe request is authorized by this implementation.
+- MuseGateway exposes those 13 tools. `pilot_authorization` approves all 13 for the integrated Muse text pilot only (owner decision, 22 December 2026). The gateway still refuses every request outside the protected workflow. Voice Transcribe is not authorized.
 - `wp4_integrated_pilot_24.json` is a historical 8-tool file that no code reads. The runner, graders and offline replay use `wp4_scope_reset_pilot_24.json`.
-- A live run needs all of these in a reviewed PR: `pilot_authorization` approved for all 13 names, `live_api_authorized: true` and a voice choice in the manifest. It also needs the protected workflow and an explicit spend ceiling.
+- A live run needs `pilot_authorization` for all 13 names, `live_api_authorized: true` and a voice choice in the manifest. These are committed. It also needs a dispatch of the protected workflow by the owner and an explicit spend ceiling. To withdraw the approval, set the status back to `pending_owner_authorization` and empty the list.
 - `acceptance_runner` in the JSON still reads `pending_wp_acceptance`. It is left as is on purpose: the historical ten-case smoke script reads it and stays blocked by it.
 - WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE and WP-VOICE remain separate implementation packages. No production data, WhatsApp send, deployment or clinic activation is permitted.

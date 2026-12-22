@@ -5,6 +5,7 @@ suite (test_pilot_replay.py) runs every case with FakeModel. A live run needs
 --live, the protected GitHub workflow, approved contracts, an authorized
 manifest, a decision about the voice cases, an explicit spend ceiling and the
 disposable local database. None of those is granted by this file.
+The contract and the manifest carry the owner approval of 22 December 2026.
 """
 
 from __future__ import annotations

@@ -43,10 +43,10 @@ class ScopeResetContractTests(unittest.TestCase):
                     self.assertEqual(set(node.get("required", [])), set(node["properties"]))
                     self.assertIs(node.get("additionalProperties"), False)
 
-    def test_provider_authorization_remains_pending(self):
-        contracts = load_contracts()
-        self.assertEqual(contracts["pilot_authorization"]["status"], "pending_owner_authorization")
-        self.assertEqual(contracts["pilot_authorization"]["approved_tools"], [])
+    def test_pilot_authorization_names_exactly_the_thirteen_tools(self):
+        authorization = load_contracts()["pilot_authorization"]
+        self.assertEqual(authorization["status"], "approved_for_phase3")
+        self.assertEqual(authorization["approved_tools"], sorted(EXPECTED_TOOL_NAMES))
 
     def test_availability_price_fields_are_redacted_recursively(self):
         raw = {

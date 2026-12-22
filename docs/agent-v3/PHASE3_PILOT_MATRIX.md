@@ -1,6 +1,6 @@
 # Linka Agent V3 — revised 24-case integrated pilot matrix
 
-**Status (22 December 2026):** Runs offline. All 24 cases replay through the real Agent V3 runtime with FakeModel and PostgreSQL in CI (`integrated/test_pilot_replay.py`). A live run stays blocked: contracts and manifest are not approved, and no provider call or spend is authorized. The owner chose to leave the two voice cases out, so a live run has 22 conversations.  
+**Status (22 December 2026):** Runs offline. All 24 cases replay through the real Agent V3 runtime with FakeModel and PostgreSQL in CI (`integrated/test_pilot_replay.py`). The contract and the manifest are approved for a live run. The owner dispatches it from GitHub Actions with a spend ceiling. The two voice cases are left out, so a live run has 22 conversations.  
 **Manifest:** `tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json` is the exact source for tools and expected effects. Section 3 explains it.  
 **Target model:** Muse Ember 1.1.  
 **Voice path:** Muse Voice Transcribe → Muse Ember 1.1. No native-Ember audio bakeoff.  
@@ -103,4 +103,4 @@ Before a live run, require:
 - Verified GitHub Environment reviewer, manual/main-only workflow, secret boundary, spend guard and transcript handling.
 - Separate explicit owner authorization naming the provider run and exact spend ceiling.
 
-This matrix does not authorize any provider call, spend, merge, deployment, clinic activation, WhatsApp send, W3, 90-conversation run or 600-conversation benchmark.
+Apart from the approved text pilot, this matrix does not authorize any provider call, spend, merge, deployment, clinic activation, WhatsApp send, W3, 90-conversation run or 600-conversation benchmark.

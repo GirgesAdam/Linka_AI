@@ -40,7 +40,7 @@ Remove from the model-facing contract: plan_reschedule, plan_service_change, pla
 
 ### Required contract/runtime changes
 
-1. **Implemented on main:** active JSON contract is exactly 13 tools; schema loader enforces the exact allow-list; MuseGateway exposes 13 tools and remains blocked by pending owner authorization; registry contains all 13 handlers and risk tiers. Contract/runtime tests have been added; see STATUS.md for current evidence.
+1. **Implemented on main:** active JSON contract is exactly 13 tools; schema loader enforces the exact allow-list; MuseGateway exposes 13 tools and works only inside the approved pilot workflow; registry contains all 13 handlers and risk tiers. Contract/runtime tests have been added; see STATUS.md for current evidence.
 2. Remove coverage_choice and package_ref from plan_booking inputs. The model cannot choose cash, an existing package or Pulse.
 3. quote_services must return backend-verified per-service package coverage and the correct customer-display price. A covered item has no standalone amount due in the booking proposal. An uncovered item shows the verified service price. Unknown eligibility never becomes a coverage claim. Package offer prices are shown only after the customer asks.
 4. Keep get_package_status read-only. It may answer explicit questions about owned packages, remaining sessions, expiry/status, service/device applicability, package offers, Pulse balances/packs and read-only refund/settlement estimates when asked.
