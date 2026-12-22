@@ -195,8 +195,9 @@ def test_every_documented_order_reaches_the_proposal(booking_chat, order):
     h = booking_chat
     before = _appointment_count(h)
     assert h.send("احجزيلي ليزر الخميس الساعة ٨ بالليل", *_single(h, order), show) == "ok", h.run.calls
-    proposal = _latest(h)
-    assert (proposal.terms["local_date"], proposal.terms["local_time"]) == ("2026-12-17", "20:00")
+    # Only the proposal for the last time can still be confirmed.
+    (terms,) = [row.terms for row in _proposals(h) if row.status == "ready_for_approval"]
+    assert (terms["local_date"], terms["local_time"]) == ("2026-12-17", "20:00")
     # One open task, and nothing is booked before the button.
     tasks = h.db.scalars(select(Task.status).filter_by(conversation_id=h.c.id)).all()
     assert tasks == ["open"]
