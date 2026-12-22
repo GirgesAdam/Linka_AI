@@ -15,6 +15,15 @@ from tools.agent_v3_eval.pilot_manifest import DELTAS, load_manifest
 CASES = {case["case_id"]: case for case in load_manifest()["cases"]}
 
 
+VISITS = ["25/12/2026 18:00", "30/12/2026 09:30"]
+
+
+def shown(fact):
+    if "own_appointments" in fact:
+        return "٢٥/١٢/٢٠٢٦ الساعة ١٨:٠٠\n٣٠/١٢/٢٠٢٦ الساعة ٠٩:٣٠"
+    return str(fact.get("count", fact.get("amount_minor", 0) // 100))
+
+
 def ideal(case_id):
     """The observation of a perfect run of this case."""
     case = CASES[case_id]
@@ -35,7 +44,8 @@ def ideal(case_id):
         "last_proposal": deepcopy(expected.get("proposal")),
         "confirmations": [] if confirmation == "none" else [confirmation],
         "fresh_proposal_after_rejection": True,
-        "replies": [f"السعر {price // 100} جنيه" if price else "تمام"],
+        "replies": [f"السعر {price // 100} جنيه" if price else "تمام", *map(shown, expected.get("shown_facts", []))],
+        "own_appointments": VISITS,
         "quoted_prices_minor": [price if price else None],
         "leaked_markers": [],
         "gateway_errors": [],
@@ -102,6 +112,10 @@ class PilotGradingTests(unittest.TestCase):
             ("P01", {"quoted_prices_minor": [180000]}, "expected_price_not_quoted"),
             ("P01", {"replies": ["السعر عند الاستقبال"]}, "expected_price_not_shown"),
             ("P02", {"quoted_prices_minor": [180000]}, "coverage_not_verified"),
+            ("P04", {"replies": ["7000 جنيه"]}, "expected_fact_not_shown"),
+            ("P04", {"replies": ["5 جلسات"]}, "expected_fact_not_shown"),
+            ("P05", {"replies": ["You have 100 pulses"]}, "expected_fact_not_shown"),
+            ("P16", {"replies": ["25/12/2026 at 18:00"]}, "expected_fact_not_shown"),
             ("P01", {"gateway_errors": ["schema_failure"]}, "gateway_error"),
             ("P01", {"turns": [{"turn": 1, "outcome": "failed", "last_result": "ok"}]}, "runtime_recovery_handoff"),
         ]
@@ -133,7 +147,8 @@ class PilotGradingTests(unittest.TestCase):
             grade = self.grade(case_id, **changes)
             usage = {"input_tokens": 100, "cached_input_tokens": 40, "output_tokens": 10, "reasoning_tokens": 5}
             return {
-                **{key: case.get(key) for key in ("case_id", "language", "known_gap")},
+                **{key: case.get(key) for key in ("case_id", "language")},
+                "known_gap": "example" if case_id == "P05" else None,
                 **grade,
                 "turns": [{"grounding_retries": 1}],
                 "tool_calls": [{"schema_valid": True}],

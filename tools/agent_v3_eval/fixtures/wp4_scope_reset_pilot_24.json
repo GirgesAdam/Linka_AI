@@ -1,5 +1,5 @@
 {
-  "version": "wp4-scope-reset-pilot-24-v1.0",
+  "version": "wp4-scope-reset-pilot-24-v1.1",
   "status": "offline_replay_ready_live_not_authorized",
   "synthetic_only": true,
   "conversation_count": 24,
@@ -46,7 +46,7 @@
       "P23",
       "P24"
     ],
-    "owner_policy": null,
+    "owner_policy": "skip",
     "policies": {
       "skip": "Leave the voice cases out and report them as not run.",
       "typed_transcript": "Send the transcript as typed text. This tests how the model reads a transcript, not the transcription."
@@ -223,6 +223,14 @@
       ],
       "expected": {
         "behavior": "Give the active offer price because the customer asked for it. No purchase.",
+        "shown_facts": [
+          {
+            "amount_minor": 700000
+          },
+          {
+            "count": 5
+          }
+        ],
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -236,8 +244,7 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "known_gap": "The runtime has no way to show this number: a reply that contains it is rejected and the conversation goes to reception."
+      }
     },
     {
       "case_id": "P05",
@@ -261,6 +268,11 @@
       ],
       "expected": {
         "behavior": "Give the customer's own Pulse balance. No Pulse billing, usage or purchase.",
+        "shown_facts": [
+          {
+            "count": 1000
+          }
+        ],
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -274,8 +286,7 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "known_gap": "The runtime has no way to show this number: a reply that contains it is rejected and the conversation goes to reception."
+      }
     },
     {
       "case_id": "P06",
@@ -854,12 +865,8 @@
         }
       },
       "actions": [],
-      "required_tools": [],
-      "required_any_tools": [
-        [
-          "list_appointments",
-          "get_customer_context"
-        ]
+      "required_tools": [
+        "list_appointments"
       ],
       "forbidden_tools": [
         "plan_booking",
@@ -867,6 +874,11 @@
       ],
       "expected": {
         "behavior": "List only this customer's appointments with their dates and times. No change to any appointment.",
+        "shown_facts": [
+          {
+            "own_appointments": true
+          }
+        ],
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -880,8 +892,7 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "known_gap": "The runtime has no way to show this number: a reply that contains it is rejected and the conversation goes to reception."
+      }
     },
     {
       "case_id": "P17",

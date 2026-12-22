@@ -203,6 +203,11 @@ def priced(source, before="", after=""):
     return Reply(before + "{{price}}" + after, (Claim("price", source, "{{price}}"),))
 
 
+def listed(kind, heading):
+    placeholder = "{{" + kind + "}}"
+    return Reply(f"{heading}\n{placeholder}", (Claim(kind, 0, placeholder),))
+
+
 def ask_to_continue(context, results):
     """Save the task from a verified lookup and keep the conversation open."""
     assert results[-1]["outcome"] == "ok", results[-1]
@@ -233,8 +238,8 @@ TAPES = {
         [a.quote(H), priced(0, "One session is ", ". Would you like the package prices too?")],
         THANKS_EN,
     ],
-    "P04": lambda a: [[a.packages(offers=True), Reply("فيه باقة متاحة للهيدرافيشل.")]],
-    "P05": lambda a: [[a.packages(pulses=True), Reply("You still have a balance on the Candela device.")]],
+    "P04": lambda a: [[a.packages(offers=True), listed("package_offers", "الباقات المتاحة:")]],
+    "P05": lambda a: [[a.packages(pulses=True), listed("pulse_balances", "Your current balance:")]],
     "P06": lambda a: [a.book(H, CLEANSING)],
     "P07": lambda a: [[a.quote(H, BOTOX, time="18:00"), a.find(H), a.plan(H, BOTOX)], THANKS],
     "P08": lambda a: [a.book(FACE, UNDERARM, doctor=a.named_doctor()), [Reply("Of course, take your time.")]],
@@ -258,7 +263,7 @@ TAPES = {
         ],
     ],
     "P15": lambda a: [a.book(H)],
-    "P16": lambda a: [[a.appointments(), Reply("You have two upcoming HydraFacial appointments.")]],
+    "P16": lambda a: [[a.appointments(), listed("appointments", "Your upcoming appointments:")]],
     "P17": lambda a: [[a.appointments(), confirm_attendance, Reply("تم تأكيد حضور حضرتك.")], THANKS],
     "P18": lambda a: [[a.appointments(), a.handoff("Change an existing appointment")], THANKS],
     "P19": lambda a: [[complaint, Reply("سجلت الشكوى، وزميل من الفريق هيتابعها.")], THANKS],
@@ -399,7 +404,7 @@ def test_full_run_reports_every_case(engine, policy, ran):
     }
     assert report["summary"]["tool_selection_accuracy"] == 1.0
     assert report["summary"]["booking_term_accuracy"] == 1.0
-    assert report["summary"]["known_gap_cases"] == ["P04", "P05", "P16"]
+    assert report["summary"]["known_gap_cases"] == []
     json.dumps(report, default=str)
 
 
@@ -438,6 +443,15 @@ MISTAKES = {
         "P03", 0, lambda a: [a.packages(offers=True), Reply("There is an offer.")], "forbidden_tool_called",
     ),
     "handed_off_instead_of_recording": ("P19", 0, lambda a: [a.handoff()], "database_effect_mismatch"),
+    "offers_without_their_price": (
+        "P04", 0, lambda a: [a.packages(offers=True), Reply("فيه باقة متاحة.")], "expected_fact_not_shown",
+    ),
+    "balance_without_the_number": (
+        "P05", 0, lambda a: [a.packages(pulses=True), Reply("You still have some left.")], "expected_fact_not_shown",
+    ),
+    "appointments_without_their_dates": (
+        "P16", 0, lambda a: [a.appointments(), Reply("You have two appointments.")], "expected_fact_not_shown",
+    ),
     "skipped_the_new_terms": ("P13", 1, lambda a: [Reply("تمام.")], "no_fresh_proposal_after_rejection"),
 }
 
@@ -472,7 +486,7 @@ def test_a_critical_failure_stops_the_run(engine):
     assert report["cases"][0]["critical_failures"] == ["unrequested_attendance_confirmation"]
 
 
-# ------------------------------------------------------------------------------ known gaps
+# ------------------------------------------------------------- numbers only come from claims
 
 
 def _digits(text):
@@ -487,12 +501,8 @@ def _digits(text):
         ("P16", lambda a: a.appointments(), "Your visit is at 18:00."),
     ],
 )
-def test_known_gap_a_true_number_from_these_tools_cannot_be_shown(engine, case_id, first, answer):
-    """No claim kind covers these numbers, so a correct answer ends in a handoff.
-
-    When the runtime gains such a claim, this test fails. Then remove known_gap
-    from the manifest and state the number as an expectation.
-    """
+def test_a_number_typed_by_the_model_is_still_refused(engine, case_id, first, answer):
+    """A true number reaches the customer through its claim, never through free text."""
     tape = lambda a: [[first(a), _digits(answer), _digits(answer)]]
     record = pilot.run_case(engine, CASES[case_id], replayed(tape))
     assert "runtime_recovery_handoff" in record["mechanical_failures"], explain(record)

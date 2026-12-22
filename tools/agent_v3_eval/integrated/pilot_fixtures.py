@@ -91,6 +91,7 @@ class Scene:
     booking_date: date
     names: dict[str, str] = field(default_factory=dict)
     markers: list[str] = field(default_factory=list)
+    own_appointments: list[str] = field(default_factory=list)
 
     def service(self, slug: str) -> Service:
         return self.db.scalars(
@@ -277,6 +278,8 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
             )
     for own in fixture.get("own_appointments", []):
         _add_appointment(scene, own, patient.id)
+        day = now.astimezone(CAIRO).date() + timedelta(days=own["days_from_today"])
+        scene.own_appointments.append(f"{day:%d/%m/%Y} {own['local_time']}")
     if foreign := fixture.get("foreign_appointment"):
         other = Patient(workspace_id=workspace.id, first_name=foreign["marker"], status="active")
         db.add(other)

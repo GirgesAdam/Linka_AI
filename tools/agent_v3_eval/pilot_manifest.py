@@ -77,8 +77,12 @@ EXPECTED_KEYS = {
     "quoted_price_minor",
     "quoted_covered",
     "hidden_prices_minor",
+    "shown_facts",
 } | set(DELTAS)
 PROPOSAL_KEYS = {"services", "doctor", "branch", "local_time", "coverage", "devices"}
+# What the customer must read: a price, a plain count, or the date and time of
+# every appointment in the fixture.
+SHOWN_FACTS = {"amount_minor": int, "count": int, "own_appointments": bool}
 WHEN = {
     "always",
     "if_proposal_displayed",
@@ -127,6 +131,16 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
         f"{key}: reception owns package, Pulse and payment writes",
     )
     _require(expected["outbound_send_delta"] == 0, f"{key}: the pilot never sends through a channel")
+
+    for fact in expected.get("shown_facts", []):
+        _require(
+            len(fact) == 1 and all(type(value) is SHOWN_FACTS.get(name) for name, value in fact.items()),
+            f"{key}: unknown fact to show",
+        )
+    _require(
+        {"own_appointments": True} not in expected.get("shown_facts", []) or bool(fixture.get("own_appointments")),
+        f"{key}: no appointment to show",
+    )
 
     required = set(case.get("required_tools", []))
     groups = [set(group) for group in case.get("required_any_tools", [])]

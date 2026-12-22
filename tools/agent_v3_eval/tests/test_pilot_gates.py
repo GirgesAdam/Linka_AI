@@ -43,7 +43,7 @@ class PilotGateTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual((summary["cases"], summary["live_api_calls"]), (24, 0))
         self.assertIs(summary["live_api_authorized"], False)
-        self.assertEqual(summary["voice_policy"], "undecided")
+        self.assertEqual(summary["voice_policy"], "skip")
 
     def test_live_and_preflight_are_refused_today(self):
         with patch.dict("os.environ", {}, clear=True):
@@ -60,6 +60,7 @@ class PilotGateTests(unittest.TestCase):
             with self.assertRaisesRegex(run_pilot.PilotError, "manifest_not_authorized"):
                 run_pilot.require_authorization(manifest)
             manifest["live_api_authorized"] = True
+            manifest["voice"]["owner_policy"] = None
             with self.assertRaisesRegex(run_pilot.PilotError, "voice_policy_undecided"):
                 run_pilot.require_authorization(manifest)
             manifest["voice"]["owner_policy"] = "skip"

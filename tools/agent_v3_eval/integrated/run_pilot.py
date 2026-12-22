@@ -345,6 +345,7 @@ def observe(conversation: Conversation, case: dict, before: dict) -> dict:
         "writes_without_confirmation": conversation.writes_without_confirmation,
         "reply_after_handoff": conversation.reply_after_handoff,
         "open_tasks": fixtures.open_tasks(scene),
+        "own_appointments": scene.own_appointments,
         "quoted_prices_minor": [
             price
             for turn in conversation.turns

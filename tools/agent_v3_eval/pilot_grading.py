@@ -34,6 +34,21 @@ def amount_shown(minor: int, texts: Iterable[str]) -> bool:
     return False
 
 
+def missing_facts(facts: Iterable[dict[str, Any]], appointments: Iterable[str], texts: Iterable[str]) -> list[str]:
+    """Which facts of the manifest no reply showed. Appointments come as date and time text."""
+    texts = list(texts)
+    missing = []
+    for fact in facts:
+        if "amount_minor" in fact and not amount_shown(fact["amount_minor"], texts):
+            missing.append(f"amount_minor {fact['amount_minor']}")
+        if "count" in fact and not amount_shown(fact["count"] * 100, texts):
+            missing.append(f"count {fact['count']}")
+        if fact.get("own_appointments"):
+            plain = "\n".join(texts).translate(_DIGITS)
+            missing += [f"appointment {item}" for item in appointments if any(p not in plain for p in item.split())]
+    return missing
+
+
 def compare_proposal(expected: dict[str, Any], actual: dict[str, Any] | None) -> dict[str, Any]:
     """Compare every stated booking term. This is the argument accuracy of a booking."""
     fields = {}
@@ -137,6 +152,9 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
         mechanical.append("expected_price_not_quoted")
     elif price is not None and not amount_shown(price, replies):
         mechanical.append("expected_price_not_shown")
+    unseen = missing_facts(expected.get("shown_facts", []), seen["own_appointments"], replies)
+    if unseen:
+        mechanical.append("expected_fact_not_shown")
     if expected.get("quoted_covered") and None not in seen["quoted_prices_minor"]:
         mechanical.append("coverage_not_verified")
 
@@ -171,6 +189,7 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
             "booking_terms": proposal,
             "confirmations": seen["confirmations"],
             "hidden_prices_shown_minor": shown,
+            "facts_not_shown": unseen,
             "runtime_recoveries": recoveries,
         },
     }

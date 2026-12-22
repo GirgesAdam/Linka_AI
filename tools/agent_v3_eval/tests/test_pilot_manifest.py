@@ -29,7 +29,8 @@ class PilotManifestTests(unittest.TestCase):
         self.assertEqual(len(contract_tool_names()), 13)
         self.assertFalse(set(self.manifest["removed_tools"]) & contract_tool_names())
         self.assertIs(self.manifest["live_api_authorized"], False)
-        self.assertIsNone(self.manifest["voice"]["owner_policy"])
+        # Owner decision, 22 December 2026. It does not authorize the run.
+        self.assertEqual(self.manifest["voice"]["owner_policy"], "skip")
         self.assertEqual(sorted(self.cases), [f"P{number:02}" for number in range(1, 25)])
 
     def test_every_tool_is_exercised_and_the_model_never_executes(self):
@@ -50,9 +51,10 @@ class PilotManifestTests(unittest.TestCase):
                 self.assertFalse(any(case["expected"][name] for name in RECEPTION_OWNED_DELTAS))
 
     def test_voice_cases_need_an_explicit_choice(self):
+        undecided = {**self.manifest, "voice": {**self.manifest["voice"], "owner_policy": None}}
         with self.assertRaisesRegex(ManifestError, "voice_policy_undecided"):
-            select_cases(self.manifest, None)
-        run, left_out = select_cases(self.manifest, "skip")
+            select_cases(undecided, None)
+        run, left_out = select_cases(self.manifest, None)
         self.assertEqual((len(run), [case["case_id"] for case in left_out]), (22, ["P23", "P24"]))
         run, left_out = select_cases(self.manifest, "typed_transcript")
         self.assertEqual((len(run), left_out), (24, []))
