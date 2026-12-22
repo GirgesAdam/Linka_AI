@@ -4,7 +4,9 @@
 
 - Draft #400, codex/text-batch1 from 50ff3d68. Main 2e7ab80a (#401 instructions only). Latest owner amendment in DECISION_LOG.md. TEXT-02 only, no migration or live integration. No TEXT-03, Voice, provider dispatch, production changes, activation or merge.
 - Before fix, draft 9aa32871 CI 50837846196 W1 reproduced five unauthorized bookings. 2f831773 added deterministic display-bound confirmation through Gate. Additional late-arrival regression exposed a stale timestamp gap. The follow-up binds persisted inbound history and deduplicates external event IDs at synthetic acceptance.
-- PG18 local W1 223 passed, 26 skipped (24 historical W2, two unavailable resource checks), six deprecation warnings. Offline 162 tests including 75 skips. Ruff and migration round trip passed. No schema changes. G2 awaits exact-candidate CI, Vault and evidence review. Self-review only.
+- PG18 local W1 223 passed, 26 skipped (24 historical W2, two unavailable resource checks), six deprecation warnings. Offline 162 tests including 75 skips. Ruff and migration round trip passed. No schema changes. Self-review only.
+- Verified implementation a5c7983287295ef2c0ef903872db803f59cf77bc. CI 50954852208 on PG17.6 W1 223 passed, 26 skipped, six warnings. Billing 16, package 74, checkout 26 and doctor scheduling 31 passed without skips. Backend 3,810 passed, 69 skipped, 71 warnings. Vault 50954852112 passed including missing configuration. Check #400 for the final evidence-only revision.
+- Stop at TEXT-02 for owner review. The isolated confirmation regressions pass. No live-channel result or general Text Readiness approval is implied.
 - Preserve valid task selections across questions. Never reuse a button after intervening customer input. T33 and MD-T02 remain mandatory readiness blockers outside Batch 1. Do not touch #349.
 
 ## Earlier evidence — 21 Dec 2026
