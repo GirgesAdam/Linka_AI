@@ -6,7 +6,16 @@
 
 ## TEXT-03 — 22 Dec 2026
 
-Owner approved the plan for the 30 scenarios without coverage. Inventory after the evidence update: 24 covered, 244 partial, 29 missing, 40 deferred, one obsolete. No readiness or activation approval.
+Owner approved the plan for the 30 scenarios without coverage. Inventory after #404 to #410: 28 covered, 269 partial, 0 missing, 40 deferred, one obsolete. Partial means the scripted backend checks pass and the model's own understanding is unverified. No readiness or activation approval.
+
+| PR | Scenarios | Checked at |
+|---|---|---|
+| #405 last attended branch | G-T24 to G-T28, H-T25 to H-T28 | fe33e7b |
+| #406 external clinic authority | E-T12, E-T13, E-T14 | 14dd02c |
+| #407 reminder replies and task closure | I18-T07, T09, T10, T33, T35, T54 | 6b28dc1 |
+| #408 clinic text and doctor facts | T01, T14, E-T08, E-T09, E-T11, I18-T17 | e928dba |
+| #409 existing limits | T29, G-T23, I15-T15, V3-SCOPE-20 | fc90e0d |
+| #410 one WhatsApp send at a time | E-T22 | PR CI |
 
 ## Historical Batch 1 baseline (21 Dec 2026)
 
