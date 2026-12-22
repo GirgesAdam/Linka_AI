@@ -1,3 +1,10 @@
+"""Graders over plain values.
+
+The 24-case pilot is graded by pilot_grading.py from database facts. It uses only
+grade_tool_arguments from here. The selection and side-effect graders describe the
+earlier simulator, where the model itself called execute_proposal.
+"""
+
 from __future__ import annotations
 
 import re

@@ -1,12 +1,28 @@
 # Linka Agent V3 — status | 22 December 2026
 
+## Stated facts — 22 Dec 2026
+
+#412 lets the Agent state package offer prices, Pulse balances and appointment dates from verified results, so P04, P05 and P16 end in an answer. The two voice cases are left out of the pilot. Checked at 7bc423b6: CI 51170327220, Vault 51170327244, W1 382 passed and 2 skipped. No scenario changed status: the model's own understanding is still unverified. No provider call.
+
+## WP-ACCEPTANCE — 22 Dec 2026
+
+Evaluation tooling moved to the 13-tool contract in #411 (tools and docs only). No provider call or spend. Checked at eb8dadee: CI 51165186313, Vault 51165186258.
+
+| Suite | Before (main f0c289d3) | Now |
+|---|---|---|
+| W1 integrated on PostgreSQL | 24 historical replay cases skipped | 361 passed, 2 skipped |
+| Offline `tools/agent_v3_eval/tests` | 75 skipped | 120 passed, 0 skipped |
+| Backend | 69 skipped | 3,832 passed, 69 skipped |
+
+All 24 pilot cases replay with a scripted model. The register inventory did not change: 28 covered, 269 partial, 40 deferred, one obsolete. No case became a pass because of this work. The pilot itself is not authorized. SESSION_HANDOFF.md lists what is still open before one.
+
 ## Independent devices — 22 Dec 2026
 
 #402 merged at 39cd7d60. CI 51079091078 and Vault 51079090894 passed on main. T33 and MD-T02 are implemented and pinned under BL-A15. See SESSION_HANDOFF.md for counts.
 
 ## TEXT-03 — 22 Dec 2026
 
-Owner approved the plan for the 30 scenarios without coverage. Inventory after #404 to #410: 28 covered, 269 partial, 0 missing, 40 deferred, one obsolete. Partial means the scripted backend checks pass and the model's own understanding is unverified. No readiness or activation approval.
+Merged to main at f0c289d3. Owner approved the plan for the 30 scenarios without coverage. Inventory after #404 to #410: 28 covered, 269 partial, 0 missing, 40 deferred, one obsolete. Partial means the scripted backend checks pass and the model's own understanding is unverified. No readiness or activation approval.
 
 | PR | Scenarios | Checked at |
 |---|---|---|
@@ -49,7 +65,7 @@ Mutation check: reverting the BL-A13 code or its decline path, the 48h TTL, or l
 - **Fixed:** the `device_options` claim from `quote_services` renders only for quotes of a single service.
 - **Landing on `main` with the Agent off:** `agent_runtime_enabled()` always returns False; legacy and unauthorized V3 outbounds are cancelled at dispatch; Muse needs `approved_for_phase3` plus the protected `muse-eval` workflow on `main`; production media ingest passes no audio adapter, so behavior is unchanged. Migrations 0103/0104 only add new tables and run only through the manual protected migration workflow. Code that touches V3 tables either runs in the test facade only or checks the tables exist first, so a deploy before the migration is safe.
 
-## Remaining skips (documented, not booking-journey)
+## Remaining skips on 15 Dec (the first and third items were closed in #411)
 
 - 24 cases in `test_wp4_replay.py` replay the historical 8-tool W2 manifest. WP-ACCEPTANCE replaces them with the scope-reset 24-case manifest.
 - 2 cases in `test_availability_blocks_postgres.py` cover a resource source that is out of scope (room occupancy / ad-hoc leave).
@@ -67,4 +83,4 @@ Covered: common-doctor success with three services on one Appointment (longest s
 
 ## Deferred
 
-Voice, TEXT-04–09, provider dispatch, pilot, production changes and activation remain deferred. The historical W2 runner remains blocked.
+Voice, the remaining TEXT work, provider dispatch, pilot, production changes and activation remain deferred. The runner is migrated and its live path stays blocked.

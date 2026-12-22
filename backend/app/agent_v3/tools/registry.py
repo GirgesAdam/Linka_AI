@@ -102,8 +102,10 @@ SOURCE_INDEPENDENT = frozenset({
     "record_contact_preference",
     HANDOFF,
 })
-# BL IN-06/IN-08: these need Linka to own the appointments domain.
+# BL IN-06/IN-08: these need Linka to own the appointments domain. Listing is one of
+# them because the reply can state its dates, and a copied calendar may be out of date.
 APPOINTMENT_AUTHORITY = frozenset({
+    "list_appointments",
     "find_availability",
     "plan_booking",
     "execute_proposal",

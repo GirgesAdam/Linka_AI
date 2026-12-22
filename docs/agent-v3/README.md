@@ -21,15 +21,15 @@
 | V3_TOOL_CONTRACTS.json | Active 13-tool runtime contract candidate. Muse authorization remains pending. |
 | V3_TOOL_CONTRACTS.md | Implemented tool boundaries, price/package rules and compatibility limits. |
 | traceability_scope_reset.csv | Scope-aware crosswalk and new acceptance cases; original 318-row traceability.csv remains historical. |
-| PHASE3_PILOT_MATRIX.md | Revised 24-case pilot target; preparation-only. |
-| tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json | New 24-case target manifest; not consumed by the old runner. |
+| PHASE3_PILOT_MATRIX.md | The 24-case pilot target. Runs offline; a live run is not authorized. |
+| tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json | The 24-case manifest that the runner, graders and offline replay read. |
 | STATUS.md / SESSION_HANDOFF.md | Current branch, CI state, remaining work and safety gates. |
 
 ## Actual implementation state
 
 Main has the 13-tool contract, schema loader, MuseGateway and registry, reception package assignment, multi-service booking on one appointment with one common doctor, independent devices per service, and isolated trusted confirmation. Booking accepts no package or billing selection and writes no package, Pulse or financial usage. Existing appointment lifecycle changes go to reception.
 
-Voice Path B and the scope-aware acceptance runner remain separate work packages. The old 8-tool W2 integrated runner is explicitly fail-closed and must not be dispatched.
+The acceptance runner, graders and scorer use the 13-tool contract, and all 24 pilot cases replay offline in CI. Voice Path B is not implemented. See [the evaluation workspace](../../tools/agent_v3_eval/README.md).
 
 ## Safety
 

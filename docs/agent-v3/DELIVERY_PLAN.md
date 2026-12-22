@@ -87,14 +87,14 @@ Maintain staff-only UI/API paths for both conversions. Validate workspace/patien
 4. **WP-MULTI-SERVICE — full booking path.** Multi-service single-Appointment planning, common-doctor availability, per-service quote/coverage and atomic execution. No common doctor means full reception handoff.
 5. **WP-AGENT-PERMISSIONS — staff-owned lifecycle.** Prove that reschedule, cancel and service/doctor/device change requests are handed off with no database write; no AI follow-ups; medical complaint means handoff; staff wins every race with no late reply or write (B15 plus more cases, HF-11 and HF-14).
 6. **WP-VOICE — selected audio path.** Voice Transcribe → Ember 1.1, preserve the original inbound message and apply normal text safety/authorization. Unsupported non-audio media remains human-reviewed.
-7. **WP-ACCEPTANCE — evidence realignment.** Implement the scope-reset acceptance cases, reconcile all 338 rows in traceability_scope_reset.csv, replace the stale 24-case fixture/runner assumptions and the remaining offline skips, and run offline FakeModel/PostgreSQL checks.
+7. **WP-ACCEPTANCE — evidence realignment.** Implement the scope-reset acceptance cases, reconcile all 338 rows in traceability_scope_reset.csv, replace the stale 24-case fixture/runner assumptions and the remaining offline skips, and run offline FakeModel/PostgreSQL checks. Implemented in #411.
 8. **WP-PILOT — corrective integrated evidence.** Revised 24-case synthetic pilot on the 13-tool runtime. Spend default $1.00, hard cap $4.50. No dispatch until contracts, tests, environment protection, human review and a separate owner dispatch/spend approval are confirmed.
 9. **W3 and later slices.** No W3 start until the owner reviews the integrated report and explicitly gives Go. The 600-conversation benchmark and transactional S2 remain No-Go unless the owner separately reopens them.
 
 ## 6. Current evidence and gates
 
 - WP-13 acceptance evidence is listed in STATUS.md (47/47 W1 PostgreSQL tests, 18 new behavior tests, financial row audit).
-- All 13 handlers are on main. Historical W2 artifacts remain blocked. Voice and runner migration are deferred.
+- All 13 handlers are on main. The acceptance runner is migrated in #411. Voice is deferred.
 - W2 is a single-service/single-appointment vertical slice; it does not prove the final multi-service or reception-owned package workflow.
 - The current #388/#389 and wp4_integrated_pilot_24.json artifacts reflect the old package auto-use/coverage assumptions and old 8-tool runtime. Do not dispatch them.
 - Historical ten-conversation Muse smoke and four-request compatibility results remain historical evidence only. They do not establish acceptance of the amended tool surface.

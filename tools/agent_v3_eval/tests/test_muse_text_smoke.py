@@ -54,7 +54,6 @@ def tool(name, args):
 
 
 class SmokeTests(unittest.TestCase):
-    @unittest.skip("The 10-case selection belongs to the superseded 90-conversation W2 pilot; WP-ACCEPTANCE owns the 24-case replacement.")
     def test_selection_is_synthetic_multilingual_text_only(self):
         cases = smoke_cases()
         self.assertEqual(len({c.case_id for c, _ in cases}), 10)

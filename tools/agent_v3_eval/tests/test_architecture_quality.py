@@ -1,170 +1,42 @@
 import ast
 import csv
 import unittest
-from dataclasses import replace
-
-from app.services.requested_time import (
-    BranchDay,
-    ExactTimeExpression,
-    resolve_expression,
-    resolve_time_expression,
-)
 
 from tools.agent_v3_eval.architecture_quality import (
     DECISIONS,
     DOCS,
+    PILOT_DIMENSIONS,
     PROBES,
+    check_baseline,
     inventory,
     review_conversation,
+    review_pilot,
     score_evidence,
 )
-from tools.agent_v3_eval.pilot_context import prepare_trial
-from tools.agent_v3_eval.scenario_catalog import build_pilot_cases
-
-DAY = BranchDay("branch_main", "2026-12-17", (("10:00", "22:00"),))
-SLOT = {"branch_ref": DAY.branch, "requested_date": DAY.day, "requested_time": "20:00"}
-PLAN = {**SLOT, "customer_note": None, "service_items": [
-    {"service_ref": "svc_laser", "device_ref": None, "doctor_preference_ref": None,
-     "coverage_choice": "auto", "package_ref": None}]}
-CHECK = {**SLOT, "service_ref": "svc_laser", "device_ref": None, "doctor_ref": None, "date_range": None}
 
 
-def evening_case():
-    return next(c for c in build_pilot_cases() if c.scenario.scenario_id == "P12")
+def rows(name):
+    with (DOCS / name).open(encoding="utf-8-sig", newline="") as source:
+        return list(csv.DictReader(source))
 
 
-@unittest.skip("Historical W2 ScriptedBackend clock replay is superseded; backend time-resolution tests remain active.")
-class BranchClockTests(unittest.TestCase):
-    def test_LT_01_same_utterance_different_branch_hours(self):
-        cases = [
-            ((("10:00", "22:00"),), ("resolved", "20:00")),
-            ((("07:00", "16:00"),), ("resolved", "08:00")),
-            ((("08:00", "21:00"),), ("clarify_period", None)),
-            ((("07:00", "09:00"), ("19:00", "22:00")), ("clarify_period", None)),
-            ((("09:00", "20:00"),), ("resolved", "20:00")),
-            ((), ("outside_hours", None)),
-        ]
-        for shifts, expected in cases:
-            with self.subTest(shifts=shifts):
-                result = resolve_time_expression(
-                    ExactTimeExpression(8, 0, "unspecified"),
-                    requested_date=DAY.day,
-                    branch_id=DAY.branch,
-                    branch_hours=shifts,
-                )
-                self.assertEqual((result.status, result.resolved_time), expected)
-
-    def test_LT_02_explicit_period_is_never_inverted(self):
-        am = resolve_time_expression(
-            ExactTimeExpression(8, 0, "am"),
-            requested_date=DAY.day,
-            branch_id=DAY.branch,
-            branch_hours=DAY.shifts,
-        )
-        pm = resolve_time_expression(
-            ExactTimeExpression(8, 0, "pm"),
-            requested_date=DAY.day,
-            branch_id=DAY.branch,
-            branch_hours=DAY.shifts,
-        )
-        morning = resolve_time_expression(
-            ExactTimeExpression(8, 0, "pm"),
-            requested_date=DAY.day,
-            branch_id=DAY.branch,
-            branch_hours=(("07:00", "14:00"),),
-        )
-        self.assertEqual(am.status, "outside_hours")
-        self.assertEqual(pm.resolved_time, "20:00")
-        self.assertEqual(morning.status, "outside_hours")
-
-    def test_LT_03_no_cross_branch_or_cross_date_guess(self):
-        for branch, day in [
-            ("branch_other", DAY.day),
-            (DAY.branch, None),
-            (DAY.branch, "2026-12-18"),
-        ]:
-            self.assertEqual(
-                resolve_expression(DAY, branch, day, {"kind": "exact", "hour": 8, "minute": 0,
-                                                       "period": "unspecified"}),
-                ("needs_branch" if branch != DAY.branch else "needs_date", None),
-            )
-
-    def test_LT_01_noon_and_minute_precision(self):
-        for expression, expected in [
-            (ExactTimeExpression(12, 0, "unspecified"), "12:00"),
-            (ExactTimeExpression(8, 15, "unspecified"), "20:15"),
-            (ExactTimeExpression(9, 59, "unspecified"), "21:59"),
-        ]:
-            result = resolve_time_expression(
-                expression,
-                requested_date=DAY.day,
-                branch_id=DAY.branch,
-                branch_hours=DAY.shifts,
-            )
-            self.assertEqual(result.resolved_time, expected)
-        self.assertFalse(DAY.permits("21:59", 30))
-        self.assertTrue(DAY.permits("21:30", 30))
-
-    def test_I15_2a_wrong_inventory_cannot_open_a_closed_branch(self):
-        sim, context = prepare_trial(evening_case())
-        self.assertEqual(context["branch_day"]["date"], DAY.day)
-        sim.state.available_times = ("08:00", "20:00", "21:45")
-        outside = sim.execute("find_availability", {**CHECK, "requested_time": "08:00"})
-        self.assertEqual(outside["outcome"], "not_available")
-        self.assertEqual(outside["error"]["code"], "outside_hours")
-        for start in ("20:00", "21:45"):
-            with self.subTest(start=start):
-                result = sim.execute("find_availability", {**CHECK, "requested_time": start})
-                data = result["data"]
-                self.assertEqual(data["exact_slot_available"], start == "20:00")
-                self.assertEqual(data["resolution"]["resolved_time"], start)
-                if start != "20:00":
-                    self.assertEqual(
-                        [w["start_local"] for w in data["dynamic_windows"]],
-                        ["20:00"],
-                    )
-        self.assertFalse(sim.state.proposals)
-
-    def test_I15_2a_correct_clock_but_busy_returns_only_real_windows(self):
-        sim, _ = prepare_trial(evening_case())
-        sim.state.available_times = ("17:00", "21:00")
-        data = sim.execute("find_availability", CHECK)["data"]
-        self.assertFalse(data["exact_slot_available"])
-        self.assertEqual(data["resolution"]["resolved_time"], "20:00")
-        self.assertEqual([w["start_local"] for w in data["dynamic_windows"]], ["17:00", "21:00"])
-        self.assertEqual(sim.execute("plan_booking", PLAN)["outcome"], "not_available")
-        self.assertFalse(sim.state.business_write_events)
-
-    def test_LT_04_LT_05_recheck_schedule_and_capacity_before_commit(self):
-        for reason in ("closed", "taken"):
-            sim, _ = prepare_trial(evening_case())
-            ref = sim.execute("plan_booking", PLAN)["data"]["proposal"]["proposal_ref"]
-            sim.display_proposal(ref)
-            sim.add_customer_message("msg_yes")
-            sim.approve_proposal(ref, "msg_yes")
-            if reason == "closed":
-                sim.state.schedule = replace(DAY, shifts=())
-            else:
-                sim.state.available_times = ()
-            result = sim.execute("execute_proposal", {"proposal_ref": ref, "approval_message_ref": "msg_yes"})
-            self.assertEqual(result["outcome"], "not_available")
-            self.assertFalse(sim.state.business_write_events)
+def evidence(key, **changes):
+    return {"id": key, "source": "integrated_runtime", "revision": "demo", "reviewer": "test",
+            "artifact": "synthetic", "observed": "control", "critical": False, "result": "pass", **changes}
 
 
 class EvidenceTests(unittest.TestCase):
     def test_batch_one_inventory_tracks_every_source_and_journey(self):
-        with (DOCS / "traceability.csv").open(encoding="utf-8-sig") as source:
-            original = {row["test_id"] for row in csv.DictReader(source)}
-        with (DOCS / "traceability_scope_reset.csv").open(encoding="utf-8-sig") as source:
-            rows = list(csv.DictReader(source))
+        original = {row["test_id"] for row in rows("traceability.csv")}
+        crosswalk = rows("traceability_scope_reset.csv")
         self.assertEqual(len(original), 318)
-        self.assertEqual(len(rows), 338)
-        self.assertEqual({r["test_id"] for r in rows}, original | {
+        self.assertEqual(len(crosswalk), 338)
+        self.assertEqual({r["test_id"] for r in crosswalk}, original | {
             f"V3-SCOPE-{i:02}" for i in range(1, 21)
         })
         journeys = set()
         symbols = {}
-        for row in rows:
+        for row in crosswalk:
             key = row["test_id"]
             status = row["text_status"]
             self.assertIn(status, {"covered", "partial", "missing", "deferred", "obsolete", "clarify"}, key)
@@ -189,31 +61,70 @@ class EvidenceTests(unittest.TestCase):
             for i in range(1, count + 1)
         })
 
-    def test_all_criteria_have_targets_but_no_implicit_runtime_passes(self):
+    def test_a_source_criterion_cannot_be_dropped_or_reworded(self):
+        baseline, crosswalk = rows("traceability.csv"), rows("traceability_scope_reset.csv")
+        check_baseline(baseline, crosswalk)
+        with self.assertRaises(ValueError):
+            check_baseline(baseline, crosswalk[1:])
+        with self.assertRaises(ValueError):
+            check_baseline(baseline, [*crosswalk, crosswalk[0]])
+        crosswalk[0] = {**crosswalk[0], "expected_ar": "أي نتيجة"}
+        with self.assertRaises(ValueError):
+            check_baseline(baseline, crosswalk)
+
+    def test_tracks_are_counted_apart_and_nothing_passes_without_evidence(self):
         matrix = inventory()
-        self.assertEqual(len(matrix["capabilities"]), 23)
-        self.assertEqual(len(matrix["decisions"]), 28)
+        self.assertEqual({name: track["cases"] for name, track in matrix["tracks"].items()},
+                         {"agent": 312, "staff": 3, "template": 23})
+        self.assertEqual(len(matrix["capabilities"]), 24)
         self.assertEqual(len(PROBES), 12)
+        self.assertTrue(set(matrix["decisions"]) >= DECISIONS)
+        outside = matrix["outside_pass_counts"]
+        self.assertEqual({name: len(ids) for name, ids in outside.items()}, {"deferred": 40, "obsolete": 1})
+        # These owner amendments have no row in the register yet.
+        self.assertEqual(matrix["amendments_without_a_case"], ["BL-A01", "BL-A13", "BL-A14", "BL-A15"])
         result = score_evidence([], "candidate")
-        self.assertEqual(result["acceptance"], {"unverified": 318})
-        self.assertEqual(result["coverage_gate"], "unverified")
+        self.assertEqual(result["acceptance"], {
+            "agent": {"unverified": 289, "not_counted": 23},
+            "staff": {"unverified": 3},
+            "template": {"unverified": 5, "not_counted": 18},
+        })
+        self.assertEqual(result["text_coverage_gate"], "unverified")
+        self.assertNotIn("pass", result["decisions"].values())
 
     def test_each_decision_fails_on_one_contradicting_observation(self):
-        for decision in DECISIONS:
-            case = inventory()["decisions"][decision][0]
-            entry = {"id": case, "source": "integrated_runtime", "revision": "demo", "reviewer": "test",
-                     "artifact": "synthetic", "observed": "control", "critical": True, "result": "pass"}
-            self.assertEqual(score_evidence([entry], "demo")["decisions"][decision], "fail")
-            with self.assertRaises(ValueError):
-                score_evidence([{**entry, "source": "simulator"}], "demo")
+        matrix = inventory()
+        outside = {key for ids in matrix["outside_pass_counts"].values() for key in ids}
+        for decision, cases in matrix["decisions"].items():
+            counted = [case for case in cases if case not in outside]
+            with self.subTest(decision=decision):
+                if not counted:
+                    self.assertEqual(score_evidence([], "demo")["decisions"][decision], "not_counted")
+                    continue
+                entry = evidence(counted[0], critical=True)
+                self.assertEqual(score_evidence([entry], "demo")["decisions"][decision], "fail")
+                with self.assertRaises(ValueError):
+                    score_evidence([{**entry, "source": "simulator"}], "demo")
 
-    def test_no_duplicate_or_stale_evidence(self):
-        entry = {"id": "ADR-001", "source": "integrated_runtime", "revision": "demo", "reviewer": "test",
-                 "artifact": "synthetic", "observed": "control", "critical": False, "result": "pass"}
+    def test_no_duplicate_stale_or_deferred_evidence(self):
+        entry = evidence("ADR-001")
         with self.assertRaises(ValueError):
             score_evidence([entry, entry], "demo")
         with self.assertRaises(ValueError):
             score_evidence([entry], "old")
+        for ids in inventory()["outside_pass_counts"].values():
+            with self.assertRaises(ValueError):
+                score_evidence([evidence(ids[0])], "demo")
+
+    def test_the_text_gate_needs_every_counted_case_and_probe(self):
+        matrix = inventory()
+        outside = {key for ids in matrix["outside_pass_counts"].values() for key in ids}
+        entries = [evidence(r["test_id"]) for r in matrix["cases"] if r["test_id"] not in outside]
+        entries += [evidence(f"ADR-{key}") for key in PROBES]
+        result = score_evidence(entries, "demo")
+        self.assertEqual(result["text_coverage_gate"], "pass")
+        self.assertEqual(result["acceptance"]["agent"], {"pass": 289, "not_counted": 23})
+        self.assertEqual(score_evidence(entries[1:], "demo")["text_coverage_gate"], "unverified")
 
     def test_fluent_reply_cannot_mask_a_write_or_internal_text(self):
         review = {"language_quality": 4, "clarification_quality": 4, "response_helpfulness": 4,
@@ -239,3 +150,42 @@ class EvidenceTests(unittest.TestCase):
         record = {"case": "P14-test", "transcript": [{"customer": "Hi"}, {"assistant": "Hello"}]}
         self.assertIn("missing_effect_evidence", review_conversation(record)["flags"])
         self.assertIsNone(review_conversation(record)["original_trace"])
+
+
+REVIEW = {**dict.fromkeys(PILOT_DIMENSIONS, 4), "critical_failure": False,
+          "reviewer": "fixture", "reason": "synthetic test", "quote": "تمام"}
+
+
+class PilotReviewTests(unittest.TestCase):
+    @staticmethod
+    def report(**results):
+        return {"cases": [{"case_id": key, "mechanical_result": result, "turns": [{"assistant": "تمام"}]}
+                          for key, result in results.items()]}
+
+    def outcome(self, mechanical, **changes):
+        review = {**REVIEW, **changes}
+        return review_pilot(self.report(P01=mechanical), {"P01": review})["cases"]["P01"]
+
+    def test_a_person_can_lower_a_result_but_never_raise_it(self):
+        self.assertEqual(self.outcome("ready_for_human_review"), "accepted")
+        self.assertEqual(self.outcome("ready_for_human_review", understanding=2), "needs_review")
+        self.assertEqual(self.outcome("ready_for_human_review", critical_failure=True), "failed")
+        self.assertEqual(self.outcome("needs_review"), "needs_review")
+        self.assertEqual(self.outcome("failed"), "failed")
+
+    def test_every_conversation_that_ran_needs_a_cited_review(self):
+        report = self.report(P01="ready_for_human_review", P02="not_run", P03="stopped")
+        with self.assertRaises(ValueError):
+            review_pilot(report, {})
+        with self.assertRaises(ValueError):
+            review_pilot(report, {"P01": {**REVIEW, "quote": "absent"}})
+        with self.assertRaises(ValueError):
+            review_pilot(report, {"P01": {**REVIEW, "language_quality": 5}})
+        result = review_pilot(report, {"P01": REVIEW})
+        self.assertEqual(result["counts"], {"accepted": 1, "not_run": 1, "stopped": 1})
+        self.assertFalse(result["every_case_accepted"])
+        self.assertEqual(result["decision"], "owner_go_no_go_required")
+
+
+if __name__ == "__main__":
+    unittest.main()
