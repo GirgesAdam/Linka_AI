@@ -32,6 +32,8 @@ REQUEST_USD = Decimal("0.00077")
 
 # Every turn asks for the customer context, then answers. That is enough to walk
 # all 22 conversations through the real gateway, spend guard, runtime and report.
+# The tool call comes with a commentary message. Run 51182944401 stopped at the
+# first answer of every conversation because the earlier stub never did that.
 STUBBED_RUN = """
 import json as codec, os, runpy, socket, sys
 import httpx
@@ -51,14 +53,22 @@ def post(url, *, headers, json, timeout):
     sent.append(1)
     answered = json["input"][-1].get("type") == "function_call_output"
     text = {"text": "تمام.", "claims": [], "update": None, "proposal_ref": None}
+    call = {
+        "type": "function_call", "call_id": f"call_{len(sent)}", "name": "get_customer_context", "arguments": "{}",
+    }
     output = (
-        [{"type": "message", "content": [{"type": "output_text", "text": codec.dumps(text)}]}]
+        [{"type": "message", "phase": "final_answer", "content": [
+            {"type": "output_text", "text": codec.dumps(text)},
+        ]}]
         if answered
         else [
-            {"type": "reasoning", "id": "rs", "summary": [], "encrypted_content": "synthetic"},
-            {"type": "function_call", "call_id": f"call_{len(sent)}", "name": "get_customer_context", "arguments": "{}"},
+            {"type": "reasoning", "id": "rs", "summary": [], "encrypted_content": "opaque-reasoning"},
+            {"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "Checking."}]},
+            call,
         ]
     )
+    if os.environ.get("REHEARSAL_UNUSABLE_ANSWER"):
+        output.append(call)
     return httpx.Response(200, json={
         "id": f"resp_{len(sent)}", "model": json["model"], "status": "completed", "output": output,
         "usage": codec.loads(os.environ["REHEARSAL_USAGE"]),
@@ -74,13 +84,14 @@ finally:
 """
 
 
-def workflow_env(step, tmp_path, ceiling="1.00"):
+def workflow_env(step, tmp_path, ceiling="1.00", scope="all_text"):
     """The environment that GitHub gives this step, on a dispatch by the owner from main."""
     values = {**JOB["env"], **step["env"]}
     filled_in_by_github = {
         "META_MODEL_API_KEY": FAKE_KEY,
         "MUSE_REPORT_PATH": str(tmp_path / "report.json"),
         "SPEND_CEILING_USD": ceiling,
+        "PILOT_SCOPE": scope,
     }
     values.update({key: value for key, value in filled_in_by_github.items() if key in values})
     # The database of the calling suite. It has to be the same disposable one.
@@ -139,11 +150,42 @@ def test_the_approved_run_covers_22_conversations_and_writes_the_report(tmp_path
     assert (report["status"], report["stopped"]) == ("completed_requires_owner_review", None)
     assert report["conversation_count_run"] == 22
     assert [case["case_id"] for case in report["cases"] if case["mechanical_result"] == "not_run"] == ["P23", "P24"]
+    answers = [answer for case in report["cases"] for answer in case.get("model_answers", [])]
+    assert len(answers) == requests and not [answer for answer in answers if "refused" in answer]
+    assert answers[0]["items"] == ["reasoning", "message:commentary", "function_call:get_customer_context"]
     assert not [case["case_id"] for case in report["cases"] if case.get("gateway_errors")]
     spend = report["spend"]
     assert spend["settled_requests"] == requests > 22
     assert Decimal(spend["actual_cost_usd"]) == requests * REQUEST_USD
     assert spend["unresolved_reservations"] == []
+
+
+def test_the_first_run_covers_two_conversations(tmp_path):
+    choice = WORKFLOW[True]["workflow_dispatch"]["inputs"]["conversations"]  # YAML reads "on" as true.
+    assert (choice["default"], choice["options"]) == ("first_two", ["first_two", "all_text"])
+    result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="first_two"))
+    assert result.returncode == 0, result.stderr or result.stdout
+    report = read_report(tmp_path)
+    assert (report["scope"], report["stopped"], report["conversation_count_run"]) == ("first_two", None, 2)
+    ran = [case["case_id"] for case in report["cases"] if case["mechanical_result"] != "not_run"]
+    assert ran == ["P01", "P06"]
+    reasons = [case["not_run_reason"] for case in report["cases"] if case["mechanical_result"] == "not_run"]
+    assert (reasons.count("not_in_this_run"), reasons.count("voice_deferred")) == (20, 2)
+    assert 2 < requests < 12
+
+
+def test_two_conversations_without_a_usable_answer_stop_the_run(tmp_path):
+    env = {**workflow_env(LIVE, tmp_path), "REHEARSAL_UNUSABLE_ANSWER": "1"}
+    result, requests = run(LIVE, "--live", env)
+    assert result.returncode == 1, result.stderr or result.stdout
+    report = read_report(tmp_path)
+    assert (report["status"], report["stopped"]) == ("stopped_for_review", "repeated_gateway_errors")
+    assert (report["conversation_count_run"], requests) == (2, 2)
+    for case in report["cases"][:2]:
+        (answer,) = case["model_answers"]
+        assert answer["refused"] == "several_function_calls"
+        assert [item["type"] for item in answer["output"]] == ["reasoning", "message", "function_call", "function_call"]
+    assert "opaque-reasoning" not in json.dumps(report)
 
 
 def test_a_reached_ceiling_stops_the_run_and_keeps_the_report(tmp_path):
@@ -167,6 +209,7 @@ def test_a_reached_ceiling_stops_the_run_and_keeps_the_report(tmp_path):
         {"GITHUB_REF": "refs/heads/feature"},
         {"SPEND_CEILING_USD": "4.51"},
         {"META_MODEL_API_KEY": ""},
+        {"PILOT_SCOPE": "everything"},
     ],
     ids=lambda changed: next(iter(changed)),
 )

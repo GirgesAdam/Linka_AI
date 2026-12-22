@@ -94,7 +94,7 @@ class PilotGateTests(unittest.TestCase):
         guard = run_pilot.SpendGuard("1.00")
         limits = self.manifest["limits"]
 
-        conversation = SimpleNamespace(gateway_errors=[])
+        conversation = SimpleNamespace(gateway_errors=[], model_answers=[], turns=[])
         gateway = run_pilot.muse_factory(guard, limits)(conversation)
         self.assertEqual(gateway.max_input_tokens, limits["max_input_tokens_per_request"])
         self.assertEqual(gateway.max_output_tokens, limits["max_output_tokens_per_request"])
@@ -104,6 +104,26 @@ class PilotGateTests(unittest.TestCase):
             gateway.step({}, [])
         self.assertEqual(conversation.gateway_errors, ["isolated_eval_required"])
         self.assertEqual(guard.snapshot()["settled_requests"], 0)
+
+    def test_a_refused_answer_is_kept_with_its_reason_and_without_the_reasoning(self):
+        conversation = SimpleNamespace(gateway_errors=[], model_answers=[], turns=[])
+        gateway = run_pilot.muse_factory(run_pilot.SpendGuard("1.00"), self.manifest["limits"])(conversation)
+        reasoning = {"type": "reasoning", "summary": [], "encrypted_content": "opaque" * 100}
+        call = {"type": "function_call", "call_id": "c1", "name": "get_customer_context", "arguments": "{}"}
+        said = {"type": "message", "phase": "commentary", "content": []}
+
+        gateway._parse_action({"output": [reasoning, said, call]}, [])
+        with self.assertRaises(run_pilot.MuseGatewayError):
+            gateway._parse_action({"output": [reasoning, call, call]}, [])
+
+        used, refused = conversation.model_answers
+        self.assertEqual(used, {
+            "turn": 1, "items": ["reasoning", "message:commentary", "function_call:get_customer_context"],
+        })
+        self.assertEqual(refused["refused"], "several_function_calls")
+        self.assertEqual(refused["output"][1:], [call, call])
+        self.assertEqual(refused["output"][0]["encrypted_content"], "<600 characters>")
+        self.assertNotIn("opaque", json.dumps(conversation.model_answers))
 
     def test_worst_case_request_fits_the_default_ceiling(self):
         limits, spend = self.manifest["limits"], self.manifest["spend"]
