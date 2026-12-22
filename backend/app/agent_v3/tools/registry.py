@@ -13,10 +13,20 @@ from app.agent_v3.reply import ConfirmationButton, TrustedConfirmation, eligible
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
+from app.integrations.clinic.authority import (
+    ClinicIntegrationAuthorityError,
+    domain_authority_owner,
+)
+from app.integrations.clinic.registry import (
+    ClinicAdapterConfigurationError,
+    get_clinic_adapter,
+)
+from app.integrations.clinic.tia_database import TiaDatabaseClinicAdapter
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
 from app.models.branch import Branch
+from app.models.clinic_integration import ClinicIntegration
 from app.models.clinic_inventory import ClinicLaserDevice
 from app.models.conversation import Conversation
 from app.models.crm_task import CRMTask
@@ -78,6 +88,22 @@ TOOL_TIERS = {
     HANDOFF: "safety_handoff",
 }
 
+
+# BL IN-02: these never read or change clinic source data, so they stay
+# available when the clinic source cannot be used. Everything else is checked.
+SOURCE_INDEPENDENT = frozenset({
+    "get_request_status",
+    "create_support_request",
+    "record_contact_preference",
+    HANDOFF,
+})
+# BL IN-06/IN-08: these need Linka to own the appointments domain.
+APPOINTMENT_AUTHORITY = frozenset({
+    "find_availability",
+    "plan_booking",
+    "execute_proposal",
+    "confirm_attendance",
+})
 
 # BL I5: only recorded attendance proves a visit. New check-in and in-progress
 # transitions are no longer written, but older rows still carry them.
@@ -257,9 +283,44 @@ class Gate:
             or not contract["business_logic_refs"]
         ):
             raise ValueError("invalid registration")
-        result = getattr(self, name)(**args)
+        result = self._source_refusal(name) or getattr(self, name)(**args)
         validate_instance(result, contract["result_schema"])
         return result
+
+    def _source_refusal(self, name):
+        """Hand off when Linka's own tables are not the authorized source (E-T12 to E-T14)."""
+        if name in SOURCE_INDEPENDENT:
+            return None
+        # Refresh first: ownership can change between display and confirmation.
+        with self.db.no_autoflush:
+            integration = self.db.get(ClinicIntegration, self.workspace.id, populate_existing=True)
+        try:
+            adapter = get_clinic_adapter(db=self.db, workspace=self.workspace)
+            local = getattr(adapter, "native_delegate", adapter)
+            if not isinstance(local, TiaDatabaseClinicAdapter):
+                code = "clinic_source_not_local"
+            elif (
+                name in APPOINTMENT_AUTHORITY
+                and integration is not None
+                and domain_authority_owner(integration, "appointments") != "tia"
+            ):
+                code = "appointments_owned_externally"
+            else:
+                return None
+        except ClinicAdapterConfigurationError:
+            code = "clinic_source_unavailable"
+        except ClinicIntegrationAuthorityError:
+            code = "clinic_authority_invalid"
+        return envelope(
+            None,
+            "handoff_required",
+            error_code=code,
+            summary="Linka cannot verify or change this in the clinic's own system. Hand off to reception.",
+        )
+
+    def _payments_are_local(self):
+        integration = self.db.get(ClinicIntegration, self.workspace.id)
+        return integration is None or domain_authority_owner(integration, "payments") == "tia"
 
     def search_clinic_knowledge(self, query, topic, limit):
         matches = []
@@ -731,10 +792,16 @@ class Gate:
                 )
         refund_quotes = []
         if include_refund_quotes:
+            payments_are_local = self._payments_are_local()
             for package in package_reads[:10]:
                 target = package.cancellation_default_charge_minor
                 pending_payments = int(package.pending_vault_payment_count or 0)
-                reliable = target is not None and package.sessions_total_known and pending_payments == 0
+                reliable = (
+                    payments_are_local
+                    and target is not None
+                    and package.sessions_total_known
+                    and pending_payments == 0
+                )
                 net_collected = max(
                     int(package.amount_paid_minor or 0) - int(package.amount_refunded_minor or 0),
                     0,
