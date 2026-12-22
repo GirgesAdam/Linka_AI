@@ -210,6 +210,13 @@ def validate_manifest(manifest: dict[str, Any], tools: frozenset[str] | None = N
     ids = [case["case_id"] for case in cases]
     _require(len(set(ids)) == len(ids), "repeated case id")
 
+    first = manifest.get("first_run_case_ids")
+    text = {case["case_id"] for case in cases if case["modality"] == "text"}
+    _require(
+        isinstance(first, list) and len(first) == 2 and len(set(first) & text) == 2,
+        "the first run needs two different text cases",
+    )
+
     voice = manifest.get("voice") or {}
     _require(
         voice.get("case_ids") == [case["case_id"] for case in cases if case["modality"] == "voice"],

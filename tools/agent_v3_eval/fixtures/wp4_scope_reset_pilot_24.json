@@ -29,6 +29,10 @@
   "isolation": "One rolled back transaction per case on the disposable linka_w1_test database, with a new synthetic customer.",
   "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
   "live_api_authorized": true,
+  "first_run_case_ids": [
+    "P01",
+    "P06"
+  ],
   "limits": {
     "max_requests": 240,
     "max_input_tokens_per_request": 60000,

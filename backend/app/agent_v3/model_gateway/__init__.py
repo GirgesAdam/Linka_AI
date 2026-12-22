@@ -16,6 +16,8 @@ from sqlalchemy.engine import make_url
 from app.agent_v3.tasks import Update
 from app.agent_v3.tools.schema_validation import (
     EXPECTED_TOOL_NAMES,
+    SchemaValidationError,
+    fill_omitted_nulls,
     load_contracts,
     validate_instance,
 )
@@ -185,9 +187,15 @@ class FakeModel:
 
 
 class MuseGatewayError(RuntimeError):
-    def __init__(self, code: str, message: str | None = None) -> None:
+    def __init__(self, code: str, message: str | None = None, *, reason: str | None = None) -> None:
         super().__init__(message or f"Muse gateway stopped safely: {code}.")
         self.code = code
+        self.reason = reason
+
+
+def _refused(reason: str) -> MuseGatewayError:
+    """An answer that cannot be used. The reason is one of our own names, never model text."""
+    return MuseGatewayError("schema_failure", reason=reason)
 
 
 class SpendGuard(Protocol):
@@ -453,56 +461,29 @@ class MuseGateway:
         )
 
     def _parse_action(self, data: dict[str, Any], results: list[dict]) -> Call | Reply:
+        """Read one model answer. Every refusal names its own reason."""
         output = data.get("output")
         if not isinstance(output, list):
-            raise MuseGatewayError("schema_failure")
+            raise _refused("output_not_a_list")
 
         function_calls = [item for item in output if isinstance(item, dict) and item.get("type") == "function_call"]
         messages = [item for item in output if isinstance(item, dict) and item.get("type") == "message"]
-        if len(function_calls) == 1 and not messages:
-            function_call = function_calls[0]
-            name = function_call.get("name")
-            call_id = function_call.get("call_id")
-            if (
-                not isinstance(name, str)
-                or name not in SUPPORTED_TOOL_NAMES
-                or not isinstance(call_id, str)
-                or not call_id
-                or not any(
-                    isinstance(item, dict)
-                    and item.get("type") == "reasoning"
-                    and isinstance(item.get("encrypted_content"), str)
-                    and item.get("encrypted_content")
-                    for item in output
-                )
-            ):
-                raise MuseGatewayError("schema_failure")
-            raw_arguments = function_call.get("arguments")
-            try:
-                arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
-                if not isinstance(arguments, dict):
-                    raise ValueError("arguments must be an object")
-                validate_instance(arguments, self._contracts[name]["input_schema"])
-            except Exception as exc:
-                raise MuseGatewayError("schema_failure") from exc
-            self.tool_call_records.append(
-                {
-                    "name": name,
-                    "arguments": arguments,
-                    "request_id": data.get("id"),
-                    "call_id": call_id,
-                    "schema_validated": True,
-                }
-            )
-            return Call(name, arguments, call_id)
+        if len(function_calls) > 1:
+            raise _refused("several_function_calls")
+        if function_calls:
+            # Muse may write a message beside a tool call. It was written before the
+            # tool ran, so it is never read, stored or shown to the customer.
+            return self._parse_call(function_calls[0], output, data.get("id"))
 
-        if function_calls or len(messages) != 1:
-            raise MuseGatewayError("schema_failure")
-
-        message = messages[0]
-        content = message.get("content")
+        # An intermediate "commentary" message is not the answer either.
+        messages = [item for item in messages if item.get("phase") != "commentary"]
+        if not messages:
+            raise _refused("no_answer")
+        if len(messages) > 1:
+            raise _refused("several_messages")
+        content = messages[0].get("content")
         if not isinstance(content, list):
-            raise MuseGatewayError("schema_failure")
+            raise _refused("message_content_not_a_list")
         refusal = next(
             (
                 part.get("refusal")
@@ -527,20 +508,60 @@ class MuseGateway:
             None,
         )
         if output_text is None:
-            raise MuseGatewayError("schema_failure")
+            raise _refused("message_without_text")
         try:
             payload = json.loads(output_text)
         except (TypeError, json.JSONDecodeError) as exc:
-            raise MuseGatewayError("schema_failure") from exc
+            raise _refused("reply_not_json") from exc
         return self._parse_reply(payload, results)
+
+    def _parse_call(self, item: dict[str, Any], output: list[Any], request_id: Any) -> Call:
+        name = item.get("name")
+        call_id = item.get("call_id")
+        if not isinstance(name, str) or name not in SUPPORTED_TOOL_NAMES:
+            raise _refused("unknown_tool")
+        if not isinstance(call_id, str) or not call_id:
+            raise _refused("call_id_missing")
+        if not any(
+            isinstance(other, dict)
+            and other.get("type") == "reasoning"
+            and isinstance(other.get("encrypted_content"), str)
+            and other.get("encrypted_content")
+            for other in output
+        ):
+            raise _refused("encrypted_reasoning_missing")
+        raw_arguments = item.get("arguments")
+        try:
+            arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
+        except json.JSONDecodeError as exc:
+            raise _refused("arguments_not_json") from exc
+        if not isinstance(arguments, dict):
+            raise _refused("arguments_not_an_object")
+        schema = self._contracts[name]["input_schema"]
+        # The contract and the instructions let the model omit an unknown value.
+        arguments = fill_omitted_nulls(arguments, schema)
+        try:
+            validate_instance(arguments, schema)
+        except SchemaValidationError as exc:
+            raise _refused("arguments_do_not_match_the_contract") from exc
+        self.tool_call_records.append(
+            {
+                "name": name,
+                "arguments": arguments,
+                "request_id": request_id,
+                "call_id": call_id,
+                "schema_validated": True,
+            }
+        )
+        return Call(name, arguments, call_id)
 
     @staticmethod
     def _parse_reply(payload: Any, results: list[dict]) -> Reply:
         required = {"text", "claims", "update", "proposal_ref"}
         if not isinstance(payload, dict) or set(payload) != required:
-            raise MuseGatewayError("schema_failure")
+            raise _refused("reply_keys")
         if not isinstance(payload["text"], str) or not isinstance(payload["claims"], list):
-            raise MuseGatewayError("schema_failure")
+            raise _refused("reply_types")
 
         claims: list[Claim] = []
         for raw_claim in payload["claims"]:
@@ -549,21 +570,19 @@ class MuseGateway:
                 "source",
                 "placeholder",
             }:
-                raise MuseGatewayError("schema_failure")
+                raise _refused("claim_keys")
             kind = raw_claim["kind"]
             source = raw_claim["source"]
             placeholder = raw_claim["placeholder"]
             if (
                 not isinstance(kind, str)
                 or not kind
-                or isinstance(source, bool)
-                or not isinstance(source, int)
-                or source < 0
-                or source >= len(results)
                 or not isinstance(placeholder, str)
                 or re.fullmatch(r"\{\{[a-z_]+\}\}", placeholder) is None
             ):
-                raise MuseGatewayError("schema_failure")
+                raise _refused("claim_format")
+            if isinstance(source, bool) or not isinstance(source, int) or not 0 <= source < len(results):
+                raise _refused("claim_without_a_tool_result")
             claims.append(Claim(kind=kind, source=source, placeholder=placeholder))
 
         update_data = payload["update"]
@@ -573,13 +592,13 @@ class MuseGateway:
             try:
                 update = Update.model_validate(update_data)
             except Exception as exc:
-                raise MuseGatewayError("schema_failure") from exc
+                raise _refused("task_update") from exc
 
         proposal_ref = payload["proposal_ref"]
         if proposal_ref is not None and (
             not isinstance(proposal_ref, str) or not proposal_ref.strip()
         ):
-            raise MuseGatewayError("schema_failure")
+            raise _refused("proposal_ref")
         return Reply(
             text=payload["text"],
             claims=tuple(claims),

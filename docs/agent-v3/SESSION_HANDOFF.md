@@ -1,6 +1,16 @@
-# Linka Agent V3 — session handoff | 22 December 2026
+# Linka Agent V3 — session handoff | 23 December 2026
 
-## Latest resume point — 22 Dec 2026 (pilot authorization)
+## Latest resume point — 23 Dec 2026 (first pilot run)
+
+- #413 merged at 63ebacc3. The owner dispatched and approved run 51182944401 (all 22, ceiling $1.00). It measured nothing about Muse's understanding: Muse answered every first request, the gateway refused all 22 answers with `schema_failure`, and each conversation went to reception. 0 of 22 passed. No tool ran, so the absence of critical failures proves nothing. Estimated $0.0030, p50 1,031 ms, p95 2,054 ms.
+- The cause is not proven. The report kept no refused answer and requests use `store: false`. Most likely: a message beside the tool call, which the gateway refused. Meta's Responses schema gives messages a `commentary` or `final_answer` phase. Also possible: a nullable argument left out, which our contract text allows and our validation refused, or a claim that cites a result that does not exist yet.
+- Owner approved one fix PR on 23 Dec: code, tests, push and PR. Merge, each dispatch and its spend stay with the owner.
+- Branch `claude/muse-reply-parsing`. The gateway accepts one tool call with a message beside it and never uses that message, skips commentary, writes null for an omitted nullable argument, and gives each refusal its own reason. Everything else is refused as before: several calls, unknown tools or arguments, missing required values, missing encrypted reasoning and ungrounded claims.
+- The runner keeps every refused synthetic answer, stops after two conversations in a row with a gateway error, and can run P01 and P06 only.
+- It changes `backend/app/agent_v3`, so its merge deploys tia-api and tia-whatsapp. Agent replies stay disabled. No migration.
+- Next: merge, run `first_two`, read `model_answers`, and only then run `all_text`.
+
+## Pilot authorization — 22 Dec 2026 (merged in #413)
 
 - Owner asked for the pilot authorization PR on 22 Dec. Authorized: code, tests, push and one PR. Not authorized: merge, dispatch, provider calls, spend, activation, deployment or settings.
 - Branch `claude/pilot-authorization` from main 49525053, which contains #411 and #412. It changes docs, `tools/agent_v3_eval` and the text of one workflow input. Railway watches `/backend/**`, so its merge deploys nothing. Self-review only.
@@ -8,13 +18,6 @@
 - Production stays closed without this protection: the gateway requires the workflow, actor, branch, first attempt, test settings and a local `linka_w1_test` database, no application code creates a MuseGateway, and the image is built from `backend/`, so the contract file is not in it.
 - `integrated/test_live_rehearsal.py` runs the workflow's own commands with a stub provider: preflight, 22 conversations, a reached ceiling and refused runs.
 - Evidence: see the PR for the checked commit.
-
-### Open before the pilot (owner)
-
-1. Merge the PR.
-2. On GitHub, Settings, Environments, `muse-eval`: add yourself as a required reviewer and leave "Prevent self-review" off. The eight Muse runs of 13 December have no recorded approval, while the production migration runs do, so `muse-eval` had no reviewer then. `META_MODEL_API_KEY` worked in the run of 13 December.
-3. Dispatch "Linka Agent V3 - Integrated Pilot" from main with a ceiling (default $1.00, cap $4.50).
-4. Then: review every conversation in the report, as the evaluation README describes.
 
 ### Known, may show in the pilot result (backend, not changed)
 

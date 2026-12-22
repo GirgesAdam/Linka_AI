@@ -1,8 +1,12 @@
-# Linka Agent V3 — status | 22 December 2026
+# Linka Agent V3 — status | 23 December 2026
+
+## First pilot run — 23 Dec 2026
+
+Run 51182944401: Muse answered all 22 first requests and our gateway refused every answer, so nothing was measured. The fix and a two-conversation first run are in `claude/muse-reply-parsing`. No scenario changed status. SESSION_HANDOFF.md has the details.
 
 ## Pilot authorization — 22 Dec 2026
 
-The contract and the manifest approve the 22-conversation Muse text pilot. No run has started and nothing was spent. The protected workflow was rehearsed in CI from its own commands and environment with a stub in place of the provider. Production stays closed. SESSION_HANDOFF.md has the evidence and the owner's remaining steps.
+The contract and the manifest approve the 22-conversation Muse text pilot. The protected workflow was rehearsed in CI from its own commands and environment with a stub in place of the provider. Production stays closed.
 
 ## Stated facts — 22 Dec 2026
 

@@ -11,6 +11,7 @@ import httpx
 from app.agent_v3.model_gateway import (
     MUSE_MODEL_ID,
     SUPPORTED_TOOL_NAMES,
+    Call,
     MuseGateway,
     MuseGatewayError,
     Reply,
@@ -275,6 +276,120 @@ class MuseGatewayTests(unittest.TestCase):
         calls = gateway.drain_tool_call_records()
         self.assertEqual(calls[0]["name"], "get_customer_context")
         self.assertEqual(calls[0]["arguments"], {})
+
+    def test_a_message_beside_a_tool_call_is_accepted_and_never_used(self):
+        """Muse may write commentary, or a first answer, before the tool has run."""
+        early_answer = json.dumps({"text": "Booked!", "claims": [], "update": None, "proposal_ref": None})
+        for message in (
+            {"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "Checking."}]},
+            {"type": "message", "content": [{"type": "output_text", "text": early_answer}]},
+        ):
+            for position in (0, 1, 2):
+                with self.subTest(phase=message.get("phase"), position=position):
+                    first = response()
+                    first["output"].insert(position, message)
+                    transport = FakeTransport(first)
+                    gateway = self.make_gateway(transport)
+                    with patch.object(gateway, "assert_isolated_eval_environment"):
+                        action = gateway.step({"language": "ar"}, [])
+                        self.assertIsInstance(action, Call)
+                        self.assertEqual((action.name, action.arguments), ("get_customer_context", {}))
+                        gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+                    # The next request replays the call and its result, not the early text.
+                    replay = json.dumps(transport.payloads[1]["input"], ensure_ascii=False)
+                    self.assertNotIn("Booked!", replay)
+                    self.assertNotIn("Checking.", replay)
+
+    def test_commentary_is_not_the_answer(self):
+        def message(text, **extra):
+            reply = {"text": text, "claims": [], "update": None, "proposal_ref": None}
+            return {"type": "message", "content": [{"type": "output_text", "text": json.dumps(reply)}], **extra}
+
+        gateway = self.make_gateway(FakeTransport())
+        output = [message("Working on it", phase="commentary"), message("Hello", phase="final_answer")]
+        self.assertEqual(gateway._parse_action({"output": output}, []).text, "Hello")
+        with self.assertRaises(MuseGatewayError) as raised:
+            gateway._parse_action({"output": output[:1]}, [])
+        self.assertEqual(raised.exception.reason, "no_answer")
+
+    def test_the_request_asks_for_the_encrypted_reasoning_that_a_call_needs(self):
+        payload = self.make_gateway(FakeTransport())._build_payload({"language": "ar"}, [])
+        self.assertEqual(payload["include"], ["reasoning.encrypted_content"])
+
+    def test_every_refused_answer_names_its_own_reason(self):
+        reasoning, call = response()["output"]
+
+        def answer(payload):
+            text = payload if isinstance(payload, str) else json.dumps(payload)
+            return [{"type": "message", "content": [{"type": "output_text", "text": text}]}]
+
+        reply = {"text": "Hi", "claims": [], "update": None, "proposal_ref": None}
+        claim = {"kind": "price", "source": 0, "placeholder": "{{price}}"}
+        refused = {
+            "output_not_a_list": None,
+            "several_function_calls": [reasoning, call, {**call, "call_id": "call_2"}],
+            "unknown_tool": [reasoning, {**call, "name": "plan_cancellation"}],
+            "call_id_missing": [reasoning, {**call, "call_id": ""}],
+            "encrypted_reasoning_missing": [{**reasoning, "encrypted_content": None}, call],
+            "arguments_not_json": [reasoning, {**call, "arguments": "{"}],
+            "arguments_not_an_object": [reasoning, {**call, "arguments": "[]"}],
+            "arguments_do_not_match_the_contract": [reasoning, {**call, "arguments": '{"workspace_id": "x"}'}],
+            "no_answer": [reasoning],
+            "several_messages": answer(reply) * 2,
+            "message_content_not_a_list": [{"type": "message", "content": "Hi"}],
+            "message_without_text": [{"type": "message", "content": []}],
+            "reply_not_json": answer("Hi"),
+            "reply_keys": answer({"text": "Hi"}),
+            "reply_types": answer({**reply, "text": None}),
+            "claim_keys": answer({**reply, "claims": [{"kind": "price"}]}),
+            "claim_format": answer({**reply, "claims": [{**claim, "placeholder": "price"}]}),
+            "claim_without_a_tool_result": answer({**reply, "claims": [claim]}),
+            "task_update": answer({**reply, "update": {"goal": "refund"}}),
+            "proposal_ref": answer({**reply, "proposal_ref": " "}),
+        }
+        for reason, output in refused.items():
+            with self.subTest(reason=reason):
+                gateway = self.make_gateway(FakeTransport())
+                with self.assertRaises(MuseGatewayError) as raised:
+                    gateway._parse_action({"output": output}, [])
+                self.assertEqual((raised.exception.code, raised.exception.reason), ("schema_failure", reason))
+                self.assertEqual(gateway.drain_tool_call_records(), [])
+
+    def test_an_omitted_unknown_value_becomes_null_and_nothing_else_is_repaired(self):
+        """The contract says "null or omit" for a value the model does not know."""
+        gateway = self.make_gateway(FakeTransport())
+
+        def call(name, arguments):
+            output = response()["output"]
+            output[-1].update(name=name, arguments=json.dumps(arguments))
+            return gateway._parse_action({"output": output}, []).arguments
+
+        self.assertEqual(
+            call("quote_services", {"items": [{"service_ref": "service_a"}], "requested_date": "2026-12-31"}),
+            {
+                "branch_ref": None,
+                "items": [{"service_ref": "service_a", "device_ref": None, "doctor_ref": None}],
+                "requested_date": "2026-12-31",
+                "requested_time": None,
+                "package_device_declined": None,
+            },
+        )
+        spoken = {"kind": "exact", "hour": 6, "minute": 0, "period": "unspecified"}
+        found = call("find_availability", {"service_ref": "service_a", "requested_time": spoken})
+        self.assertEqual(found["requested_time"], spoken)
+        for name, arguments in (
+            ("quote_services", {}),
+            ("quote_services", {"items": [{"device_ref": None}]}),
+            ("list_appointments", {"scope": "upcoming"}),
+            ("get_package_status", {"include_offers": True}),
+            ("find_availability", {"service_ref": "service_a", "requested_time": {"kind": "exact", "hour": 6}}),
+            ("confirm_attendance", {"appointment_ref": "appointment_a"}),
+            ("record_contact_preference", {"preference": "marketing_consent"}),
+            ("quote_services", {"items": [{"service_ref": "service_a", "price_minor": 1}]}),
+        ):
+            with self.subTest(tool=name, arguments=arguments), self.assertRaises(MuseGatewayError) as raised:
+                call(name, arguments)
+            self.assertEqual(raised.exception.reason, "arguments_do_not_match_the_contract")
 
     def test_malformed_tool_arguments_fail_closed_after_known_cost_is_settled(self):
         transport = FakeTransport(

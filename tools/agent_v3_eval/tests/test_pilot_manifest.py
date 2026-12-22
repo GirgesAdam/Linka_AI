@@ -99,6 +99,9 @@ class PilotManifestTests(unittest.TestCase):
             "status without its flag": {**self.manifest, "status": MANIFEST_STATUS[False]},
             "flag is not a boolean": {**self.manifest, "live_api_authorized": 1},
             "tools": {**self.manifest, "target_tools": self.manifest["target_tools"][:-1]},
+            "no first run": {**self.manifest, "first_run_case_ids": []},
+            "voice in the first run": {**self.manifest, "first_run_case_ids": ["P01", "P23"]},
+            "one case twice in the first run": {**self.manifest, "first_run_case_ids": ["P01", "P01"]},
             "case count": {**self.manifest, "cases": self.manifest["cases"][:-1]},
             "requests": {**self.manifest, "limits": {**self.manifest["limits"], "max_requests": 241}},
         }

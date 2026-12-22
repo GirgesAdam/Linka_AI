@@ -56,6 +56,10 @@ from tools.agent_v3_eval.pilot_manifest import (
 REPORT_VERSION = "wp4-scope-reset-pilot-report-v1.0"
 REPORT_PATH = Path(os.getenv("MUSE_REPORT_PATH", "artifacts/agent_v3_integrated_pilot.json"))
 WORKSPACE_SLUG = "w1-a"
+# The owner picks one in the workflow. A new setup starts with two conversations.
+SCOPES = ("first_two", "all_text")
+# Two conversations in a row without a usable answer point at the setup, not at one answer.
+MAX_CONVERSATIONS_WITHOUT_ANSWER = 2
 # These mean the run itself is broken. More requests would only spend money.
 # Other gateway errors describe one model answer, and the case records them.
 STOPPING_GATEWAY_ERRORS = {
@@ -115,6 +119,8 @@ def validate_live_gate() -> None:
         raise PilotError("missing_model_credential")
     if not os.getenv("SPEND_CEILING_USD", "").strip():
         raise PilotError("explicit_spend_ceiling_required")
+    if os.getenv("PILOT_SCOPE") not in SCOPES:
+        raise PilotError("pilot_scope_required")
     validate_isolated_database()
 
 
@@ -139,18 +145,55 @@ def require_authorization(manifest: dict) -> dict:
 # ---------------------------------------------------------------------- conversation
 
 
-def watch_gateway(gateway: MuseGateway, errors: list[str]) -> MuseGateway:
-    """Keep the error code. The runtime hides it and answers with a handoff."""
-    step = gateway.step
+def describe_items(output: object) -> list[str]:
+    """The kinds of item in one model answer, in order, such as message:commentary."""
+    if not isinstance(output, list):
+        return [type(output).__name__]
+    kinds = []
+    for item in output:
+        item = item if isinstance(item, dict) else {"type": type(item).__name__}
+        detail = item.get("phase") or item.get("name")
+        kinds.append(f"{item.get('type')}:{detail}" if detail else str(item.get("type")))
+    return kinds
 
-    def watched(context, results):
+
+def without_opaque_reasoning(output: object) -> object:
+    """The answer as it came, with the length of the encrypted reasoning in place of its text."""
+    if not isinstance(output, list):
+        return output
+    return [
+        {**item, "encrypted_content": f"<{len(str(item['encrypted_content']))} characters>"}
+        if isinstance(item, dict) and item.get("encrypted_content")
+        else item
+        for item in output
+    ]
+
+
+def watch_gateway(gateway: MuseGateway, conversation: Conversation) -> MuseGateway:
+    """Keep what the runtime hides: error codes, the shape of every answer and each refused answer.
+
+    This lives in the runner, so only synthetic pilot conversations are ever kept.
+    """
+    step, parse = gateway.step, gateway._parse_action
+
+    def watched_step(context, results):
         try:
             return step(context, results)
         except MuseGatewayError as exc:
-            errors.append(exc.code)
+            conversation.gateway_errors.append(exc.code)
             raise
 
-    gateway.step = watched
+    def watched_parse(data, results):
+        output = data.get("output")
+        answer = {"turn": len(conversation.turns) + 1, "items": describe_items(output)}
+        conversation.model_answers.append(answer)
+        try:
+            return parse(data, results)
+        except MuseGatewayError as exc:
+            answer.update(refused=exc.reason or exc.code, output=without_opaque_reasoning(output))
+            raise
+
+    gateway.step, gateway._parse_action = watched_step, watched_parse
     return gateway
 
 
@@ -161,7 +204,7 @@ def muse_factory(spend_guard: SpendGuard, limits: dict) -> ModelFactory:
             max_input_tokens=limits["max_input_tokens_per_request"],
             max_output_tokens=limits["max_output_tokens_per_request"],
         )
-        return watch_gateway(gateway, conversation.gateway_errors)
+        return watch_gateway(gateway, conversation)
 
     return build
 
@@ -177,6 +220,7 @@ class Conversation:
         self.sink = TestSink()
         self.turns: list[dict] = []
         self.gateway_errors: list[str] = []
+        self.model_answers: list[dict] = []
         self.writes_without_confirmation = 0
         self.reply_after_handoff = False
         self.handed_off = False
@@ -405,6 +449,7 @@ def run_case(
                 record["tool_calls"] = [call for turn in conversation.turns for call in turn["tool_calls"]]
                 record["usage"] = [item for turn in conversation.turns for item in turn["usage"]]
                 record["gateway_errors"] = conversation.gateway_errors
+                record["model_answers"] = conversation.model_answers
             db.close()
             if outer.is_active:
                 outer.rollback()
@@ -441,19 +486,29 @@ def run_cases(
     model_factory: ModelFactory,
     *,
     voice_policy: str | None = None,
+    scope: str = "all_text",
     spend_guard: SpendGuard | None = None,
     now: datetime | None = None,
 ) -> dict:
     cases, left_out = select_cases(manifest, voice_policy)
-    records, stopped = [], None
+    not_selected = []
+    if scope == "first_two":
+        first = manifest["first_run_case_ids"]
+        not_selected = [case for case in cases if case["case_id"] not in first]
+        cases = [case for case in cases if case["case_id"] in first]
+    records, stopped, unanswered = [], None, 0
     for case in cases:
         record = run_case(engine, case, model_factory, spend_guard=spend_guard, now=now)
         records.append(record)
+        unanswered = unanswered + 1 if record.get("gateway_errors") else 0
         stopped = stop_reason(record, spend_guard)
+        if stopped is None and unanswered == MAX_CONVERSATIONS_WITHOUT_ANSWER:
+            stopped = "repeated_gateway_errors"
         if stopped:
             break
     done = {record["case_id"] for record in records}
     not_run = [(case, "voice_deferred") for case in left_out]
+    not_run += [(case, "not_in_this_run") for case in not_selected]
     not_run += [(case, "run_stopped") for case in cases if case["case_id"] not in done]
     records += [
         {
@@ -470,6 +525,7 @@ def run_cases(
         "synthetic_only": True,
         "pilot_manifest_version": manifest["version"],
         "voice_policy": voice_policy or manifest["voice"]["owner_policy"],
+        "scope": scope,
         "conversation_count_planned": manifest["conversation_count"],
         "conversation_count_run": len(done),
         "tool_surface": sorted(manifest["target_tools"]),
@@ -534,7 +590,13 @@ def run_live(manifest: dict) -> int:
                 select(Workspace.id).filter_by(slug=WORKSPACE_SLUG, is_active=True, is_demo=True)
             ).one()
         settings.agent_v3_clinics = (str(workspace_id),)
-        report = run_cases(engine, manifest, muse_factory(spend_guard, limits), spend_guard=spend_guard)
+        report = run_cases(
+            engine,
+            manifest,
+            muse_factory(spend_guard, limits),
+            scope=os.environ["PILOT_SCOPE"],
+            spend_guard=spend_guard,
+        )
     except Exception as exc:  # noqa: BLE001 - always leave a sanitized report behind
         code = exc.code if isinstance(exc, SpendGuardError) else type(exc).__name__
         report = {"report_version": REPORT_VERSION, "status": "stopped_for_review", "stopped": code}
