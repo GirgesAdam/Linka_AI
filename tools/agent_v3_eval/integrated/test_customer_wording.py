@@ -24,6 +24,7 @@ from tools.agent_v3_eval.integrated.test_multi_service import (
     _plan,
     _proposals,
 )
+from tools.agent_v3_eval.integrated.test_text03_authority import integrate
 from tools.agent_v3_eval.integrated.test_text03_branch import gate
 from tools.agent_v3_eval.integrated.test_w1 import (
     PRICE_TEMPLATE,
@@ -124,6 +125,17 @@ def test_a_long_list_is_left_out_whole_and_says_so(booking_chat):
         return OK
 
     assert h.send("بكام الهيدرافيشل؟", look, found) == "ok"
+
+
+def test_an_external_catalog_is_not_shown_from_the_local_copy(booking_chat):
+    h = booking_chat
+    integrate(h, mode="external_api", adapter="prototype_external", config={"prototype_dataset": {}})
+
+    def look(ctx, results):
+        assert ctx["catalog"] == {"search_only": ["services", "devices", "doctors", "branches"]}
+        return OK
+
+    assert h.send("عندكم إيه؟", look) == "ok"
 
 
 @pytest.mark.parametrize("topic", ["branches", "general", None])

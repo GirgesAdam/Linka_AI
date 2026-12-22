@@ -85,6 +85,9 @@ INDEPENDENT_WRITES = {
     "record_contact_preference",
 }
 HANDOFF = "handoff_to_reception"
+SEARCH_TOPICS = {"service": "services", "device": "devices", "doctor": "doctors", "branch": "branches"}
+# UTF-8 bytes of catalog names in the model context. About 100 names.
+MAX_CATALOG_BYTES = 8_000
 TOOL_TIERS = {
     **{name: "read" for name in READ},
     "plan_booking": "plan",
@@ -161,10 +164,22 @@ def _strip_price_fields(value):
     return value
 
 
+def clock_text(value):
+    """A spoken clock with its stated period as HH:MM. Anything else stays as it is."""
+    if not isinstance(value, dict) or value.get("kind") != "exact" or value.get("period") not in {"am", "pm"}:
+        return value
+    hour = value["hour"] % 12 + (12 if value["period"] == "pm" else 0)
+    return f"{hour:02d}:{value['minute']:02d}"
+
+
 def _as_utc(value: datetime) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+class UnknownReference(KeyError):
+    """A reference that is not in this clinic's active catalog."""
 
 
 class OwnershipLost(Exception):
@@ -271,7 +286,36 @@ class Gate:
             raise OwnershipLost
 
     def resolve(self, kind, key):
-        return self.catalog[kind][key] if key is not None else None
+        if key is None:
+            return None
+        if key not in self.catalog[kind]:
+            raise UnknownReference(kind)
+        return self.catalog[kind][key]
+
+    def _name(self, kind, key):
+        return self.names[key] if kind == "doctor" else self.catalog[kind][key].name
+
+    def catalog_names(self, budget=MAX_CATALOG_BYTES):
+        """Active names with their references, for the model to match the customer's words.
+
+        Understanding "الهيدرافيشل" or "HydraFacial" belongs to the model (CORE-02), so it
+        gets the real names. A kind that does not fit is left out whole and named in
+        search_only. A partial list would read as complete.
+        """
+        if self._source_refusal("search_clinic_knowledge"):
+            # Another system owns the catalog, so Linka's copy is not shown (IN-02).
+            return dict(search_only=[*SEARCH_TOPICS.values()])
+        listed, search_only = {}, []
+        for kind in ("branch", "device", "doctor", "service"):
+            topic = SEARCH_TOPICS[kind]
+            names = {key: self._name(kind, key) for key in self.catalog[kind]}
+            size = len(json.dumps(names, ensure_ascii=False).encode())
+            if size > budget:
+                search_only.append(topic)
+                continue
+            budget -= size
+            listed[topic] = dict(sorted(names.items(), key=lambda item: item[1]))
+        return dict(**listed, search_only=search_only)
 
     def execute(self, call):
         name, args = call.name, call.arguments
@@ -290,7 +334,20 @@ class Gate:
             or not contract["business_logic_refs"]
         ):
             raise ValueError("invalid registration")
-        result = self._source_refusal(name) or getattr(self, name)(**args)
+        try:
+            result = self._source_refusal(name) or getattr(self, name)(**args)
+        except UnknownReference as exc:
+            # Nothing ran. An invented reference and another clinic's read the same.
+            # A read or a plan may be corrected and tried again. A write may not.
+            if name not in READ | PLAN:
+                raise
+            result = envelope(
+                None,
+                "not_found",
+                error_code="reference_not_found",
+                error_message=f"This {exc.args[0]} reference does not exist. Copy one from the context or a tool result.",
+                summary="The reference is unknown, so nothing was checked.",
+            )
         validate_instance(result, contract["result_schema"])
         return result
 
@@ -332,10 +389,10 @@ class Gate:
     def search_clinic_knowledge(self, query, topic, limit):
         matches = []
         for kind, rows in self.catalog.items():
-            if topic not in (None, "general", kind + "s"):
+            if topic not in (None, "general", SEARCH_TOPICS[kind]):
                 continue
-            for key, row in rows.items():
-                name = self.names[key] if kind == "doctor" else row.name
+            for key in rows:
+                name = self._name(kind, key)
                 if query.casefold() in name.casefold():
                     matches.append(dict(ref=key, kind=kind, name=name, summary=name))
         matches.sort(key=lambda m: (len(m["name"]), m["name"]))
@@ -1077,6 +1134,7 @@ class Gate:
         requested_time,
         customer_note,
     ):
+        requested_time = clock_text(requested_time)
         if len(service_items) > 1:
             return self._plan_multi_booking(
                 service_items, branch_ref, requested_date, requested_time, customer_note
@@ -1099,7 +1157,7 @@ class Gate:
             task.entities.get("service_ref") != service_ref
             or task.entities.get("branch_ref") != branch_ref
             or task.constraints.get("requested_date") != requested_date
-            or task.constraints.get("requested_time") != requested_time
+            or clock_text(task.constraints.get("requested_time")) != requested_time
         ):
             return envelope(
                 None,
@@ -1695,7 +1753,7 @@ class Gate:
             task.entities.get("service_ref") not in refs
             or task.entities.get("branch_ref") != branch_ref
             or task.constraints.get("requested_date") != requested_date
-            or task.constraints.get("requested_time") != requested_time
+            or clock_text(task.constraints.get("requested_time")) != requested_time
         ):
             return envelope(
                 None,
@@ -1703,7 +1761,7 @@ class Gate:
                 error_code="booking_request_changed",
                 summary="The booking request differs from the latest availability task. Refresh availability and task evidence first.",
             )
-        if requested_date is None or requested_time is None:
+        if requested_date is None or not isinstance(requested_time, str):
             return envelope(
                 None,
                 "needs_clarification",
@@ -2261,8 +2319,10 @@ class Gate:
             | set(self.catalog["doctor"])
             | set(self.catalog["device"])
         )
-        if linked_ref and linked_ref not in valid_refs:
-            raise ValueError("unverified linked reference")
+        if linked_ref not in valid_refs:
+            # The link is only a pointer for staff. A wrong one is dropped, because
+            # refusing it would cost the customer the handoff itself.
+            linked_ref = None
         row = create_handoff(
             self.db,
             workspace_id=self.workspace.id,

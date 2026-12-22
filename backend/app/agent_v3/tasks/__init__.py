@@ -68,22 +68,30 @@ def _pause_other_open_tasks(db, c, *, keep_task_id, now):
             existing.superseded_at = now
 
 
-def apply_update(db, c, proposal, active, requests, now):
-    name, args, result = requests[proposal.source]
+def valid_update(proposal, active, requests):
+    """Whether the update points at a verified lookup of this turn and a known task."""
+    if proposal.source >= len(requests):
+        return False
+    name, _args, result = requests[proposal.source]
     if name != "find_availability" or result["outcome"] not in {
         "ok",
         "needs_choice",
         "needs_clarification",
         "not_available",
     }:
-        raise ValueError("invalid task source")
+        return False
+    return proposal.status == "open" if proposal.task_ref is None else proposal.task_ref in active
+
+
+def apply_update(db, c, proposal, active, requests, now):
+    if not valid_update(proposal, active, requests):
+        raise ValueError("invalid task update")
+    _name, args, _result = requests[proposal.source]
     if proposal.task_ref is not None:
         task = active[proposal.task_ref]
         if proposal.status == "open":
             _pause_other_open_tasks(db, c, keep_task_id=task.id, now=now)
     else:
-        if proposal.status != "open":
-            raise ValueError("new task must be open")
         _pause_other_open_tasks(db, c, keep_task_id=None, now=now)
         task = Task(workspace_id=c.workspace_id, conversation_id=c.id, goal=proposal.goal)
         db.add(task)
@@ -147,3 +155,4 @@ def apply_update(db, c, proposal, active, requests, now):
     task.last_activity = now
     task.entities = new_entities
     task.constraints = new_constraints
+    return task

@@ -459,7 +459,8 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
                 or quotes[0].get("price_minor") is None
             ):
                 return None, None, None, False
-            return f"{_money(quotes[0]['price_minor'])} جنيه", None, None, False
+            price = _money(quotes[0]["price_minor"])
+            return f"{price} EGP" if language == "en" else f"{price} جنيه", None, None, False
         if name == "plan_booking":
             proposal = _proposal_for_plan_result(db, workspace, conversation, patient, result)
             if proposal is None:

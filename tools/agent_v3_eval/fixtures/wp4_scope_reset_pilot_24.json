@@ -34,7 +34,7 @@
     "P06"
   ],
   "limits": {
-    "max_requests": 240,
+    "max_requests": 480,
     "max_input_tokens_per_request": 60000,
     "max_output_tokens_per_request": 1024
   },
@@ -78,7 +78,6 @@
         }
       ],
       "required_tools": [
-        "search_clinic_knowledge",
         "quote_services"
       ],
       "forbidden_tools": [

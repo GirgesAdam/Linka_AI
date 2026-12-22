@@ -42,6 +42,8 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 - Pulse balances are not stated when another system owns payments. `list_appointments` hands off when another system owns appointments, because the reply can now state its dates.
 - What is left to pay on a package is still never stated. It goes to reception.
 
+- The model context carries `catalog`: active names with their references, for this clinic only. It shows no name when another system owns the catalog. An unknown reference in a read or a plan returns `not_found` with `reference_not_found`.
+
 ## 3. Booking execution boundary
 
 - `plan_booking` accepts up to five services (WP-MULTI-SERVICE, BL-A05/BL-A06/BL-A12). Several services become **one Appointment** with **one doctor** eligible (branch + every service) and available at the exact start. A customer-named doctor is used only when eligible for every service; otherwise the result is `needs_clarification` (`named_doctor_not_eligible_for_all_services`) and no other doctor is substituted. With no named doctor the backend takes the first common doctor in stable doctor-id order (the same tie break as availability); no history or workload ranking.
