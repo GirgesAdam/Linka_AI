@@ -14,7 +14,6 @@ from app.agent_v3.tools.registry import CONTRACTS
 from app.models.appointment import Appointment
 from app.models.clinic_inventory import ClinicLaserDevice
 from app.models.pulse_billing import PatientPulsePack
-from sqlalchemy import select
 
 from tools.agent_v3_eval.integrated.test_text03_branch import booking_rows, gate
 from tools.agent_v3_eval.integrated.test_w1 import (
@@ -49,9 +48,11 @@ def status_call(*, pulses=False):
 @pytest.fixture
 def pulse_owner(booking_chat):
     h = booking_chat
-    device = h.db.scalars(
-        select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id == h.c.workspace_id)
-    ).first()
+    device = ClinicLaserDevice(
+        workspace_id=h.c.workspace_id, device_key="pulse-device", name="Candela", is_active=True
+    )
+    h.db.add(device)
+    h.db.flush()
     h.pack = PatientPulsePack(
         workspace_id=h.c.workspace_id,
         patient_id=h.c.patient_id,
@@ -125,8 +126,9 @@ def test_no_tool_states_what_was_paid_for_a_package(unpaid_package):
         seen = json.dumps(gate(h).execute(call), ensure_ascii=False).lower()
         for hidden in ("paid", "amount", "due", "500000", "package_prepaid"):
             assert hidden not in seen, (call.name, hidden)
-    schemas = json.dumps(CONTRACTS).lower()
-    assert "payment_status" not in schemas
+    # The one payment field in the contracts can only say that V3 collected nothing.
+    schemas = json.dumps(CONTRACTS)
+    assert schemas.count('"payment_status": {') == schemas.count('"payment_status": {"type": "string", "enum": ["not_collected"]')
     assert "amount_paid" not in schemas
 
 
