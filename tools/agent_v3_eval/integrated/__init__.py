@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from app.agent_v3.model_gateway import Call, FakeModel
 from app.agent_v3.records import Run
-from app.agent_v3.reply import TestSink, epoch_key
+from app.agent_v3.reply import TestSink, TrustedConfirmation, epoch_key
 from app.models.message import Message
 from app.services.agent_runtime import run_v3_test_turn
 from app.services.conversation_ownership import lock_conversation_ownership
@@ -35,7 +35,10 @@ class ConversationRunner:
         self.sink = TestSink()
         self.flags = []
 
-    def send(self, customer, *steps, ambiguous=False):
+    def click(self, button=None):
+        return self.send("Confirm booking", button=button or self.sink.buttons[-1])
+
+    def send(self, customer, *steps, ambiguous=False, button=None):
         if callable(customer):
             customer = customer(self.sink.messages[-1])
         self.now += timedelta(seconds=1)
@@ -49,6 +52,9 @@ class ConversationRunner:
             external_message_id=str(uuid4()),
             created_at=self.now,
         )
+        self.button = button
+        if button is not None:
+            self.inbound.in_reply_to_message_id = button.message_id
         persist_inbound(self.db, self.inbound)
 
         def observe(step):
@@ -80,6 +86,10 @@ class ConversationRunner:
             now=self.now,
             model=model,
             sink=self.sink,
+            confirmation=(
+                TrustedConfirmation(self.inbound.id, self.button)
+                if getattr(self, "button", None) else None
+            ),
         )
         self.run = self.db.scalars(
             select(Run).filter_by(inbound_id=self.inbound.id)

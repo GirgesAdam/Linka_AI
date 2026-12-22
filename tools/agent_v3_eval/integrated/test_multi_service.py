@@ -40,7 +40,6 @@ from tools.agent_v3_eval.integrated.test_w1 import (
     _execute_call,
     _outbound_messages,
     _package_usage_count,
-    _reply_to_execution,
     availability,
     financial_rows,
     handoff_count,
@@ -175,7 +174,7 @@ def test_five_services_commit_once_with_one_doctor(multi_chat):
     proposal = _display(chat, _items(chat, *(s.slug for s in services)))
     assert _appointment_count(chat) == before
     assert proposal.terms["customer_due_minor"] == sum(s.price_minor for s in services)
-    assert chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution) == "ok"
+    assert chat.click() == "ok"
     chat.db.refresh(proposal)
     appointment = chat.db.get(Appointment, proposal.appointment_id)
     assert _appointment_count(chat) == before + 1
@@ -214,7 +213,7 @@ def test_common_doctor_books_one_appointment_with_every_service(multi_chat):
         assert _service(chat, slug).name in display
     assert "أساسية" not in display and "إضافية" not in display  # MS-01
 
-    assert chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution) == "ok"
+    assert chat.click() == "ok"
     chat.db.refresh(proposal)
     assert proposal.status == "executed"
     assert _appointment_count(chat) == before + 1
@@ -268,7 +267,7 @@ def test_mixed_package_coverage_shows_coverage_and_price_per_service(multi_chat)
     assert "مغطاة بالباقة" in display
     assert "١٥٠٠" not in display  # the covered standalone price is never shown
 
-    assert chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution) == "ok"
+    assert chat.click() == "ok"
     chat.db.refresh(proposal)
     assert proposal.status == "executed"
     assert _package_usage_count(chat, package) == 0  # reception deducts at the visit
@@ -488,7 +487,7 @@ def test_laser_services_share_the_one_common_device(multi_chat):
     assert proposal.terms["device_ref"] == ref("device", soprano)
     assert {item["device_ref"] for item in proposal.terms["items"]} == {ref("device", soprano)}
     assert [item["price_minor"] for item in proposal.terms["items"]] == [125000, 40000]
-    assert chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution) == "ok"
+    assert chat.click() == "ok"
     chat.db.refresh(proposal)
     appointment = chat.db.get(Appointment, proposal.appointment_id)
     assert appointment.laser_device_key == "w2-device-b"
@@ -536,7 +535,7 @@ def test_additional_service_price_drift_requires_a_new_proposal(multi_chat):
     ).one()
     laser_line.custom_price_minor = 99900
     chat.db.commit()
-    chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution)
+    chat.click()
     assert chat.run.calls[-1]["result"] == "conflict"
     chat.db.refresh(proposal)
     assert proposal.status == "conflict" and proposal.appointment_id is None
@@ -567,9 +566,10 @@ def test_coverage_drift_requires_a_new_proposal(multi_chat):
         )
     )
     chat.db.commit()
-    chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution)
+    chat.click()
     assert chat.run.calls[-1]["result"] == "conflict"
     assert _appointment_count(chat) == before
+    assert proposal.appointment_id is None
 
 
 def test_slot_loss_after_display_writes_nothing(multi_chat):
@@ -577,7 +577,7 @@ def test_slot_loss_after_display_writes_nothing(multi_chat):
     before = _appointment_count(chat)
     proposal = _display_two(chat)
     _block(chat, _doctor(chat, "مريم"), datetime.fromisoformat(proposal.terms["start_at"]))
-    chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution)
+    chat.click()
     assert chat.run.calls[-1]["result"] == "not_available"
     assert _appointment_count(chat) == before
 
@@ -601,7 +601,7 @@ def test_partial_write_failure_rolls_back_the_appointment_and_every_line(multi_c
         return real(*args, **kwargs)
 
     monkeypatch.setattr(registry, "add_additional_service", fail_on_second)
-    chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution)
+    chat.click()
     assert len(calls) == 2  # the first line was written before the failure
     assert chat.run.calls[-1]["result"] == "not_available"
     assert _appointment_count(chat) == before
@@ -615,9 +615,9 @@ def test_duplicate_webhook_and_repeated_execute_create_one_appointment(multi_cha
     chat = multi_chat
     before = _appointment_count(chat)
     proposal = _display_two(chat)
-    assert chat.send("أيوه احجزيلي", _execute_call(chat, proposal), _reply_to_execution) == "ok"
+    assert chat.click() == "ok"
     assert chat.replay(FakeModel()) == "duplicate"
-    assert chat.send("أيوه كملي", _execute_call(chat, proposal), _reply_to_execution) == "suppressed"
+    assert chat.click() == "suppressed"
     assert _appointment_count(chat) == before + 1
     chat.db.refresh(proposal)
     assert len(_lines(chat, proposal.appointment_id)) == 1
@@ -651,7 +651,7 @@ def test_proposal_binds_the_full_service_list(multi_chat):
     chat.db.refresh(first)
     assert first.status == "superseded"
     assert first.fingerprint != second.fingerprint
-    chat.send("أيوه احجزي الأول", _execute_call(chat, first), _reply_to_execution)
+    chat.click(chat.sink.buttons[-2])
     assert chat.run.calls[-1]["result"] == "conflict"
     assert UUID(second.terms["doctor_id"]) == _doctor(chat, "مريم").id
 

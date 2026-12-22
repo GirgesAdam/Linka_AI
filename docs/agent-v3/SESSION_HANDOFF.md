@@ -4,7 +4,7 @@
 
 - Draft #400 at 9aa32871 from 50ff3d68, main 2e7ab80a (#401, instructions only). CI 50837846196 W1 5 failed, 204 passed, 26 skipped. Vault 50837846215 passed.
 - Owner approved isolated Option A implementation for TEXT-02 only. Use existing display/message IDs and execution transaction, no migration or live channel changes. Deterministic click must use existing Gate without model interpretation. Any migration or live change requires separate approval.
-- Local PG18 migration round trip passed. Before fix, five nonapprovals and three typed approvals reproduced unauthorized execution. No fix verified yet. Retire on every intervening customer message except the valid click, preserve task and answer questions, redisplay only on renewed intent. Test stale clicks, concurrency and rollback. Preserve T33/MD-T02 as mandatory blockers outside Batch 1. No TEXT-03, merge, dispatch, deployment or activation.
+- Local PG18 migration round trip passed. Before fix, five nonapprovals and three typed approvals reproduced unauthorized execution. Isolated guard and deterministic click implemented. PG18 W1 221 passed, 26 skipped, 6 warnings. Offline 162 including 75 skips. Ruff clean. Exact-head CI and Vault pending. Self-review only. Retire on every intervening customer message except the valid click, preserve task and answer questions, redisplay only on renewed intent. Test stale clicks, concurrency and rollback. Preserve T33/MD-T02 as mandatory blockers outside Batch 1. No TEXT-03, merge, dispatch, deployment or activation.
 
 ## Earlier evidence — 21 Dec 2026
 

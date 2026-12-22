@@ -4,7 +4,7 @@
 
 Base 50ff3d688a3c10bc027072fc26acfe2fa34b47c8 (#399). G0 verified, main CI 50722878096 and Vault 50722877954 passed. No open PRs at baseline. Continuity #374 closed unmerged.
 WP-SCOPE and WP-13 (#390–392) reached main through #378 (329cdf0ab is an ancestor). Reception package assignment #393, multi-service #394, clock propagation #396, takeover #397, decision workflow #395 and handoff #398 are merged.
-Owner authorized TEXT-01 and TEXT-02 only. Draft #400. Inventory test passed for 338 rows and 52+10 journey IDs. G1 inventory reconciled. T33 and MD-T02 are required and missing (owner decision B). G2 blocked by five unauthorized synthetic bookings. See SESSION_HANDOFF.md for current evidence and gates.
+Owner authorized TEXT-01 and TEXT-02 only. Draft #400. Inventory test passed for 338 rows and 52+10 journey IDs. G1 inventory reconciled. T33 and MD-T02 are required and missing (owner decision B). On 22 Dec, draft #400 added trusted isolated confirmation for TEXT-02. The five unauthorized booking regressions now pass locally. G2 awaits verification and remains closed pending review. See SESSION_HANDOFF.md for current evidence and gates.
 
 ## Historical evidence (15 Dec, superseded where expectations changed)
 

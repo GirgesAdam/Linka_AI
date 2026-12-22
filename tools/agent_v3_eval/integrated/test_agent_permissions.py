@@ -33,7 +33,6 @@ from tools.agent_v3_eval.integrated.test_w1 import (
     _booking_plan_call,
     _booking_task,
     _display_booking_proposal,
-    _execute_call,
     handoff,
 )
 from tools.agent_v3_eval.integrated.test_wp13_behavior import _crm_tasks, _support
@@ -107,7 +106,7 @@ def test_display_before_handback_cannot_authorize_new_booking(booking_chat):
     transfer_to_human(chat.c, now=chat.now)
     return_to_ai(chat.c, now=chat.now)
     chat.db.commit()
-    assert chat.send("Yes", _execute_call(chat, proposal), Reply("Please reconfirm")) == "ok"
+    assert chat.click() == "ok"
     assert chat.run.calls[-1]["result"] == "conflict"
     chat.db.refresh(proposal)
     assert proposal.status == "ready_for_approval"

@@ -3506,7 +3506,7 @@
             "minLength": 3,
             "maxLength": 64,
             "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$",
-            "description": "Opaque reference to the customer's explicit approval message after the exact proposal was displayed in this same conversation."
+            "description": "Backend-bound reference to a trusted button event for the exact current display. A message reference alone cannot authorize execution."
           }
         },
         "required": [

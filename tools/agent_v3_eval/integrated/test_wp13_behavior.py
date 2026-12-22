@@ -27,11 +27,9 @@ from tools.agent_v3_eval.integrated.test_w1 import (
     _booking_plan_call,
     _booking_task,
     _display_booking_proposal,
-    _execute_call,
     _new_package,
     _outbound_messages,
     _package_usage_count,
-    _reply_to_execution,
     _two_devices,
     availability,
     changes,
@@ -358,9 +356,7 @@ def test_single_active_task_pauses_previous_and_supersedes_its_proposal(booking_
     assert first_proposal.status == "superseded"
 
     # Approving the old proposal can no longer book anything.
-    assert booking_chat.send(
-        "أيوه احجزي الأول", _execute_call(booking_chat, first_proposal), _reply_to_execution
-    ) == "ok"
+    assert booking_chat.click() == "ok"
     assert booking_chat.run.calls[-1]["result"] == "conflict"
     assert first_proposal.appointment_id is None
 
@@ -434,9 +430,7 @@ def test_package_device_is_offered_first_and_booked_without_using_the_package(bo
     assert "Soprano" in display and "Candela" not in display
     assert "مغطاة بالباقة" in display and "١٢٥٠" not in display
 
-    assert booking_chat.send(
-        "أيوه احجزيلي", _execute_call(booking_chat, proposal), _reply_to_execution
-    ) == "ok"
+    assert booking_chat.click() == "ok"
     booking_chat.db.refresh(proposal)
     appointment = booking_chat.db.get(Appointment, proposal.appointment_id)
     assert appointment.laser_device_key == soprano.device_key
