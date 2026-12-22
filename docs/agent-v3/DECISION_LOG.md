@@ -108,3 +108,7 @@ Owner asked for the authorization PR. It approves the 13 tools in `pilot_authori
 **What stays closed:** production. This replaces the first of the three protections listed on 15 December (decision 4). The other two stand: the runtime is disabled and the clinic allow-list is empty. Three more do not depend on this file: MuseGateway requires the protected workflow and a local disposable database, no application code creates a MuseGateway, and the production image does not contain the contract file. The historical smoke script stays blocked by `acceptance_runner`.
 
 This authorizes code, tests, push and one PR. Merge, each dispatch and its spend, Voice, deployment and activation keep their separate gates.
+
+## 2026-12-23 — Fix after the first pilot run
+
+Owner approved one PR after run 51182944401: accept a message beside a tool call without showing it to the customer, keep every refused synthetic answer with its reason, stop early, and allow a run of two conversations. The two-conversation run comes before the 22. This authorizes code, tests, push and one PR. Merge, each dispatch and its spend, activation and deployment settings keep their gates.

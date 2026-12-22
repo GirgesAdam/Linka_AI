@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_owner_approval:
-        description: "Owner explicitly approves this 22-conversation integrated pilot (the two voice cases are left out)."
+        description: "Owner explicitly approves this integrated pilot run, with the number of conversations chosen below."
         required: true
         type: boolean
         default: false
@@ -28,6 +28,14 @@ on:
         required: true
         type: boolean
         default: false
+      conversations:
+        description: "first_two runs P01 and P06 only. all_text runs all 22 text conversations."
+        required: true
+        type: choice
+        options:
+          - first_two
+          - all_text
+        default: first_two
       spend_ceiling_usd:
         description: "Explicitly approved hard USD ceiling for this run (0.00 disables the job; maximum 4.50)."
         required: true
@@ -138,6 +146,7 @@ jobs:
           META_MODEL_API_KEY: ${{ secrets.META_MODEL_API_KEY }}
           MUSE_REPORT_PATH: "../artifacts/agent_v3_integrated_pilot_${{ github.run_id }}.json"
           SPEND_CEILING_USD: ${{ inputs.spend_ceiling_usd }}
+          PILOT_SCOPE: ${{ inputs.conversations }}
           LINKA_MUSE_EVAL: "1"
           LINKA_MUSE_ENVIRONMENT: "muse-eval"
           LINKA_MUSE_OWNER_APPROVED: "1"

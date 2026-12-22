@@ -49,7 +49,7 @@ FakeModel follows a script. The replay proves the runtime, the runner and the gr
 1. `pilot_authorization` in V3_TOOL_CONTRACTS.json approves all 13 tools.
 2. The manifest has `live_api_authorized: true` and a voice choice (`skip` or `typed_transcript`).
 3. It runs from the protected `agent-v3-integrated-pilot.yml` workflow on `main`, with the environment reviewer confirmed.
-4. An explicit spend ceiling is given, at most $4.50.
+4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default) or `all_text` (22).
 5. The database is the disposable local one.
 
 Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.
@@ -62,8 +62,13 @@ The report is written and uploaded in every case below, with the cases that ran 
 
 - Ceiling: each request reserves its worst case first (60,000 input and 1,024 output tokens, about $0.0046 at the recorded rates). When that no longer fits, the request is not sent and the run stops with `budget_guard`. The conversation it interrupted is not evidence about the model.
 - A critical failure stops the run after that conversation.
+- Two conversations in a row with a gateway error stop it with `repeated_gateway_errors`. Run `first_two` after any change to the gateway, prompt or contract.
 - A provider error or a timeout (20 seconds) leaves a request with unknown cost, so the run stops.
 - GitHub "Re-run jobs" is refused. Start a new run instead.
+
+## Refused answers
+
+`model_answers` in the report lists the kinds of item in every answer, such as `message:commentary` beside `function_call:quote_services`. A refused answer also has its own reason in `refused` and the full output, with only the length of the encrypted reasoning. The runner keeps these, not the gateway, so only synthetic conversations are ever saved.
 
 ## Request limits
 

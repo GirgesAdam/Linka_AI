@@ -53,6 +53,40 @@ def _matches_type(value: Any, expected: str) -> bool:
     raise SchemaValidationError(f"Unsupported JSON Schema type: {expected}")
 
 
+def _allows_null(schema: dict[str, Any]) -> bool:
+    kind = schema.get("type")
+    return (
+        kind == "null"
+        or (isinstance(kind, list) and "null" in kind)
+        or any(_allows_null(branch) for branch in schema.get("anyOf", []))
+    )
+
+
+def fill_omitted_nulls(value: Any, schema: dict[str, Any]) -> Any:
+    """Write null for an omitted property that may be null. Nothing else changes.
+
+    A property that needs a value stays missing, so validation still refuses it.
+    """
+    for branch in schema.get("anyOf", []):
+        filled = fill_omitted_nulls(value, branch)
+        try:
+            validate_instance(filled, branch)
+        except SchemaValidationError:
+            continue
+        return filled
+    if isinstance(value, dict):
+        filled = dict(value)
+        for name, child in schema.get("properties", {}).items():
+            if name in value:
+                filled[name] = fill_omitted_nulls(value[name], child)
+            elif _allows_null(child):
+                filled[name] = None
+        return filled
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [fill_omitted_nulls(item, schema["items"]) for item in value]
+    return value
+
+
 def validate_instance(value: Any, schema: dict[str, Any], path: str = "$") -> None:
     """Validate the deliberately small keyword subset used by V3_TOOL_CONTRACTS.json."""
     any_of = schema.get("anyOf")
