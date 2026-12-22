@@ -1,7 +1,7 @@
 # Linka Agent V3 — documentation hub
 
 **Current authority:** owner-approved scope reset dated 14 December 2026.  
-**Current work:** WP-SCOPE/PR #390 is merged. WP-13 draft PR #391 is open on `feat/v3-wp13-13-tool-runtime-2026-12-14`; fresh CI is running. Provider dispatch and spend remain unauthorized.
+**Current work:** see [status](STATUS.md) and the [session handoff](SESSION_HANDOFF.md). Provider dispatch and spend remain unauthorized.
 
 ## Start here
 
@@ -27,9 +27,9 @@
 
 ## Actual implementation state
 
-The WP-13 candidate aligns the active 13-tool contract, exact-name schema loader, MuseGateway and registry. It adds read-only package/Pulse/request status, attendance confirmation, non-medical support requests and marketing-consent handling. Booking no longer accepts package/billing selection and cannot write package/Pulse/financial usage. Covered prices are hidden; uncovered prices are verified. Existing appointment lifecycle changes go to reception.
+Main has the 13-tool contract, schema loader, MuseGateway and registry, reception package assignment, multi-service booking on one appointment with one common doctor, independent devices per service, and isolated trusted confirmation. Booking accepts no package or billing selection and writes no package, Pulse or financial usage. Existing appointment lifecycle changes go to reception.
 
-The current booking slice remains single-service. Multi-service/common-doctor atomic booking, reception package conversion for existing appointments, Voice Path B and the scope-aware acceptance runner remain separate work packages. The old 8-tool W2 integrated runner is explicitly fail-closed and must not be dispatched.
+Voice Path B and the scope-aware acceptance runner remain separate work packages. The old 8-tool W2 integrated runner is explicitly fail-closed and must not be dispatched.
 
 ## Safety
 

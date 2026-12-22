@@ -1,6 +1,6 @@
 # Linka Agent V3 — authoritative delivery plan
 
-**21 Dec 2026:** Text Readiness First. Only TEXT-01 (inventory) and TEXT-02 (critical safety) authorized. Investigate in parallel, pass G1 before G2. Defer Voice and pilot. See STATUS.md for current progress.
+**21 Dec 2026:** Text Readiness First. TEXT-01 (inventory) and TEXT-02 (critical safety) are merged. **22 Dec 2026:** TEXT-03 (scenarios without coverage) authorized. Defer Voice and pilot. See STATUS.md for current progress.
 
 Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMENDMENT_2026-12-14.md), [the owner decision log](DECISION_LOG.md), [build work packages](BUILD_WORK_PACKAGES.md), [acceptance plan](ACCEPTANCE_PLAN.md), [the target 13-tool surface](V3_TOOL_SURFACE_TARGET_13.json), [scope-reset traceability](traceability_scope_reset.csv), [the revised 24-case pilot matrix](PHASE3_PILOT_MATRIX.md) and [current status](STATUS.md).
 

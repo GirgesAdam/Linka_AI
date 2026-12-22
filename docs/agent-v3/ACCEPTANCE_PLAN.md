@@ -118,7 +118,7 @@ Journey key in numeric order (52 core, 10 supplemental). These are assessment li
 | N01–06 | Egyptian spelling, formal Arabic, English date, Arabizi, side question, branch correction |
 | X01–10 | Request status, admin support, marketing withdrawal, Pulse balance, service change, task expiry, restart, changed terms after refusal, conflicting knowledge, unavailable resources |
 
-T33 and MD-T02 are blocking missing capabilities per DECISION_LOG.md (21 Dec). B06 links the device risk, without treating an incompatible-device rejection as proof of compatible independent selection. Room/leave inference and hypothetical standalone package pricing remain unverified. Use the current handoff for gate status. No Voice, runner migration, model dispatch or activation in Batch 1.
+T33 and MD-T02 were blocking gaps per DECISION_LOG.md (21 Dec) and are covered since #402. B06 links the device risk, without treating an incompatible-device rejection as proof of compatible independent selection. Room/leave inference and hypothetical standalone package pricing remain unverified. Use the current handoff for gate status. No Voice, runner migration, model dispatch or activation in Batch 1.
 
 ## 6. Revised integrated pilot
 

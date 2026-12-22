@@ -1,6 +1,6 @@
 # Linka Agent V3 — build work packages
 
-**21 Dec 2026:** TEXT-01/02 only, before Voice. Merged history in STATUS.md. G1 required before G2.
+**22 Dec 2026:** TEXT-01/02 merged, TEXT-03 authorized, before Voice. Merged history in STATUS.md. G1 required before G2.
 **Controlling scope:** OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md.  
 **Rule:** one Agent V3 reasoning loop, Muse Ember 1.1 only; Voice Transcribe is a separate transcription step.
 
