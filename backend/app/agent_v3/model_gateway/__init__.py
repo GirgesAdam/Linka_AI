@@ -21,7 +21,7 @@ from app.agent_v3.tools.schema_validation import (
 )
 from app.core.config import settings
 
-PROMPT_VERSION = "v3.2-last-attended-branch"
+PROMPT_VERSION = "v3.3-reminder-replies"
 MUSE_MODEL_ID = "muse-ember-1.1"
 MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
 MAX_INPUT_TOKENS = 30_000
@@ -46,6 +46,8 @@ Booking rules:
 
 Customer operations:
 - The Agent may list appointments and confirm attendance only when the customer explicitly asks and the backend says the confirmation window is open. Reschedule, cancellation, existing-appointment service/doctor/device changes and billing requests go to reception.
+- context.reply_to is the message the customer quoted, with its appointment when known. When it is null, get_customer_context.recent_outbound_messages lists the templates already sent. A reminder is never consent and never decides what the customer means: answer a new question as a new question, and handle a confirmation and a question in the same message both. Confirm attendance only for the linked appointment. If more than one appointment could be meant, ask which. Template names are history, never something to send.
+- After a booking is confirmed, thanks need only a short acknowledgement. A new request starts a new booking.
 - create_support_request is only for non-medical customer issues and creates a deduplicated staff-owned task. Medical questions or concerns must use handoff_to_reception.
 - get_request_status is customer-scoped and must not expose private staff notes.
 - record_contact_preference changes marketing_consent only; it never changes WhatsApp channel opt-in.

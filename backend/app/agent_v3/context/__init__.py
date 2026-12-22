@@ -3,12 +3,54 @@ from hashlib import sha256
 from sqlalchemy import select
 
 from app.agent_v3.tasks import load_tasks
+from app.models.appointment import Appointment
 from app.models.message import Message
 from app.models.patient import Patient
 
 
 def ref(kind, row):
     return kind + "_" + sha256(row.id.bytes).hexdigest()[:16]
+
+
+def outbound_link(message, appointment_refs):
+    """Template name and appointment stored with a sent message (BL I18.3).
+
+    Both are history. The name is never looked up as a current template, and an
+    appointment is linked only when it belongs to this customer.
+    """
+    metadata = message.metadata_json or {}
+    template = metadata.get("whatsapp_template")
+    name = template.get("name") if isinstance(template, dict) else None
+    return dict(
+        template_name=str(name)[:120] if name else None,
+        linked_ref=appointment_refs.get(str(metadata.get("appointment_id"))),
+    )
+
+
+def _reply_to(db, c, inbound):
+    """The outbound message this customer message quotes, when the channel says so."""
+    if inbound.in_reply_to_message_id is None:
+        return None
+    quoted = db.scalar(
+        select(Message).where(
+            Message.id == inbound.in_reply_to_message_id,
+            Message.workspace_id == c.workspace_id,
+            Message.conversation_id == c.id,
+            Message.direction == "outbound",
+        )
+    )
+    if quoted is None:
+        return None
+    owned = db.execute(
+        select(Appointment.id).where(
+            Appointment.workspace_id == c.workspace_id, Appointment.patient_id == c.patient_id
+        )
+    )
+    return dict(
+        message_ref=ref("message", quoted),
+        text=(quoted.content or "").encode()[:512].decode(errors="ignore"),
+        **outbound_link(quoted, {str(row.id): ref("appointment", row) for row in owned}),
+    )
 
 
 def build(db, c, inbound, now, budget=2048):
@@ -74,6 +116,7 @@ def build(db, c, inbound, now, budget=2048):
             messages=messages[::-1],
             tasks=goals,
             awaiting=awaiting,
+            reply_to=_reply_to(db, c, inbound),
         ),
         patient,
         active,

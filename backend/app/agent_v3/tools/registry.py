@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.agent_v3.context import ref
+from app.agent_v3.context import outbound_link, ref
 from app.agent_v3.reply import ConfirmationButton, TrustedConfirmation, eligible, epoch_key
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
@@ -624,6 +624,32 @@ class Gate:
             return None
         return dict(branch_ref=key, name=self.catalog["branch"][key].name[:120])
 
+    def _recent_outbound_messages(self):
+        """Templates already sent in this conversation, newest first."""
+        refs = {str(row.id): key for key, row in self.appointments.items()}
+        rows = self.db.scalars(
+            select(Message)
+            .where(
+                Message.workspace_id == self.workspace.id,
+                Message.conversation_id == self.c.id,
+                Message.direction == "outbound",
+                Message.delivery_status.in_(("sent", "delivered", "read")),
+                Message.metadata_json["whatsapp_template"]["name"].astext != "",
+            )
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(10)
+        )
+        return [dict(sent_at=row.created_at.isoformat(), **outbound_link(row, refs)) for row in rows]
+
+    def _complete_task(self, proposal, now):
+        # A finished booking must not stay open as the customer's current request.
+        from app.agent_v3.tasks import Task
+
+        task = self.db.get(Task, proposal.task_id) if proposal.task_id is not None else None
+        if task is not None:
+            task.status = "completed"
+            task.last_activity = now
+
     def get_customer_context(self):
         local_date = self.now.astimezone(ZoneInfo(self.workspace.timezone)).date()
         packages = list_patient_packages(
@@ -704,7 +730,7 @@ class Gate:
                 ],
                 last_attended_branch=self._last_attended_branch(),
                 open_requests=open_requests[:10],
-                recent_outbound_messages=[],
+                recent_outbound_messages=self._recent_outbound_messages(),
             )
         )
 
@@ -1437,6 +1463,7 @@ class Gate:
         proposal.appointment_id = appointment.id
         proposal.approval_message_id = approval.id
         proposal.executed_at = now
+        self._complete_task(proposal, now)
         return envelope(
             dict(
                 execution_status="executed",
@@ -1997,6 +2024,7 @@ class Gate:
         proposal.appointment_id = appointment.id
         proposal.approval_message_id = approval.id
         proposal.executed_at = now
+        self._complete_task(proposal, now)
         return envelope(
             dict(
                 execution_status="executed",
