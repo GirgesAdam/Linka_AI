@@ -1,8 +1,12 @@
 # Linka Agent V3 — status | 22 December 2026
 
+## Stated facts — 22 Dec 2026
+
+#412 lets the Agent state package offer prices, Pulse balances and appointment dates from verified results, so P04, P05 and P16 end in an answer. The two voice cases are left out of the pilot. Checked at 7bc423b6: CI 51170327220, Vault 51170327244, W1 382 passed and 2 skipped. No scenario changed status: the model's own understanding is still unverified. No provider call.
+
 ## WP-ACCEPTANCE — 22 Dec 2026
 
-Evaluation tooling moved to the 13-tool contract in #411 (tools and docs only). No provider call or spend. Checked at eb8dade8: CI 51165186313, Vault 51165186258.
+Evaluation tooling moved to the 13-tool contract in #411 (tools and docs only). No provider call or spend. Checked at eb8dadee: CI 51165186313, Vault 51165186258.
 
 | Suite | Before (main f0c289d3) | Now |
 |---|---|---|

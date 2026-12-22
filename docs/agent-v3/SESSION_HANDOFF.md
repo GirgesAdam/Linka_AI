@@ -1,20 +1,27 @@
 # Linka Agent V3 — session handoff | 22 December 2026
 
-## Latest resume point — 22 Dec 2026 (WP-ACCEPTANCE)
+## Latest resume point — 22 Dec 2026 (stated facts)
+
+- Owner decisions on 22 Dec: leave the two voice cases out of the pilot (22 conversations), and let the Agent state package offer prices, Pulse balances and appointment dates. Authorized: code, tests, push and PRs. Merge, provider calls, spend and pilot authorization keep their own gates.
+- PR #412, `claude/agent-stated-facts`, built on #411. Merge #411 first. #412 changes `backend/app/agent_v3`, so its merge deploys tia-api and tia-whatsapp. Agent replies stay disabled, so nothing changes for customers or reception. No migration, contract or workflow change. Self-review only.
+- Three claims render whole lists from `get_package_status` and `list_appointments`. Limits are in V3_TOOL_CONTRACTS.md section 2.
+- The model instructions never named the claim kinds or their placeholders, apart from `clinic_info`. A real model could not have known how to state a price. They now list every one, and a test keeps the list complete.
+- The tests-only commit 85337f78 failed in CI first: 18 failed. With the change, commit 7bc423b6: CI 51170327220 and Vault 51170327244 passed, W1 382 passed and 2 skipped, offline 120 passed, backend 3,832 passed and 69 skipped.
+- Still without a claim: sessions left in a package, Pulse-pack prices, and prices of several services outside a booking proposal. A question about them goes to reception.
+
+## WP-ACCEPTANCE — 22 Dec 2026
 
 - Owner chose to start the evaluation tooling on 22 Dec, after TEXT-03 merged. Authorized: code, tests, push and PRs. Not authorized: merge, provider calls, spend, deployment, activation or anything that authorizes the pilot.
 - PR #411, `claude/wp-acceptance-eval` from main f0c289d3. It changes `tools/agent_v3_eval` and docs only. No backend, migration, contract or workflow change. Self-review only.
-- Commit eb8dade8: CI 51165186313 and Vault 51165186258 passed. W1 361 passed, 2 skipped (resource sources out of scope). Offline 120 passed, 0 skipped. Backend 3,832 passed, 69 skipped. Later commits in the PR are docs only. Check #411 for the final revision.
+- Commit eb8dadee: CI 51165186313 and Vault 51165186258 passed. W1 361 passed, 2 skipped (resource sources out of scope). Offline 120 passed, 0 skipped. Backend 3,832 passed, 69 skipped. Later commits in the PR are docs only. Check #411 for the final revision.
 - Done: 24-case manifest on the 13-tool contract, runner through the real runtime, grading from database facts, offline replay of every case, injected mistakes that the grader must catch, scorer on the 338-row crosswalk by track, human-review join, and the 75 skipped offline tests closed (12 run again, 63 removed with a mapping in the evaluation README).
 - FakeModel follows a script. No result here says anything about how Muse understands a customer.
 
 ### Open before a pilot
 
-1. Owner choice for the voice cases P23 and P24: `skip` (22 cases) or `typed_transcript` (24 cases). Voice Transcribe is not implemented.
-2. Owner decision on the display gap. The Agent cannot state package offer prices, Pulse balances or appointment dates, because no verified claim exists for them. P04, P05 and P16 end in a reception handoff even when the model answers correctly. A fix changes the backend.
-3. A reviewed PR that approves the 13 tools in `pilot_authorization` and sets `live_api_authorized` and the voice choice in the manifest.
-4. Confirm by hand that the `muse-eval` GitHub environment has a required reviewer. It could not be read from this session.
-5. Explicit owner approval naming the run and its spend ceiling (default $1.00, cap $4.50).
+1. A reviewed PR that approves the 13 tools in `pilot_authorization` and sets `live_api_authorized` in the manifest.
+2. Confirm by hand that the `muse-eval` GitHub environment has a required reviewer. It could not be read from this session.
+3. Explicit owner approval naming the run and its spend ceiling (default $1.00, cap $4.50).
 
 ### Found and not changed (backend, outside this package)
 
@@ -88,7 +95,7 @@
 - Package/Pulse reads are read-only. Booking creates appointment/service rows only; it does not assign a package, consume Pulse, buy a package or record financial transactions.
 - Multi-service booking writes one Appointment plus additional service lines atomically; it never writes package, Pulse or financial rows.
 - `wp4_integrated_pilot_24.json` is a historical 8-tool file that no code reads.
-- `wp4_scope_reset_pilot_24.json` runs offline with FakeModel. The live path refuses until contracts, manifest, voice choice, workflow and spend are approved.
+- `wp4_scope_reset_pilot_24.json` runs offline with FakeModel. The live path refuses until contracts, manifest, workflow and spend are approved.
 
 ## Do not do
 

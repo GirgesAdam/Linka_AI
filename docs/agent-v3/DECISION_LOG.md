@@ -91,4 +91,10 @@ Owner approved the TEXT-03 plan: the 30 scenarios without coverage, branch resol
 
 Owner chose to start with the evaluation tooling after TEXT-03 merged. This authorizes code, tests, push and PRs for the runner, graders, manifest and scorer. It authorizes no merge, provider call, spend, deployment or activation. The pilot needs its own approval with a ceiling of at most $4.50.
 
-**Still open for the owner:** how a text pilot treats the voice cases P23 and P24, and whether the Agent should state package offer prices, Pulse balances and appointment dates.
+## 2026-12-22 — Pilot voice cases and stated facts
+
+**Voice cases:** P23 and P24 are left out of the text pilot, which runs 22 conversations. Voice stays deferred.
+
+**Stated facts:** the Agent states package offer prices, Pulse balances and appointment dates from verified results. Questions about what is left to pay on a package still go to reception with no amount, and a covered service still hides its standalone price.
+
+This authorizes code, tests, push and PRs. Merge, deployment, activation, provider calls and spend keep their separate gates.

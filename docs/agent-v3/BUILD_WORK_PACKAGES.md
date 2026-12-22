@@ -129,7 +129,7 @@ Extend the W2 single-service vertical slice. Preserve up to five service items u
 
 ## WP-ACCEPTANCE — traceability and pilot reset
 
-**State (22 December 2026):** implemented in #411. The runner, graders, manifest and scorer use the 13-tool contract, and the 24 cases replay offline in CI. No provider call. Voice cases wait for the owner's choice. ACCEPTANCE_PLAN.md sections 5 and 6 have the details.
+**State (22 December 2026):** implemented in #411. The runner, graders, manifest and scorer use the 13-tool contract, and the 24 cases replay offline in CI. No provider call. The owner left the voice cases out of the pilot. ACCEPTANCE_PLAN.md sections 5 and 6 have the details.
 
 - Reclassify all 318 source acceptance rows in traceability_scope_reset.csv as Agent runtime, Agent rewrite, Agent handoff-only, staff workflow, template automation or unsupported resource-source cases.
 - Keep original source IDs and historical evidence; do not inherit a pass where the expected behavior changed.

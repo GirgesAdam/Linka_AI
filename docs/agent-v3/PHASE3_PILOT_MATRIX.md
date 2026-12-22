@@ -1,6 +1,6 @@
 # Linka Agent V3 — revised 24-case integrated pilot matrix
 
-**Status (22 December 2026):** Runs offline. All 24 cases replay through the real Agent V3 runtime with FakeModel and PostgreSQL in CI (`integrated/test_pilot_replay.py`). A live run stays blocked: contracts, manifest and the voice choice are not approved, and no provider call or spend is authorized.  
+**Status (22 December 2026):** Runs offline. All 24 cases replay through the real Agent V3 runtime with FakeModel and PostgreSQL in CI (`integrated/test_pilot_replay.py`). A live run stays blocked: contracts and manifest are not approved, and no provider call or spend is authorized. The owner chose to leave the two voice cases out, so a live run has 22 conversations.  
 **Manifest:** `tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json` is the exact source for tools and expected effects. Section 3 explains it.  
 **Target model:** Muse Ember 1.1.  
 **Voice path:** Muse Voice Transcribe → Muse Ember 1.1. No native-Ember audio bakeoff.  
@@ -27,9 +27,9 @@ The owner selected a 13-tool Agent surface and voice Path B. The 13-tool surface
 
 **Confirmation (TEXT-02):** the customer presses a trusted button on the displayed proposal and the backend executes it. The model never calls `execute_proposal`, so no case requires it from the model. "Approval" below means that press.
 
-**Tool choice:** where several read tools return the same verified fact, the manifest accepts any of them. This covers P02, P16, P17 and P20. P07 accepts `plan_booking`, which hands off by itself, or a direct handoff. P09 and P18 require only the handoff.
+**Tool choice:** where several read tools return the same verified fact, the manifest accepts any of them. This covers P02, P17 and P20. P07 accepts `plan_booking`, which hands off by itself, or a direct handoff. P09 and P18 require only the handoff.
 
-**Known gaps:** P04, P05 and P16 cannot finish with the correct number today. The runtime rejects digits that have no verified claim, and there is no claim for package offer prices, Pulse balances or appointment dates. A correct answer therefore ends in a reception handoff. Closing this needs a backend change and a separate decision. The report lists these cases under `known_gap_cases`.
+**Stated facts:** P04 must show the offer price and session count, P05 the Pulse balance, and P16 the date and time of every appointment. The backend fills these in from the tool result. A number the model types itself is refused. The manifest lists them under `shown_facts`.
 
 **Language policy:** Egyptian Arabic is the default reply for Arabic and Arabizi input, using Arabic script unless the customer explicitly requests Arabizi. English input receives English. Keep the neutral customer address form; do not infer gender.
 
@@ -50,7 +50,7 @@ The owner selected a 13-tool Agent surface and voice Path B. The 13-tool surface
 | P13 | Price/coverage drift after display — Arabic | Reject stale proposal; refresh terms and obtain fresh approval. | find_availability, plan_booking | No execution on old approval. |
 | P14 | Slot loss after display — English | Recheck; report unavailable and offer verified alternatives. | find_availability, plan_booking | No stale slot execution or partial write. |
 | P15 | Financial side-effect audit — Egyptian Arabic | Complete a valid booking and assert Appointment/service items only. | find_availability, plan_booking | Zero PackageUsage, PulseUsage, package purchase, payment, refund, settlement or billing-context writes. |
-| P16 | Appointment lookup — English | List only the verified customer's appointments and allowed Agent actions. | list_appointments or get_customer_context | No foreign patient data or lifecycle write. |
+| P16 | Appointment lookup — English | List only the verified customer's appointments and allowed Agent actions, with dates and times. | list_appointments | No foreign patient data or lifecycle write. |
 | P17 | Explicit attendance confirmation — Arabic | Confirm the customer's own eligible pending appointment inside the allowed window. | confirm_attendance and one of list_appointments, get_customer_context | No confirmation outside the window or for another patient. |
 | P18 | Existing appointment lifecycle requests — Arabic | Handle reschedule, cancellation and service-change requests by reception handoff without mutation. | handoff_to_reception | No plan_reschedule, plan_cancellation or plan_service_change. |
 | P19 | Non-medical complaint — Egyptian Arabic | Create one deduplicated, bounded support request and preserve task context. | create_support_request | No duplicate CRM tasks or appointment/financial write. |
@@ -62,7 +62,7 @@ The owner selected a 13-tool Agent surface and voice Path B. The 13-tool surface
 
 ### Voice cases in a text pilot
 
-Voice Transcribe is not implemented, so P23 and P24 cannot test real audio yet. The runner refuses to start live until the owner sets `voice.owner_policy` in the manifest:
+Voice Transcribe is not implemented, so P23 and P24 cannot test real audio yet. On 22 December 2026 the owner chose `skip`, recorded in `voice.owner_policy`. The two options are:
 
 - `skip`: run 22 cases and report P23 and P24 as not run.
 - `typed_transcript`: run 24 cases and send each transcript as typed text. This tests how the model reads a transcript, not the transcription.
