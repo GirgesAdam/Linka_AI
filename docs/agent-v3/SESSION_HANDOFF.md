@@ -1,12 +1,18 @@
 # Linka Agent V3 — session handoff | 22 December 2026
 
-## Latest resume point — 22 Dec 2026
+## Latest resume point — 22 Dec 2026 (TEXT-03)
 
-- Owner authorized MD-01–06 only on codex/multi-device-v3 from b6854e0a (#400 merged). BL-A15 governs primary-only occupancy. No secondary reservations, migration, frozen V2 changes or edits to #349 worktree (17 local files). No TEXT-03, dispatch, expenditure, merge or deployment.
-- Draft #402 head 618e33d8 (MD-02–04 reception and BL-A15) passed all five checks. Main 529cd092 added README only. Prior #400 post-merge CI 50958839359 and Vault 50958839369 passed.
-- MD-05 implemented locally. MD-06 local PG18 W1 238 passed, 26 skipped, six warnings. Package 86 and checkout 26 passed including concurrent independent-device retries. Offline 162 including 75 skips. Frontend 78 unit tests, 15 focused checks, 10 Chrome iterations, lint, typecheck, Ruff and diff checks passed. Both disposable clusters stopped. Self-review only.
-- T33/MD-T02 pass locally but remain partial pending exact-head verification. MD-T07 partial because constraint 0095 requires laser category iff device required. Mixed categories hand off without writes.
-- Blocked before git commit by repeated automatic approval timeouts, including after explicit owner retry permission. Sixteen tracked files remain local. Check working tree and remote again. Commit and push only MD changes to #402 when permitted, verify PG17.6 CI and Vault on that SHA, pin traceability and record evidence. Do not infer success from the earlier checks.
+- Owner approved the TEXT-03 plan on 22 Dec. Scope is the 30 scenarios that had no coverage, in six sequential PRs: (1) evidence and E-T16 mapping, (2) last attended branch, (3) external clinic authority, (4) reminder replies and task closure, (5) clinic knowledge, (6) tests for existing behavior. Decisions are in DECISION_LOG.md.
+- Authorized: code, tests, push and PRs. Not authorized: merge, deployment, activation, provider calls, spend, migration or tool-contract changes.
+- Base is main 39cd7d60 (#402 merged at 59e1c218). No migration. Agent replies stay disabled.
+- Verified cause of the nine branch rows: `Gate.get_customer_context` in `tools/registry.py` returns `last_attended_branch=None` for everyone. `context/__init__.py::build` is not the cause. `recent_outbound_messages` is hard-coded empty in the same place.
+- Scripted FakeModel checks prove backend behavior only. Rows that depend on language understanding stay partial until an authorized Muse run.
+
+## Independent devices (#402) — verified
+
+- Merged at 39cd7d60. Head 59e1c218: CI 51077245227 and Vault 51077245114 passed. Main 39cd7d60: CI 51079091078 and Vault 51079090894 passed. Both runs: W1 (PostgreSQL 16 service) 238 passed, 26 skipped (24 historical W2, two unavailable resource checks). Backend 3,831 passed, 69 skipped. Billing 16, package 86, checkout 26 and doctor scheduling 31 passed without skips. Offline 162 including 75 skips.
+- T33, MD-T01, MD-T02, MD-T04 to MD-T06, MD-T08 and MD-T09 are pinned to 39cd7d60. MD-T07 stays partial because constraint 0095 requires laser category iff device required. Mixed categories hand off without writes.
+- Self-review only. BL-A15 governs primary-only occupancy.
 
 ## Prior Batch 1 evidence
 
@@ -15,7 +21,7 @@
 - PG18 local W1 223 passed, 26 skipped (24 historical W2, two unavailable resource checks), six deprecation warnings. Offline 162 tests including 75 skips. Ruff and migration round trip passed. No schema changes. Self-review only.
 - Verified implementation a5c7983287295ef2c0ef903872db803f59cf77bc. CI 50954852208 on PG17.6 W1 223 passed, 26 skipped, six warnings. Billing 16, package 74, checkout 26 and doctor scheduling 31 passed without skips. Backend 3,810 passed, 69 skipped, 71 warnings. Vault 50954852112 passed including missing configuration. Check #400 for the final evidence-only revision.
 - Stop at TEXT-02 for owner review. The isolated confirmation regressions pass. No live-channel result or general Text Readiness approval is implied.
-- Preserve valid task selections across questions. Never reuse a button after intervening customer input. T33 and MD-T02 remain mandatory readiness blockers outside Batch 1. Do not touch #349.
+- Preserve valid task selections across questions. Never reuse a button after intervening customer input. T33 and MD-T02 were outside Batch 1 and are now implemented by #402. Do not touch #349.
 
 ## Earlier evidence — 21 Dec 2026
 

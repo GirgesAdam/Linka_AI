@@ -2,7 +2,11 @@
 
 ## Independent devices — 22 Dec 2026
 
-#400 merged at b6854e0a. Post-merge CI 50958839359 and Vault 50958839369 passed. MD-01–06 authorized under BL-A15. T33 and MD-T02 remain mandatory. See SESSION_HANDOFF.md for verification.
+#402 merged at 39cd7d60. CI 51079091078 and Vault 51079090894 passed on main. T33 and MD-T02 are implemented and pinned under BL-A15. See SESSION_HANDOFF.md for counts.
+
+## TEXT-03 — 22 Dec 2026
+
+Owner approved the plan for the 30 scenarios without coverage. Inventory after the evidence update: 24 covered, 244 partial, 29 missing, 40 deferred, one obsolete. No readiness or activation approval.
 
 ## Historical Batch 1 baseline (21 Dec 2026)
 
@@ -54,4 +58,4 @@ Covered: common-doctor success with three services on one Appointment (longest s
 
 ## Deferred
 
-Voice, TEXT-03–09, provider dispatch, pilot, production changes and activation remain outside Batch 1. The historical W2 runner remains blocked.
+Voice, TEXT-04–09, provider dispatch, pilot, production changes and activation remain deferred. The historical W2 runner remains blocked.

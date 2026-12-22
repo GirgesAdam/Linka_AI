@@ -78,3 +78,11 @@
 ## 2026-12-22 — TEXT-02 isolated confirmation authorization
 
 Owner approved Option A on draft #400. Only a trusted event for the exact display can execute through the existing booking guards, independently of the model. Every intervening customer message retires the button, even when intent is missed. A valid click and duplicate delivery of the same event are excluded. Answer questions normally and retain valid task selections. On renewed intent revalidate all terms and display a fresh proposal. Never revive an old button. No live channel changes or migration without separate approval. All existing scope and readiness gates remain.
+
+## 2026-12-22 — TEXT-03 authorization
+
+Owner approved the TEXT-03 plan: the 30 scenarios without coverage, branch resolution first, in six sequential PRs. This authorizes code, tests, push and PRs. Merge, deployment, activation, provider calls and spend keep their separate gates.
+
+**Pre-session instructions (I18-T17):** they live in the existing unified clinic information text, under a heading with the service name. When a service has no section, the Agent hands off to reception. No per-service field and no migration.
+
+**Remaining package balance (G-T23):** the Agent states no balance and never says a package is fully paid. It refers the question to reception. No change to the get_package_status contract.
