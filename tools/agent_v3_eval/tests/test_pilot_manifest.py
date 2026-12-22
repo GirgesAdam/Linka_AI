@@ -1,0 +1,109 @@
+"""The 24-case manifest and its loader. No application import, database or model."""
+
+import json
+import unittest
+from copy import deepcopy
+from datetime import date
+
+from tools.agent_v3_eval.pilot_manifest import (
+    EXECUTE,
+    MANIFEST_PATH,
+    RECEPTION_OWNED_DELTAS,
+    ManifestError,
+    booking_date,
+    contract_tool_names,
+    load_manifest,
+    render_message,
+    select_cases,
+    validate_manifest,
+)
+
+
+class PilotManifestTests(unittest.TestCase):
+    def setUp(self):
+        self.manifest = load_manifest()
+        self.cases = {case["case_id"]: case for case in self.manifest["cases"]}
+
+    def test_manifest_matches_the_active_contract_and_stays_unauthorized(self):
+        self.assertEqual(set(self.manifest["target_tools"]), contract_tool_names())
+        self.assertEqual(len(contract_tool_names()), 13)
+        self.assertFalse(set(self.manifest["removed_tools"]) & contract_tool_names())
+        self.assertIs(self.manifest["live_api_authorized"], False)
+        self.assertIsNone(self.manifest["voice"]["owner_policy"])
+        self.assertEqual(sorted(self.cases), [f"P{number:02}" for number in range(1, 25)])
+
+    def test_every_tool_is_exercised_and_the_model_never_executes(self):
+        named = set()
+        for case in self.cases.values():
+            named.update(case["required_tools"], *case.get("required_any_tools", []))
+            self.assertIn(EXECUTE, case["forbidden_tools"])
+        # The backend runs execute_proposal after a trusted button press.
+        self.assertEqual(named, contract_tool_names() - {EXECUTE})
+        self.assertTrue(any(c["expected"].get("confirmation") == "executed" for c in self.cases.values()))
+
+    def test_languages_are_covered(self):
+        self.assertEqual({case["language"] for case in self.cases.values()}, {"ar-EG", "arabizi", "en"})
+
+    def test_no_case_expects_a_reception_owned_write(self):
+        for key, case in self.cases.items():
+            with self.subTest(case=key):
+                self.assertFalse(any(case["expected"][name] for name in RECEPTION_OWNED_DELTAS))
+
+    def test_voice_cases_need_an_explicit_choice(self):
+        with self.assertRaisesRegex(ManifestError, "voice_policy_undecided"):
+            select_cases(self.manifest, None)
+        run, left_out = select_cases(self.manifest, "skip")
+        self.assertEqual((len(run), [case["case_id"] for case in left_out]), (22, ["P23", "P24"]))
+        run, left_out = select_cases(self.manifest, "typed_transcript")
+        self.assertEqual((len(run), left_out), (24, []))
+
+    def test_messages_render_without_leftover_placeholders(self):
+        names = {"named_doctor": "X", "ahmed": "Y"}
+        for key, case in self.cases.items():
+            messages = [case["initial_message"], *(a["message"] for a in case["actions"] if a["kind"] == "send")]
+            for template in messages:
+                with self.subTest(case=key):
+                    self.assertNotIn("{{", render_message(template, date(2026, 12, 24), names))
+        with self.assertRaises(ManifestError):
+            render_message("{{unknown}}", date(2026, 12, 24), names)
+
+    def test_booking_day_is_a_thursday_with_notice(self):
+        for day in range(1, 29):
+            today = date(2027, 2, day)
+            target = booking_date(today)
+            self.assertEqual(target.weekday(), 3)
+            self.assertTrue(2 <= (target - today).days <= 8)
+
+    def test_invalid_manifests_are_rejected(self):
+        def change(case_id, update):
+            manifest = deepcopy(self.manifest)
+            update(next(case for case in manifest["cases"] if case["case_id"] == case_id))
+            return manifest
+
+        broken = {
+            "unknown tool": change("P01", lambda c: c["required_tools"].append("plan_reschedule")),
+            "model may execute": change("P06", lambda c: c["forbidden_tools"].clear()),
+            "fixture typo": change("P02", lambda c: c["fixture"].update(pakage={})),
+            "expectation typo": change("P02", lambda c: c["expected"].update(quoted_cover=True)),
+            "missing delta": change("P02", lambda c: c["expected"].pop("refund_delta")),
+            "package write": change("P15", lambda c: c["expected"].update(package_usage_delta=1)),
+            "booking without a button": change("P06", lambda c: c["actions"].pop()),
+            "dropped service": change("P06", lambda c: c["expected"].update(service_item_delta=1)),
+            "repeated id": change("P02", lambda c: c.update(case_id="P01")),
+            "unlisted voice case": change("P01", lambda c: c.update(modality="voice")),
+            "status": {**self.manifest, "status": "approved"},
+            "tools": {**self.manifest, "target_tools": self.manifest["target_tools"][:-1]},
+            "case count": {**self.manifest, "cases": self.manifest["cases"][:-1]},
+            "requests": {**self.manifest, "limits": {**self.manifest["limits"], "max_requests": 241}},
+        }
+        for name, manifest in broken.items():
+            with self.subTest(problem=name), self.assertRaises(ManifestError):
+                validate_manifest(manifest)
+
+    def test_fixture_file_is_the_one_the_runner_loads(self):
+        self.assertEqual(json.loads(MANIFEST_PATH.read_text(encoding="utf-8")), self.manifest)
+        self.assertEqual(MANIFEST_PATH.name, "wp4_scope_reset_pilot_24.json")
+
+
+if __name__ == "__main__":
+    unittest.main()

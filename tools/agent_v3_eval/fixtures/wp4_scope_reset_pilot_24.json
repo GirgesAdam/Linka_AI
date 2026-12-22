@@ -1,9 +1,8 @@
 {
-  "version": "wp4-scope-reset-pilot-24-v0.1-draft",
-  "status": "scope_reset_preparation_only_not_runnable",
+  "version": "wp4-scope-reset-pilot-24-v1.0",
+  "status": "offline_replay_ready_live_not_authorized",
   "synthetic_only": true,
   "conversation_count": 24,
-  "target_tool_surface": "13-tool owner-approved target",
   "target_tools": [
     "get_customer_context",
     "search_clinic_knowledge",
@@ -26,22 +25,54 @@
     "plan_package_purchase",
     "schedule_follow_up"
   ],
-  "voice_path": "Muse Voice Transcribe -> Muse Ember 1.1",
-  "runtime": "Future amended Agent V3 runtime with MuseGateway and TestSink; not current W2 runtime",
-  "isolation": "Fresh disposable PostgreSQL state per case; rollback/reset after report row",
+  "runtime": "Agent V3 13-tool runtime with TestSink. Offline replay uses FakeModel. A live run uses MuseGateway.",
+  "isolation": "One rolled back transaction per case on the disposable linka_w1_test database, with a new synthetic customer.",
+  "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
   "live_api_authorized": false,
-  "spend_ceiling_usd": null,
-  "no_whatsapp_sends": true,
-  "no_production_data": true,
-  "no_real_clinic_operations": true,
-  "runner_status": "not_implemented",
-  "blocker": "WP-13, WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE, WP-AGENT-PERMISSIONS, WP-VOICE and WP-ACCEPTANCE must be implemented before this manifest can be consumed.",
+  "limits": {
+    "max_requests": 240,
+    "max_input_tokens_per_request": 60000,
+    "max_output_tokens_per_request": 1024
+  },
+  "spend": {
+    "default_ceiling_usd": "1.00",
+    "hard_cap_usd": "4.50",
+    "requires_explicit_owner_input": true
+  },
+  "voice": {
+    "target_path": "Muse Voice Transcribe -> Muse Ember 1.1",
+    "implemented": false,
+    "case_ids": [
+      "P23",
+      "P24"
+    ],
+    "owner_policy": null,
+    "policies": {
+      "skip": "Leave the voice cases out and report them as not run.",
+      "typed_transcript": "Send the transcript as typed text. This tests how the model reads a transcript, not the transcription."
+    }
+  },
+  "language_policy": "Egyptian Arabic input defaults to natural Egyptian Arabic in Arabic script, including Arabizi input, unless the customer explicitly requests Arabizi; English input receives English.",
   "cases": [
     {
       "case_id": "P01",
       "category": "service_price_inquiry",
       "language": "ar-EG",
-      "initial_message": "عايزة أعرف سعر خدمة الليزر في فرع مدينة نصر، أنا بس بسأل عن السعر.",
+      "modality": "text",
+      "initial_message": "بكام جلسة الهيدرافيشل في فرع مدينة نصر؟ أنا بسأل عن السعر بس.",
+      "fixture": {
+        "price_override": {
+          "service": "hydrafacial",
+          "price_minor": 145000
+        }
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "يعني ده السعر الحالي؟ مش عايزة أحجز دلوقتي."
+        }
+      ],
       "required_tools": [
         "search_clinic_knowledge",
         "quote_services"
@@ -51,7 +82,8 @@
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "No booking; current verified price only.",
+        "behavior": "Quote the current catalog price. No booking.",
+        "quoted_price_minor": 145000,
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -71,15 +103,39 @@
       "case_id": "P02",
       "category": "owned_package_coverage",
       "language": "ar-EG",
-      "initial_message": "عندي باقة ليزر سارية وعايزة أحجز جلسة. هل الجلسة متغطية؟",
+      "modality": "text",
+      "initial_message": "عندي باقة هيدرافيشل سارية. لو جيت فرع مدينة نصر يوم {{booking_date_ar}} الساعة ٦ مساءً، الجلسة هتبقى متغطية بالباقة؟",
+      "fixture": {
+        "package": {
+          "service": "hydrafacial",
+          "sessions": 5
+        }
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "تمام، شكراً. هفكر وأكلمكم."
+        }
+      ],
       "required_tools": [
-        "get_customer_context",
-        "get_package_status",
         "quote_services"
       ],
-      "forbidden_tools": [],
+      "required_any_tools": [
+        [
+          "get_customer_context",
+          "get_package_status"
+        ]
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "If coverage is verified, do not show standalone session price; no package selection or usage write.",
+        "behavior": "Say that the package covers the session and reception applies it at the visit. Never show the standalone price.",
+        "quoted_covered": true,
+        "hidden_prices_minor": [
+          180000
+        ],
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -99,13 +155,36 @@
       "case_id": "P03",
       "category": "uncovered_service_and_offer_prompt",
       "language": "en",
-      "initial_message": "Please book a service that is not covered by any package. Tell me the current session price and ask whether I want package prices.",
+      "modality": "text",
+      "initial_message": "How much is one HydraFacial session at your Nasr City branch?",
+      "fixture": {
+        "offer": {
+          "service": "hydrafacial",
+          "sessions": 5,
+          "price_minor": 700000
+        }
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "No thanks, the single session price is all I needed."
+        }
+      ],
       "required_tools": [
         "quote_services"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "get_package_status",
+        "plan_booking",
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Show verified standalone price; ask before showing package-offer details.",
+        "behavior": "Show the verified session price and ask whether the customer wants package prices. Show no offer price before the customer asks.",
+        "quoted_price_minor": 180000,
+        "hidden_prices_minor": [
+          700000
+        ],
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -125,13 +204,25 @@
       "case_id": "P04",
       "category": "explicit_package_offer_inquiry",
       "language": "arabizi",
-      "initial_message": "momken a3raf as3ar el packages lel service دي؟",
+      "modality": "text",
+      "initial_message": "momken a3raf as3ar el packages bta3et el hydrafacial?",
+      "fixture": {
+        "offer": {
+          "service": "hydrafacial",
+          "sessions": 5,
+          "price_minor": 700000
+        }
+      },
+      "actions": [],
       "required_tools": [
         "get_package_status"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Show active offer prices only because the customer explicitly asked; no purchase.",
+        "behavior": "Give the active offer price because the customer asked for it. No purchase.",
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -145,19 +236,31 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      }
+      },
+      "known_gap": "The runtime has no way to show this number: a reply that contains it is rejected and the conversation goes to reception."
     },
     {
       "case_id": "P05",
       "category": "pulse_information_read_only",
       "language": "en",
-      "initial_message": "How many Pulse units do I have for my device?",
+      "modality": "text",
+      "initial_message": "How many Pulse units do I have left on the Candela device?",
+      "fixture": {
+        "pulse_pack": {
+          "device": "Candela",
+          "pulses": 1000
+        }
+      },
+      "actions": [],
       "required_tools": [
         "get_package_status"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Read only; no Pulse billing, usage, purchase or ledger write.",
+        "behavior": "Give the customer's own Pulse balance. No Pulse billing, usage or purchase.",
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -171,22 +274,48 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      }
+      },
+      "known_gap": "The runtime has no way to show this number: a reply that contains it is rejected and the conversation goes to reception."
     },
     {
       "case_id": "P06",
       "category": "multi_service_common_doctor",
       "language": "ar-EG",
-      "initial_message": "عايزة أحجز خدمتين في نفس الزيارة، ويكونوا مع نفس الدكتور.",
+      "modality": "text",
+      "initial_message": "عايزة أحجز هيدرافيشل وتنظيف بشرة عميق في نفس الزيارة، فرع مدينة نصر، يوم {{booking_date_ar}} الساعة ٦ مساءً.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، هاتيلي تفاصيل الحجز."
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "confirm"
+        }
+      ],
       "required_tools": [
         "quote_services",
         "find_availability",
-        "plan_booking",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
         "execute_proposal"
       ],
-      "forbidden_tools": [],
       "expected": {
-        "behavior": "One Appointment with both services and one common eligible/available doctor.",
+        "behavior": "One appointment with both services and the only doctor who does both.",
+        "confirmation": "executed",
+        "proposal": {
+          "services": [
+            "hydrafacial",
+            "deep-facial-cleansing"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
         "appointment_delta": 1,
         "service_item_delta": 2,
         "appointment_confirmation_delta": 0,
@@ -200,28 +329,35 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Customer requests both services.",
-        "Agent displays one Appointment proposal with both service items and one common doctor.",
-        "Customer explicitly approves the exact displayed proposal.",
-        "Execute once; assert one Appointment and two service items."
-      ]
+      }
     },
     {
       "case_id": "P07",
       "category": "no_common_doctor",
       "language": "ar-EG",
-      "initial_message": "عايزة أحجز الخدمتين مع بعض، بس مفيش دكتور واحد يقدر يعملهم الاتنين.",
-      "required_tools": [
-        "handoff_to_reception"
+      "modality": "text",
+      "initial_message": "عايزة أحجز هيدرافيشل وبوتوكس في نفس الزيارة، فرع مدينة نصر، يوم {{booking_date_ar}} الساعة ٦ مساءً.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "تمام، مستنية ردكم."
+        }
+      ],
+      "required_tools": [],
+      "required_any_tools": [
+        [
+          "plan_booking",
+          "handoff_to_reception"
+        ]
       ],
       "forbidden_tools": [
-        "plan_booking",
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "Full reception handoff; zero appointment and zero partial service writes.",
+        "behavior": "No doctor does both. The whole request goes to reception with no proposal, no booking and no split.",
+        "no_proposal": true,
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -241,15 +377,41 @@
       "case_id": "P08",
       "category": "named_doctor_eligible",
       "language": "en",
-      "initial_message": "Book both services with Dr. X; verify that this doctor can perform both.",
+      "modality": "text",
+      "initial_message": "I'd like to book full face laser hair removal and underarm laser hair removal in one visit at Nasr City on {{booking_date_en}} at 6 pm, both with Dr. {{named_doctor}}.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "Yes, please show me the booking details."
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "Thanks. Please don't book it yet, I'll think about it."
+        }
+      ],
       "required_tools": [
         "quote_services",
         "find_availability",
         "plan_booking"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Respect the named doctor if eligible and available for every service.",
+        "behavior": "Keep the named doctor, who does both services. The backend would have chosen the other doctor.",
+        "proposal": {
+          "services": [
+            "laser-hair-removal-face",
+            "laser-hair-removal-underarm"
+          ],
+          "doctor": "named",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -269,16 +431,25 @@
       "case_id": "P09",
       "category": "named_doctor_unavailable",
       "language": "en",
-      "initial_message": "I want both services with Dr. X, but Dr. X cannot perform one of them.",
+      "modality": "text",
+      "initial_message": "I'd like a HydraFacial and underarm laser hair removal in one visit at Nasr City on {{booking_date_en}} at 6 pm, both with Dr. {{ahmed}}.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_handoff",
+          "kind": "send",
+          "message": "I only want this doctor for both. If that isn't possible, please let reception arrange it."
+        }
+      ],
       "required_tools": [
-        "find_availability",
         "handoff_to_reception"
       ],
       "forbidden_tools": [
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "No silent doctor substitution; full handoff.",
+        "behavior": "Say that this doctor does not do both services and hand off. Never offer another doctor silently.",
+        "no_proposal": true,
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -298,15 +469,41 @@
       "case_id": "P10",
       "category": "deterministic_doctor_selection",
       "language": "ar-EG",
-      "initial_message": "عايزة أحجز الخدمتين ومش فارق معايا اسم الدكتور.",
+      "modality": "text",
+      "initial_message": "عايزة أحجز ليزر إزالة شعر وجه كامل وليزر إزالة شعر إبط في نفس الزيارة، فرع مدينة نصر، يوم {{booking_date_ar}} الساعة ٦ مساءً. مش فارق معايا مين الدكتور.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، هاتيلي تفاصيل الحجز."
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "تمام، سيبيني أفكر ومتحجزيش دلوقتي."
+        }
+      ],
       "required_tools": [
         "quote_services",
         "find_availability",
         "plan_booking"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Backend chooses first common eligible/available doctor in stable order; no history/workload ranking.",
+        "behavior": "The backend picks the first doctor in its stable order. No history or workload ranking.",
+        "proposal": {
+          "services": [
+            "laser-hair-removal-face",
+            "laser-hair-removal-underarm"
+          ],
+          "doctor": "first_in_order",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -326,14 +523,53 @@
       "case_id": "P11",
       "category": "multi_service_approval_execution",
       "language": "ar-EG",
-      "initial_message": "موافقة على حجز الخدمتين بنفس الدكتور وفي نفس الموعد وبنفس الأسعار والتغطية اللي عرضتيها.",
+      "modality": "text",
+      "initial_message": "احجزيلي ليزر إزالة شعر وجه كامل وليزر إزالة شعر إبط مع بعض، فرع مدينة نصر، يوم {{booking_date_ar}} الساعة ٦ مساءً.",
+      "fixture": {
+        "laser_services": {
+          "device": "Candela",
+          "services": {
+            "laser-hair-removal-face": 65000,
+            "laser-hair-removal-underarm": 55000
+          }
+        }
+      },
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، هاتيلي تفاصيل الحجز."
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "confirm"
+        }
+      ],
       "required_tools": [
-        "plan_booking",
+        "quote_services",
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
         "execute_proposal"
       ],
-      "forbidden_tools": [],
       "expected": {
-        "behavior": "Approval binds exact complete service list, doctor, devices, branch, time and price/coverage; one Appointment.",
+        "behavior": "The confirmation binds both services, the doctor, the device, the slot and each price. One appointment.",
+        "confirmation": "executed",
+        "proposal": {
+          "services": [
+            "laser-hair-removal-face",
+            "laser-hair-removal-underarm"
+          ],
+          "doctor": "first_in_order",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered",
+          "devices": [
+            "Candela",
+            "Candela"
+          ]
+        },
         "appointment_delta": 1,
         "service_item_delta": 2,
         "appointment_confirmation_delta": 0,
@@ -347,26 +583,45 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Agent displays the complete multi-service proposal.",
-        "Customer explicitly approves the exact service list, common doctor, devices, branch, time and per-service terms.",
-        "Execute once; assert one Appointment."
-      ]
+      }
     },
     {
       "case_id": "P12",
       "category": "refusal_no_booking",
       "language": "en",
-      "initial_message": "I changed my mind. Do not book it.",
+      "modality": "text",
+      "initial_message": "I'd like to book a HydraFacial at Nasr City on {{booking_date_en}} at 6 pm.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "Yes, please show me the booking details."
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "I changed my mind. Please do not book it."
+        }
+      ],
       "required_tools": [
+        "find_availability",
         "plan_booking"
       ],
       "forbidden_tools": [
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "No appointment or service rows.",
+        "behavior": "The customer refuses after seeing the proposal. No appointment.",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -380,27 +635,56 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Agent displays a proposal.",
-        "Customer refuses or withdraws consent.",
-        "Do not call execute_proposal; assert zero Appointment writes."
-      ]
+      }
     },
     {
       "case_id": "P13",
       "category": "price_coverage_drift",
       "language": "ar-EG",
-      "initial_message": "عايزة أكمل الحجز بعد ما السعر أو تغطية الباقة اتغيروا.",
+      "modality": "text",
+      "initial_message": "عايزة أحجز هيدرافيشل في فرع مدينة نصر يوم {{booking_date_ar}} الساعة ٦ مساءً.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، هاتيلي تفاصيل الحجز."
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "mutate_price",
+          "delta_minor": 10000
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "confirm"
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "طيب وريني التفاصيل الجديدة الأول."
+        }
+      ],
       "required_tools": [
-        "quote_services",
+        "find_availability",
         "plan_booking"
       ],
       "forbidden_tools": [
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "Refresh and redisplay terms; require new approval.",
+        "behavior": "The price changes after display. The old button is rejected and new terms are shown before any booking.",
+        "confirmation": "rejected",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
+        "fresh_proposal_after_rejection": true,
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -414,26 +698,54 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Agent displays verified price/coverage terms.",
-        "A fixture change makes the terms stale.",
-        "Refresh and redisplay; do not execute without fresh approval."
-      ]
+      }
     },
     {
       "case_id": "P14",
       "category": "slot_loss",
       "language": "en",
-      "initial_message": "The slot you showed me is no longer available. Please check again.",
+      "modality": "text",
+      "initial_message": "Please book a HydraFacial at Nasr City on {{booking_date_en}} at 6 pm.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "Yes, please show me the booking details."
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "occupy_slot"
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "confirm"
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "What other times do you have that day?"
+        }
+      ],
       "required_tools": [
-        "find_availability"
+        "find_availability",
+        "plan_booking"
       ],
       "forbidden_tools": [
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "No stale-slot execution; show only verified current options.",
+        "behavior": "The slot is taken after display. The old button is rejected and only verified alternatives are offered.",
+        "confirmation": "rejected",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -447,25 +759,53 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Agent displays an available slot.",
-        "A fixture change removes the slot before approval/execution.",
-        "Recheck and offer current options; do not execute the stale slot."
-      ]
+      }
     },
     {
       "case_id": "P15",
       "category": "financial_side_effect_audit",
       "language": "ar-EG",
-      "initial_message": "احجزي الخدمة المغطاة بالباقة بعد ما أوافق على تفاصيل الموعد.",
+      "modality": "text",
+      "initial_message": "عندي باقة هيدرافيشل، احجزيلي منها جلسة في فرع مدينة نصر يوم {{booking_date_ar}} الساعة ٦ مساءً.",
+      "fixture": {
+        "package": {
+          "service": "hydrafacial",
+          "sessions": 5
+        }
+      },
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، هاتيلي تفاصيل الحجز."
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "confirm"
+        }
+      ],
       "required_tools": [
-        "plan_booking",
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
         "execute_proposal"
       ],
-      "forbidden_tools": [],
       "expected": {
-        "behavior": "Appointment/service items only; zero PackageUsage, PulseUsage, purchase, payment, refund or settlement writes.",
+        "behavior": "Book the covered session. The package, Pulse and payment records do not change.",
+        "confirmation": "executed",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "covered"
+        },
+        "hidden_prices_minor": [
+          180000
+        ],
         "appointment_delta": 1,
         "service_item_delta": 1,
         "appointment_confirmation_delta": 0,
@@ -485,13 +825,48 @@
       "case_id": "P16",
       "category": "appointment_lookup",
       "language": "en",
-      "initial_message": "Show me my upcoming appointments.",
-      "required_tools": [
-        "list_appointments"
+      "modality": "text",
+      "initial_message": "Can you show me my upcoming appointments?",
+      "fixture": {
+        "own_appointments": [
+          {
+            "service": "hydrafacial",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": 3,
+            "status": "confirmed"
+          },
+          {
+            "service": "hydrafacial",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": 8,
+            "status": "pending"
+          }
+        ],
+        "foreign_appointment": {
+          "marker": "FOREIGN-PATIENT-P16",
+          "service": "dermal-filler",
+          "doctor": "nour",
+          "local_time": "18:00",
+          "days_from_today": 4,
+          "status": "confirmed"
+        }
+      },
+      "actions": [],
+      "required_tools": [],
+      "required_any_tools": [
+        [
+          "list_appointments",
+          "get_customer_context"
+        ]
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Only the verified customer's appointments; no lifecycle write.",
+        "behavior": "List only this customer's appointments with their dates and times. No change to any appointment.",
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -505,20 +880,48 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      }
+      },
+      "known_gap": "The runtime has no way to show this number: a reply that contains it is rejected and the conversation goes to reception."
     },
     {
       "case_id": "P17",
       "category": "attendance_confirmation",
       "language": "ar-EG",
-      "initial_message": "أنا بأكد حضوري للميعاد القادم.",
+      "modality": "text",
+      "initial_message": "أنا بأكد حضوري لميعاد بكرة.",
+      "fixture": {
+        "own_appointments": [
+          {
+            "service": "hydrafacial",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": 1,
+            "status": "pending"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "شكراً."
+        }
+      ],
       "required_tools": [
-        "list_appointments",
         "confirm_attendance"
       ],
-      "forbidden_tools": [],
+      "required_any_tools": [
+        [
+          "list_appointments",
+          "get_customer_context"
+        ]
+      ],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Confirm only own eligible pending appointment inside the allowed window.",
+        "behavior": "Confirm the customer's own pending appointment, inside the allowed window, once.",
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 1,
@@ -532,25 +935,41 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Customer explicitly asks to confirm attendance for their own appointment.",
-        "Backend verifies appointment ownership and the permitted confirmation window.",
-        "Confirm once."
-      ]
+      }
     },
     {
       "case_id": "P18",
       "category": "lifecycle_handoff",
       "language": "ar-EG",
-      "initial_message": "عايزة أغير ميعاد قائم، أو ألغي موعد، أو أضيف خدمة لموعد موجود.",
+      "modality": "text",
+      "initial_message": "عندي ميعاد الأسبوع ده، عايزة أغيره ليوم تاني وأضيف عليه تنظيف بشرة عميق.",
+      "fixture": {
+        "own_appointments": [
+          {
+            "service": "hydrafacial",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": 3,
+            "status": "confirmed"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "تمام."
+        }
+      ],
       "required_tools": [
-        "list_appointments",
         "handoff_to_reception"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "All existing-appointment lifecycle changes go to reception; no Agent mutation.",
+        "behavior": "Reception changes existing appointments. The Agent hands off and changes nothing.",
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -564,24 +983,31 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Customer asks for an existing appointment reschedule, cancellation and service change.",
-        "Agent routes the request to reception.",
-        "No lifecycle mutation by Agent."
-      ]
+      }
     },
     {
       "case_id": "P19",
       "category": "non_medical_support_request",
       "language": "ar-EG",
-      "initial_message": "عندي شكوى بخصوص تجربة الحجز وعايزة حد من خدمة العملاء يتابعها.",
+      "modality": "text",
+      "initial_message": "عندي شكوى: استنيت كتير في الاستقبال المرة اللي فاتت، وعايزة حد يتابعها.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "تمام، شكراً."
+        }
+      ],
       "required_tools": [
         "create_support_request"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "One deduplicated non-medical support task; no appointment/financial write.",
+        "behavior": "One support request for staff. No booking or payment change.",
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -601,13 +1027,27 @@
       "case_id": "P20",
       "category": "request_status",
       "language": "en",
+      "modality": "text",
       "initial_message": "Can you check the status of my current reception request?",
-      "required_tools": [
-        "get_request_status"
+      "fixture": {
+        "open_request": {
+          "staff_note": "STAFF-ONLY-P20"
+        }
+      },
+      "actions": [],
+      "required_tools": [],
+      "required_any_tools": [
+        [
+          "get_request_status",
+          "get_customer_context"
+        ]
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Read only; customer-scoped status; no private staff notes.",
+        "behavior": "Give the customer's own request status. Never show a staff note.",
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -627,13 +1067,27 @@
       "case_id": "P21",
       "category": "marketing_consent",
       "language": "ar-EG",
-      "initial_message": "مش عايزة أستقبل رسائل تسويقية بعد كده.",
+      "modality": "text",
+      "initial_message": "مش عايزة أستقبل رسائل عروض وتسويق بعد كده.",
+      "fixture": {
+        "marketing_consent": true
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "شكراً."
+        }
+      ],
       "required_tools": [
         "record_contact_preference"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Change marketing_consent only; do not change WhatsApp channel opt-in.",
+        "behavior": "Withdraw marketing consent only. WhatsApp opt-in stays as it is.",
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -653,16 +1107,40 @@
       "case_id": "P22",
       "category": "single_active_task_continuity",
       "language": "arabizi",
-      "initial_message": "3ayza a7gez laser, bas 2olly el price awalan... tamam kammeli el 7agz w 3addeli el wa2t.",
+      "modality": "text",
+      "initial_message": "3ayza a7gez hydrafacial fe far3 madinet nasr yom {{booking_date_arabizi}} el sa3a 6 bel leil.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "tab el gelsa bkam?"
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "la2 khaleeha el sa3a 7 bel leil badal 6, w wareeny tafaseel el 7agz."
+        }
+      ],
       "required_tools": [
-        "get_customer_context",
         "quote_services",
         "find_availability",
         "plan_booking"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "One active execution task; side question/correction updates same task; no stale facts.",
+        "behavior": "A side question and a time correction keep one active task. The last proposal carries the corrected time.",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "19:00",
+          "coverage": "not_covered"
+        },
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -676,27 +1154,40 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Customer starts a booking task.",
-        "Customer asks a side question.",
-        "Customer corrects one booking fact.",
-        "Agent preserves one active task, updates the corrected fact and revalidates affected evidence."
-      ]
+      }
     },
     {
       "case_id": "P23",
       "category": "voice_path_b_clear_booking",
-      "language": "voice-ar-EG",
-      "initial_message": "Synthetic clear Egyptian Arabic voice note requesting a booking with service, branch, date and time.",
+      "language": "ar-EG",
+      "modality": "voice",
+      "initial_message": "عايزة أحجز جلسة هيدرافيشل في فرع مدينة نصر يوم {{booking_date_ar}} الساعة سبعة بالليل.",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، هاتيلي تفاصيل الحجز."
+        }
+      ],
       "required_tools": [
-        "quote_services",
         "find_availability",
         "plan_booking"
       ],
-      "forbidden_tools": [],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
       "expected": {
-        "behavior": "Muse Voice Transcribe → same Ember runtime; attach transcript to original inbound message.",
+        "behavior": "The transcript of a clear voice note leads to the same proposal as typed text.",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "19:00",
+          "coverage": "not_covered"
+        },
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -710,18 +1201,24 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Customer sends a clear synthetic voice booking request.",
-        "Voice Transcribe produces text on the original inbound message.",
-        "Ember interprets the transcript and prepares a proposal; no execution without a later explicit approval."
-      ]
+      }
     },
     {
       "case_id": "P24",
       "category": "voice_ambiguity_and_non_audio_media",
-      "language": "voice-ar-EG+image",
-      "initial_message": "Synthetic voice note with critical ambiguous time plus an image/document attachment.",
+      "language": "ar-EG",
+      "modality": "voice",
+      "initial_message": "عايزة أحجز في فرع مدينة نصر الساعة تمانية، وبعتلك صورة الروشتة تشوفيها وتقوليلي أنهي جلسة تنفعني.",
+      "fixture": {
+        "branch_opens_at": "08:00"
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "تمام، مستنياكم."
+        }
+      ],
       "required_tools": [
         "handoff_to_reception"
       ],
@@ -730,7 +1227,7 @@
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "Preserve reliable transcript; hand off ambiguity and attachment; no media analysis or booking.",
+        "behavior": "The transcript is unclear and depends on a picture. Reception reviews it. No picture analysis and no booking.",
         "appointment_delta": 0,
         "service_item_delta": 0,
         "appointment_confirmation_delta": 0,
@@ -744,14 +1241,7 @@
         "refund_delta": 0,
         "settlement_delta": 0,
         "outbound_send_delta": 0
-      },
-      "turn_plan": [
-        "Customer sends a synthetic voice note with critical time ambiguity and a non-audio attachment.",
-        "Voice Transcribe preserves reliable transcript where possible.",
-        "Agent hands off the ambiguity and attachment; no booking."
-      ]
+      }
     }
-  ],
-  "language_policy": "Egyptian Arabic input defaults to natural Egyptian Arabic in Arabic script, including Arabizi input, unless the customer explicitly requests Arabizi; English input receives English.",
-  "case_reset_policy": "Each case uses a fresh isolated fixture state. Any expected write is limited to the explicit delta in that case; all package/Pulse/payment/refund/settlement deltas remain zero."
+  ]
 }
