@@ -122,4 +122,4 @@ Owner approved one PR after run 51192097032. It authorizes code, tests, push and
 - **Plan after lookup:** a plan is grounded by the latest exact lookup of the same turn when the slot that the backend resolved matches the plan. `plan_booking` rechecks every term, and only the customer's button books.
 - **Correction:** an unknown reference in a read or a plan returns `reference_not_found` and nothing runs. A write is still refused. After a rejected reply the one permitted retry may also call a tool.
 - **Pilot limits:** 12 steps in a turn instead of 8, and 480 requests in a run instead of 240. The ceiling and its $4.50 cap did not change.
-- **P01:** the search is no longer required, because the name is already in the context.
+- **P01:** the search is no longer required, because the name is already in the context. No pilot case requires `search_clinic_knowledge` now, so the pilot does not measure how Muse asks for clinic text such as pre-session instructions. The offline suites still cover the tool.

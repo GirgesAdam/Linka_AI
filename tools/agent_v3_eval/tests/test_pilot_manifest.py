@@ -39,8 +39,10 @@ class PilotManifestTests(unittest.TestCase):
         for case in self.cases.values():
             named.update(case["required_tools"], *case.get("required_any_tools", []))
             self.assertIn(EXECUTE, case["forbidden_tools"])
-        # The backend runs execute_proposal after a trusted button press.
-        self.assertEqual(named, contract_tool_names() - {EXECUTE})
+        # The backend runs execute_proposal after a trusted button press. The names are in
+        # the context, so only clinic text needs a search, and no pilot case asks for it.
+        # integrated/test_text03_knowledge.py covers the search.
+        self.assertEqual(named, contract_tool_names() - {EXECUTE, "search_clinic_knowledge"})
         self.assertTrue(any(c["expected"].get("confirmation") == "executed" for c in self.cases.values()))
 
     def test_languages_are_covered(self):
