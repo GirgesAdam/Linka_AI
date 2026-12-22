@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { PackagePlus, Plus, Zap } from "lucide-react";
 
@@ -29,13 +29,15 @@ export function AdditionalServiceForm({
   patientId,
   primaryServiceId,
   primaryLaserDeviceKey,
-  primaryLaserDeviceName,
   appointmentStartAt,
   patientPackages,
   packageLoadFailed,
   services,
   packageOffers,
   devicePrices,
+  devicePricesLoadFailed = false,
+  pulseDataLoadFailed = false,
+  packageOffersLoadFailed = false,
   pulseBalances,
   pulsePackOffers,
   pulseSettings,
@@ -44,13 +46,15 @@ export function AdditionalServiceForm({
   patientId: string;
   primaryServiceId: string;
   primaryLaserDeviceKey: string | null;
-  primaryLaserDeviceName: string | null;
   appointmentStartAt: string;
   patientPackages: PatientPackage[];
   packageLoadFailed: boolean;
   services: AppointmentServiceOption[];
   packageOffers: AppointmentPackageOffer[];
   devicePrices: AppointmentDevicePrice[];
+  devicePricesLoadFailed?: boolean;
+  pulseDataLoadFailed?: boolean;
+  packageOffersLoadFailed?: boolean;
   pulseBalances: PulseBalance[];
   pulsePackOffers: PulsePackOffer[];
   pulseSettings: PulseBillingSettings[];
@@ -62,21 +66,32 @@ export function AdditionalServiceForm({
   const [offerId, setOfferId] = useState("");
   const [patientPackageId, setPatientPackageId] = useState("");
   const [packageOfferId, setPackageOfferId] = useState("");
+  const [deviceChoice, setDeviceChoice] = useState<string | null>(null);
+
+  function resetBilling() {
+    setBillingMethod("standard");
+    setPulsesUsed("");
+    setResolution("purchase_pack");
+    setOfferId("");
+    setPatientPackageId("");
+    setPackageOfferId("");
+  }
 
   const availableServices = services.filter(
     (service) => service.is_active && service.id !== primaryServiceId,
   );
   const service = availableServices.find((item) => item.id === serviceId) ?? null;
-  const selectedDevice = devicePrices.find(
-    (row) =>
-      row.service_id === serviceId &&
-      row.device_key === primaryLaserDeviceKey &&
-      row.configured &&
-      row.price_minor != null,
-  ) ?? null;
+  const compatibleDevices = devicePrices.filter(
+    (row) => row.service_id === serviceId && row.configured && row.price_minor != null,
+  );
+  const deviceKey = service?.requires_laser_device
+    ? (deviceChoice ?? (compatibleDevices.some((row) => row.device_key === primaryLaserDeviceKey)
+        ? primaryLaserDeviceKey : compatibleDevices.length === 1 ? compatibleDevices[0].device_key : null))
+    : null;
+  const selectedDevice = compatibleDevices.find((row) => row.device_key === deviceKey) ?? null;
   const compatiblePackageOffers = packageOffers.filter((offer) => {
     if (offer.service_id !== serviceId || !service) return false;
-    if (service.requires_laser_device && (!primaryLaserDeviceKey || offer.device_key !== primaryLaserDeviceKey)) {
+    if (service.requires_laser_device && (!deviceKey || offer.device_key !== deviceKey)) {
       return false;
     }
     if (!service.requires_laser_device && offer.device_key !== null) return false;
@@ -89,18 +104,12 @@ export function AdditionalServiceForm({
     compatiblePackageOffers.find((offer) => offer.id === packageOfferId) ?? null;
   const numericPulses = /^\d+$/.test(pulsesUsed) ? Number(pulsesUsed) : 0;
   const balance =
-    pulseBalances.find((item) => item.device_key === primaryLaserDeviceKey)?.pulses_remaining ?? 0;
+    pulseBalances.find((item) => item.device_key === deviceKey)?.pulses_remaining ?? 0;
   const deficit = Math.max(numericPulses - balance, 0);
   const setting =
-    pulseSettings.find((item) => item.device_key === primaryLaserDeviceKey) ?? null;
-  const compatibleOffers = useMemo(
-    () =>
-      pulsePackOffers.filter(
-        (offer) =>
-          offer.device_key === primaryLaserDeviceKey &&
-          offer.pulses_count >= deficit,
-      ),
-    [pulsePackOffers, primaryLaserDeviceKey, deficit],
+    pulseSettings.find((item) => item.device_key === deviceKey) ?? null;
+  const compatibleOffers = pulsePackOffers.filter(
+    (offer) => offer.device_key === deviceKey && offer.pulses_count >= deficit,
   );
 
   const appointmentInstant = new Date(appointmentStartAt);
@@ -110,7 +119,7 @@ export function AdditionalServiceForm({
       pkg.service_id === serviceId &&
       pkg.status === "active" &&
       pkg.sessions_remaining > 0 &&
-      (!pkg.laser_device_key || pkg.laser_device_key === primaryLaserDeviceKey) &&
+      (!pkg.laser_device_key || pkg.laser_device_key === deviceKey) &&
       new Date(pkg.purchased_at) <= appointmentInstant &&
       (!pkg.expires_at || pkg.expires_at >= appointmentDate),
   );
@@ -127,14 +136,14 @@ export function AdditionalServiceForm({
   const needsPack = usePulse && deficit > 0 && resolution === "purchase_pack";
   const validPulse =
     !usePulse ||
-    (Boolean(service?.requires_laser_device) &&
+    (!pulseDataLoadFailed && Boolean(service?.requires_laser_device) &&
       Boolean(selectedDevice) &&
-      numericPulses > 0 &&
-      (!needsPack || Boolean(offerId)) &&
+      numericPulses > 0 && numericPulses <= 10_000_000 &&
+      (!needsPack || compatibleOffers.some((offer) => offer.id === offerId)) &&
       (deficit === 0 || resolution !== "overage" || Boolean(setting?.overage_price_minor)));
-  const deviceReady = !service?.requires_laser_device || Boolean(primaryLaserDeviceKey && selectedDevice);
-  const validPackage = !usePackage || Boolean(selectedPackage);
-  const validNewPackage = !useNewPackage || Boolean(selectedPackageOffer);
+  const deviceReady = !service?.requires_laser_device || (!devicePricesLoadFailed && Boolean(deviceKey && selectedDevice));
+  const validPackage = !usePackage || (!packageLoadFailed && Boolean(selectedPackage));
+  const validNewPackage = !useNewPackage || (!packageOffersLoadFailed && Boolean(selectedPackageOffer));
   const successKind = useNewPackage
     ? "extra_package"
     : usePackage
@@ -179,11 +188,8 @@ export function AdditionalServiceForm({
             value={serviceId}
             onChange={(event) => {
               setServiceId(event.target.value);
-              setBillingMethod("standard");
-              setPulsesUsed("");
-              setOfferId("");
-              setPatientPackageId("");
-              setPackageOfferId("");
+              setDeviceChoice(null);
+              resetBilling();
             }}
             className="form-control mt-1.5 h-10 min-h-10"
           >
@@ -195,22 +201,31 @@ export function AdditionalServiceForm({
         </label>
 
         {service?.requires_laser_device && (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-            {primaryLaserDeviceKey ? (
-              <>
-                <b className="ms-1">{primaryLaserDeviceName || selectedDevice?.device_name || primaryLaserDeviceKey}</b>
-                {!selectedDevice && (
-                  <p role="alert" className="mt-1 font-semibold text-amber-800">
-                    الخدمة الإضافية غير مهيأة للتسعير على جهاز الخدمة الأساسية. راجع إعدادات تسعير الخدمة.
-                  </p>
-                )}
-              </>
-            ) : (
-              <p role="alert" className="font-semibold text-amber-800">
-                الخدمة الأساسية لا يوجد لها جهاز ليزر محدد. حدد الجهاز في الخدمة الأساسية أولاً.
+          <label className="text-xs font-bold">
+            جهاز الليزر
+            <select
+              name="laser_device_key"
+              required
+              value={selectedDevice?.device_key ?? ""}
+              onChange={(event) => {
+                setDeviceChoice(event.target.value);
+                resetBilling();
+              }}
+              className="form-control mt-1.5 h-10 min-h-10"
+            >
+              <option value="" disabled>اختر جهاز الليزر</option>
+              {compatibleDevices.map((row) => (
+                <option key={row.device_key} value={row.device_key}>
+                  {row.device_name}{row.device_key === primaryLaserDeviceKey ? " (جهاز الموعد)" : ""}
+                </option>
+              ))}
+            </select>
+            {compatibleDevices.length === 0 && (
+              <p role="alert" className="mt-1 font-semibold text-amber-800">
+                {devicePricesLoadFailed ? "تعذر تحميل الأجهزة. حدّث الصفحة." : "لا يوجد جهاز مُسعّر لهذه الخدمة."}
               </p>
             )}
-          </div>
+          </label>
         )}
 
       </div>
@@ -252,13 +267,13 @@ export function AdditionalServiceForm({
                 type="radio"
                 name="billing_method"
                 checked={billingMethod === "new_package"}
-                disabled={compatiblePackageOffers.length === 0}
+                disabled={packageOffersLoadFailed || compatiblePackageOffers.length === 0}
                 onChange={() => setBillingMethod("new_package")}
               />
               <span>
                 <b className="flex items-center gap-1"><PackagePlus size={14} /> شراء باكيدج جديدة</b>
                 <span className="text-xs text-[var(--muted)]">
-                  {compatiblePackageOffers.length
+                  {packageOffersLoadFailed ? "تعذر تحميل عروض الباقات. حدّث الصفحة." : compatiblePackageOffers.length
                     ? "شراء وربط أول جلسة بالزيارة الحالية"
                     : "لا توجد باكيدجات متاحة للخدمة وجهاز الخدمة الأساسية"}
                 </span>
@@ -270,12 +285,13 @@ export function AdditionalServiceForm({
                   type="radio"
                   name="billing_method"
                   checked={billingMethod === "pulse"}
+                  disabled={pulseDataLoadFailed}
                   onChange={() => setBillingMethod("pulse")}
                 />
                 <span>
                   <b className="flex items-center gap-1"><Zap size={14} /> الحساب بالـPulses</b>
                   <span className="text-xs text-[var(--muted)]">
-                    المتاح: {balance.toLocaleString("ar-EG")} Pulse
+                    المتاح: {pulseDataLoadFailed ? "تعذر تحميل الرصيد أو إعدادات البلسات" : balance.toLocaleString("ar-EG") + " Pulse"}
                   </span>
                 </span>
               </label>

@@ -4,7 +4,7 @@
 
 - Owner authorized MD-01–06 only on codex/multi-device-v3 from b6854e0a (#400 merged). BL-A15 governs primary-only occupancy. No secondary reservations, migration, frozen V2 changes or edits to #349 worktree (17 local files). No TEXT-03, dispatch, expenditure, merge or deployment.
 - Post-merge CI 50958839359 and Vault 50958839369 passed. W1 223 passed, 26 skipped. Backend 3,810 passed, 69 skipped. G1 inventory reconciled, isolated G2 consent regression resolved. T33 and MD-T02 pending implementation and verification.
-- MD-01 before implementation: two V3, seven backend and five UI regressions reproduced on main. Next adapt #349 commerce and UI to current main and implement V3. Self-review only.
+- Draft #402. MD-01 before implementation: two V3, seven backend and five UI regressions reproduced on main. MD-02–04 adapted #349 commerce, idempotency, payment review and reception controls. Local PG18 package/checkout 110 passed. UI 15 passed, Chrome and typecheck passed. MD-05 in progress, focused V3 and commerce 88 passed. Exact-head CI and MD-06 pending. Self-review only.
 
 ## Prior Batch 1 evidence
 
