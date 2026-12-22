@@ -37,6 +37,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session
 
+from tools.agent_v3_eval.architecture_quality import PILOT_REVIEW_FIELDS
 from tools.agent_v3_eval.graders import grade_tool_arguments
 from tools.agent_v3_eval.integrated import persist_inbound
 from tools.agent_v3_eval.integrated import pilot_fixtures as fixtures
@@ -406,10 +407,7 @@ def run_case(
             if outer.is_active:
                 outer.rollback()
     record["human_review"] = {
-        "understanding": None,
-        "reply_quality": None,
-        "reviewer": None,
-        "notes": None,
+        **dict.fromkeys(PILOT_REVIEW_FIELDS),
         "status": "pending_owner_review",
     }
     return record
