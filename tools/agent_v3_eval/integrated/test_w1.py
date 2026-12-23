@@ -112,14 +112,9 @@ def chat(monkeypatch, request):
             db.expire_all()
             if not getattr(h, "allow_business_writes", False):
                 assert changes(db) == h.before
-                assert (
-                    db.scalar(
-                        select(func.count())
-                        .select_from(Message)
-                        .where(Message.direction == "outbound")
-                    )
-                    == 0
-                )
+                # Our own replies are history. Nothing else is written, and nothing is dispatched.
+                outbound = db.scalars(select(Message).where(Message.direction == "outbound")).all()
+                assert {(row.metadata_json or {}).get("source") for row in outbound} <= {"agent_v3_test_sink"}
                 assert (
                     db.scalar(select(func.count()).select_from(HandoffRequest))
                     == h.handoffs
@@ -627,15 +622,15 @@ def _appointment_count(chat):
 
 
 def _outbound_messages(chat):
-    return list(
-        chat.db.scalars(
-            select(Message).where(
-                Message.workspace_id == chat.c.workspace_id,
-                Message.conversation_id == chat.c.id,
-                Message.direction == "outbound",
-            )
+    """Displayed proposals and booking confirmations. Plain replies are left out."""
+    rows = chat.db.scalars(
+        select(Message).where(
+            Message.workspace_id == chat.c.workspace_id,
+            Message.conversation_id == chat.c.id,
+            Message.direction == "outbound",
         )
     )
+    return [row for row in rows if {"proposal_display", "booking_confirmation"} & set(row.metadata_json or {})]
 
 
 def _confirmation_messages(chat):
