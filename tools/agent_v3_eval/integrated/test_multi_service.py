@@ -395,6 +395,10 @@ def test_one_excluded_weekday_does_not_hide_the_other_days_of_a_doctor(multi_cha
     ))
     chat.db.commit()
     assert excluded not in days() and free - {excluded} <= days()
+    # Asked for that day only, the answer is about the day and not about the doctor.
+    day = {"requested_date": excluded.isoformat(), "date_range": None}
+    message = _gate(chat).execute(Call("find_availability", {**args, **day}))["error"]["message"]
+    assert "on the requested date" in message
 
 
 def test_the_only_branch_is_checked_without_naming_it(multi_chat):
@@ -404,6 +408,15 @@ def test_the_only_branch_is_checked_without_naming_it(multi_chat):
     chat.db.commit()
     _outcome, code, _message = _look(chat, "hydrafacial", _doctor(chat, "أحمد"), branch_ref=None)
     assert code == "named_doctor_does_not_do_service"
+
+
+def test_a_doctor_who_does_the_service_nowhere_needs_no_branch_question(multi_chat):
+    """With several branches, the customer would choose one and only then hear it."""
+    _outcome, code, _message = _look(multi_chat, "hydrafacial", _doctor(multi_chat, "أحمد"), branch_ref=None)
+    assert code == "named_doctor_does_not_do_service"
+    # Ahmed does laser, so the branch is still the question.
+    outcome, code, _message = _look(multi_chat, "laser-hair-removal", _doctor(multi_chat, "أحمد"), branch_ref=None)
+    assert (outcome, code) == ("needs_clarification", "branch_required")
 
 
 def test_a_named_doctor_who_does_the_service_at_another_branch_is_offered_there(multi_chat):
