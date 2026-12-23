@@ -640,7 +640,7 @@ class Gate:
             )
         # BL-A13: after a decline, leave the package device out of the choice.
         declined_key = getattr(preferred, "device_key", None) if package_device_declined else None
-        return find_availability_v3(
+        result = find_availability_v3(
             self.db,
             self.workspace,
             **args,
@@ -656,6 +656,20 @@ class Gate:
             service_ref_by_id=self.ids["service"],
             doctor_ref_by_id=self.ids["doctor"],
         )
+        if (
+            result["outcome"] == "not_available"
+            and objects["doctor"] is not None
+            and objects["branch"] is not None
+            and args["doctor_ref"] not in self._common_doctor_refs(objects["branch"], [objects["service"]])
+        ):
+            # The booking engine says only "not available", which reads as a busy hour (DR-01).
+            summary = (
+                "This doctor does not do this service at this branch on any date or time. Say exactly that. "
+                "Do not offer another time with this doctor, and never substitute another doctor silently."
+            )
+            result["error"] = {"code": "named_doctor_does_not_do_service", "message": summary, "retryable": False}
+            result["customer_visible"]["summary"] = summary
+        return result
 
     def find_availability(self, **args):
         return _strip_price_fields(self._find_availability(**args))
