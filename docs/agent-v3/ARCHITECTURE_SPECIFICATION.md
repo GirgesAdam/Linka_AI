@@ -133,7 +133,7 @@ Implement both staff-only paths. Validate workspace/patient, exact service/devic
 - Use traceability_scope_reset.csv for the new scope classification of the 318 source cases plus BL-A02–BL-A12 acceptance additions.
 - The revised integrated target is the 24-case synthetic pilot in PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json.
 - The old 90-case plan, old 8-tool 24-case fixture and 600-case benchmark are not current dispatch targets. The 600 benchmark remains No-Go unless separately reopened.
-- No provider dispatch or spend until active 13-tool contracts/runtime are implemented, offline tests pass on one exact SHA, environment/reviewer/spend protections are verified and the owner separately authorizes the exact run.
+- No provider dispatch or spend until active 13-tool contracts/runtime are implemented, offline tests pass on one exact SHA, environment, owner-only dispatch and spend protections are verified and the owner separately authorizes the exact run.
 
 Critical failures include unauthorized/partial booking, no-common-doctor split, wrong doctor, false coverage/price, any entitlement/financial write by Agent, unsupported success claim, privacy breach, unsafe transcription action or AI action after staff takeover.
 

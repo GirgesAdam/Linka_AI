@@ -19,9 +19,8 @@ import yaml
 from app.core.config import settings
 
 ROOT = Path(__file__).resolve().parents[3]
-WORKFLOW = yaml.safe_load(
-    (ROOT / ".github/workflows/agent-v3-integrated-pilot.yml").read_text(encoding="utf-8")
-)
+WORKFLOW_PATH = ROOT / ".github/workflows/agent-v3-integrated-pilot.yml"
+WORKFLOW = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
 (JOB_NAME, JOB), = WORKFLOW["jobs"].items()
 STEPS = {step["name"]: step for step in JOB["steps"] if "name" in step}
 PREFLIGHT = STEPS["Offline pilot and contract preflight (no model credential)"]
@@ -137,6 +136,31 @@ def read_report(tmp_path):
     body = (tmp_path / "report.json").read_text(encoding="utf-8")
     assert FAKE_KEY not in body
     return json.loads(body)
+
+
+def test_only_the_owner_can_start_a_workflow_that_reads_the_muse_key():
+    """The muse-eval environment has no required reviewer, so each workflow checks the actor."""
+    found = []
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        body = path.read_text(encoding="utf-8")
+        if "META_MODEL_API_KEY }}" not in body and "muse-eval" not in body:
+            continue
+        found.append(path.name)
+        workflow = yaml.safe_load(body)
+        assert list(workflow[True]) == ["workflow_dispatch"], path.name  # YAML reads "on" as true.
+        for job in workflow["jobs"].values():
+            environment = job["environment"]
+            assert (environment if isinstance(environment, str) else environment["name"]) == "muse-eval"
+            for condition in (
+                "github.actor == 'GirgesAdam'",
+                "github.ref == 'refs/heads/main'",
+                "github.event_name == 'workflow_dispatch'",
+            ):
+                assert condition in job["if"], (path.name, condition)
+            assert "||" not in job["if"], path.name
+    assert WORKFLOW_PATH.name in found and len(found) == 3
+    confirmation = WORKFLOW[True]["workflow_dispatch"]["inputs"]["confirm_environment_protection"]["description"]
+    assert "main branch only" in confirmation and "reviewer" not in confirmation
 
 
 def test_preflight_passes_with_the_committed_approval(tmp_path):
