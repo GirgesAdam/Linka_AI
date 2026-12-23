@@ -631,27 +631,30 @@ class Gate:
 
     def _named_doctor_refusal(self, doctor, branch, service, args):
         """DR-01: a doctor who never does the service must not read as a busy one."""
-        branches = list(self.catalog["branch"].values())
-        if branch is None and args["branch_ref"] is None and len(branches) == 1:
-            branch = branches[0]
-        if doctor is None or branch is None or not doctor.booking_enabled:
+        if doctor is None or not doctor.booking_enabled or (branch is None and args["branch_ref"] is not None):
             return None
-        if args["doctor_ref"] in self._common_doctor_refs(branch, [service]):
+        does_it = [
+            row
+            for row in self.catalog["branch"].values()
+            if args["doctor_ref"] in self._common_doctor_refs(row, [service])
+        ]
+        if branch in does_it or (branch is None and does_it):
             return None
-        elsewhere = [row.name for row in branches if args["doctor_ref"] in self._common_doctor_refs(row, [service])]
-        if elsewhere:
+        if does_it:
+            names = ", ".join(row.name[:60] for row in does_it[:2])
+            more = " and other branches" if len(does_it) > 2 else ""
             return envelope(
                 None,
                 "not_available",
                 error_code="named_doctor_only_at_other_branch",
-                summary=f"This doctor does this service only at: {', '.join(elsewhere)[:120]}. "
+                summary=f"This doctor does not take this service at this branch, but does at: {names}{more}. "
                 "Say so and ask which the customer prefers, the doctor or the branch.",
             )
         return envelope(
             None,
             "not_available",
             error_code="named_doctor_does_not_do_service",
-            summary="This doctor does not do this service on any date or time. Say exactly that. Do not offer "
+            summary="This doctor takes no bookings for this service on any date or time. Say so. Do not offer "
             "another time with this doctor, and never substitute another doctor silently.",
         )
 

@@ -7,7 +7,7 @@
 - Fixed since the first run: P06 (one booking, 3000), P07 (the customer hears that the team will follow up), P13 (only the 1900 of the new proposal), P14 (both windows), P19 (one request). P02, P17 and P21 answered "thank you" with no second tool call. P01 and P03 do not mention a package check (BL-A16).
 - **Still wrong: P09.** Dr. Ahmed does not do HydraFacial. The reply said that he is not available "at that time" and offered another time with him. `find_availability` gave the same "not available" as for a busy hour. The first run had the same fault and it was missed then, so that run is 16 of 22, not 17.
 - Wording: feminine or masculine verbs in P01, P06, P10, P11, P19 and P22, "حضرتك سجلت الشكوى" in P19, and "حضرتك تحت أمرك" in P17. P14 shows a window that ends with the session, which can read as the last start.
-- Fix: branch `claude/second-pilot-fixes`. The tool names a doctor who never does the service, a window says that it includes the session, and the instructions show neutral wording. No business rule changed. How Muse reacts is **not measured**.
+- Fix: branch `claude/second-pilot-fixes`. `find_availability` now tells apart a doctor who takes no bookings for the service (`named_doctor_does_not_do_service`), one who does it at another branch (`named_doctor_only_at_other_branch`) and one who is busy or excluded that day. One excluded weekday no longer hides the other days of a range. A window says that its end is when the session must finish, and the instructions show neutral wording. No business rule changed. How Muse reacts is **not measured**.
 - One run per conversation is not a pass rate. P06 passed twice alone and failed once in a full run.
 - Next: merge, then `all_text` again, more than once if the owner agrees.
 

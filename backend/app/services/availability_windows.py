@@ -287,6 +287,13 @@ def _date_pages(
     return page, next_cursor
 
 
+def _incompatible_summary(exc: BookingCompatibilityError) -> str:
+    # The caller refuses a doctor who never does the service. What is left is a weekday exclusion.
+    if exc.dimension == "doctor":
+        return "This doctor is not available for this service on the requested date. Another date may be free."
+    return str(exc)
+
+
 def _calculate_day(
     db: Session,
     *,
@@ -661,7 +668,7 @@ def find_availability_v3(
                 branch_hours=hours,
                 exact_slot_available=False,
                 error_code="resource_incompatible",
-                summary=str(exc),
+                summary=_incompatible_summary(exc),
             )
         except BookingRuleError as exc:
             return _envelope(
@@ -824,7 +831,7 @@ def find_availability_v3(
             resolution=resolution,
             exact_slot_available=exact_slot_available,
             error_code="resource_incompatible",
-            summary=str(exc),
+            summary=_incompatible_summary(exc),
         )
     except BookingRuleError as exc:
         return _envelope(
