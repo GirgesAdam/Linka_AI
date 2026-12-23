@@ -1,6 +1,10 @@
 # Linka Agent V3 — status | 23 December 2026
 
-## Full 22-conversation run — 23 Dec 2026
+## Second full 22-conversation run — 23 Dec 2026
+
+Run 51386386814 on #421: 21 of 22 passed the mechanical checks and 21 are right by reading. No critical failure. P09 explained a doctor who does not do the service as a busy one. No scenario changed status until the owner has reviewed the conversations. SESSION_HANDOFF.md has the details.
+
+## First full 22-conversation run — 23 Dec 2026
 
 Run 51364255185: 19 of 22 passed the mechanical checks. Read conversation by conversation, 17 are right, and P13 showed a wrong price beside the right one. Every cause but the wording is in our code. The fix is #421. No scenario changed status until the owner has reviewed the conversations. SESSION_HANDOFF.md has the details.
 
