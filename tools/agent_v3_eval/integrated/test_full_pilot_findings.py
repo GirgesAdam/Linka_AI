@@ -9,7 +9,7 @@ import json
 from datetime import timedelta
 
 import pytest
-from app.agent_v3.context import MESSAGE_BYTES, build
+from app.agent_v3.context import MESSAGE_BYTES, build, ref
 from app.agent_v3.model_gateway import Claim, Reply
 from app.agent_v3.reply import _with_proposal_terms
 from app.models.doctor_service import DoctorService
@@ -36,6 +36,7 @@ from tools.agent_v3_eval.integrated.test_w1 import (
     _booking_plan_call,
     _latest_booking_proposal,
     _new_package,
+    _two_devices,
     availability,
     handoff,
 )
@@ -294,16 +295,13 @@ def test_a_covered_proposal_keeps_its_reply(booking_chat):
 def test_a_price_list_names_the_chosen_device(booking_chat):
     """UX-04."""
     h = booking_chat
+    candela, _ = _two_devices(h)
+    chosen = {"service_ref": h.item["service_ref"], "device_ref": ref("device", candela), "doctor_ref": None}
+    quote = with_args(h.quote, items=[chosen, _quote(h, "hydrafacial").arguments["items"][0]])
 
-    def with_device(ctx, results):
-        rows = results[0]["data"]["quotes"]
-        chosen = {"service_ref": h.item["service_ref"], "device_ref": rows[0]["device_ref"], "doctor_ref": None}
-        other = _quote(h, "hydrafacial").arguments["items"][0]
-        return with_args(h.quote, items=[chosen, other])
-
-    assert h.send("بكام الليزر والهيدرافيشل؟", h.quote, with_device, Reply("{{price}}", (Claim("price", 1, "{{price}}"),))) == "ok"
+    assert h.send("بكام الليزر والهيدرافيشل؟", quote, Reply("{{price}}", PRICE)) == "ok", h.run.calls
     laser, other = h.sink.messages[-1].splitlines()
-    assert "(" in laser.split(":")[0] and "(" not in other.split(":")[0]
+    assert " (Candela): " in laser and "(" not in other.split(":")[0]
 
 
 # ------------------------------------------------------------------ all the free times
