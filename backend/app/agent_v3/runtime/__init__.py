@@ -59,9 +59,12 @@ GROUNDING_REJECTION_REASON = (
 
 # For reception. The tool's own summary is written for the model.
 _HANDOFF_REASONS = {
-    "no_common_doctor": "No single doctor does every service that the customer wants in one visit.",
-    "multi_service_cross_category": "The customer wants services in one visit that cannot share one appointment.",
-    "multi_service_currency_mismatch": "The customer wants services in one visit that are priced in different currencies.",
+    code: ("booking_exception", reason)
+    for code, reason in {
+        "no_common_doctor": "No single doctor does every service that the customer wants in one visit.",
+        "multi_service_cross_category": "The customer wants services in one visit that cannot share one appointment.",
+        "multi_service_currency_mismatch": "The customer wants services in one visit with prices in different currencies.",
+    }.items()
 }
 
 
@@ -424,7 +427,11 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                         break
                     if result["outcome"] in {"failed", "blocked", "handoff_required"}:
                         outcome = "failed" if result["outcome"] == "failed" else "blocked"
-                        handoff_reason = _HANDOFF_REASONS.get((result.get("error") or {}).get("code"))
+                        if result["outcome"] == "handoff_required":
+                            handoff_reason = _HANDOFF_REASONS.get(
+                                (result.get("error") or {}).get("code"),
+                                ("agent_uncertain", "The answer is in the clinic's own system, which Linka cannot read."),
+                            )
                         break
                     if action.name == HANDOFF:
                         outcome = "handoff"
@@ -464,8 +471,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
             category = "agent_uncertain"
             reason = "The agent reached its safe action limit before completing the request."
         elif handoff_reason is not None:
-            category = "booking_exception"
-            reason = handoff_reason
+            category, reason = handoff_reason
         elif outcome == "blocked":
             category = "agent_uncertain"
             reason = "The proposed reply did not pass the evidence and safety checks."

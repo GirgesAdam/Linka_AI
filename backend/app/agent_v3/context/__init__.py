@@ -1,6 +1,7 @@
 from hashlib import sha256
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import aliased
 
 from app.agent_v3.tasks import load_tasks
 from app.models.appointment import Appointment
@@ -81,11 +82,19 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
         Message.created_at <= inbound.created_at,
     )
     # Our reply to an earlier message may be sent after this message arrived.
+    asked = aliased(Message)
     sent = (
         Message.workspace_id == c.workspace_id,
         Message.conversation_id == c.id,
         Message.direction == "outbound",
         Message.created_at <= now,
+        Message.in_reply_to_message_id.in_(
+            select(asked.id).where(
+                asked.workspace_id == c.workspace_id,
+                asked.conversation_id == c.id,
+                asked.created_at <= inbound.created_at,
+            )
+        ),
     )
     rows = db.scalars(
         select(Message)
@@ -110,6 +119,7 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
         messages.append(item)
         if (
             m.direction == "outbound"
+            and m.created_at <= inbound.created_at
             and m.metadata_json.get("awaiting_reply")
             and not db.scalar(
                 select(Message.id)

@@ -323,16 +323,20 @@ def _with_proposal_terms(requests, terms):
     """BK-17, DR-07: a service in the shown proposal has the price and coverage of that proposal.
 
     An earlier quote may differ, because the plan has chosen the doctor and the date.
-    A service outside the proposal keeps its own quote.
+    A quote for another service, or for another device or doctor, keeps its own price.
     """
     agreed = {line["service_ref"]: line for line in terms.get("items") or [terms]}
 
     def settle(quote):
         line = agreed.get(quote["service_ref"])
-        if line is None:
+        if (
+            line is None
+            or quote["device_ref"] not in (None, line["device_ref"])
+            or quote["doctor_ref"] not in (None, terms["doctor_ref"])
+        ):
             return quote
         price = None if line["coverage"] == "covered" else line["price_minor"]
-        return {**quote, "price_minor": price, "package_coverage": line["coverage"]}
+        return {**quote, "price_minor": price, "package_coverage": line["coverage"], "in_proposal": True}
 
     settled = []
     for name, args, result in requests:
@@ -491,6 +495,8 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
     if claim.kind == "price":
         if name == "quote_services" and result["outcome"] == "ok":
             quotes = data.get("quotes") or []
+            if len(quotes) == 1 and quotes[0].get("in_proposal") and quotes[0]["package_coverage"] == "covered":
+                return "Covered by package" if language == "en" else "مغطاة بالباقة", None, None, False
             if len(quotes) > 1:
                 return _quoted_services_text(db, workspace, quotes, language), None, None, False
             if (
@@ -608,9 +614,9 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
                 if data.get("next_cursor"):
                     # A page ends after three dates, and the later ones were not checked.
                     lines.append(
-                        "These are the first available days. We can check the later ones too."
+                        "We can check the later days too."
                         if language == "en"
-                        else "دي أول الأيام المتاحة، ونقدر نشوف الأيام اللي بعدها."
+                        else "ونقدر نشوف كمان الأيام اللي بعدها."
                     )
                 return "\n".join(lines), None, None, False
         return None, None, None, False

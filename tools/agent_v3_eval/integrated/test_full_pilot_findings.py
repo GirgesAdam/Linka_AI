@@ -279,8 +279,7 @@ def test_only_a_quote_of_the_proposed_visit_takes_its_terms(quote, price):
 def test_a_covered_proposal_keeps_its_reply(booking_chat):
     """A quote without a date has a price. With the date, the package covers the session."""
     h = booking_chat
-    package = _new_package(h)
-    h.db.add(package)
+    _new_package(h)
     h.db.commit()
 
     def both(ctx, results):
