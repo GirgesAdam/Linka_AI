@@ -30,6 +30,21 @@ Keep the latest resume point short. Include date, owner decisions, base and rele
 - Combine independent read-only checks where practical. Prefer completion notifications or spaced CI polling. Recheck the exact candidate before reporting. Aim for 30 words per routine update, with more detail for risks, decisions and final evidence.
 - Never trade accuracy for token savings. Run every required test, review and verification step. Preserve original acceptance criteria, skip reporting and traceability. Never infer a pass from a summary or a prior revision.
 
+## Agent failures and evaluation
+
+Repository skills live once in `.agents/skills`. `.claude/skills` holds a pointer to each, so Claude Code finds them too. Edit the skill, then keep the same `name` and `description` in its pointer. `tools/agent_v3_eval/tests/test_agent_skills.py` checks this.
+
+| Task | Skill |
+|---|---|
+| Find what the Agent must do in a situation, and which decision changed it last | `linka-agent-rules` |
+| Repair a wrong reply, booking, handoff or refused answer | `fix-agent-failure` |
+| Read the conversations of a run and group what went wrong | `error-discovery` |
+| Change a tool description, argument, result or error | `tool-design` |
+| Add an automatic check for a known failure, or a test conversation | `write-code-eval` |
+| Check whether an evaluation result can be trusted | `eval-audit` |
+
+These skills describe how to work, not how the Agent must behave. Product rules stay in the owner's decisions, the Business Logic and the contract, and the skills cite them. After an owner decision that changes a rule, update its row in `linka-agent-rules`. No skill authorizes a provider call, spend, merge or deployment.
+
 ## Interactive decision workflow for material changes
 
 Use `.agents/skills/linka-decision-workflow/SKILL.md` for requests involving meaningful product, business-logic, architecture, API/data-contract, security/privacy, integration, or significant UX choices. Follow its sequence: inspect current evidence, frame the decision, present viable options and trade-offs, gather owner choices, prepare an implementation plan, obtain explicit plan approval, then implement within the approved scope.
