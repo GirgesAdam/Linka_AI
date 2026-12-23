@@ -57,6 +57,14 @@ GROUNDING_REJECTION_REASON = (
 )
 
 
+# For reception. The tool's own summary is written for the model.
+_HANDOFF_REASONS = {
+    "no_common_doctor": "No single doctor does every service that the customer wants in one visit.",
+    "multi_service_cross_category": "The customer wants services in one visit that cannot share one appointment.",
+    "multi_service_currency_mismatch": "The customer wants services in one visit that are priced in different currencies.",
+}
+
+
 class GroundingRejected(ValueError):
     """The single permitted regeneration did not produce a grounded reply."""
 
@@ -416,8 +424,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                         break
                     if result["outcome"] in {"failed", "blocked", "handoff_required"}:
                         outcome = "failed" if result["outcome"] == "failed" else "blocked"
-                        if result["outcome"] == "handoff_required" and result.get("error"):
-                            handoff_reason = result["error"]["message"]
+                        handoff_reason = _HANDOFF_REASONS.get((result.get("error") or {}).get("code"))
                         break
                     if action.name == HANDOFF:
                         outcome = "handoff"
