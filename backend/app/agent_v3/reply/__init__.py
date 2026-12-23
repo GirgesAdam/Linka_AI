@@ -176,18 +176,11 @@ def _device_options_text(options, language: str) -> str | None:
 
 
 def _quote_device_options(db, workspace, quotes, language: str) -> str | None:
-    from app.models.clinic_inventory import ClinicLaserDevice
-
     if not isinstance(quotes, list) or len(quotes) < 2:
         return None
     if len({quote.get("service_ref") for quote in quotes}) != 1:
         return None  # device choices for one service only, never a multi-service quote
-    names = {
-        ref("device", device): device.name
-        for device in db.scalars(
-            select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id == workspace.id)
-        )
-    }
+    names = _device_names(db, workspace)
     options = []
     for quote in quotes:
         name = names.get(quote.get("device_ref"))
@@ -212,16 +205,9 @@ def _listed(lines: list[str]) -> str:
 
 def _package_offers_text(db, workspace, offers, language: str) -> str | None:
     """Active package offers with the clinic's own sessions and price."""
-    from app.models.clinic_inventory import ClinicLaserDevice
-
     if not 1 <= len(offers) <= MAX_LISTED_FACTS:
         return None
-    devices = {
-        ref("device", device): device.name
-        for device in db.scalars(
-            select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id == workspace.id)
-        )
-    }
+    devices = _device_names(db, workspace)
     rows = []
     for offer in offers:
         device = devices.get(offer["device_ref"]) if offer["device_ref"] is not None else ""
@@ -326,7 +312,39 @@ def _multi_item_line(item: dict, language: str) -> str:
     return f"- {item['service_name']}{device}: {value}"
 
 
-def _quoted_services_text(quotes: list, language: str) -> str | None:
+def _device_names(db, workspace) -> dict:
+    from app.models.clinic_inventory import ClinicLaserDevice
+
+    devices = db.scalars(select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id == workspace.id))
+    return {ref("device", device): device.name for device in devices}
+
+
+def _with_proposal_terms(requests, terms):
+    """BK-17, DR-07: a service in the shown proposal has the price and coverage of that proposal.
+
+    An earlier quote may differ, because the plan has chosen the doctor and the date.
+    A service outside the proposal keeps its own quote.
+    """
+    agreed = {line["service_ref"]: line for line in terms.get("items") or [terms]}
+
+    def settle(quote):
+        line = agreed.get(quote["service_ref"])
+        if line is None:
+            return quote
+        price = None if line["coverage"] == "covered" else line["price_minor"]
+        return {**quote, "price_minor": price, "package_coverage": line["coverage"]}
+
+    settled = []
+    for name, args, result in requests:
+        quotes = (result.get("data") or {}).get("quotes") or []
+        # The same service twice is a choice of devices, each with its own price.
+        if name == "quote_services" and len({quote["service_ref"] for quote in quotes}) == len(quotes):
+            result = {**result, "data": {**(result.get("data") or {}), "quotes": [settle(quote) for quote in quotes]}}
+        settled.append((name, args, result))
+    return settled
+
+
+def _quoted_services_text(db, workspace, quotes: list, language: str) -> str | None:
     """One line per service. One service on several devices is a choice, not a list of prices."""
     if len({quote.get("service_ref") for quote in quotes}) != len(quotes):
         return None
@@ -336,8 +354,12 @@ def _quoted_services_text(quotes: list, language: str) -> str | None:
         for quote in quotes
     ):
         return None
+    devices = _device_names(db, workspace)
     return "\n".join(
-        _multi_item_line({**quote, "coverage": quote["package_coverage"]}, language) for quote in quotes
+        _multi_item_line(
+            {**quote, "coverage": quote["package_coverage"], "device_name": devices.get(quote["device_ref"])}, language
+        )
+        for quote in quotes
     )
 
 
@@ -470,7 +492,7 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
         if name == "quote_services" and result["outcome"] == "ok":
             quotes = data.get("quotes") or []
             if len(quotes) > 1:
-                return _quoted_services_text(quotes, language), None, None, False
+                return _quoted_services_text(db, workspace, quotes, language), None, None, False
             if (
                 len(quotes) != 1
                 or quotes[0].get("currency") != "EGP"
@@ -582,7 +604,15 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
                 days.setdefault(_local_date(window["local_date"], language), {})[f"{start}–{end}"] = None
             if days:
                 comma = ", " if language == "en" else "، "
-                return "\n".join(f"{day}: {comma.join(spans)}" for day, spans in days.items()), None, None, False
+                lines = [f"{day}: {comma.join(spans)}" for day, spans in days.items()]
+                if data.get("next_cursor"):
+                    # A page ends after three dates, and the later ones were not checked.
+                    lines.append(
+                        "These are the first available days. We can check the later ones too."
+                        if language == "en"
+                        else "دي أول الأيام المتاحة، ونقدر نشوف الأيام اللي بعدها."
+                    )
+                return "\n".join(lines), None, None, False
         return None, None, None, False
 
     if claim.kind in {"date", "time"} and name == "find_availability" and result["outcome"] == "ok":
@@ -678,6 +708,8 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         ),
         None,
     )
+    planned = None if plan is None else _proposal_for_plan_result(db, workspace, conversation, patient, requests[plan][2])
+    facts = requests if planned is None else _with_proposal_terms(requests, planned.terms)
 
     for claim in reply.claims:
         if not isinstance(claim, Claim) or claim.kind not in _PLACEHOLDERS:
@@ -686,18 +718,10 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         if claim.placeholder != placeholder or placeholder in replacements:
             return None
         value, proposal, confirmation, already_confirmed = _claim_value(
-            claim, requests, db, workspace, conversation, patient, patient.preferred_language, now
+            claim, facts, db, workspace, conversation, patient, patient.preferred_language, now
         )
         if value is None:
             return None
-        if plan is not None and claim.kind in {"price", "coverage"}:
-            # BK-17, DR-07: beside a proposal only its own terms are shown. An earlier
-            # quote may name another price, because the plan has chosen the doctor.
-            planned = _claim_value(
-                Claim(claim.kind, plan, placeholder),
-                requests, db, workspace, conversation, patient, patient.preferred_language, now,
-            )[0]
-            value = planned or value
         replacements[placeholder] = value
         if confirmation is not None:
             confirmation_proposal = confirmation

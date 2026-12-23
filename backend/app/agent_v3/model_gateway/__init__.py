@@ -37,7 +37,7 @@ For factual values, use typed claims grounded in the current tool-results array;
 Claims. Write the placeholder once in text and add one claim with that kind, that placeholder and the source index. The backend fills in the value.
 - price {{price}}: a quote_services or plan_booking result. One service gives its price. Several services give one line each, so put the placeholder on its own line and use it once for all of them. A single covered quote has no price.
 - coverage {{coverage}}: a quote_services result with exactly one quote, or a plan_booking result for one service. It is a full sentence, so do not say the same around it.
-- date {{date}} and time {{time}}: find_availability or plan_booking. availability_window {{window}}: every free window of find_availability, one line for each day.
+- date {{date}} and time {{time}}: find_availability or plan_booking. availability_window {{window}}: the free windows of find_availability, one line for each day, and whether later days are left to check.
 - time_clarification {{clarification}}: find_availability that asks for morning or evening.
 - device_options {{device_options}}: find_availability with outcome needs_choice, or quote_services for one service on several devices.
 - branch {{branch}}, doctor {{doctor}} and device {{device}}: plan_booking.
