@@ -1,5 +1,9 @@
 # Linka Agent V3 — status | 23 December 2026
 
+## Full 22-conversation run — 23 Dec 2026
+
+Run 51364255185: 19 of 22 passed the mechanical checks. Read conversation by conversation, 17 are right, and P13 showed a wrong price beside the right one. Every cause but the wording is in our code. The fix is #421. No scenario changed status until the owner has reviewed the conversations. SESSION_HANDOFF.md has the details.
+
 ## Second two-conversation run — 23 Dec 2026
 
 Run 51342278311: P01 passed the mechanical checks. P06 went to reception because Muse wrote the clock object as text and our gateway refused it. The fix is in `claude/muse-nested-arguments`. No scenario changed status. SESSION_HANDOFF.md has the details.

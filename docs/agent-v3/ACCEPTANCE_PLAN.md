@@ -30,7 +30,7 @@ A scripted simulator or FakeModel result is not integrated Muse evidence. Eviden
 - Each requested service is quoted independently.
 - If an active owned package is verified compatible with the service/device/date and has a sufficient remaining session, do not display the standalone session price. Explain that reception will apply the package.
 - If no owned package is eligible, show the verified standalone service price. Ask whether the customer wants active package-offer prices; show those details only after the customer asks.
-- If eligibility is unknown, do not claim coverage. State that reception must verify the package question.
+- If eligibility is unknown, do not claim or deny coverage. State that reception must verify the package question only if the customer has a package for that service or asked about one (BL-A16).
 - In mixed bookings, disclose covered items and price uncovered items separately.
 - Package/Pulse status and offers are read-only. No Agent tool chooses a package, selects Pulse, reserves/consumes sessions, buys packages, records payments, issues refunds or settles accounts.
 - A successful Agent booking creates an appointment only. Assert zero PackageUsage, zero PulseUsage, zero package purchase, zero PaymentTransaction/refund/settlement writes and no billing-context mutation attributable to Agent execution.
@@ -97,7 +97,7 @@ The classifications are:
 
 Do not silently mark a changed source expectation as passed. The original traceability.csv stays unchanged as the historical source.
 
-architecture_quality.py (WP-ACCEPTANCE, 22 December 2026) scores the 338-row crosswalk. It checks that the 318 source criteria are present and not reworded, and reports each track apart: Agent 312, staff 3, template 23. The 40 deferred and one obsolete case stay listed but are outside every pass count, so evidence for one is refused until its status changes. text_status is never read as a pass: only reviewed evidence from the integrated runtime on the same revision counts. BL-A13, BL-A14 and BL-A15 have tests but no row in the crosswalk yet, and the report names them.
+architecture_quality.py (WP-ACCEPTANCE, 22 December 2026) scores the 338-row crosswalk. It checks that the 318 source criteria are present and not reworded, and reports each track apart: Agent 312, staff 3, template 23. The 40 deferred and one obsolete case stay listed but are outside every pass count, so evidence for one is refused until its status changes. text_status is never read as a pass: only reviewed evidence from the integrated runtime on the same revision counts. BL-A13, BL-A14, BL-A15 and BL-A16 have tests but no row in the crosswalk yet, and the report names them.
 
 ### Batch 1 text inventory (21 December 2026)
 

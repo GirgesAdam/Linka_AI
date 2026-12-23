@@ -182,6 +182,9 @@ def test_the_approved_run_covers_22_conversations_and_writes_the_report(tmp_path
     call = ["message:commentary", "function_call:get_customer_context"]
     assert answers[0]["items"] == ["reasoning", *call]
     assert call in [answer["items"] for answer in answers]
+    # Every reply is kept as Muse wrote it. Run 51364255185 could not show why P06 was refused.
+    replies = [answer["reply"] for answer in answers if "reply" in answer]
+    assert replies and all(reply == {"text": "تمام.", "claims": [], "proposal_ref": None} for reply in replies)
     assert not [case["case_id"] for case in report["cases"] if case.get("gateway_errors")]
     spend = report["spend"]
     assert spend["settled_requests"] == requests > 22

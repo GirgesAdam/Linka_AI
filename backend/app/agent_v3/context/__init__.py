@@ -1,6 +1,7 @@
 from hashlib import sha256
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import aliased
 
 from app.agent_v3.tasks import load_tasks
 from app.models.appointment import Appointment
@@ -53,7 +54,13 @@ def _reply_to(db, c, inbound):
     )
 
 
-def build(db, c, inbound, now, budget=2048):
+# The whole message list, our own replies included. One displayed proposal in Arabic
+# takes about 1,000 bytes. A second context after a refused reply must still fit a request.
+MESSAGE_BYTES = 4096
+_MESSAGE_KEYS_BYTES = 160  # Direction, reference, timestamp and JSON around the text.
+
+
+def build(db, c, inbound, now, budget=MESSAGE_BYTES):
     patient = db.scalars(
         select(Patient).where(Patient.id == c.patient_id, Patient.workspace_id == c.workspace_id)
     ).one()
@@ -74,28 +81,45 @@ def build(db, c, inbound, now, budget=2048):
         Message.conversation_id == c.id,
         Message.created_at <= inbound.created_at,
     )
+    # Our reply to an earlier message may be sent after this message arrived.
+    asked = aliased(Message)
+    sent = (
+        Message.workspace_id == c.workspace_id,
+        Message.conversation_id == c.id,
+        Message.direction == "outbound",
+        Message.created_at <= now,
+        Message.in_reply_to_message_id.in_(
+            select(asked.id).where(
+                asked.workspace_id == c.workspace_id,
+                asked.conversation_id == c.id,
+                asked.created_at <= inbound.created_at,
+            )
+        ),
+    )
     rows = db.scalars(
         select(Message)
         .where(
-            *scope,
+            or_(and_(*scope), and_(*sent)),
             Message.direction.in_(("inbound", "outbound")),
             Message.delivery_status.in_(("received", "sent", "delivered", "read")),
             Message.id != inbound.id,
         )
-        .order_by(Message.created_at.desc(), Message.id.desc())
+        # Newest first. With equal timestamps a reply is newer than the message it answers.
+        .order_by(Message.created_at.desc(), Message.direction.desc(), Message.id.desc())
         .limit(32)
     )
     messages = []
     awaiting = []
     for m in [inbound, *rows]:
-        content = (m.content or "").encode()[: max(0, budget - 12)]
-        if budget <= 12:
+        content = (m.content or "").encode()[: max(0, budget - _MESSAGE_KEYS_BYTES)]
+        if budget <= _MESSAGE_KEYS_BYTES:
             break
-        budget -= len(content) + 12
+        budget -= len(content) + _MESSAGE_KEYS_BYTES
         item = dict(direction=m.direction, text=content.decode(errors="ignore"), message_ref=ref("message", m), created_at=m.created_at.isoformat())
         messages.append(item)
         if (
             m.direction == "outbound"
+            and m.created_at <= inbound.created_at
             and m.metadata_json.get("awaiting_reply")
             and not db.scalar(
                 select(Message.id)

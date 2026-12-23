@@ -1,6 +1,35 @@
 # Linka Agent V3 — session handoff | 23 December 2026
 
-## Latest resume point — 23 Dec 2026 (second two-conversation run)
+## Latest resume point — 23 Dec 2026 (full 22-conversation run)
+
+- #417 merged at 9080985. `first_two` (51359160739) passed the mechanical checks for P01 and P06. The owner then ran `all_text` (51364255185 at e194824f, ceiling $1.00): 22 conversations, 106 requests, estimated $0.0186, p50 1,496 ms, p95 3,316 ms, no gateway error.
+- Mechanical checks: 19 of 22. Read by Claude, not yet by the owner: 17 of 22. P02 is right and only the grader refused it. P07, P13 and P14 passed the grader and are not right.
+- Understanding: Muse chose the right service, branch, date, time and doctor in every conversation, Arabizi and English included. No booking without the button, no other patient's data, no entitlement or payment write.
+- **P13 is a critical failure by ACCEPTANCE_PLAN section 7 (wrong price shown), and its cause is our code.** The reply showed 1800 from a quote without a doctor above a proposal of 1900 with the chosen doctor's price. Nothing was booked.
+
+| Cause | Where | Conversations |
+| --- | --- | --- |
+| The runtime saved only proposals and confirmations as messages, so the next turn showed the customer's words without our answer. Muse did its work again on "thank you" and recorded one complaint twice | Our code, against ARCHITECTURE_SPECIFICATION section 5 step 3 | P02, P17, P19, P21. After a saved proposal (P08, P10, P12) the same thanks got one short line |
+| A reply could not state two prices, and could state a price that its own proposal contradicts (BK-17, DR-07) | Our code and instructions | P06 went to reception, P10 quoted twice more, P13 showed two prices |
+| Only the first free window was shown (OD-25) | Our code | P14 |
+| A turn that ended at reception said "one moment", and reception got a generic reason (HF-02) | Our code | P06, P07 |
+| Text repeats what the proposal shows, is formal, or assumes a man or a woman | Instructions | Most bookings, P01, P02, P04, P10, P21 |
+
+- P06 is not fully proven: the report did not keep the refused replies. What is certain is that Muse quoted each service again after the plan, and that no reply could have held both prices. The report keeps every reply now.
+- Fix: branch `claude/full-pilot-fixes`, PR #421, one commit for each cause. The merge deploys tia-api and tia-whatsapp. Agent replies stay disabled. No migration. How Muse reacts to the longer history and the new instructions is **not measured**.
+- Next: merge, run `first_two`, then `all_text` again.
+
+### Owner decision, changed in #421
+
+- P01 and P03: every price without a date said that reception must verify the package, also to a customer who has none and did not ask. The owner decided on 23 December that only a customer who has a package for that service, or who asked, hears it (BL-A16). The grader does not check this sentence: read P01 and P03 in the next run.
+
+### Owner decisions, not changed
+
+- P02: the matrix requires a package or context read beside `quote_services`. The quote already verifies the owned package for that date.
+- A price question without a doctor gets the service price, although a doctor may have another one. The proposal shows the right price before approval.
+- P17: Muse wrote one stray word, "helpers". Seen once in 40 replies. Recorded and left.
+
+## Second two-conversation run — 23 Dec 2026
 
 - #415 merged at d8313c72 and deployed. The owner ran `first_two` (51342278311, ceiling $1.00): 5 requests, estimated $0.0018, no critical failure. P01 passed the mechanical checks. P06 went to reception because of our code.
 - P01: Muse matched the service and the branch from the context without a search, and quoted 1450 EGP in both turns. Both replies also say that reception checks package coverage, which the customer had not asked about. The backend returns `package_coverage: unknown` whenever no date is given, also for a customer without a package, and rule 5 of BL-A03 asks for that sentence. Whether to leave it out for a customer without a package is an owner decision. Nothing changed.

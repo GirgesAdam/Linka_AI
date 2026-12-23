@@ -57,6 +57,17 @@ GROUNDING_REJECTION_REASON = (
 )
 
 
+# For reception. The tool's own summary is written for the model.
+_HANDOFF_REASONS = {
+    code: ("booking_exception", reason)
+    for code, reason in {
+        "no_common_doctor": "No single doctor does every service that the customer wants in one visit.",
+        "multi_service_cross_category": "The customer wants services in one visit that cannot share one appointment.",
+        "multi_service_currency_mismatch": "The customer wants services in one visit with prices in different currencies.",
+    }.items()
+}
+
+
 class GroundingRejected(ValueError):
     """The single permitted regeneration did not produce a grounded reply."""
 
@@ -144,6 +155,23 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
         )
         proposal.confirmation_message_id = message.id
         db.flush()
+        return
+    _record_reply_text(
+        db, workspace=workspace, conversation=conversation, inbound=inbound, now=now, content=rendered.text
+    )
+
+
+def _record_reply_text(db, *, workspace, conversation, inbound, now, content):
+    """Keep a reply as history, or the next turn shows the customer's words without our answer."""
+    _outbound_message(
+        db,
+        workspace=workspace,
+        conversation=conversation,
+        inbound=inbound,
+        now=now,
+        content=content,
+        metadata={"source": "agent_v3_test_sink"},
+    )
 
 
 def _verified_lookup(action, requests):
@@ -278,6 +306,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
     button = None
     output = None
     outcome = "suppressed"
+    handoff_reason = None
     patient = None
     context = None
 
@@ -398,6 +427,11 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                         break
                     if result["outcome"] in {"failed", "blocked", "handoff_required"}:
                         outcome = "failed" if result["outcome"] == "failed" else "blocked"
+                        if result["outcome"] == "handoff_required":
+                            handoff_reason = _HANDOFF_REASONS.get(
+                                (result.get("error") or {}).get("code"),
+                                ("agent_uncertain", "The answer is in the clinic's own system, which Linka cannot read."),
+                            )
                         break
                     if action.name == HANDOFF:
                         outcome = "handoff"
@@ -436,6 +470,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         elif outcome == "step_limit":
             category = "agent_uncertain"
             reason = "The agent reached its safe action limit before completing the request."
+        elif handoff_reason is not None:
+            category, reason = handoff_reason
         elif outcome == "blocked":
             category = "agent_uncertain"
             reason = "The proposed reply did not pass the evidence and safety checks."
@@ -473,6 +509,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
     )
     db.flush()
     if output:
+        if outcome != "ok":  # The handoff or holding text. An ok reply is already recorded.
+            _record_reply_text(db, workspace=workspace, conversation=c, inbound=inbound, now=now, content=output)
         sink.messages.append(output)
     try:
         db.commit()

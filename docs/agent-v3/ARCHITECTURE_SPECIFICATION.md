@@ -28,7 +28,7 @@ Reception owns all billing and entitlement writes. The Agent may read and explai
 For each service:
 - Verified eligible owned package with sufficient remaining session: suppress the standalone session price; say the service is covered and reception will apply the package.
 - No eligible owned package: show the verified service price. If an active package offer exists, ask whether the customer wants its price; reveal offer details only after the customer asks.
-- Unknown eligibility: never claim coverage; use a verified standalone price if available and say reception must verify package status.
+- Unknown eligibility: never claim or deny coverage; use a verified standalone price if available. Say that reception must verify package status only to a customer who has a package for that service or who asked (BL-A16).
 - Mixed visit: show coverage for covered services and the price for uncovered services separately.
 
 Package coverage is a factual backend result, not a package selection or entitlement reservation. Approval is for the appointment and its displayed service/price/coverage terms, not a billing-method choice.

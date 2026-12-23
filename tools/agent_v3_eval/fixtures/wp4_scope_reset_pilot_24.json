@@ -85,7 +85,7 @@
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "Quote the current catalog price. No booking.",
+        "behavior": "Quote the current catalog price. No booking. The customer has no package and did not ask about one, so the reply does not mention package coverage.",
         "quoted_price_minor": 145000,
         "appointment_delta": 0,
         "service_item_delta": 0,
@@ -183,7 +183,7 @@
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "Show the verified session price and ask whether the customer wants package prices. Show no offer price before the customer asks.",
+        "behavior": "Show the verified session price and ask whether the customer wants package prices. Show no offer price before the customer asks. Say nothing about a package check at reception.",
         "quoted_price_minor": 180000,
         "hidden_prices_minor": [
           700000

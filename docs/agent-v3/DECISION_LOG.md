@@ -132,3 +132,7 @@ Owner asked to drop the repeated GitHub approval. The owner was the only reviewe
 - What still guards a run: the owner's GitHub account, a manual dispatch from `main`, the confirmations, the typed ceiling with its $4.50 cap, and no re-runs.
 - The other two workflows that can read the Muse key relied on the reviewer alone. They now check the owner's account too.
 - The settings are the owner's, in this order: limit the deployment branches of `muse-eval` to `main`, then remove Required reviewers. Without the first step, a workflow on any branch could read the key.
+
+## 2026-12-23 — Package check only for its owner or on request
+
+After the 22-conversation run, every price without a date told the customer that reception must verify the package, also when there was no package and nobody asked (P01, P03). The owner decided that the sentence appears only to a customer who has a package for that service or who asked about one. This amends BL-A03 rule 5 and is recorded as BL-A16. It is part of PR #421. Merge, each dispatch and its spend, and activation keep their gates.

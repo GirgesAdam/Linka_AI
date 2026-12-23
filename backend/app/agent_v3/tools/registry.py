@@ -463,6 +463,19 @@ class Gate:
             return "covered"
         return "not_covered"
 
+    def _has_package(self, service):
+        """BL-A16: only the owner of a usable package for this service hears about the package check."""
+        return bool(
+            list_patient_packages(
+                self.db,
+                workspace_id=self.workspace.id,
+                patient_id=self.patient.id,
+                service_id=service.id,
+                usable_only=True,
+                on_date=self.now.astimezone(ZoneInfo(self.workspace.timezone)).date(),
+            )
+        )
+
     def _package_device_keys(self, service, on_date, appointment_start=None):
         """Device keys of the customer's usable packages for this service.
 
@@ -580,6 +593,7 @@ class Gate:
                     )
                 ).all()
             )
+            has_package = self._has_package(service)
             for device_ref_value, price in candidates:
                 selected_device = self.resolve("device", device_ref_value)
                 coverage = self._package_coverage(service, selected_device, quote_start)
@@ -609,6 +623,7 @@ class Gate:
                         price_minor=None if coverage == "covered" else int(price_minor),
                         currency=price.currency,
                         package_coverage=coverage,
+                        customer_has_package=has_package or coverage == "covered",
                         has_active_package_offer=has_offer,
                     )
                 )
