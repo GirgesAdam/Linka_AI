@@ -27,7 +27,7 @@ Apply this policy independently to each service in a multi-service request:
 2. This is a verified coverage statement only. Do not reserve a session, select between multiple eligible packages, or consume a session during booking.
 3. If no customer-owned package is eligible, show the current verified service price.
 4. If an active package offer exists for that service, ask whether the customer wants to know the package prices. Show the offer details only if requested.
-5. If package eligibility cannot be verified, never claim the service is covered. Use a verified standalone price where available and state that reception must verify any package question.
+5. If package eligibility cannot be verified, never claim the service is covered. Use a verified standalone price where available and state that reception must verify any package question. (Since 23 December 2026, BL-A16: only to a customer who has a package for that service or who asked.)
 6. In a mixed multi-service booking, show a coverage statement for covered items and a price for uncovered items. Never present a covered item as an amount due.
 
 The Agent's approval request must display the correct per-service price/coverage facts. Approval is for the appointment terms, not a choice of billing method.

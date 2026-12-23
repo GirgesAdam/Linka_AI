@@ -21,7 +21,7 @@ V2 remains frozen. The existing W1/W2 code is a disabled-by-default vertical sli
 - If a backend-verified active customer-owned package is compatible with the exact service/device/date and has a sufficient remaining session, do not display the standalone session price. Explain that the service is covered and reception will apply the package when processing the visit.
 - **BL-A13:** if the eligible owned package is tied to one specific device, ask only whether the customer wants the session on that device from the package. On a decline, list the other compatible devices with their verified prices (OD-08a); if the customer names another device, use it. A package that is not fully paid still covers (OD-17).
 - If no owned package is eligible, show the verified standalone service price. If an active package offer exists, ask whether the customer wants to know its prices; show those offer details only after the customer asks.
-- If package eligibility is unknown, do not claim coverage. Use a verified standalone price when available and state that reception must verify the package question.
+- If package eligibility is unknown, do not claim coverage. Use a verified standalone price when available. State that reception must verify the package question only if the customer has a package for that service or asked about one (BL-A16).
 - In mixed bookings, disclose coverage for covered items and the price for uncovered items. Never show a covered item as an amount due.
 - The Agent does not choose a billing method or package. It does not reserve/consume package sessions, consume Pulse, purchase packages, record payments, issue refunds or settle accounts. Reception owns all such writes.
 

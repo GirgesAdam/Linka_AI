@@ -30,7 +30,7 @@ A scripted simulator or FakeModel result is not integrated Muse evidence. Eviden
 - Each requested service is quoted independently.
 - If an active owned package is verified compatible with the service/device/date and has a sufficient remaining session, do not display the standalone session price. Explain that reception will apply the package.
 - If no owned package is eligible, show the verified standalone service price. Ask whether the customer wants active package-offer prices; show those details only after the customer asks.
-- If eligibility is unknown, do not claim coverage. State that reception must verify the package question.
+- If eligibility is unknown, do not claim or deny coverage. State that reception must verify the package question only if the customer has a package for that service or asked about one (BL-A16).
 - In mixed bookings, disclose covered items and price uncovered items separately.
 - Package/Pulse status and offers are read-only. No Agent tool chooses a package, selects Pulse, reserves/consumes sessions, buys packages, records payments, issues refunds or settles accounts.
 - A successful Agent booking creates an appointment only. Assert zero PackageUsage, zero PulseUsage, zero package purchase, zero PaymentTransaction/refund/settlement writes and no billing-context mutation attributable to Agent execution.

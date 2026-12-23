@@ -32,7 +32,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Doctor | OD-06, BK-13, DR-01 (a named doctor is never replaced silently) | No history or workload ranking: BL-A06 replaces OD-09, OD-12, OD-15 and the ranking in section I4 |
 | Several services | OD-11, UX-10, MS-07, MS-08 | One appointment and one common doctor, or reception: BL-A05 and BL-A12 replace OD-14, OD-22 and the part on several doctors in section I8. Duration and primary device: BL-A15 |
 | Device | OD-08, OD-08a, MS-22 to MS-29 | Package device first: BL-A13. Each service its own device: BL-A15 |
-| Price and package coverage | OD-05, OD-17, BK-04, PK-06 | Covered service shows no price: BL-A03. The Agent never picks or uses a package: BL-A02 replaces the automatic use in OD-04 |
+| Price and package coverage | OD-05, OD-17, BK-04, PK-06 | Covered service shows no price: BL-A03. The package check is mentioned only to its owner or on request: BL-A16. The Agent never picks or uses a package: BL-A02 replaces the automatic use in OD-04 |
 | Package and Pulse questions | PK-01, PK-02, PK-12 (an estimate is not a refund), PU-01, PU-02, PU-05, PU-11, PU-19 | Read only: BL-A02, BL-A04. Offer prices only when asked: BL-A03. Balance due goes to reception: DECISION_LOG, 22 December |
 | Consent to book | CORE-04, OD-05, BK-08, BK-09, ST-20, CH-05 in section D2 | Only the trusted button on the exact proposal books: DECISION_LOG, TEXT-02. A proposal lives 24 hours: BL-A14 |
 | Existing appointment | AP-01, AP-02, RD-06 | Reschedule, cancel and service changes go to reception: BL-A07 replaces what OD-02, OD-07, OD-10 and OD-16 to OD-21 let the Agent do itself, except OD-17 and OD-18 |

@@ -19,9 +19,12 @@
 - Fix: branch `claude/full-pilot-fixes`, PR #421, one commit for each cause. The merge deploys tia-api and tia-whatsapp. Agent replies stay disabled. No migration. How Muse reacts to the longer history and the new instructions is **not measured**.
 - Next: merge, run `first_two`, then `all_text` again.
 
+### Owner decision, changed in #421
+
+- P01 and P03: every price without a date said that reception must verify the package, also to a customer who has none and did not ask. The owner decided on 23 December that only a customer who has a package for that service, or who asked, hears it (BL-A16).
+
 ### Owner decisions, not changed
 
-- P01 and P03: every price without a date says that reception must verify the package, also to a customer who has none and did not ask (BL-A03, rule 5).
 - P02: the matrix requires a package or context read beside `quote_services`. The quote already verifies the owned package for that date.
 - A price question without a doctor gets the service price, although a doctor may have another one. The proposal shows the right price before approval.
 - P17: Muse wrote one stray word, "helpers". Seen once in 40 replies. Recorded and left.
