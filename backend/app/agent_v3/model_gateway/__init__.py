@@ -547,7 +547,8 @@ class MuseGateway:
         schema = self._contracts[name]["input_schema"]
         # Muse may omit an unknown value, as the contract allows, or write a nested object
         # as text. Strict mode guides its arguments but does not guarantee their form.
-        arguments = normalize_arguments(arguments, schema)
+        sent = arguments
+        arguments = normalize_arguments(sent, schema)
         try:
             validate_instance(arguments, schema)
         except SchemaValidationError as exc:
@@ -559,6 +560,9 @@ class MuseGateway:
                 "request_id": request_id,
                 "call_id": call_id,
                 "schema_validated": True,
+                "read_from_text": sorted(
+                    key for key, value in sent.items() if isinstance(value, str) and arguments[key] != value
+                ),
             }
         )
         return Call(name, arguments, call_id)

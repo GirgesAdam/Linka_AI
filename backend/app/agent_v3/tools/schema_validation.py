@@ -69,7 +69,7 @@ def _decoded(value: Any, schema: dict[str, Any]) -> Any:
         return value
     try:
         decoded = json.loads(value)
-    except ValueError:
+    except (ValueError, RecursionError):
         return value
     return decoded if _matches_type(decoded, kind) else value
 

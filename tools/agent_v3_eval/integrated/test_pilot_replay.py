@@ -408,12 +408,13 @@ def test_replay_with_nested_values_as_text(engine, case_id):
     assert record["steps_the_customer_skipped"] == []
 
 
-@pytest.mark.parametrize("planned", ["18:00", CLOCK], ids=["resolved_time", "typed_clock"])
-def test_p06_goes_on_from_the_call_that_stopped_it(engine, planned):
+@pytest.mark.parametrize("quoted", ["18:00", CLOCK], ids=["quote_resolved", "quote_typed"])
+@pytest.mark.parametrize("planned", ["18:00", CLOCK], ids=["plan_resolved", "plan_typed"])
+def test_p06_goes_on_from_the_call_that_stopped_it(engine, quoted, planned):
     """Two services at the spoken hour, then price, common doctor, terms and the button."""
 
     def tape(a):
-        steps = [a.find(H, CLOCK), a.quote(H, CLEANSING, time="18:00"), a.plan(H, CLEANSING, time=planned), show]
+        steps = [a.find(H, CLOCK), a.quote(H, CLEANSING, time=quoted), a.plan(H, CLEANSING, time=planned), show]
         return [list(map(as_muse_writes_it, steps))]
 
     record = pilot.run_case(engine, CASES["P06"], replayed(tape))

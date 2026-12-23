@@ -517,7 +517,9 @@ class Gate:
         if branch_ref is not None and branch is None:
             return envelope(None, "not_found", error_code="branch_not_found")
         quote_start = None
-        if requested_date is not None and requested_time is not None:
+        requested_time = clock_text(requested_time)
+        # A clock without its period is an unknown time, so coverage stays unknown.
+        if requested_date is not None and isinstance(requested_time, str):
             zone = resolve_timezone(self.workspace, branch)
             quote_start = datetime.combine(
                 date.fromisoformat(requested_date),

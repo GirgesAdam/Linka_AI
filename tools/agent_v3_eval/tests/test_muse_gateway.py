@@ -470,7 +470,10 @@ class MuseGatewayTests(unittest.TestCase):
                 "package_device_declined": None,
             },
         )
-        self.assertEqual(gateway.drain_tool_call_records()[0]["arguments"], action.arguments)
+        (record,) = gateway.drain_tool_call_records()
+        self.assertEqual(record["arguments"], action.arguments)
+        # The report shows that the value came as text, so the repair stays visible.
+        self.assertEqual(record["read_from_text"], ["requested_time"])
 
     def _arguments(self, name, arguments):
         output = response()["output"]
@@ -483,6 +486,7 @@ class MuseGatewayTests(unittest.TestCase):
         find, plan = {"service_ref": "service_a"}, {"service_items": [{"service_ref": "service_a"}]}
         nested = [
             ("quote_services", {}, "items", [{"service_ref": "service_a", "device_ref": None, "doctor_ref": None}]),
+            ("quote_services", {"items": [{"service_ref": "service_a"}]}, "requested_time", clock),
             ("find_availability", find, "requested_date", {"kind": "relative", "offset_days": 3}),
             ("find_availability", find, "requested_time", clock),
             ("find_availability", find, "requested_time", {"kind": "after", "anchor": clock}),
@@ -547,6 +551,7 @@ class MuseGatewayTests(unittest.TestCase):
                 "[]",
                 "{",
                 "",
+                "[" * 100_000,
                 json.dumps(json.dumps(clock)),
                 json.dumps([clock]),
                 json.dumps({**clock, "hour": 18}),
