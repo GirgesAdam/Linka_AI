@@ -144,6 +144,23 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
         )
         proposal.confirmation_message_id = message.id
         db.flush()
+        return
+    _record_reply_text(
+        db, workspace=workspace, conversation=conversation, inbound=inbound, now=now, content=rendered.text
+    )
+
+
+def _record_reply_text(db, *, workspace, conversation, inbound, now, content):
+    """Keep a reply as history, or the next turn shows the customer's words without our answer."""
+    _outbound_message(
+        db,
+        workspace=workspace,
+        conversation=conversation,
+        inbound=inbound,
+        now=now,
+        content=content,
+        metadata={"source": "agent_v3_test_sink"},
+    )
 
 
 def _verified_lookup(action, requests):
@@ -473,6 +490,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
     )
     db.flush()
     if output:
+        if outcome != "ok":  # The handoff or holding text. An ok reply is already recorded.
+            _record_reply_text(db, workspace=workspace, conversation=c, inbound=inbound, now=now, content=output)
         sink.messages.append(output)
     try:
         db.commit()

@@ -53,7 +53,11 @@ def _reply_to(db, c, inbound):
     )
 
 
-def build(db, c, inbound, now, budget=2048):
+# Room for our own replies too. One displayed proposal in Arabic takes about 1,000 bytes.
+MESSAGE_BYTES = 6144
+
+
+def build(db, c, inbound, now, budget=MESSAGE_BYTES):
     patient = db.scalars(
         select(Patient).where(Patient.id == c.patient_id, Patient.workspace_id == c.workspace_id)
     ).one()
@@ -82,7 +86,8 @@ def build(db, c, inbound, now, budget=2048):
             Message.delivery_status.in_(("received", "sent", "delivered", "read")),
             Message.id != inbound.id,
         )
-        .order_by(Message.created_at.desc(), Message.id.desc())
+        # Newest first. With equal timestamps a reply is newer than the message it answers.
+        .order_by(Message.created_at.desc(), Message.direction.desc(), Message.id.desc())
         .limit(32)
     )
     messages = []
