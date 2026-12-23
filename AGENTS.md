@@ -19,7 +19,7 @@ Keep the latest resume point short. Include date, owner decisions, base and rele
 - Use Context Mode when available. Resume prior work with `ctx_resume`. Index frequently reused project references with `ctx_index`, labeling each clean source with its Git SHA and path. Use `ctx_search` for relevant passages. Keep secrets, patient data and private logs out of the index.
 - Recheck live GitHub state as required above. Before reusing indexed material, compare its revision with HEAD and check local changes, including untracked files. Refresh changed sources and inspect affected dependencies. Verify consequential details against the current source. Reuse prior test evidence only for its verified revision and scope.
 - Analyze large files, inventories and CI logs with `ctx_execute`. Return relevant findings, counts, skips, failures and evidence references. Inspect full failure details when needed. Preserve safety checks, business rules, test coverage and traceability regardless of context cost.
-- Apply Ponytail Full by default. Reuse existing components and prefer the smallest complete change. Load only relevant Superpowers skills for each phase, including brainstorming for open choices, writing plans for complex work, TDD for behavior changes, systematic debugging for unexpected failures and verification before completion. Avoid rereading unchanged instructions already in context. Follow the Linka decision workflow below.
+- Apply Ponytail Full by default. Reuse existing components and prefer the smallest complete change. Load only the skills a phase needs: `linka-decision-workflow` for open choices and plans (with Superpowers brainstorming and writing plans where they are installed), `test-driven-development` for behavior changes, `systematic-debugging` for unexpected failures, `requesting-code-review` for the final diff and `verification-before-completion` before any claim. The named ones are in `.agents/skills`. Avoid rereading unchanged instructions already in context. Follow the Linka decision workflow below.
 - Keep progress updates brief. Report changes, verification, remaining risks and decisions. Provide full reports at milestones or on request. Review `ctx_stats` after each work package, tracking bytes returned alongside savings. Treat these as tool-output metrics, not total token usage or a savings quota.
 
 ### Token Efficiency Rules
@@ -30,7 +30,7 @@ Keep the latest resume point short. Include date, owner decisions, base and rele
 - Combine independent read-only checks where practical. Prefer completion notifications or spaced CI polling. Recheck the exact candidate before reporting. Aim for 30 words per routine update, with more detail for risks, decisions and final evidence.
 - Never trade accuracy for token savings. Run every required test, review and verification step. Preserve original acceptance criteria, skip reporting and traceability. Never infer a pass from a summary or a prior revision.
 
-## Agent failures and evaluation
+## Repository skills
 
 Repository skills live once in `.agents/skills`. `.claude/skills` holds a pointer to each, so Claude Code finds them too. Edit the skill, then keep the same `name` and `description` in its pointer. `tools/agent_v3_eval/tests/test_agent_skills.py` checks this.
 
@@ -42,6 +42,12 @@ Repository skills live once in `.agents/skills`. `.claude/skills` holds a pointe
 | Change a tool description, argument, result or error | `tool-design` |
 | Add an automatic check for a known failure, or a test conversation | `write-code-eval` |
 | Check whether an evaluation result can be trusted | `eval-audit` |
+| Find the cause of any other bug or failing test | `systematic-debugging` |
+| Write the failing test first, then the code | `test-driven-development` |
+| Get the final diff reviewed | `requesting-code-review` |
+| Prove a claim before making it | `verification-before-completion` |
+
+The last four are adapted from Superpowers. If the Superpowers plugin is installed too, use the version in this repository, because it holds Linka's limits. This file wins over any skill.
 
 These skills describe how to work, not how the Agent must behave. Product rules stay in the owner's decisions, the Business Logic and the contract, and the skills cite them. After an owner decision that changes a rule, update its row in `linka-agent-rules`. No skill authorizes a provider call, spend, merge or deployment.
 

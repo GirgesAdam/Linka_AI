@@ -25,7 +25,7 @@ This file says how to work. It does not say how the agent must behave. Before yo
 
 ## 1. Confirm the cause
 
-If the Superpowers `systematic-debugging` skill is installed, use it. For this agent that means:
+Follow phases 1 to 3 of `systematic-debugging`. For this agent that means:
 
 1. Read the whole conversation in the pilot report, and in each turn what the model was given, what it answered and what was sent: `turns` (customer, assistant, `runtime_calls`, `tool_calls`), `model_answers` and `gateway_errors`. Code can refuse or drop a correct answer.
 2. Name the **first** place where it went wrong:
@@ -103,7 +103,7 @@ One cause per change and one commit per change, so that one can be reverted alon
 
 ## 5. Try it for free, then keep or revert
 
-1. **Write a failing test for the rule first**, with cases that are not the failed conversation. Commit the tests alone and let CI show them failing, then commit the fix. The test stays, so the failure cannot come back unseen.
+1. **Write a failing test for the rule first** (`test-driven-development`), with cases that are not the failed conversation. Commit the tests alone and let CI show them failing, then commit the fix. The test stays, so the failure cannot come back unseen.
 2. **Replay the saved answers** that touch the change, with the old code and then with the new code. The report keeps the full `output` of a refused answer, and accepted calls in `tool_calls` after they were normalized. Pass them through `MuseGateway._parse_action` or the contract validation, and compare. Check the baseline first: the old code must give the same result as the saved run, or the difference must be explained by a change made since. There is no command yet that replays a whole saved run, so say which answers were replayed.
 3. **Run the offline suites.** They need the backend dependencies, and the second needs the disposable `linka_w1_test` database. CI runs both on every pull request, so use its result when they cannot run locally.
 
@@ -115,7 +115,7 @@ One cause per change and one commit per change, so that one can be reverted alon
    ```
 
    Compare the **recorded bookings** as well as the replies.
-4. **Always get a code review of the final diff**, also when every test passes and the change looks small: `/code-review` in Claude Code, `/review` in Codex, or `requesting-code-review` from Superpowers. Fix what it finds with a test that fails first, then repeat 2 and 3.
+4. **Always get a code review of the final diff**, also when every test passes and the change looks small: follow `requesting-code-review`. Fix what it finds with a test that fails first, then repeat 2 and 3.
 
 | What you see | Do |
 | --- | --- |
@@ -130,7 +130,7 @@ To measure it, propose one run to the owner and wait. State the scope (`first_tw
 
 ## Report
 
-For each change: cause, level, what improved, what got worse, kept or reverted, and what is not measured. State whether the merge deploys: Railway watches `/backend/**`. Update `docs/agent-v3/SESSION_HANDOFF.md` as `AGENTS.md` asks.
+Check every claim with `verification-before-completion` first. For each change: cause, level, what improved, what got worse, kept or reverted, and what is not measured. State whether the merge deploys: Railway watches `/backend/**`. Update `docs/agent-v3/SESSION_HANDOFF.md` as `AGENTS.md` asks.
 
 ## Stop when you think
 
