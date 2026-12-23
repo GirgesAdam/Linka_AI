@@ -54,6 +54,10 @@ class AgentSkillsTests(unittest.TestCase):
                 (target,) = re.findall(r"\]\((.+?)\)", pointer.read_text(encoding="utf-8"))
                 self.assertEqual((pointer.parent / target).resolve(), skill)
 
+    def test_agents_md_names_every_skill(self):
+        guide = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertEqual([], [name for name in sorted(names(SKILLS)) if name not in guide])
+
     def test_every_repository_path_in_a_skill_exists(self):
         for document in documents():
             for path in REPOSITORY_PATH.findall(document.read_text(encoding="utf-8")):
