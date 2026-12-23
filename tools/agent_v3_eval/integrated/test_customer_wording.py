@@ -249,12 +249,17 @@ def test_an_unstated_period_is_never_guessed_in_a_plan(booking_chat):
 
 
 def test_a_quote_reads_the_spoken_clock_and_never_guesses_its_period(booking_chat):
-    def quotes(clock):
+    def quote(clock):
         call = with_args(booking_chat.quote, requested_date=DATE, requested_time=clock)
-        return gate(booking_chat).execute(call)["data"]["quotes"]
+        return gate(booking_chat).execute(call)
 
-    assert quotes(exact(11, "am")) == quotes("11:00") and quotes("11:00")[0]["package_coverage"] != "unknown"
-    assert quotes(exact(11)) == quotes(None) and quotes(None)[0]["package_coverage"] == "unknown"
+    resolved = quote("11:00")["data"]["quotes"]
+    assert quote(exact(11, "am"))["data"]["quotes"] == resolved
+    assert resolved[0]["package_coverage"] != "unknown"
+    # Coverage could depend on the hour, so no price is shown for half a clock.
+    unstated = quote(exact(11))
+    assert unstated["outcome"] == "needs_clarification" and unstated["data"] is None
+    assert unstated["error"]["code"] == "exact_date_and_time_required"
 
 
 # ---------------------------------------------------- one correction, never one free pass

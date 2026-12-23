@@ -822,7 +822,7 @@
                 "type": "null"
               }
             ],
-            "description": "Exact backend-resolved local time when known, or the same typed clock as find_availability. Null, omitted or with an unspecified period, package coverage remains unknown."
+            "description": "Exact backend-resolved local time when known: send the HH:MM that find_availability returned, or a typed clock whose am or pm the customer stated. Otherwise null or omit and package coverage remains unknown."
           },
           "package_device_declined": {
             "anyOf": [

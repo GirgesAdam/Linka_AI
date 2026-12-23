@@ -538,6 +538,23 @@ class MuseGatewayTests(unittest.TestCase):
             },
         )
 
+    def test_the_report_names_every_argument_that_came_as_text(self):
+        clock = {"kind": "exact", "hour": 6, "minute": 0, "period": "pm"}
+        item = {"service_ref": "service_a"}
+        for name, arguments, expected in (
+            ("find_availability", {**item, "requested_time": {"kind": "after", "anchor": json.dumps(clock)}}, "requested_time"),
+            ("quote_services", {"items": [item, json.dumps(item)]}, "items"),
+            ("find_availability", {**item, "requested_time": clock, "requested_date": "2026-12-31"}, None),
+            ("quote_services", {"items": [item]}, None),
+        ):
+            with self.subTest(tool=name, arguments=arguments):
+                gateway = self.make_gateway(FakeTransport())
+                output = response()["output"]
+                output[-1].update(name=name, arguments=json.dumps(arguments))
+                gateway._parse_action({"output": output}, [])
+                (record,) = gateway.drain_tool_call_records()
+                self.assertEqual(record["read_from_text"], [expected] if expected else [])
+
     def test_reading_text_does_not_loosen_the_contract(self):
         clock = {"kind": "exact", "hour": 6, "minute": 0, "period": "pm"}
         find = {"service_ref": "service_a"}

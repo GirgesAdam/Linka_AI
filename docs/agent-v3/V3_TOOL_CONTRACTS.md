@@ -28,7 +28,7 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 
 ## 2. Booking price and package rules
 
-- `quote_services` receives an exact local `requested_date`/`requested_time` when known. If not known, pass null (every field is required for strict function calling); coverage remains unknown until date/time can be checked. The time may also be the typed clock that `find_availability` and `plan_booking` take. With an unspecified period it is unknown.
+- `quote_services` receives an exact local `requested_date`/`requested_time` when known. If not known, pass null (every field is required for strict function calling); coverage remains unknown until date/time can be checked. The time may also be the typed clock that `find_availability` and `plan_booking` take. With an unspecified period nothing is quoted and the tool asks for the exact time.
 - If an owned package is verified as active, compatible with the service/device/date and has a remaining session, `package_coverage=covered` and `price_minor=null`. The Agent must not reveal the standalone session price. It tells the customer reception will deduct/apply the session from the package at the visit.
 - If the service is not covered, show only the verified standalone price. `has_active_package_offer` is a boolean; offer prices are retrieved with `get_package_status` only after the customer asks.
 - If coverage is unknown, never claim that the service is covered. Show a verified standalone price when available and explain that reception must verify package eligibility.
