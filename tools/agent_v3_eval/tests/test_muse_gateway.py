@@ -4,6 +4,7 @@ import inspect
 import json
 import sys
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
@@ -54,6 +55,50 @@ def response(*, output=None, usage=None, model=MUSE_MODEL_ID, status="completed"
             }
         ],
     }
+
+
+# The answer that stopped P06, as the report of run 51342278311 holds it. The report
+# keeps only the length of the encrypted reasoning, so a placeholder stands in here.
+REFUSED_IN_RUN_51342278311 = [
+    {
+        "type": "reasoning",
+        "id": "rs_6b2bcae0ef0c808d1d1f450c:rs_537b5bd7-5048-4cfb-859c-30c24d23c5dd",
+        "encrypted_content": "synthetic-encrypted-reasoning",
+        "summary": [],
+        "status": "completed",
+    },
+    {
+        "type": "message",
+        "id": "rs_34fb666b-7c97-4717-93b0-dc9cf888998e",
+        "role": "assistant",
+        "content": [
+            {
+                "type": "output_text",
+                "text": (
+                    "سأتحقق من توفر موعدك لخدمتَي الهيدرافيشل وتنظيف البشرة العميق "
+                    "في فرع مدينة نصر يوم الخميس."
+                ),
+                "annotations": [],
+                "logprobs": [],
+            }
+        ],
+        "phase": "commentary",
+        "status": "completed",
+    },
+    {
+        "type": "function_call",
+        "id": "fc_2055af8e-624d-4e21-b372-55cbd12cef3e",
+        "call_id": "call_2055af8e-624d-4e21-b372-55cbd12cef3e",
+        "name": "find_availability",
+        "arguments": (
+            r'{"service_ref":"service_aa063c44c468f7b2","branch_ref":"branch_0a8d50378b42abc8",'
+            r'"device_ref":null,"doctor_ref":null,"requested_date":"2026-12-31",'
+            r'"requested_time":"{\"kind\": \"exact\", \"hour\": 6, \"minute\": 0, \"period\": \"pm\"}",'
+            r'"date_range":null,"package_device_declined":null}'
+        ),
+        "status": "completed",
+    },
+]
 
 
 class FakeTransport:
@@ -406,6 +451,146 @@ class MuseGatewayTests(unittest.TestCase):
             with self.subTest(tool=name, arguments=arguments), self.assertRaises(MuseGatewayError) as raised:
                 call(name, arguments)
             self.assertEqual(raised.exception.reason, "arguments_do_not_match_the_contract")
+
+    def test_the_booking_call_that_stopped_run_51342278311_is_read(self):
+        """Muse chose the right tool and values, but wrote the clock object as text."""
+        gateway = self.make_gateway(FakeTransport())
+        action = gateway._parse_action({"output": deepcopy(REFUSED_IN_RUN_51342278311)}, [])
+        self.assertEqual(action.name, "find_availability")
+        self.assertEqual(
+            action.arguments,
+            {
+                "service_ref": "service_aa063c44c468f7b2",
+                "branch_ref": "branch_0a8d50378b42abc8",
+                "device_ref": None,
+                "doctor_ref": None,
+                "requested_date": "2026-12-31",
+                "requested_time": {"kind": "exact", "hour": 6, "minute": 0, "period": "pm"},
+                "date_range": None,
+                "package_device_declined": None,
+            },
+        )
+        self.assertEqual(gateway.drain_tool_call_records()[0]["arguments"], action.arguments)
+
+    def _arguments(self, name, arguments):
+        output = response()["output"]
+        output[-1].update(name=name, arguments=json.dumps(arguments))
+        return self.make_gateway(FakeTransport())._parse_action({"output": output}, []).arguments
+
+    def test_every_nested_argument_may_arrive_as_text(self):
+        clock = {"kind": "exact", "hour": 6, "minute": 0, "period": "pm"}
+        days = {"start_date": "2026-12-28", "end_date": "2026-12-31", "max_days": 4, "cursor": None}
+        find, plan = {"service_ref": "service_a"}, {"service_items": [{"service_ref": "service_a"}]}
+        nested = [
+            ("quote_services", {}, "items", [{"service_ref": "service_a", "device_ref": None, "doctor_ref": None}]),
+            ("find_availability", find, "requested_date", {"kind": "relative", "offset_days": 3}),
+            ("find_availability", find, "requested_time", clock),
+            ("find_availability", find, "requested_time", {"kind": "after", "anchor": clock}),
+            ("find_availability", find, "date_range", days),
+            ("find_availability", find, "date_range", {"kind": "from_today", "days": 7}),
+            ("plan_booking", plan, "requested_time", clock),
+            (
+                "plan_booking",
+                {},
+                "service_items",
+                [{"service_ref": "service_a", "device_ref": None, "doctor_preference_ref": None}],
+            ),
+            (
+                "handoff_to_reception",
+                {"category": "customer_request", "reason": "r", "summary": "s"},
+                "missing_information",
+                ["phone"],
+            ),
+        ]
+        for name, others, field, value in nested:
+            with self.subTest(tool=name, field=field, value=value):
+                sent = self._arguments(name, {**others, field: value})
+                self.assertEqual(sent[field], value)
+                self.assertEqual(self._arguments(name, {**others, field: json.dumps(value)}), sent)
+        # One element, and one object inside another, may be text as well.
+        item = json.dumps({"service_ref": "service_a"})
+        self.assertEqual(
+            self._arguments("quote_services", {"items": [item]}),
+            self._arguments("quote_services", {"items": [{"service_ref": "service_a"}]}),
+        )
+        after = {"kind": "after", "anchor": json.dumps(clock)}
+        self.assertEqual(
+            self._arguments("find_availability", {**find, "requested_time": json.dumps(after)})["requested_time"],
+            {"kind": "after", "anchor": clock},
+        )
+
+        # A new nested argument in any of the 13 tools has to be added above.
+        def nests(schema):
+            branches = schema.get("anyOf", [schema])
+            return any(branch.get("type") in ("object", "array") for branch in branches)
+
+        self.assertEqual(
+            {(name, field) for name, _, field, _ in nested},
+            {
+                (tool["name"], field)
+                for tool in load_contracts()["tools"]
+                for field, schema in tool["input_schema"]["properties"].items()
+                if nests(schema)
+            },
+        )
+
+    def test_reading_text_does_not_loosen_the_contract(self):
+        clock = {"kind": "exact", "hour": 6, "minute": 0, "period": "pm"}
+        find = {"service_ref": "service_a"}
+        refused = [
+            ("find_availability", find, "requested_time", text)
+            for text in (
+                "6 pm",
+                "6:00",
+                "null",
+                "6",
+                "[]",
+                "{",
+                "",
+                json.dumps(json.dumps(clock)),
+                json.dumps([clock]),
+                json.dumps({**clock, "hour": 18}),
+                json.dumps({**clock, "hour": "6"}),
+                json.dumps({**clock, "period": "evening"}),
+                json.dumps({**clock, "timezone": "UTC"}),
+                json.dumps({"kind": "exact", "hour": 6, "minute": 0}),
+                json.dumps({"kind": "after", "anchor": {**clock, "hour": 0}}),
+            )
+        ]
+        refused += [
+            # A range of times is a search. plan_booking takes one exact time.
+            (
+                "plan_booking",
+                {"service_items": [{"service_ref": "service_a"}]},
+                "requested_time",
+                json.dumps({"kind": "after", "anchor": clock}),
+            ),
+            ("quote_services", {}, "items", "[]"),
+            ("quote_services", {}, "items", json.dumps({"service_ref": "service_a"})),
+            ("quote_services", {}, "items", json.dumps([{"service_ref": "service_a", "price_minor": 1}])),
+            ("find_availability", find, "date_range", json.dumps({"kind": "from_today", "days": 30})),
+            ("get_customer_context", {}, "workspace_id", json.dumps({"id": "x"})),
+        ]
+        for name, others, field, text in refused:
+            with self.subTest(tool=name, field=field, text=text), self.assertRaises(MuseGatewayError) as raised:
+                self._arguments(name, {**others, field: text})
+            self.assertEqual(raised.exception.reason, "arguments_do_not_match_the_contract")
+
+    def test_words_that_look_like_json_stay_the_words_of_the_customer(self):
+        for name, others, field in (
+            ("search_clinic_knowledge", {"topic": None, "limit": 5}, "query"),
+            ("plan_booking", {"service_items": [{"service_ref": "service_a"}]}, "customer_note"),
+            (
+                "handoff_to_reception",
+                {"category": "customer_request", "reason": "r", "missing_information": []},
+                "summary",
+            ),
+        ):
+            for text in ('{"kind": "exact"}', '["a"]', "18:00"):
+                with self.subTest(tool=name, field=field, text=text):
+                    self.assertEqual(self._arguments(name, {**others, field: text})[field], text)
+        at_six = self._arguments("find_availability", {"service_ref": "service_a", "requested_time": "18:00"})
+        self.assertEqual(at_six["requested_time"], "18:00")
 
     def test_malformed_tool_arguments_fail_closed_after_known_cost_is_settled(self):
         transport = FakeTransport(
