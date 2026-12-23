@@ -295,6 +295,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
     button = None
     output = None
     outcome = "suppressed"
+    handoff_reason = None
     patient = None
     context = None
 
@@ -415,6 +416,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                         break
                     if result["outcome"] in {"failed", "blocked", "handoff_required"}:
                         outcome = "failed" if result["outcome"] == "failed" else "blocked"
+                        if result["outcome"] == "handoff_required" and result.get("error"):
+                            handoff_reason = result["error"]["message"]
                         break
                     if action.name == HANDOFF:
                         outcome = "handoff"
@@ -453,6 +456,9 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         elif outcome == "step_limit":
             category = "agent_uncertain"
             reason = "The agent reached its safe action limit before completing the request."
+        elif handoff_reason is not None:
+            category = "booking_exception"
+            reason = handoff_reason
         elif outcome == "blocked":
             category = "agent_uncertain"
             reason = "The proposed reply did not pass the evidence and safety checks."

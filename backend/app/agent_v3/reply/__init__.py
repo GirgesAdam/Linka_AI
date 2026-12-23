@@ -51,8 +51,9 @@ _VISIT_STATUS = {
 
 HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
 HANDOFF_EN = "A member of our team will follow up with you shortly."
-HOLD = "لحظة من فضلك، محتاج أتأكد من التفاصيل."
-HOLD_EN = "Please give me a moment while I verify the details."
+# Sent when a turn ends at reception on its own. The handoff exists by then, so it says so (HF-02).
+HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل معاك أحد أفراد فريقنا."
+HOLD_EN = "We need to review your request. A member of our team will follow up with you shortly."
 
 
 @dataclass(frozen=True)
