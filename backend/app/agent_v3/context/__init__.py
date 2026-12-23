@@ -1,6 +1,6 @@
 from hashlib import sha256
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.agent_v3.tasks import load_tasks
 from app.models.appointment import Appointment
@@ -53,8 +53,10 @@ def _reply_to(db, c, inbound):
     )
 
 
-# Room for our own replies too. One displayed proposal in Arabic takes about 1,000 bytes.
-MESSAGE_BYTES = 6144
+# The whole message list, our own replies included. One displayed proposal in Arabic
+# takes about 1,000 bytes. A second context after a refused reply must still fit a request.
+MESSAGE_BYTES = 4096
+_MESSAGE_KEYS_BYTES = 160  # Direction, reference, timestamp and JSON around the text.
 
 
 def build(db, c, inbound, now, budget=MESSAGE_BYTES):
@@ -78,10 +80,17 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
         Message.conversation_id == c.id,
         Message.created_at <= inbound.created_at,
     )
+    # Our reply to an earlier message may be sent after this message arrived.
+    sent = (
+        Message.workspace_id == c.workspace_id,
+        Message.conversation_id == c.id,
+        Message.direction == "outbound",
+        Message.created_at <= now,
+    )
     rows = db.scalars(
         select(Message)
         .where(
-            *scope,
+            or_(and_(*scope), and_(*sent)),
             Message.direction.in_(("inbound", "outbound")),
             Message.delivery_status.in_(("received", "sent", "delivered", "read")),
             Message.id != inbound.id,
@@ -93,10 +102,10 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
     messages = []
     awaiting = []
     for m in [inbound, *rows]:
-        content = (m.content or "").encode()[: max(0, budget - 12)]
-        if budget <= 12:
+        content = (m.content or "").encode()[: max(0, budget - _MESSAGE_KEYS_BYTES)]
+        if budget <= _MESSAGE_KEYS_BYTES:
             break
-        budget -= len(content) + 12
+        budget -= len(content) + _MESSAGE_KEYS_BYTES
         item = dict(direction=m.direction, text=content.decode(errors="ignore"), message_ref=ref("message", m), created_at=m.created_at.isoformat())
         messages.append(item)
         if (
