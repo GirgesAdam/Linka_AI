@@ -19,7 +19,7 @@ DOCS = Path(__file__).resolve().parents[2] / "docs" / "agent-v3"
 BASELINE_SHA256 = "10a700e7b5e23aa340021c2b59a0e2c57ddb19ac85ca7c1d1cdb161965ca7647"
 SCOPE_CASES = {f"V3-SCOPE-{i:02}" for i in range(1, 21)}
 DECISIONS = {f"OD-{i:02d}" for i in range(1, 28)} | {"OD-08a"}
-AMENDMENTS = {f"BL-A{i:02}" for i in range(1, 16)}
+AMENDMENTS = {f"BL-A{i:02}" for i in range(1, 17)}
 PRODUCT_RULES = {"PU-04"}
 TRACKS = {
     "agent_runtime": "agent",

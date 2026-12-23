@@ -97,7 +97,7 @@ The classifications are:
 
 Do not silently mark a changed source expectation as passed. The original traceability.csv stays unchanged as the historical source.
 
-architecture_quality.py (WP-ACCEPTANCE, 22 December 2026) scores the 338-row crosswalk. It checks that the 318 source criteria are present and not reworded, and reports each track apart: Agent 312, staff 3, template 23. The 40 deferred and one obsolete case stay listed but are outside every pass count, so evidence for one is refused until its status changes. text_status is never read as a pass: only reviewed evidence from the integrated runtime on the same revision counts. BL-A13, BL-A14 and BL-A15 have tests but no row in the crosswalk yet, and the report names them.
+architecture_quality.py (WP-ACCEPTANCE, 22 December 2026) scores the 338-row crosswalk. It checks that the 318 source criteria are present and not reworded, and reports each track apart: Agent 312, staff 3, template 23. The 40 deferred and one obsolete case stay listed but are outside every pass count, so evidence for one is refused until its status changes. text_status is never read as a pass: only reviewed evidence from the integrated runtime on the same revision counts. BL-A13, BL-A14, BL-A15 and BL-A16 have tests but no row in the crosswalk yet, and the report names them.
 
 ### Batch 1 text inventory (21 December 2026)
 
