@@ -17,8 +17,8 @@ from app.agent_v3.tasks import Update
 from app.agent_v3.tools.schema_validation import (
     EXPECTED_TOOL_NAMES,
     SchemaValidationError,
-    fill_omitted_nulls,
     load_contracts,
+    normalize_arguments,
     validate_instance,
 )
 from app.core.config import settings
@@ -199,6 +199,15 @@ class MuseGatewayError(RuntimeError):
         super().__init__(message or f"Muse gateway stopped safely: {code}.")
         self.code = code
         self.reason = reason
+
+
+def _came_as_text(sent: Any, read: Any) -> bool:
+    """Whether a value, or one inside it, was read from JSON text."""
+    if isinstance(sent, dict):
+        return any(_came_as_text(value, read[key]) for key, value in sent.items())
+    if isinstance(sent, list):
+        return any(map(_came_as_text, sent, read))
+    return isinstance(sent, str) and sent != read
 
 
 def _refused(reason: str) -> MuseGatewayError:
@@ -540,13 +549,15 @@ class MuseGateway:
         raw_arguments = item.get("arguments")
         try:
             arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
-        except json.JSONDecodeError as exc:
+        except (ValueError, RecursionError) as exc:
             raise _refused("arguments_not_json") from exc
         if not isinstance(arguments, dict):
             raise _refused("arguments_not_an_object")
         schema = self._contracts[name]["input_schema"]
-        # The contract and the instructions let the model omit an unknown value.
-        arguments = fill_omitted_nulls(arguments, schema)
+        # Muse may omit an unknown value, as the contract allows, or write a nested object
+        # as text. Strict mode guides its arguments but does not guarantee their form.
+        sent = arguments
+        arguments = normalize_arguments(sent, schema)
         try:
             validate_instance(arguments, schema)
         except SchemaValidationError as exc:
@@ -558,6 +569,7 @@ class MuseGateway:
                 "request_id": request_id,
                 "call_id": call_id,
                 "schema_validated": True,
+                "read_from_text": sorted(key for key in sent if _came_as_text(sent[key], arguments[key])),
             }
         )
         return Call(name, arguments, call_id)

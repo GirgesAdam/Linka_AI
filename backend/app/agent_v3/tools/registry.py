@@ -517,6 +517,15 @@ class Gate:
         if branch_ref is not None and branch is None:
             return envelope(None, "not_found", error_code="branch_not_found")
         quote_start = None
+        requested_time = clock_text(requested_time)
+        if isinstance(requested_time, dict):
+            # Never guess the period, and never price a session whose coverage it could change.
+            return envelope(
+                None,
+                "needs_clarification",
+                error_code="exact_date_and_time_required",
+                summary="Send the exact HH:MM that find_availability resolved, or null when the time is unknown.",
+            )
         if requested_date is not None and requested_time is not None:
             zone = resolve_timezone(self.workspace, branch)
             quote_start = datetime.combine(

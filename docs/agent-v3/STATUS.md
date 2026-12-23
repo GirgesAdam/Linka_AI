@@ -1,5 +1,9 @@
 # Linka Agent V3 — status | 23 December 2026
 
+## Second two-conversation run — 23 Dec 2026
+
+Run 51342278311: P01 passed the mechanical checks. P06 went to reception because Muse wrote the clock object as text and our gateway refused it. The fix is in `claude/muse-nested-arguments`. No scenario changed status. SESSION_HANDOFF.md has the details.
+
 ## Two-conversation run — 23 Dec 2026
 
 Run 51192097032: P01 and P06 went to reception because of our code, so Muse's understanding is still not measured. The fix is #415. No scenario changed status. SESSION_HANDOFF.md has the details.

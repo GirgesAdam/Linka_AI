@@ -1,6 +1,19 @@
 # Linka Agent V3 — session handoff | 23 December 2026
 
-## Latest resume point — 23 Dec 2026 (two-conversation run)
+## Latest resume point — 23 Dec 2026 (second two-conversation run)
+
+- #415 merged at d8313c72 and deployed. The owner ran `first_two` (51342278311, ceiling $1.00): 5 requests, estimated $0.0018, no critical failure. P01 passed the mechanical checks. P06 went to reception because of our code.
+- P01: Muse matched the service and the branch from the context without a search, and quoted 1450 EGP in both turns. Both replies also say that reception checks package coverage, which the customer had not asked about. The backend returns `package_coverage: unknown` whenever no date is given, also for a customer without a package, and rule 5 of BL-A03 asks for that sentence. Whether to leave it out for a customer without a package is an owner decision. Nothing changed.
+- P06: Muse chose `find_availability` with the right service, branch, date and hour, and wrote `requested_time` as JSON text instead of an object. Replayed against the contract: that value is the only mismatch, and the call is valid once it is read. Meta documents that arguments are guided by the schema and not guaranteed to validate, also in strict mode.
+- Fix, branch `claude/muse-nested-arguments`: a value that must be an object or a list is read when it arrives as JSON text. The same strict validation then runs on it. Fields that accept text keep their text. This covers every nested argument: `find_availability` (date, time and its anchor, range), `quote_services` (items, time), `plan_booking` (items, time) and `handoff_to_reception.missing_information`. The other nine tools have none.
+- Found by reading ahead on the P06 path: `quote_services.requested_time` took HH:MM only, while the lookup before it and the plan after it take the typed clock. Repeating the clock would have stopped the booking at the quote. It now takes the typed clock too, and with an unstated period it quotes nothing and asks for the exact time.
+- Replayed for free from the saved reports: 12 accepted calls and 2 refused answers. The old code repeats the refusal of P06, and the new code reads it. The other 13 give the same result on both. The first report kept no answer, so nothing of its 22 can be replayed.
+- The report names the arguments that arrived as text in `read_from_text`.
+- Any other contract mismatch still goes straight to reception, with no correction attempt. `reference_not_found` from #415 stays the only tool error that the model may correct. Not changed.
+- All 24 replay tapes also pass with every nested value sent as text through the real gateway, and P06 continues from the refused call to the booked appointment. FakeModel scripts the later steps, so this does not show what Muse will choose there.
+- The merge deploys tia-api and tia-whatsapp. Agent replies stay disabled. No migration. Next: merge, run `first_two` again, read every answer, and only then run `all_text`.
+
+## Two-conversation run — 23 Dec 2026
 
 - #414 merged at 0fc01551 and deployed. The owner ran `first_two` (51192097032, ceiling $1.00): 11 requests, estimated $0.0018, no critical failure, 0 of 2 passed. Both conversations went to reception because of our code.
 - Confirmed: Muse sends `commentary` beside its calls, which #414 accepts.

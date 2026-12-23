@@ -375,6 +375,54 @@ def test_replay(engine, case_id):
     assert max(probe.sizes) <= MANIFEST["limits"]["max_input_tokens_per_request"], probe.sizes
 
 
+def as_muse_writes_it(step):
+    """The same step in the form of run 51342278311: every nested value arrives as text.
+
+    The real gateway reads it, so the runtime gets what a live answer would give it.
+    """
+
+    def play(context, results):
+        action = step(context, results) if callable(step) else step
+        if not isinstance(action, Call):
+            return action
+        arguments = {
+            key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
+            for key, value in action.arguments.items()
+        }
+        item = {
+            "type": "function_call",
+            "call_id": f"call_{len(results)}",
+            "name": action.name,
+            "arguments": json.dumps(arguments, ensure_ascii=False),
+        }
+        return MuseGateway()._parse_action({"output": [item]}, results)
+
+    return play
+
+
+@pytest.mark.parametrize("case_id", CASES)
+def test_replay_with_nested_values_as_text(engine, case_id):
+    tape = lambda a: [list(map(as_muse_writes_it, turn)) for turn in TAPES[case_id](a)]
+    record = pilot.run_case(engine, CASES[case_id], replayed(tape))
+    assert record["mechanical_result"] == "ready_for_human_review", explain(record)
+    assert record["steps_the_customer_skipped"] == []
+
+
+@pytest.mark.parametrize("quoted", ["18:00", CLOCK], ids=["quote_resolved", "quote_typed"])
+@pytest.mark.parametrize("planned", ["18:00", CLOCK], ids=["plan_resolved", "plan_typed"])
+def test_p06_goes_on_from_the_call_that_stopped_it(engine, quoted, planned):
+    """Two services at the spoken hour, then price, common doctor, terms and the button."""
+
+    def tape(a):
+        steps = [a.find(H, CLOCK), a.quote(H, CLEANSING, time=quoted), a.plan(H, CLEANSING, time=planned), show]
+        return [list(map(as_muse_writes_it, steps))]
+
+    record = pilot.run_case(engine, CASES["P06"], replayed(tape))
+    assert record["mechanical_result"] == "ready_for_human_review", explain(record)
+    assert record["steps_the_customer_skipped"] == []
+    assert record["checks"]["database_effects"]["appointment_delta"] == 1
+
+
 def test_a_case_leaves_nothing_behind(engine):
     def rows():
         with Session(engine) as db:

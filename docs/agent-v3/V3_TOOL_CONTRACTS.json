@@ -783,10 +783,46 @@
                 "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
               },
               {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "exact"
+                    ]
+                  },
+                  "hour": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 12
+                  },
+                  "minute": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 59
+                  },
+                  "period": {
+                    "type": "string",
+                    "enum": [
+                      "am",
+                      "pm",
+                      "unspecified"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "hour",
+                  "minute",
+                  "period"
+                ],
+                "additionalProperties": false
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Exact backend-resolved local time when known; otherwise null or omit and package coverage remains unknown."
+            "description": "Exact backend-resolved local time when known: send the HH:MM that find_availability returned, or a typed clock whose am or pm the customer stated. Otherwise null or omit and package coverage remains unknown."
           },
           "package_device_declined": {
             "anyOf": [

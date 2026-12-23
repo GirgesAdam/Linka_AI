@@ -312,6 +312,7 @@ class Conversation:
                 "name": call["name"],
                 "arguments": call["arguments"],
                 "schema_valid": grade_tool_arguments(call["name"], call["arguments"], load_contracts())["passed"],
+                "read_from_text": call.get("read_from_text", []),
             }
             for call in model.drain_tool_call_records()
         ]
