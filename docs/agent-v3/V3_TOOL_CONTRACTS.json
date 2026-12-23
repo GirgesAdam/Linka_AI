@@ -695,7 +695,8 @@
       "business_logic_refs": [
         "BL-A02",
         "BL-A03",
-        "BL-A04"
+        "BL-A04",
+        "BL-A16"
       ],
       "description": "Return verified per-service standalone price and date-specific owned-package coverage. Covered items omit the standalone price; active offer availability is a boolean only. Offer prices are retrieved only after the customer asks.",
       "authorization": "Verified patient/workspace; refs resolve only inside current clinic context.",
@@ -932,6 +933,10 @@
                             "unknown"
                           ]
                         },
+                        "customer_has_package": {
+                          "type": "boolean",
+                          "description": "BL-A16: true when the customer owns an active package with a remaining session for this service, on any device. It does not confirm coverage. When package_coverage is unknown and this is false, mention the package check only if the customer asked."
+                        },
                         "has_active_package_offer": {
                           "type": "boolean"
                         }
@@ -944,6 +949,7 @@
                         "price_minor",
                         "currency",
                         "package_coverage",
+                        "customer_has_package",
                         "has_active_package_offer"
                       ],
                       "additionalProperties": false

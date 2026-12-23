@@ -293,6 +293,8 @@ def _coverage_label(terms: dict, language: str) -> str:
 def _multi_item_line(item: dict, language: str) -> str:
     english = language == "en"
     covered = item.get("coverage") == "covered"
+    # BL-A16: a quote says if the customer has a package. A proposal line does not carry it.
+    unverified = item.get("coverage") == "unknown" and item.get("customer_has_package", True)
     price = "" if covered else _money(item["price_minor"])  # A covered quote has no price.
     if covered:
         value = (
@@ -302,11 +304,11 @@ def _multi_item_line(item: dict, language: str) -> str:
         )
     elif english:
         value = f"{price} {item.get('currency', 'EGP')}"
-        if item.get("coverage") == "unknown":
+        if unverified:
             value += " (reception needs to verify package eligibility)"
     else:
         value = f"{_arabic_digits(price)} جنيه"
-        if item.get("coverage") == "unknown":
+        if unverified:
             value += " (تغطية الباقة تحتاج تأكيد الريسبشن)"
     device = f" ({item['device_name']})" if item.get("device_name") else ""
     return f"- {item['service_name']}{device}: {value}"
