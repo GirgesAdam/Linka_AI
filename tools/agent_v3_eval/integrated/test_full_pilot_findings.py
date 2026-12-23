@@ -402,6 +402,8 @@ def test_every_free_window_of_the_day_is_shown(booking_chat):
         year, month, day = row["local_date"].split("-")
         (line,) = [line for line in shown.splitlines() if line.startswith(f"{day}/{month}/{year}: ")]
         assert f"{row['start_local']}–{row['end_local']}" in line
+    # A window ends when the last session ends. Without this line it reads as the last start.
+    assert "كل فترة شاملة مدة الجلسة كلها." in shown.splitlines()
     # The tool stops after three dates. The rest of the week was not checked, so the reply says so.
     assert found["more"] and shown.splitlines()[-1] == "ونقدر نشوف كمان الأيام اللي بعدها."
 

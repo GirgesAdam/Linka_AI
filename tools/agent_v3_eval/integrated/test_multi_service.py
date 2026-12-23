@@ -336,6 +336,27 @@ def test_named_doctor_not_eligible_for_every_service_is_never_substituted(multi_
     assert _proposals(chat) == []
 
 
+@pytest.mark.parametrize("day", [{"requested_date": DATE}, {"requested_date": None, "requested_time": None}])
+def test_a_named_doctor_who_never_does_the_service_is_not_just_busy(multi_chat, day):
+    """P09 offered "another time" with a doctor who does not do the service at any time."""
+    chat = multi_chat
+    ahmed = _doctor(chat, "أحمد")
+    lookup = availability(chat, TIME)
+    if day["requested_date"] is None:
+        day = {**day, "date_range": {"kind": "from_today", "days": 7}}
+
+    def look(slug):
+        args = {**lookup.arguments, **day, "service_ref": ref("service", _service(chat, slug))}
+        return _gate(chat).execute(Call("find_availability", {**args, "doctor_ref": ref("doctor", ahmed)}))
+
+    never = look("hydrafacial")
+    assert (never["outcome"], never["error"]["code"]) == ("not_available", "named_doctor_does_not_do_service")
+    assert "any date or time" in never["error"]["message"]
+    # Ahmed does laser. A day without a shift is only a busy day.
+    busy = look("laser-hair-removal")
+    assert (busy.get("error") or {}).get("code") != "named_doctor_does_not_do_service"
+
+
 def test_conflicting_named_doctors_are_rejected(multi_chat):
     chat = multi_chat
     ahmed, mariam = _doctor(chat, "أحمد"), _doctor(chat, "مريم")
