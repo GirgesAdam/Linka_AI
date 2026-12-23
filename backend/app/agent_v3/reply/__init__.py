@@ -573,13 +573,15 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
 
     if claim.kind == "availability_window":
         if name == "find_availability" and result["outcome"] == "ok":
-            windows = data.get("dynamic_windows") or []
-            if windows:
-                window = windows[0]
-                day = _local_date(window["local_date"], language)
+            # OD-25: every free window that was found, by day.
+            days = {}
+            for window in data.get("dynamic_windows") or []:
                 start = _local_time(window["start_local"], language)
                 end = _local_time(window["end_local"], language)
-                return f"{day}: {start}–{end}", None, None, False
+                days.setdefault(_local_date(window["local_date"], language), {})[f"{start}–{end}"] = None
+            if days:
+                comma = ", " if language == "en" else "، "
+                return "\n".join(f"{day}: {comma.join(spans)}" for day, spans in days.items()), None, None, False
         return None, None, None, False
 
     if claim.kind in {"date", "time"} and name == "find_availability" and result["outcome"] == "ok":
