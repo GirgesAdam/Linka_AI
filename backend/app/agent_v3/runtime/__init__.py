@@ -27,13 +27,14 @@ from app.agent_v3.reply import (
     TrustedConfirmation,
     render_reply,
 )
-from app.agent_v3.tasks import Update, apply_update
+from app.agent_v3.tasks import Update, apply_update, valid_update
 from app.agent_v3.tools.registry import (
     CONTRACTS,
     HANDOFF,
     READ,
     Gate,
     OwnershipLost,
+    clock_text,
     inbound_fingerprint,
     owns_turn,
     patient_inbounds,
@@ -43,13 +44,16 @@ from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
+from app.services.booking import resolve_timezone
 from app.services.handoffs import create_handoff
 
-MAX_STEPS = 8
+# A two-service booking with a named doctor takes about eight calls and a reply.
+MAX_STEPS = 12
 GROUNDING_REJECTION_REASON = (
     "The previous reply included an ungrounded value or a claim without a supporting "
     "current-turn tool result. Retry once using only typed claims and their exact "
-    "backend placeholders; do not type digits, dates, times or currency in free text."
+    "backend placeholders; do not type digits, dates, times or currency in free text. "
+    "If the evidence is missing, call the tool that returns it, or hand off."
 )
 
 
@@ -142,28 +146,59 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
         db.flush()
 
 
-def _matching_availability(action, requests):
-    if action.name != "plan_booking" or not requests:
-        return False
-    name, args, result = requests[-1]
-    if name != "find_availability" or result["outcome"] != "ok":
-        return False
-    if not (result.get("data") or {}).get("exact_slot_available"):
-        return False
+def _verified_lookup(action, requests):
+    """The exact lookup of this turn that grounds a plan: its index and resolved arguments.
+
+    The lookup need not be the last call. The instructions ask for a quote between
+    it and the plan, and the contract sends the time as the customer said it. The
+    slot that the backend resolved is what has to match. plan_booking then checks
+    every term again, and only the customer's button books.
+    """
+    if action.name != "plan_booking":
+        return None
+    index = next((i for i in range(len(requests) - 1, -1, -1) if requests[i][0] == "find_availability"), None)
+    if index is None:
+        return None
+    _, args, result = requests[index]
+    data = result.get("data") or {}
+    slot = data.get("exact_slot")
+    if result["outcome"] != "ok" or not data.get("exact_slot_available") or not slot:
+        return None
     plan = action.arguments
-    items = plan.get("service_items") or []
-    # Multi-service (WP-MULTI-SERVICE): the exact lookup grounds one of the
-    # requested services; plan_booking rechecks every service together.
-    matches = [item for item in items if item.get("service_ref") == args.get("service_ref")]
-    if len(matches) != 1 or not isinstance(args.get("requested_time"), str):
+    # Multi-service (WP-MULTI-SERVICE): the lookup grounds one of the requested
+    # services. plan_booking rechecks every service together.
+    items = [item for item in plan.get("service_items") or [] if item.get("service_ref") == args.get("service_ref")]
+    if len(items) != 1:
+        return None
+    (item,) = items
+
+    def same_choice(key, planned):
+        # The plan may keep the looked-up choice, or name the one the lookup returned.
+        looked_up = args.get(key)
+        return planned == looked_up or (looked_up is None and planned == slot.get(key))
+
+    if (
+        args.get("branch_ref") != plan.get("branch_ref")
+        or slot["local_date"] != plan.get("requested_date")
+        or slot["local_start"] != clock_text(plan.get("requested_time"))
+        or not same_choice("device_ref", item.get("device_ref"))
+        or not same_choice("doctor_ref", item.get("doctor_preference_ref"))
+    ):
+        return None
+    return index, {**args, "requested_date": slot["local_date"], "requested_time": slot["local_start"]}
+
+
+def _save_reply_update(db, c, action, active, requests, now):
+    """Remember the booking the model points at. Never lose a checked reply over it."""
+    if action.update is None or action.proposal_ref is not None:
+        # A displayed proposal already belongs to its saved task.
+        return True
+    if not isinstance(action.update, Update):
+        raise ValueError("invalid task update")
+    if not valid_update(action.update, active, requests):
         return False
-    item = matches[0]
-    return (
-        all(args.get(k) == plan.get(k) for k in ("branch_ref", "requested_date", "requested_time"))
-        and args.get("service_ref") == item.get("service_ref")
-        and args.get("device_ref") == item.get("device_ref")
-        and args.get("doctor_ref") == item.get("doctor_preference_ref")
-    )
+    apply_update(db, c, action.update, active, requests, now)
+    return True
 
 
 def _confirmation_action(event, inbound, requests, language):
@@ -259,14 +294,24 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
             with db.begin_nested():
                 context, patient, active, expired = build(db, c, inbound, now)
                 gate = Gate(db, workspace, c, patient, now, inbound=inbound, confirmation=confirmation)
-                saved_availability = False
+                context["catalog"] = gate.catalog_names()
+                local = now.astimezone(resolve_timezone(workspace, None))
+                context["now"] = dict(
+                    local=local.strftime("%Y-%m-%dT%H:%M"), weekday=local.strftime("%A"), timezone=str(local.tzinfo)
+                )
+                saved_lookup = None
+                regenerating = False
                 for _ in range(MAX_STEPS):
                     check()
-                    action = (
-                        _confirmation_action(confirmation, inbound, requests, patient.preferred_language)
-                        if confirmation is not None
-                        else model.step(deepcopy(context), deepcopy([r for _, _, r in requests]))
-                    )
+                    if confirmation is not None:
+                        action = _confirmation_action(confirmation, inbound, requests, patient.preferred_language)
+                    else:
+                        try:
+                            action = model.step(deepcopy(context), deepcopy([r for _, _, r in requests]))
+                        except Exception as exc:
+                            if regenerating:
+                                raise GroundingRejected from exc
+                            raise
                     check()
                     if isinstance(action, Reply):
                         rendered = render_reply(
@@ -279,9 +324,12 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             inbound=inbound,
                             now=now,
                         )
-                        if rendered is None and confirmation is not None:
-                            raise GroundingRejected
                         if rendered is None:
+                            if confirmation is not None or regenerating:
+                                raise GroundingRejected
+                            # One more try in this turn: a corrected reply, or the call
+                            # that supplies the missing evidence or the handoff.
+                            regenerating = True
                             calls.append(
                                 dict(
                                     name="grounding_regeneration",
@@ -289,37 +337,11 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                                     reason=GROUNDING_REJECTION_REASON,
                                 )
                             )
-                            retry_context = deepcopy(context)
-                            retry_context["grounding_rejection_reason"] = GROUNDING_REJECTION_REASON
-                            check()
-                            try:
-                                regenerated = model.step(
-                                    retry_context,
-                                    deepcopy([r for _, _, r in requests]),
-                                )
-                            except Exception as exc:
-                                raise GroundingRejected from exc
-                            check()
-                            if not isinstance(regenerated, Reply):
-                                raise GroundingRejected
-                            action = regenerated
-                            rendered = render_reply(
-                                action,
-                                requests,
-                                db,
-                                workspace=workspace,
-                                conversation=c,
-                                patient=patient,
-                                inbound=inbound,
-                                now=now,
-                            )
-                            if rendered is None:
-                                raise GroundingRejected
+                            context["grounding_rejection_reason"] = GROUNDING_REJECTION_REASON
+                            continue
                         check(write=True)
-                        if action.update is not None:
-                            if not isinstance(action.update, Update):
-                                raise ValueError("invalid task update")
-                            apply_update(db, c, action.update, active, requests, now)
+                        if not _save_reply_update(db, c, action, active, requests, now):
+                            calls.append(dict(name="task_update", result="ignored"))
                         if rendered.suppress:
                             outcome = "suppressed"
                             output = None
@@ -348,18 +370,20 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                     )
                     call_start = monotonic()
                     # A direct request can reach planning before the first Reply.
-                    # Persist only the immediately preceding, validated exact lookup.
-                    if not saved_availability and _matching_availability(action, requests):
+                    # Persist only a validated exact lookup of this turn that the plan matches.
+                    lookup = _verified_lookup(action, requests)
+                    if lookup is not None and lookup[0] != saved_lookup:
+                        index, resolved = lookup
                         open_refs = [key for key, task in active.items() if task.status == "open"]
                         if len(open_refs) <= 1:
                             check(write=True)
-                            update = Update(
-                                source=len(requests) - 1,
-                                task_ref=open_refs[0] if open_refs else None,
-                            )
-                            apply_update(db, c, update, active, requests, now)
+                            update = Update(source=index, task_ref=open_refs[0] if open_refs else None)
+                            checked = [*requests]
+                            checked[index] = (requests[index][0], resolved, requests[index][2])
+                            task = apply_update(db, c, update, active, checked, now)
                             db.flush()
-                            saved_availability = True
+                            active[ref("task", task)] = task
+                            saved_lookup = index
                     check()
                     result = gate.execute(action)
                     # A successful self-handoff deliberately changes ownership under our lock.

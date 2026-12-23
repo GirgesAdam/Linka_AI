@@ -1,6 +1,22 @@
 # Linka Agent V3 — session handoff | 23 December 2026
 
-## Latest resume point — 23 Dec 2026 (first pilot run)
+## Latest resume point — 23 Dec 2026 (two-conversation run)
+
+- #414 merged at 0fc01551 and deployed. The owner ran `first_two` (51192097032, ceiling $1.00): 11 requests, estimated $0.0018, no critical failure, 0 of 2 passed. Both conversations went to reception because of our code.
+- Confirmed: Muse sends `commentary` beside its calls, which #414 accepts.
+- P01: Muse never received the clinic's names, although ARCHITECTURE_SPECIFICATION.md section 5 step 3 says the context builder loads catalog references. It had to guess the exact Arabic name in `search_clinic_knowledge`, found nothing six times and then invented a reference.
+- P06: a valid search without any reasoning item was refused as `encrypted_reasoning_missing`.
+- Found by reading ahead: nine booking cases would have stopped next. The runtime saved the booking only when the lookup came directly before the plan and used HH:MM. Our contract asks for the spoken clock and our instructions ask for a quote in between.
+- Owner approved one fix PR on 23 Dec: code, tests, push and PR. Branch `claude/muse-search-booking-flow`, PR #415. DECISION_LOG.md lists what changed. Merge, each dispatch and its spend stay with the owner. The merge deploys tia-api and tia-whatsapp. Agent replies stay disabled. No migration.
+- Next: merge, run `first_two` again, read every answer, and only then run `all_text`.
+
+### Found in the same review and not changed
+
+- Opening hours, address and phone have no tool, although `search_clinic_knowledge` has an `hours` topic and RD-03 and KN-07 expect them. The topic returns nothing today. It needs an owner decision on the contract.
+- A service name that holds a digit, such as "فراكشنال CO2", cannot be written in a reply, because free text may not contain digits. No pilot case uses one.
+- Gateway defaults of 30,000 input bytes and 256 output tokens stay too small for a booking. The pilot passes its own limits.
+
+## First pilot run — 23 Dec 2026
 
 - #413 merged at 63ebacc3. The owner dispatched and approved run 51182944401 (all 22, ceiling $1.00). It measured nothing about Muse's understanding: Muse answered every first request, the gateway refused all 22 answers with `schema_failure`, and each conversation went to reception. 0 of 22 passed. No tool ran, so the absence of critical failures proves nothing. Estimated $0.0030, p50 1,031 ms, p95 2,054 ms.
 - The cause is not proven. The report kept no refused answer and requests use `store: false`. Most likely: a message beside the tool call, which the gateway refused. Meta's Responses schema gives messages a `commentary` or `final_answer` phase. Also possible: a nullable argument left out, which our contract text allows and our validation refused, or a claim that cites a result that does not exist yet.
@@ -21,8 +37,6 @@
 
 ### Known, may show in the pilot result (backend, not changed)
 
-- Prices use "جنيه" in English replies. It lowers the wording score of the English price cases, not the mechanical result.
-- After a rejected reply, the prompt mentions `grounding_regeneration` while the runtime sends `grounding_rejection_reason`. The reason text itself says what to fix.
 - The V3 registry reads the contract file when it is imported, and that file is not in the production image. Nothing in production imports it today. Solve it before any activation.
 
 ## Stated facts — 22 Dec 2026 (merged)
@@ -45,8 +59,7 @@
 ### Found and not changed (backend, outside this package)
 
 - The gateway defaults of 30,000 input bytes and 256 output tokens are too small for a booking. The pilot passes its own limits. Fix the defaults before any live channel use.
-- A price is rendered with "جنيه" in English replies too.
-- The prompt mentions `grounding_regeneration`, while the runtime sends `grounding_rejection_reason`.
+- Fixed in #415: a price rendered with "جنيه" in English replies, and the retry signal that the prompt named differently.
 
 ## TEXT-03 — 22 Dec 2026 (merged)
 

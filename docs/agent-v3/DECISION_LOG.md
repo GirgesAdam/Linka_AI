@@ -112,3 +112,14 @@ This authorizes code, tests, push and one PR. Merge, each dispatch and its spend
 ## 2026-12-23 — Fix after the first pilot run
 
 Owner approved one PR after run 51182944401: accept a message beside a tool call without showing it to the customer, keep every refused synthetic answer with its reason, stop early, and allow a run of two conversations. The two-conversation run comes before the 22. This authorizes code, tests, push and one PR. Merge, each dispatch and its spend, activation and deployment settings keep their gates.
+
+## 2026-12-23 — Fix after the two-conversation run
+
+Owner approved one PR after run 51192097032. It authorizes code, tests, push and one PR. Merge, each dispatch and its spend, activation and deployment settings keep their gates. No business rule changed.
+
+- **Names (CORE-02, SEM-02, architecture section 5 step 3):** the context carries the active branches, devices, doctors and services of the clinic with their references. The model matches the customer's words. The backend holds no synonym list and no fuzzy matching. A list that does not fit is left out whole and named in `search_only`. A missing service still returns nothing (RD-11, KN-06).
+- **Reasoning:** a call without any reasoning item is accepted. Reasoning that arrives without its encrypted form is still refused.
+- **Plan after lookup:** a plan is grounded by the latest exact lookup of the same turn when the slot that the backend resolved matches the plan. `plan_booking` rechecks every term, and only the customer's button books.
+- **Correction:** an unknown reference in a read or a plan returns `reference_not_found` and nothing runs. A write is still refused. After a rejected reply the one permitted retry may also call a tool.
+- **Pilot limits:** 12 steps in a turn instead of 8, and 480 requests in a run instead of 240. The ceiling and its $4.50 cap did not change.
+- **P01:** the search is no longer required, because the name is already in the context. No pilot case requires `search_clinic_knowledge` now, so the pilot does not measure how Muse asks for clinic text such as pre-session instructions. The offline suites still cover the tool.

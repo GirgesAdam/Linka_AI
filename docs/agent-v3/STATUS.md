@@ -1,5 +1,9 @@
 # Linka Agent V3 — status | 23 December 2026
 
+## Two-conversation run — 23 Dec 2026
+
+Run 51192097032: P01 and P06 went to reception because of our code, so Muse's understanding is still not measured. The fix is #415. No scenario changed status. SESSION_HANDOFF.md has the details.
+
 ## First pilot run — 23 Dec 2026
 
 Run 51182944401: Muse answered all 22 first requests and our gateway refused every answer, so nothing was measured. The fix and a two-conversation first run are in `claude/muse-reply-parsing`. No scenario changed status. SESSION_HANDOFF.md has the details.

@@ -203,7 +203,7 @@ def validate_manifest(manifest: dict[str, Any], tools: frozenset[str] | None = N
     limits = manifest.get("limits") or {}
     for name in ("max_requests", "max_input_tokens_per_request", "max_output_tokens_per_request"):
         _require(type(limits.get(name)) is int and limits[name] > 0, f"invalid limit {name}")
-    _require(limits["max_requests"] <= 240, "the request limit exceeds the approved guard")
+    _require(limits["max_requests"] <= 480, "the request limit exceeds the approved guard")
 
     for case in cases:
         _validate_case(case, tools)

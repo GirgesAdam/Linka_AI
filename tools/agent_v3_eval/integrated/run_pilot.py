@@ -74,6 +74,9 @@ STOPPING_GATEWAY_ERRORS = {
     "usage_missing",
 }
 
+# Rows the runtime adds about a reply. They are not tool calls.
+RUNTIME_NOTES = {"grounding_regeneration", "task_update"}
+
 ModelFactory = Callable[["Conversation"], object]
 
 
@@ -319,7 +322,7 @@ class Conversation:
             "button_press": button is not None,
             "outcome": outcome,
             "last_result": next(
-                (call["result"] for call in reversed(calls) if call["name"] != "grounding_regeneration"), None
+                (call["result"] for call in reversed(calls) if call["name"] not in RUNTIME_NOTES), None
             ),
             "proposal_displayed": len(self.sink.buttons) > buttons,
             "grounding_retries": sum(call["name"] == "grounding_regeneration" for call in calls),

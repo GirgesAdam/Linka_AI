@@ -11,6 +11,10 @@ Before mutation the runtime locks the conversation and checks the patient, owner
 
 W2 must add evidence binding for proposal approval and cannot treat task completion as domain success.
 
+## Update rules after the pilot runs | 23 December 2026
+
+A plan saves its task from the latest exact lookup of the same turn, with the date and time that the backend resolved. Other calls may stand between them. An update that points at anything else is ignored and the checked reply is still sent. A reply that displays a proposal applies no update, because the proposal already belongs to its task.
+
 ## BL-A15 — independent choices | 22 December 2026
 
 In addition to validated availability inputs, a successfully validated multi-service plan may retain explicit service/device references in the same ownership-locked task. Preserve unaffected selections and scope package-device declines to their service. Recompute commercial facts and capacity for each fresh display. The task never confers approval.

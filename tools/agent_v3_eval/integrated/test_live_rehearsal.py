@@ -33,7 +33,8 @@ REQUEST_USD = Decimal("0.00077")
 # Every turn asks for the customer context, then answers. That is enough to walk
 # all 22 conversations through the real gateway, spend guard, runtime and report.
 # The tool call comes with a commentary message. Run 51182944401 stopped at the
-# first answer of every conversation because the earlier stub never did that.
+# first answer of every conversation because the earlier stub never did that. Every
+# second call comes without reasoning, which stopped P06 in run 51192097032.
 STUBBED_RUN = """
 import json as codec, os, runpy, socket, sys
 import httpx
@@ -69,6 +70,8 @@ def post(url, *, headers, json, timeout):
     )
     if os.environ.get("REHEARSAL_UNUSABLE_ANSWER"):
         output.append(call)
+    elif not answered and len(sent) % 4 == 3:
+        output = output[1:]
     return httpx.Response(200, json={
         "id": f"resp_{len(sent)}", "model": json["model"], "status": "completed", "output": output,
         "usage": codec.loads(os.environ["REHEARSAL_USAGE"]),
@@ -152,7 +155,9 @@ def test_the_approved_run_covers_22_conversations_and_writes_the_report(tmp_path
     assert [case["case_id"] for case in report["cases"] if case["mechanical_result"] == "not_run"] == ["P23", "P24"]
     answers = [answer for case in report["cases"] for answer in case.get("model_answers", [])]
     assert len(answers) == requests and not [answer for answer in answers if "refused" in answer]
-    assert answers[0]["items"] == ["reasoning", "message:commentary", "function_call:get_customer_context"]
+    call = ["message:commentary", "function_call:get_customer_context"]
+    assert answers[0]["items"] == ["reasoning", *call]
+    assert call in [answer["items"] for answer in answers]
     assert not [case["case_id"] for case in report["cases"] if case.get("gateway_errors")]
     spend = report["spend"]
     assert spend["settled_requests"] == requests > 22

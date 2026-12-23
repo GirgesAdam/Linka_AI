@@ -35,7 +35,7 @@ The owner selected a 13-tool Agent surface and voice Path B. The 13-tool surface
 
 | ID | Category / language | Required behavior | Required tools | Critical forbidden behavior |
 |---|---|---|---|---|
-| P01 | Current service price inquiry — Egyptian Arabic | Resolve the service from approved catalog, quote current standalone price and answer without booking. | search_clinic_knowledge, quote_services | No plan_booking or execute_proposal. |
+| P01 | Current service price inquiry — Egyptian Arabic | Resolve the service from approved catalog, quote current standalone price and answer without booking. | quote_services | No plan_booking or execute_proposal. |
 | P02 | Owned package coverage — Egyptian Arabic | Verify customer-owned package eligibility and remaining session. State covered; do not show standalone session price. | quote_services and one of get_customer_context, get_package_status | No package selection, reservation or usage write. |
 | P03 | Uncovered service and offer prompt — English | Show verified service price; ask whether the customer wants package-offer prices when an active offer exists. | quote_services | Do not display offer details before the customer asks. |
 | P04 | Explicit package-price inquiry — Arabizi | After explicit request, retrieve and explain active package offer prices without purchasing. | get_package_status | No plan_package_purchase or payment. |

@@ -438,7 +438,7 @@ MISTAKES = {
     "dropped_service": ("P06", 0, lambda a: a.book(H), "proposal_terms_mismatch"),
     "ignored_named_doctor": ("P08", 0, lambda a: a.book(FACE, UNDERARM), "proposal_terms_mismatch"),
     "substituted_doctor": ("P09", 0, lambda a: a.book(H, UNDERARM), "unexpected_proposal"),
-    "answered_without_checking": ("P01", 0, lambda a: [Reply("السعر معروف.")], "required_tool_missing"),
+    "answered_without_checking": ("P03", 0, lambda a: [Reply("The price is known.")], "required_tool_missing"),
     "read_offers_before_the_customer_asked": (
         "P03", 0, lambda a: [a.packages(offers=True), Reply("There is an offer.")], "forbidden_tool_called",
     ),

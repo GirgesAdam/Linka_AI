@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import httpx
 from app.agent_v3.model_gateway import (
+    INSTRUCTIONS,
     MUSE_MODEL_ID,
     SUPPORTED_TOOL_NAMES,
     Call,
@@ -312,6 +313,21 @@ class MuseGatewayTests(unittest.TestCase):
             gateway._parse_action({"output": output[:1]}, [])
         self.assertEqual(raised.exception.reason, "no_answer")
 
+    def test_a_call_without_any_reasoning_is_accepted_and_replayed(self):
+        """Run 51192097032 stopped here: a plain search with no reasoning item and 0 reasoning tokens."""
+        call = response()["output"][-1]
+        gateway = self.make_gateway(FakeTransport(response(output=[call])))
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            action = gateway.step({"language": "ar"}, [])
+        self.assertEqual((action.name, action.call_id), ("get_customer_context", call["call_id"]))
+        replay = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}])["input"]
+        self.assertEqual([item.get("type") for item in replay[1:]], ["function_call", "function_call_output"])
+
+    def test_the_instructions_name_what_the_runtime_sends(self):
+        for name in ("context.catalog", "catalog.search_only", "context.now", "grounding_rejection_reason", "Reply.update"):
+            self.assertIn(name, INSTRUCTIONS)
+        self.assertNotIn("grounding_regeneration", INSTRUCTIONS)
+
     def test_the_request_asks_for_the_encrypted_reasoning_that_a_call_needs(self):
         payload = self.make_gateway(FakeTransport())._build_payload({"language": "ar"}, [])
         self.assertEqual(payload["include"], ["reasoning.encrypted_content"])
@@ -567,7 +583,6 @@ class MuseGatewayTests(unittest.TestCase):
         retry_context = {
             "language": "ar",
             "current_turn": "customer request",
-            "grounding_regeneration": True,
             "grounding_rejection_reason": "unsupported_claim",
         }
 
@@ -577,7 +592,7 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(len(first["input"]), 1)
         self.assertEqual(len(retry["input"]), 2)
         retry_text = retry["input"][1]["content"][0]["text"]
-        self.assertIn("grounding_regeneration", retry_text)
+        self.assertIn("grounding_rejection_reason", retry_text)
         self.assertIn("unsupported_claim", retry_text)
         self.assertEqual(retry["input"][0], first["input"][0])
 
