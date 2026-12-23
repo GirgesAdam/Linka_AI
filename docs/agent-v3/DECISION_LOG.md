@@ -123,3 +123,12 @@ Owner approved one PR after run 51192097032. It authorizes code, tests, push and
 - **Correction:** an unknown reference in a read or a plan returns `reference_not_found` and nothing runs. A write is still refused. After a rejected reply the one permitted retry may also call a tool.
 - **Pilot limits:** 12 steps in a turn instead of 8, and 480 requests in a run instead of 240. The ceiling and its $4.50 cap did not change.
 - **P01:** the search is no longer required, because the name is already in the context. No pilot case requires `search_clinic_knowledge` now, so the pilot does not measure how Muse asks for clinic text such as pre-session instructions. The offline suites still cover the tool.
+
+## 2026-12-23 — No second approval for a Muse run
+
+Owner asked to drop the repeated GitHub approval. The owner was the only reviewer of `muse-eval`, so it asked the same person twice.
+
+- The pilot checkbox now confirms that the environment accepts `main` only, instead of a required reviewer.
+- What still guards a run: the owner's GitHub account, a manual dispatch from `main`, the confirmations, the typed ceiling with its $4.50 cap, and no re-runs.
+- The other two workflows that can read the Muse key relied on the reviewer alone. They now check the owner's account too.
+- The settings are the owner's, in this order: limit the deployment branches of `muse-eval` to `main`, then remove Required reviewers. Without the first step, a workflow on any branch could read the key.

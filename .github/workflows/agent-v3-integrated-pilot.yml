@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       confirm_environment_protection:
-        description: "Confirm the muse-eval GitHub Environment has required reviewers configured."
+        description: "Confirm the muse-eval GitHub Environment accepts deployments from the main branch only."
         required: true
         type: boolean
         default: false

@@ -134,7 +134,7 @@ Before any integrated run:
 - WP-13 and related runtime work must be implemented and tested.
 - The active contract, gateway, registry, schema loader, pilot runner and manifest must all describe the same 13-tool candidate SHA.
 - Use isolated disposable PostgreSQL, synthetic fixtures and TestSink; no WhatsApp sends or real clinic writes.
-- Verify the protected GitHub Environment, required reviewer, main-only/manual workflow, secret boundary, spend guard and transcript handling.
+- Verify that the GitHub Environment accepts `main` only, the owner-only manual workflow, secret boundary, spend guard and transcript handling.
 - Obtain separate explicit owner authorization for provider dispatch and the exact spend ceiling. No prior budget transfers automatically.
 
 ## 7. Reporting and Go/No-Go

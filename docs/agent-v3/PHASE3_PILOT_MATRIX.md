@@ -100,7 +100,7 @@ Before a live run, require:
 - Completed staff package conversion and multi-service implementation. Voice Path B is implemented, or the owner has chosen how P23 and P24 are treated.
 - Green offline FakeModel/PostgreSQL suite and reviewed target manifest.
 - Isolated disposable database, synthetic-only fixtures and TestSink.
-- Verified GitHub Environment reviewer, manual/main-only workflow, secret boundary, spend guard and transcript handling.
+- Verified main-only GitHub Environment, owner-only manual workflow, secret boundary, spend guard and transcript handling.
 - Separate explicit owner authorization naming the provider run and exact spend ceiling.
 
 Apart from the approved text pilot, this matrix does not authorize any provider call, spend, merge, deployment, clinic activation, WhatsApp send, W3, 90-conversation run or 600-conversation benchmark.

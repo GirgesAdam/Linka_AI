@@ -26,6 +26,8 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
+      github.actor == 'GirgesAdam' &&
+      github.run_attempt == '1' &&
       inputs.confirm_live_api_call == true &&
       inputs.confirm_synthetic_only == true
     environment:
