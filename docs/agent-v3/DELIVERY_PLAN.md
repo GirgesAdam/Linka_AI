@@ -6,7 +6,7 @@ Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMEND
 
 ## 1. Authority and scope
 
-The Business Logic v1.7 source under source/ remains unchanged. BL-A01 through BL-A14 in BL_AMENDMENTS.md and OWNER_SCOPE_AMENDMENT_2026-12-14.md are the controlling owner amendments for V3. Where earlier architecture exports, OD wording, Engineering Plan v1.0 or the previous 18-tool draft conflict with those amendments, the dated owner decisions control V3.
+The Business Logic v1.7 source under source/ remains unchanged. BL-A01 through BL-A16 in BL_AMENDMENTS.md and OWNER_SCOPE_AMENDMENT_2026-12-14.md are the controlling owner amendments for V3. Where earlier architecture exports, OD wording, Engineering Plan v1.0 or the previous 18-tool draft conflict with those amendments, the dated owner decisions control V3.
 
 The product remains one independent Agent V3 reasoning loop using Muse Ember 1.1 only. Do not add sub-agents, a GPT fallback or a second reasoning model. Incoming voice notes use Muse Voice Transcribe for speech-to-text, then the same Muse Ember 1.1 runtime. Unsupported non-audio media goes to reception.
 
@@ -21,7 +21,7 @@ V2 remains frozen. The existing W1/W2 code is a disabled-by-default vertical sli
 - If a backend-verified active customer-owned package is compatible with the exact service/device/date and has a sufficient remaining session, do not display the standalone session price. Explain that the service is covered and reception will apply the package when processing the visit.
 - **BL-A13:** if the eligible owned package is tied to one specific device, ask only whether the customer wants the session on that device from the package. On a decline, list the other compatible devices with their verified prices (OD-08a); if the customer names another device, use it. A package that is not fully paid still covers (OD-17).
 - If no owned package is eligible, show the verified standalone service price. If an active package offer exists, ask whether the customer wants to know its prices; show those offer details only after the customer asks.
-- If package eligibility is unknown, do not claim coverage. Use a verified standalone price when available. State that reception must verify the package question only if the customer has a package for that service or asked about one (BL-A16).
+- If package eligibility is unknown, do not claim or deny coverage. Use a verified standalone price when available. State that reception must verify the package question only if the customer has a package for that service or asked about one (BL-A16).
 - In mixed bookings, disclose coverage for covered items and the price for uncovered items. Never show a covered item as an amount due.
 - The Agent does not choose a billing method or package. It does not reserve/consume package sessions, consume Pulse, purchase packages, record payments, issue refunds or settle accounts. Reception owns all such writes.
 

@@ -371,6 +371,15 @@ def test_a_customer_who_asks_about_a_package_gets_no_guess(booking_chat):
     assert h.sink.messages[-1] == "تغطية الباقة تحتاج تأكيد الريسبشن"
 
 
+def test_the_package_answer_can_stand_beside_a_price_list(booking_chat):
+    """The backend cannot know that the customer asked. The model then says it in words."""
+    h = booking_chat
+    quote = with_args(_quote(h, "laser-hair-removal", "hydrafacial"), requested_date=None, requested_time=None)
+    reply = Reply("{{price}}\n\nالريسبشن هيتأكد لحضرتك من موضوع الباقة.", PRICE)
+    assert h.send("بكام الليزر والهيدرافيشل؟ وعندي باقة عليهم؟", quote, reply) == "ok", h.run.calls
+    assert h.sink.messages[-1].endswith("الريسبشن هيتأكد لحضرتك من موضوع الباقة.")
+
+
 # ------------------------------------------------------------------ all the free times
 
 

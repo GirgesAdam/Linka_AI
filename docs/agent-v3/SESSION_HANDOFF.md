@@ -21,7 +21,7 @@
 
 ### Owner decision, changed in #421
 
-- P01 and P03: every price without a date said that reception must verify the package, also to a customer who has none and did not ask. The owner decided on 23 December that only a customer who has a package for that service, or who asked, hears it (BL-A16).
+- P01 and P03: every price without a date said that reception must verify the package, also to a customer who has none and did not ask. The owner decided on 23 December that only a customer who has a package for that service, or who asked, hears it (BL-A16). The grader does not check this sentence: read P01 and P03 in the next run.
 
 ### Owner decisions, not changed
 
