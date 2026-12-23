@@ -22,12 +22,19 @@ RULE_DOCUMENTS = (
 RULE_ID = re.compile(
     r"\b(?:AP|AV|BK|BL|CH|CORE|DR|EX|HF|IN|KN|LT|MOD|MS|OD|PK|PU|RD|RS|SEM|ST|UX|VO|WA)-A?\d+[a-z]?\b"
 )
+LINKED_FILE = re.compile(r"\]\((?!https?://|#)([^)\s]+)\)")
+NEIGHBOR = re.compile(r"`(\.\./[\w-]+\.txt|[a-z][a-z-]*\.md)`")
 AMENDMENT = re.compile(r"\bBL-A\d+\b")
 REPOSITORY_PATH = re.compile(r"`((?:\.agents|\.github|backend|docs|tools)/[\w./-]+)`")
 
 
 def names(folder: Path) -> set[str]:
     return {path.parent.name for path in folder.glob("*/SKILL.md")}
+
+
+def documents() -> list[Path]:
+    """Every skill and the files beside it."""
+    return sorted(SKILLS.glob("*/*.md"))
 
 
 def header(path: Path) -> str:
@@ -48,24 +55,35 @@ class AgentSkillsTests(unittest.TestCase):
                 self.assertEqual((pointer.parent / target).resolve(), skill)
 
     def test_every_repository_path_in_a_skill_exists(self):
-        for name in sorted(names(SKILLS)):
-            text = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
-            for path in REPOSITORY_PATH.findall(text):
-                with self.subTest(skill=name, path=path):
+        for document in documents():
+            for path in REPOSITORY_PATH.findall(document.read_text(encoding="utf-8")):
+                with self.subTest(document=document, path=path):
                     self.assertTrue((ROOT / path).exists())
 
     def test_every_rule_a_skill_cites_exists(self):
-        documents = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in RULE_DOCUMENTS)
-        for name in sorted(names(SKILLS)):
-            text = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
-            for rule in RULE_ID.findall(text):
-                with self.subTest(skill=name, rule=rule):
-                    self.assertTrue(re.search(rf"\b{rule}\b", documents))
+        rules = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in RULE_DOCUMENTS)
+        for document in documents():
+            for rule in RULE_ID.findall(document.read_text(encoding="utf-8")):
+                with self.subTest(document=document, rule=rule):
+                    self.assertTrue(re.search(rf"\b{rule}\b", rules))
+
+    def test_a_skill_never_points_to_a_file_that_is_missing(self):
+        for document in documents():
+            text = document.read_text(encoding="utf-8")
+            self.assertNotIn("superpowers:", text, "Name a skill that this repository has")
+            for file in LINKED_FILE.findall(text) + NEIGHBOR.findall(text):
+                with self.subTest(document=document, file=file):
+                    self.assertTrue((document.parent / file).exists())
+
+    def test_skills_hold_text_and_nothing_that_runs(self):
+        for folder in (SKILLS, POINTERS):
+            files = [path for path in folder.rglob("*") if path.is_file()]
+            self.assertEqual([], [path for path in files if path.suffix not in (".md", ".txt", ".yaml")])
 
     def test_the_rule_map_names_every_owner_amendment(self):
-        documents = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in RULE_DOCUMENTS)
+        rules = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in RULE_DOCUMENTS)
         rule_map = (SKILLS / "linka-agent-rules" / "SKILL.md").read_text(encoding="utf-8")
-        missing = set(AMENDMENT.findall(documents)) - set(AMENDMENT.findall(rule_map))
+        missing = set(AMENDMENT.findall(rules)) - set(AMENDMENT.findall(rule_map))
         self.assertFalse(missing, "Add the new decision to the map in linka-agent-rules")
 
 
