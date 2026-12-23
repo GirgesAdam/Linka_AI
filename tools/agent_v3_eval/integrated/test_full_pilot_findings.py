@@ -11,6 +11,7 @@ from datetime import timedelta
 import pytest
 from app.agent_v3.context import MESSAGE_BYTES, build
 from app.agent_v3.model_gateway import Claim, Reply
+from app.agent_v3.reply import _with_proposal_terms
 from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
@@ -29,10 +30,12 @@ from tools.agent_v3_eval.integrated.test_multi_service import (
     _plan,
     _service,
 )
+from tools.agent_v3_eval.integrated.test_text03_authority import integrate
 from tools.agent_v3_eval.integrated.test_w1 import (
     PRICE_TEMPLATE,
     _booking_plan_call,
     _latest_booking_proposal,
+    _new_package,
     availability,
     handoff,
 )
@@ -98,6 +101,25 @@ def test_a_reply_sent_after_the_next_message_arrived_is_still_shown(chat):
     context, *_ = build(chat.db, chat.c, inbound, chat.now + timedelta(seconds=4))
     assert history(context) == [("inbound", "بكام؟"), ("outbound", chat.sink.messages[0]), ("inbound", "شكراً")]
     chat.db.delete(inbound)
+    chat.db.flush()
+
+
+def test_an_answer_to_a_later_message_does_not_come_without_its_question(chat):
+    """The first message is retried after the second one was answered."""
+    assert chat.send("بكام؟", chat.quote, Reply(PRICE_TEMPLATE, PRICE)) == "ok"
+    asked = chat.db.scalars(select(Message).filter_by(conversation_id=chat.c.id, direction="inbound")).one()
+    asked.created_at = chat.now + timedelta(seconds=2)
+    earlier = Message(
+        workspace_id=chat.c.workspace_id, conversation_id=chat.c.id, sender_type="patient", direction="inbound",
+        delivery_status="received", content="صباح الخير", created_at=chat.now + timedelta(seconds=1),
+    )
+    reply = chat.db.scalars(select(Message).filter_by(conversation_id=chat.c.id, direction="outbound")).one()
+    reply.created_at = chat.now + timedelta(seconds=3)
+    chat.db.add(earlier)
+    chat.db.commit()
+    context, *_ = build(chat.db, chat.c, earlier, chat.now + timedelta(seconds=4))
+    assert history(context) == [("inbound", "صباح الخير")]
+    chat.db.delete(earlier)
     chat.db.flush()
 
 
@@ -230,6 +252,46 @@ def test_coverage_beside_a_proposal_is_the_coverage_of_the_proposal(booking_chat
     assert h.sink.messages[-1].startswith("غير مغطاة بباقة سارية\n")
 
 
+def _settled(quote, **terms):
+    line = {"service_ref": "service_a", "device_ref": "device_a", "price_minor": 100, "coverage": "not_covered"}
+    row = {"service_ref": "service_a", "device_ref": None, "doctor_ref": None, "price_minor": 200, **quote}
+    row.setdefault("package_coverage", "unknown")
+    requests = [("quote_services", {}, {"outcome": "ok", "data": {"quotes": [row]}})]
+    return _with_proposal_terms(requests, {"doctor_ref": "doctor_a", **line, **terms})[0][2]["data"]["quotes"][0]
+
+
+@pytest.mark.parametrize(
+    "quote,price",
+    [
+        ({}, 100),
+        ({"device_ref": "device_a", "doctor_ref": "doctor_a"}, 100),
+        ({"device_ref": "device_b"}, 200),
+        ({"doctor_ref": "doctor_b"}, 200),
+        ({"service_ref": "service_b"}, 200),
+    ],
+    ids=["same", "same_named", "other_device", "other_doctor", "other_service"],
+)
+def test_only_a_quote_of_the_proposed_visit_takes_its_terms(quote, price):
+    """The customer may ask what another device or doctor would cost."""
+    assert _settled(quote)["price_minor"] == price
+
+
+def test_a_covered_proposal_keeps_its_reply(booking_chat):
+    """A quote without a date has a price. With the date, the package covers the session."""
+    h = booking_chat
+    package = _new_package(h)
+    h.db.add(package)
+    h.db.commit()
+
+    def both(ctx, results):
+        shown = show(ctx, results)
+        return Reply("{{price}}\n{{proposal}}", (Claim("price", 1, "{{price}}"),), proposal_ref=shown.proposal_ref)
+
+    assert h.send("احجزيلي", availability(h, EIGHT_PM), h.quote, _booking_plan_call(h), both) == "ok", h.run.calls
+    assert _latest_booking_proposal(h).terms["coverage"] == "covered"
+    assert h.sink.messages[-1].startswith("مغطاة بالباقة\n") and "١٥٠٠" not in h.sink.messages[-1]
+
+
 def test_a_price_list_names_the_chosen_device(booking_chat):
     """UX-04."""
     h = booking_chat
@@ -268,7 +330,7 @@ def test_every_free_window_of_the_day_is_shown(booking_chat):
         (line,) = [line for line in shown.splitlines() if line.startswith(f"{day}/{month}/{year}: ")]
         assert f"{row['start_local']}–{row['end_local']}" in line
     # The tool stops after three dates. The rest of the week was not checked, so the reply says so.
-    assert found["more"] and shown.splitlines()[-1] == "دي أول الأيام المتاحة، ونقدر نشوف الأيام اللي بعدها."
+    assert found["more"] and shown.splitlines()[-1] == "ونقدر نشوف كمان الأيام اللي بعدها."
 
 
 # ----------------------------------------------------- the customer hears who will answer
@@ -286,6 +348,14 @@ def test_a_request_that_goes_to_reception_says_so(booking_chat):
     assert (request.category, request.reason) == (
         "booking_exception", "No single doctor does every service that the customer wants in one visit.",
     )
+
+
+def test_reception_hears_when_the_clinic_system_holds_the_answer(booking_chat):
+    h = booking_chat
+    integrate(h, mode="external_api", adapter="prototype_external", config={"prototype_dataset": {}})
+    assert h.send("بكام؟", h.quote) == "blocked"
+    request = h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).one()
+    assert "clinic's own system" in request.reason and "Hand off" not in request.reason
 
 
 def test_an_unusable_reply_says_so_too(chat):
