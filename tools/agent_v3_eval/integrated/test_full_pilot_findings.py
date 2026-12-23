@@ -5,7 +5,11 @@ FakeModel scripts the answers, so these tests prove what the backend shows the
 model and the customer. They do not prove how Muse uses it.
 """
 
+import json
+from datetime import timedelta
+
 import pytest
+from app.agent_v3.context import MESSAGE_BYTES, build
 from app.agent_v3.model_gateway import Claim, Reply
 from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
@@ -77,6 +81,44 @@ def test_a_handoff_message_is_part_of_the_history(chat, way):
     chat.handoffs = 1
     sent = chat.db.scalars(select(Message.content).filter_by(conversation_id=chat.c.id, direction="outbound")).all()
     assert sent == chat.sink.messages and len(sent) == 1
+
+
+def test_a_reply_sent_after_the_next_message_arrived_is_still_shown(chat):
+    """Two quick messages: the first turn answers after the second message is in."""
+    assert chat.send("بكام؟", chat.quote, Reply(PRICE_TEMPLATE, PRICE)) == "ok"
+    reply = chat.db.scalars(select(Message).filter_by(conversation_id=chat.c.id, direction="outbound")).one()
+    reply.created_at = chat.now + timedelta(seconds=3)
+    chat.db.commit()
+    inbound = Message(
+        workspace_id=chat.c.workspace_id, conversation_id=chat.c.id, sender_type="patient", direction="inbound",
+        delivery_status="received", content="شكراً", created_at=chat.now + timedelta(seconds=2),
+    )
+    chat.db.add(inbound)
+    chat.db.flush()
+    context, *_ = build(chat.db, chat.c, inbound, chat.now + timedelta(seconds=4))
+    assert history(context) == [("inbound", "بكام؟"), ("outbound", chat.sink.messages[0]), ("inbound", "شكراً")]
+    chat.db.delete(inbound)
+    chat.db.flush()
+
+
+def test_a_long_history_stays_bounded(chat):
+    for number in range(40):
+        chat.db.add(Message(
+            workspace_id=chat.c.workspace_id, conversation_id=chat.c.id, sender_type="ai", direction="outbound",
+            delivery_status="sent", content="رد طويل " * 20, created_at=chat.now - timedelta(minutes=number + 1),
+            metadata_json={"source": "agent_v3_test_sink"},
+        ))
+    chat.db.commit()
+    seen = {}
+
+    def look(ctx, results):
+        seen.update(messages=ctx["messages"])
+        return Reply("أهلا بحضرتك.")
+
+    assert chat.send("أهلا", look) == "ok"
+    size = len(json.dumps(seen["messages"], ensure_ascii=False).encode())
+    assert len(seen["messages"]) > 5 and size <= MESSAGE_BYTES
+    assert seen["messages"][-1]["text"] == "أهلا"
 
 
 def test_a_long_booking_keeps_the_first_message_beside_the_proposals(booking_chat):
@@ -158,6 +200,51 @@ def test_a_reply_with_a_proposal_shows_the_price_of_that_proposal_only(booking_c
     assert _latest_booking_proposal(h).terms["customer_due_minor"] >= 190000
 
 
+def test_a_service_outside_the_proposal_keeps_its_own_price(booking_chat):
+    """One message can book one service and ask the price of another."""
+    h = booking_chat
+
+    def both(ctx, results):
+        shown = show(ctx, results)
+        text = "سعر الهيدرافيشل {{price}}.\n{{proposal}}"
+        return Reply(text, (Claim("price", 1, "{{price}}"),), proposal_ref=shown.proposal_ref)
+
+    quote = _quote(h, "hydrafacial")
+    assert h.send("ليزر الخميس ٨ بالليل، وبكام الهيدرافيشل؟", availability(h, EIGHT_PM), quote, _booking_plan_call(h), both) == "ok"
+    assert h.sink.messages[-1].startswith("سعر الهيدرافيشل 1800 جنيه.")
+
+
+def test_coverage_beside_a_proposal_is_the_coverage_of_the_proposal(booking_chat):
+    """A quote without a date cannot know the coverage. The proposal does."""
+    h = booking_chat
+    items = _items(h, "hydrafacial", "deep-facial-cleansing")
+    lookup = with_args(availability(h, TIME), service_ref=items[0]["service_ref"], requested_date=DATE)
+    undated = with_args(_quote(h, "hydrafacial"), requested_date=None, requested_time=None)
+
+    def both(ctx, results):
+        assert results[1]["data"]["quotes"][0]["package_coverage"] == "unknown"
+        shown = show(ctx, results)
+        return Reply("{{coverage}}\n{{proposal}}", (Claim("coverage", 1, "{{coverage}}"),), proposal_ref=shown.proposal_ref)
+
+    assert h.send("احجزيلي الاتنين", lookup, undated, _plan(h, items), both) == "ok", h.run.calls
+    assert h.sink.messages[-1].startswith("غير مغطاة بباقة سارية\n")
+
+
+def test_a_price_list_names_the_chosen_device(booking_chat):
+    """UX-04."""
+    h = booking_chat
+
+    def with_device(ctx, results):
+        rows = results[0]["data"]["quotes"]
+        chosen = {"service_ref": h.item["service_ref"], "device_ref": rows[0]["device_ref"], "doctor_ref": None}
+        other = _quote(h, "hydrafacial").arguments["items"][0]
+        return with_args(h.quote, items=[chosen, other])
+
+    assert h.send("بكام الليزر والهيدرافيشل؟", h.quote, with_device, Reply("{{price}}", (Claim("price", 1, "{{price}}"),))) == "ok"
+    laser, other = h.sink.messages[-1].splitlines()
+    assert "(" in laser.split(":")[0] and "(" not in other.split(":")[0]
+
+
 # ------------------------------------------------------------------ all the free times
 
 
@@ -167,7 +254,7 @@ def test_every_free_window_of_the_day_is_shown(booking_chat):
     found = {}
 
     def windows(ctx, results):
-        found["rows"] = results[0]["data"]["dynamic_windows"]
+        found.update(rows=results[0]["data"]["dynamic_windows"], more=results[0]["data"]["next_cursor"])
         return Reply("المتاح:\n{{window}}", (Claim("availability_window", 0, "{{window}}"),))
 
     week = with_args(
@@ -180,6 +267,8 @@ def test_every_free_window_of_the_day_is_shown(booking_chat):
         year, month, day = row["local_date"].split("-")
         (line,) = [line for line in shown.splitlines() if line.startswith(f"{day}/{month}/{year}: ")]
         assert f"{row['start_local']}–{row['end_local']}" in line
+    # The tool stops after three dates. The rest of the week was not checked, so the reply says so.
+    assert found["more"] and shown.splitlines()[-1] == "دي أول الأيام المتاحة، ونقدر نشوف الأيام اللي بعدها."
 
 
 # ----------------------------------------------------- the customer hears who will answer
@@ -194,7 +283,9 @@ def test_a_request_that_goes_to_reception_says_so(booking_chat):
     assert h.run.calls[-1]["result"] == "handoff_required"
     assert "فريقنا" in h.sink.messages[-1]
     request = h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).one()
-    assert request.reason.startswith("No single doctor can perform every requested service")
+    assert (request.category, request.reason) == (
+        "booking_exception", "No single doctor does every service that the customer wants in one visit.",
+    )
 
 
 def test_an_unusable_reply_says_so_too(chat):
