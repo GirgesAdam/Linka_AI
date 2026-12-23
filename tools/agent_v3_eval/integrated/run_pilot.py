@@ -15,6 +15,7 @@ import json
 import os
 import time
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -25,6 +26,7 @@ from app.agent_v3.model_gateway import (
     SUPPORTED_TOOL_NAMES,
     MuseGateway,
     MuseGatewayError,
+    Reply,
 )
 from app.agent_v3.records import Run
 from app.agent_v3.reply import TestSink, TrustedConfirmation
@@ -181,10 +183,18 @@ def watch_gateway(gateway: MuseGateway, conversation: Conversation) -> MuseGatew
 
     def watched_step(context, results):
         try:
-            return step(context, results)
+            action = step(context, results)
         except MuseGatewayError as exc:
             conversation.gateway_errors.append(exc.code)
             raise
+        if isinstance(action, Reply) and conversation.model_answers:
+            # As Muse wrote it, also when the runtime refuses it afterwards.
+            conversation.model_answers[-1]["reply"] = {
+                "text": action.text,
+                "claims": [asdict(claim) for claim in action.claims],
+                "proposal_ref": action.proposal_ref,
+            }
+        return action
 
     def watched_parse(data, results):
         output = data.get("output")
