@@ -613,11 +613,11 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             if days:
                 comma = ", " if language == "en" else "، "
                 lines = [f"{day}: {comma.join(spans)}" for day, spans in days.items()]
-                # A window ends when its last session ends, so a later start does not fit.
+                # A window ends when its last session ends. It is not the last start.
                 lines.append(
-                    "Each window includes the whole session."
+                    "The session must finish by the end of the window."
                     if language == "en"
-                    else "كل فترة شاملة مدة الجلسة كلها."
+                    else "نهاية كل فترة هي آخر وقت تخلص فيه الجلسة."
                 )
                 if data.get("next_cursor"):
                     # A page ends after three dates, and the later ones were not checked.
