@@ -305,8 +305,9 @@ def _coverage_label(terms: dict, language: str) -> str:
 
 def _multi_item_line(item: dict, language: str) -> str:
     english = language == "en"
-    price = _money(item["price_minor"])
-    if item.get("coverage") == "covered":
+    covered = item.get("coverage") == "covered"
+    price = "" if covered else _money(item["price_minor"])  # A covered quote has no price.
+    if covered:
         value = (
             "Covered by your package; reception will deduct the session at your visit"
             if english
@@ -322,6 +323,21 @@ def _multi_item_line(item: dict, language: str) -> str:
             value += " (تغطية الباقة تحتاج تأكيد الريسبشن)"
     device = f" ({item['device_name']})" if item.get("device_name") else ""
     return f"- {item['service_name']}{device}: {value}"
+
+
+def _quoted_services_text(quotes: list, language: str) -> str | None:
+    """One line per service. One service on several devices is a choice, not a list of prices."""
+    if len({quote.get("service_ref") for quote in quotes}) != len(quotes):
+        return None
+    if any(
+        quote.get("currency") != "EGP"
+        or (quote.get("price_minor") is None) != (quote.get("package_coverage") == "covered")
+        for quote in quotes
+    ):
+        return None
+    return "\n".join(
+        _multi_item_line({**quote, "coverage": quote["package_coverage"]}, language) for quote in quotes
+    )
 
 
 def _multi_proposal_block(terms: dict, language: str) -> str:
@@ -452,6 +468,8 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
     if claim.kind == "price":
         if name == "quote_services" and result["outcome"] == "ok":
             quotes = data.get("quotes") or []
+            if len(quotes) > 1:
+                return _quoted_services_text(quotes, language), None, None, False
             if (
                 len(quotes) != 1
                 or quotes[0].get("currency") != "EGP"
@@ -467,7 +485,8 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
                 return None, None, None, False
             terms = proposal.terms
             if terms.get("items"):
-                return None, None, None, False  # per-service prices live in the proposal block
+                lines = [_multi_item_line(item, language) for item in terms["items"]]
+                return "\n".join(lines), proposal, None, False
             value = (
                 "مغطاة بالباقة"
                 if terms.get("coverage") == "covered" and language != "en"
@@ -645,6 +664,17 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
     proposal_to_display = None
     confirmation_proposal = None
     suppress = False
+    plan = next(
+        (
+            index
+            for index, (name, _args, result) in enumerate(requests)
+            if reply.proposal_ref is not None
+            and name == "plan_booking"
+            and result["outcome"] == "ok"
+            and (result.get("data") or {}).get("proposal", {}).get("proposal_ref") == reply.proposal_ref
+        ),
+        None,
+    )
 
     for claim in reply.claims:
         if not isinstance(claim, Claim) or claim.kind not in _PLACEHOLDERS:
@@ -657,6 +687,14 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         )
         if value is None:
             return None
+        if plan is not None and claim.kind in {"price", "coverage"}:
+            # BK-17, DR-07: beside a proposal only its own terms are shown. An earlier
+            # quote may name another price, because the plan has chosen the doctor.
+            planned = _claim_value(
+                Claim(claim.kind, plan, placeholder),
+                requests, db, workspace, conversation, patient, patient.preferred_language, now,
+            )[0]
+            value = planned or value
         replacements[placeholder] = value
         if confirmation is not None:
             confirmation_proposal = confirmation
@@ -676,13 +714,7 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
 
     proposal_placeholder = "{{proposal}}"
     if reply.proposal_ref is not None:
-        matching_plan = any(
-            name == "plan_booking"
-            and result["outcome"] == "ok"
-            and (result.get("data") or {}).get("proposal", {}).get("proposal_ref") == reply.proposal_ref
-            for name, _args, result in requests
-        )
-        if not matching_plan or reply.text.count(proposal_placeholder) != 1:
+        if plan is None or reply.text.count(proposal_placeholder) != 1:
             return None
         proposal = _proposal_for_ref(
             db, workspace.id, conversation.id, patient.id, reply.proposal_ref
