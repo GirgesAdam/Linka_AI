@@ -62,28 +62,43 @@ def _allows_null(schema: dict[str, Any]) -> bool:
     )
 
 
-def fill_omitted_nulls(value: Any, schema: dict[str, Any]) -> Any:
-    """Write null for an omitted property that may be null. Nothing else changes.
+def _decoded(value: Any, schema: dict[str, Any]) -> Any:
+    """Read an object or a list that arrived as JSON text where the schema allows no text."""
+    kind = schema.get("type")
+    if not isinstance(value, str) or kind not in ("object", "array"):
+        return value
+    try:
+        decoded = json.loads(value)
+    except ValueError:
+        return value
+    return decoded if _matches_type(decoded, kind) else value
 
-    A property that needs a value stays missing, so validation still refuses it.
+
+def normalize_arguments(value: Any, schema: dict[str, Any]) -> Any:
+    """Repair the two forms a model gives a value that is otherwise right.
+
+    An omitted property that may be null becomes null. An object or a list written as
+    JSON text is read. A property that needs a value stays missing, and a field that
+    accepts the text keeps it. The caller still validates the whole result.
     """
     for branch in schema.get("anyOf", []):
-        filled = fill_omitted_nulls(value, branch)
+        normalized = normalize_arguments(value, branch)
         try:
-            validate_instance(filled, branch)
+            validate_instance(normalized, branch)
         except SchemaValidationError:
             continue
-        return filled
+        return normalized
+    value = _decoded(value, schema)
     if isinstance(value, dict):
-        filled = dict(value)
+        normalized = dict(value)
         for name, child in schema.get("properties", {}).items():
             if name in value:
-                filled[name] = fill_omitted_nulls(value[name], child)
+                normalized[name] = normalize_arguments(value[name], child)
             elif _allows_null(child):
-                filled[name] = None
-        return filled
+                normalized[name] = None
+        return normalized
     if isinstance(value, list) and isinstance(schema.get("items"), dict):
-        return [fill_omitted_nulls(item, schema["items"]) for item in value]
+        return [normalize_arguments(item, schema["items"]) for item in value]
     return value
 
 

@@ -17,8 +17,8 @@ from app.agent_v3.tasks import Update
 from app.agent_v3.tools.schema_validation import (
     EXPECTED_TOOL_NAMES,
     SchemaValidationError,
-    fill_omitted_nulls,
     load_contracts,
+    normalize_arguments,
     validate_instance,
 )
 from app.core.config import settings
@@ -545,8 +545,9 @@ class MuseGateway:
         if not isinstance(arguments, dict):
             raise _refused("arguments_not_an_object")
         schema = self._contracts[name]["input_schema"]
-        # The contract and the instructions let the model omit an unknown value.
-        arguments = fill_omitted_nulls(arguments, schema)
+        # Muse may omit an unknown value, as the contract allows, or write a nested object
+        # as text. Strict mode guides its arguments but does not guarantee their form.
+        arguments = normalize_arguments(arguments, schema)
         try:
             validate_instance(arguments, schema)
         except SchemaValidationError as exc:
