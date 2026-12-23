@@ -6,12 +6,13 @@ model and the customer. They do not prove how Muse uses it.
 """
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from app.agent_v3.context import MESSAGE_BYTES, build, ref
 from app.agent_v3.model_gateway import Claim, Reply
 from app.agent_v3.reply import _with_proposal_terms
+from app.models.clinic_inventory import ClinicLaserDevice
 from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
@@ -31,6 +32,7 @@ from tools.agent_v3_eval.integrated.test_multi_service import (
     _service,
 )
 from tools.agent_v3_eval.integrated.test_text03_authority import integrate
+from tools.agent_v3_eval.integrated.test_text03_branch import gate
 from tools.agent_v3_eval.integrated.test_w1 import (
     PRICE_TEMPLATE,
     _booking_plan_call,
@@ -302,6 +304,71 @@ def test_a_price_list_names_the_chosen_device(booking_chat):
     assert h.send("بكام الليزر والهيدرافيشل؟", quote, Reply("{{price}}", PRICE)) == "ok", h.run.calls
     laser, other = h.sink.messages[-1].splitlines()
     assert " (Candela): " in laser and "(" not in other.split(":")[0]
+
+
+# ------------------------------------- the package check is for its owner (BL-A16)
+
+
+def _owned(h, **changes):
+    package = _new_package(h)
+    if key := changes.get("laser_device_key"):
+        h.db.add(ClinicLaserDevice(workspace_id=h.c.workspace_id, device_key=key, name="Other", is_active=True))
+        h.db.flush()
+    for name, value in changes.items():
+        setattr(package, name, value)
+    h.db.commit()
+    return package
+
+
+@pytest.mark.parametrize(
+    "package,owner",
+    [
+        (None, False),
+        ({}, True),
+        ({"laser_device_key": "another-device"}, True),
+        ({"opening_sessions_remaining": 0}, False),
+        ({"expires_at": date(2026, 1, 31)}, False),
+        ({"status": "cancelled"}, False),
+    ],
+    ids=["none", "usable", "usable_on_another_device", "used_up", "expired", "cancelled"],
+)
+def test_a_price_without_a_date_says_if_the_customer_has_a_package(booking_chat, package, owner):
+    """P01 and P03: the reply sent a customer without a package to reception to verify one."""
+    h = booking_chat
+    if package is not None:
+        _owned(h, **package)
+    result = gate(h).execute(with_args(_quote(h, "laser-hair-removal", "hydrafacial"), requested_date=None, requested_time=None))
+    laser, other = result["data"]["quotes"]
+    assert laser["customer_has_package"] is owner
+    # The package is for the laser service only.
+    assert other["customer_has_package"] is False
+    # Without a date the backend neither confirms nor denies the coverage.
+    assert {laser["package_coverage"], other["package_coverage"]} == {"unknown"}
+    assert laser["price_minor"] and other["price_minor"]
+
+
+@pytest.mark.parametrize("language,note", [("ar", "تغطية الباقة"), ("en", "package eligibility")])
+def test_a_price_list_mentions_the_package_check_only_to_its_owner(booking_chat, language, note):
+    h = booking_chat
+    h.db.get(Patient, h.c.patient_id).preferred_language = language
+    quote = with_args(_quote(h, "laser-hair-removal", "hydrafacial"), requested_date=None, requested_time=None)
+
+    assert h.send("بكام الليزر والهيدرافيشل؟", quote, Reply("{{price}}", PRICE)) == "ok"
+    assert note not in h.sink.messages[-1]
+
+    _owned(h)
+    assert h.send("بكام الليزر والهيدرافيشل؟", quote, Reply("{{price}}", PRICE)) == "ok"
+    laser, other = h.sink.messages[-1].splitlines()
+    assert note in laser and note not in other
+
+
+def test_a_customer_who_asks_about_a_package_gets_no_guess(booking_chat):
+    """The coverage claim still works without a package. It does not deny the coverage."""
+    h = booking_chat
+    quote = with_args(_quote(h, "hydrafacial"), requested_date=None, requested_time=None)
+    reply = Reply("{{coverage}}", (Claim("coverage", 0, "{{coverage}}"),))
+    assert h.send("الهيدرافيشل عليها باقة ليا؟", quote, reply) == "ok"
+    assert h.sink.messages[-1] == "تغطية الباقة تحتاج تأكيد الريسبشن"
 
 
 # ------------------------------------------------------------------ all the free times
