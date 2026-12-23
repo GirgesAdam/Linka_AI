@@ -23,8 +23,11 @@ from app.agent_v3.tools import registry
 from app.models.agent_v3_proposal import V3BookingProposal
 from app.models.appointment import Appointment
 from app.models.appointment_additional_service import AppointmentAdditionalService
+from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
 from app.models.doctor import Doctor
+from app.models.doctor_branch import DoctorBranch
+from app.models.doctor_laser_weekday_exclusion import DoctorLaserWeekdayExclusion
 from app.models.doctor_service import DoctorService
 from app.models.patient import Patient
 from app.models.patient_package import PatientPackage
@@ -336,25 +339,92 @@ def test_named_doctor_not_eligible_for_every_service_is_never_substituted(multi_
     assert _proposals(chat) == []
 
 
-@pytest.mark.parametrize("day", [{"requested_date": DATE}, {"requested_date": None, "requested_time": None}])
-def test_a_named_doctor_who_never_does_the_service_is_not_just_busy(multi_chat, day):
+def _look(chat, slug, doctor, **changes):
+    args = {**availability(chat, TIME).arguments, "requested_date": DATE, "doctor_ref": ref("doctor", doctor)}
+    args["service_ref"] = ref("service", _service(chat, slug))
+    result = _gate(chat).execute(Call("find_availability", {**args, **changes}))
+    return result["outcome"], result["error"]["code"], result["error"]["message"]
+
+
+WEEK = {"requested_date": None, "requested_time": None, "date_range": {"kind": "from_today", "days": 7}}
+
+
+@pytest.mark.parametrize("changes", [{}, WEEK], ids=["exact", "week"])
+def test_a_named_doctor_who_never_does_the_service_is_not_just_busy(multi_chat, changes):
     """P09 offered "another time" with a doctor who does not do the service at any time."""
+    ahmed = _doctor(multi_chat, "أحمد")
+    outcome, code, message = _look(multi_chat, "hydrafacial", ahmed, **changes)
+    assert (outcome, code) == ("not_available", "named_doctor_does_not_do_service")
+    assert "any date or time" in message
+
+
+def test_a_named_doctor_who_does_the_service_can_be_busy(multi_chat):
+    """Ahmed does laser and has no shift at that hour."""
+    ahmed = _doctor(multi_chat, "أحمد")
+    result = _gate(multi_chat).execute(
+        Call("find_availability", {
+            **availability(multi_chat, TIME).arguments, "requested_date": DATE,
+            "service_ref": ref("service", _service(multi_chat, "laser-hair-removal")),
+            "doctor_ref": ref("doctor", ahmed),
+        })
+    )
+    assert result["outcome"] != "ok"
+    assert (result["error"] or {}).get("code") != "named_doctor_does_not_do_service"
+
+
+def test_one_excluded_weekday_does_not_hide_the_other_days_of_a_doctor(multi_chat):
+    """The search stopped at the excluded day and lost the free days that it had found."""
     chat = multi_chat
     ahmed = _doctor(chat, "أحمد")
-    lookup = availability(chat, TIME)
-    if day["requested_date"] is None:
-        day = {**day, "date_range": {"kind": "from_today", "days": 7}}
+    service = _make_laser(chat, "laser-hair-removal", [("w2-device-a", "Candela", 100000)])
+    args = {
+        **availability(chat, TIME).arguments, **WEEK, "service_ref": ref("service", service),
+        "device_ref": ref("device", _device(chat, "w2-device-a")), "doctor_ref": ref("doctor", ahmed),
+    }
 
-    def look(slug):
-        args = {**lookup.arguments, **day, "service_ref": ref("service", _service(chat, slug))}
-        return _gate(chat).execute(Call("find_availability", {**args, "doctor_ref": ref("doctor", ahmed)}))
+    def days():
+        found = _gate(chat).execute(Call("find_availability", args))
+        assert found["outcome"] == "ok", found["error"]
+        return {date.fromisoformat(row["local_date"]) for row in found["data"]["dynamic_windows"]}
 
-    never = look("hydrafacial")
-    assert (never["outcome"], never["error"]["code"]) == ("not_available", "named_doctor_does_not_do_service")
-    assert "any date or time" in never["error"]["message"]
-    # Ahmed does laser. A day without a shift is only a busy day.
-    busy = look("laser-hair-removal")
-    assert (busy.get("error") or {}).get("code") != "named_doctor_does_not_do_service"
+    free = days()
+    excluded = min(free)
+    chat.db.add(DoctorLaserWeekdayExclusion(
+        workspace_id=chat.c.workspace_id, doctor_id=ahmed.id, branch_id=chat.branch.id,
+        weekday=excluded.weekday(), device_key="w2-device-a",
+    ))
+    chat.db.commit()
+    assert excluded not in days() and free - {excluded} <= days()
+
+
+def test_the_only_branch_is_checked_without_naming_it(multi_chat):
+    chat = multi_chat
+    for branch in chat.db.scalars(select(Branch).where(Branch.workspace_id == chat.c.workspace_id)):
+        branch.is_active = branch.id == chat.branch.id
+    chat.db.commit()
+    _outcome, code, _message = _look(chat, "hydrafacial", _doctor(chat, "أحمد"), branch_ref=None)
+    assert code == "named_doctor_does_not_do_service"
+
+
+def test_a_named_doctor_who_does_the_service_at_another_branch_is_offered_there(multi_chat):
+    chat = multi_chat
+    mariam = _doctor(chat, "مريم")
+    other = chat.db.scalars(
+        select(Branch).where(
+            Branch.workspace_id == chat.c.workspace_id, Branch.is_active, Branch.id != chat.branch.id
+        ).order_by(Branch.id)
+    ).first()
+    links = chat.db.scalars(select(DoctorBranch).filter_by(doctor_id=mariam.id)).all()
+    for link in links:
+        link.is_active = link.branch_id == other.id
+    if other.id not in {link.branch_id for link in links}:
+        chat.db.add(DoctorBranch(
+            workspace_id=chat.c.workspace_id, doctor_id=mariam.id, branch_id=other.id, is_active=True
+        ))
+    chat.db.commit()
+    outcome, code, message = _look(chat, "hydrafacial", mariam)
+    assert (outcome, code) == ("not_available", "named_doctor_only_at_other_branch")
+    assert other.name in message and "any date or time" not in message
 
 
 def test_conflicting_named_doctors_are_rejected(multi_chat):
