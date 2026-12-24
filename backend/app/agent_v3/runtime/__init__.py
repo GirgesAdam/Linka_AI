@@ -239,7 +239,7 @@ def _confirmation_action(event, inbound, requests, language):
         return Reply("{{booking_confirmed}}", (Claim("booking_confirmed", 0, "{{booking_confirmed}}"),))
     return Reply(_language_text(
         language,
-        "تعذر تأكيد الحجز بهذا الزر. هل تريد مراجعة تفاصيل الحجز من جديد؟",
+        "الزر ده ما أكّدش الحجز. ممكن نراجع مع حضرتك تفاصيل الحجز من جديد؟",
         "This button could not confirm the booking. Would you like to review fresh details?",
     ))
 
