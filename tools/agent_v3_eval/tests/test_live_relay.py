@@ -13,6 +13,7 @@ from unittest.mock import patch
 from tools.agent_v3_eval import live_relay
 from tools.agent_v3_eval.live_relay import CLINIC, CUSTOMER, Mailbox, RelayError, Side
 from tools.agent_v3_eval.pilot_manifest import (
+    LIVE_CUSTOMERS_2_PATH,
     MAX_CUSTOMER_MESSAGES,
     ManifestError,
     _validate_card,
@@ -27,13 +28,13 @@ def step(answers, *steps):
 
 class CustomerStepTests(unittest.TestCase):
     def test_every_known_step_is_read(self):
-        for one in ({"send": "أهلا"}, {"send": ["أهلا", "بكام؟"]}, {"press": True}, {"next_gap": True}, {"end": "done"}):
+        for one in ({"send": "أهلا"}, {"send": ["أهلا", "بكام؟"]}, {"press": True}, {"press": "old"}, {"next_gap": True}, {"end": "done"}):
             self.assertEqual(live_relay.read_customer(step(3, one)), {"answers": 3, "steps": [one]})
 
     def test_everything_else_is_refused(self):
         refused = [
             b"not json", b"[]", step(1), step(1, *[{"press": True}] * 5), step(1, {"press": "yes"}),
-            step(1, {"run": "ls"}), step(1, {"send": ""}), step(1, {"send": []}), step(1, {"send": ["a"] * 6}),
+            step(1, {"run": "ls"}), step(1, {"next_gap": "old"}), step(1, {"send": ""}), step(1, {"send": []}), step(1, {"send": ["a"] * 6}),
             step(1, {"send": "a" * 1_001}), step(1, {"send": 5}), step(1, {"send": "a", "press": True}),
             step("1", {"press": True}), step(True, {"press": True}), b" " * 128_001,
             step(1, {"send": "أهلا\0"}), b'{"answers": 1, "steps": [{"send": "\\ud83d"}]}',
@@ -199,6 +200,25 @@ class CardTests(unittest.TestCase):
             change(manifest["cases"][0])
             with self.subTest(mistake=name), self.assertRaises(ManifestError):
                 validate_manifest(manifest, validate_case=_validate_card)
+
+    def test_the_second_set_starts_on_fixed_days(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_2_PATH)
+        cards = manifest["cases"]
+        self.assertEqual([card["case_id"] for card in cards], [f"L{number}" for number in range(13, 19)])
+        self.assertTrue(all("start" in card for card in cards))
+        self.assertEqual(manifest["limits"], self.manifest["limits"])
+        mistakes = {
+            "unknown day": lambda card: card["start"].update(weekday="someday"),
+            "no hour": lambda card: card["start"].pop("local_time"),
+            "impossible hour": lambda card: card["start"].update(local_time="24:00"),
+            "a booking day without a start": lambda card: card.pop("start"),
+            "a booking before the start": lambda card: card["expected"]["bookings"][0].update(days_from_start=-1),
+        }
+        for name, change in mistakes.items():
+            broken = deepcopy(manifest)
+            change(broken["cases"][0])
+            with self.subTest(mistake=name), self.assertRaises(ManifestError):
+                validate_manifest(broken, validate_case=_validate_card)
 
 
 if __name__ == "__main__":

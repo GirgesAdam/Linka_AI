@@ -317,3 +317,10 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - A word with an underscore is refused in a reply. Names of the clinic and WhatsApp emphasis are allowed. A broken word without an underscore is not caught.
 - BL-A25 is new. The live card L07 follows it.
 - Never reached on Muse so far: a press on a button that a message stopped, two same weekdays that are both free, and a non-medical handoff with a booking that waits. All three have offline tests.
+
+## Six more live customers (25 December 2026)
+
+- Branch `claude/six-new-customers`, on top of `claude/round-two-fixes`. L13 to L18 are in `live_customers_v2.json`. Nothing here has run on Muse.
+- They bring up what no run has reached: the name of today's weekday when both weeks are free (L13), how to change a visit later (L13), a button that a message stopped (L14), a question for reception before the press (L15), two people in a row to the end (L16), changes of mind over days and a new price (L17), and "which is better for me" without and with a medical fact, once beside an ordinary question (L14, L18).
+- New in the tool: a card can fix its first day and hour, the day of a booking is checked, and the customer can press the button from before the last message.
+- The workflow choice `live_customers_2_and_repeats` runs them with L01, L04, L06, L07, L08, L10 and L11. `live_customers` did not change. **The run is not approved.**

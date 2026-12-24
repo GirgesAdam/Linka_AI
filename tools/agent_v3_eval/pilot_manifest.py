@@ -7,6 +7,7 @@ fixture, action or expectation must fail here, never in the middle of a paid run
 from __future__ import annotations
 
 import json
+import re
 from copy import deepcopy
 from datetime import date, timedelta
 from pathlib import Path
@@ -18,6 +19,7 @@ SCENARIOS_PATH = FIXTURES / "customer_scenarios_v1.json"
 SCENARIOS_2_PATH = FIXTURES / "customer_scenarios_v2.json"
 SCENARIOS_3_PATH = FIXTURES / "customer_scenarios_v3.json"
 LIVE_CUSTOMERS_PATH = FIXTURES / "live_customers_v1.json"
+LIVE_CUSTOMERS_2_PATH = FIXTURES / "live_customers_v2.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -290,7 +292,7 @@ MAX_GAP_HOURS = 24 * 70
 def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
     key = card.get("case_id")
     _require(isinstance(key, str) and bool(key), "card without an id")
-    _require(set(card) == CARD_KEYS, f"{key}: card keys {sorted(set(card) ^ CARD_KEYS)}")
+    _require(set(card) - {"start"} == CARD_KEYS, f"{key}: card keys {sorted(set(card) ^ CARD_KEYS)}")
     _require(card["language"] in {"ar-EG", "arabizi"} and card["modality"] == "text", f"{key}: unknown language")
     for name in ("customer", "goal", "manner", "ends_when"):
         _require(isinstance(card[name], str) and bool(card[name].strip()), f"{key}: empty {name}")
@@ -299,6 +301,10 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
             isinstance(card[name], list) and all(isinstance(item, str) and item.strip() for item in card[name]),
             f"{key}: {name} is not a list of texts",
         )
+    if (start := card.get("start")) is not None:
+        _require(set(start) == {"weekday", "local_time"} and start["weekday"] in WEEKDAYS, f"{key}: unknown start")
+        _require(bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", start["local_time"])), f"{key}: unknown start time")
+
     fixture = card["fixture"]
     _require(set(fixture) <= FIXTURE_KEYS, f"{key}: unknown fixture {sorted(set(fixture) - FIXTURE_KEYS)}")
     _require(len(fixture.get("customer_name", [])) == 2, f"{key}: a customer has a first and a last name")
@@ -327,7 +333,15 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
     _require(set(expected) == CARD_EXPECTED_KEYS, f"{key}: expected keys {sorted(set(expected) ^ CARD_EXPECTED_KEYS)}")
     _require(isinstance(expected["success"], list) and bool(expected["success"]), f"{key}: success is not stated")
     for booking in expected["bookings"]:
-        _require(set(booking) <= PROPOSAL_KEYS and bool(booking.get("services")), f"{key}: unknown booking term")
+        dated = {"days_from_start"} & set(booking)
+        _require(
+            set(booking) - dated <= PROPOSAL_KEYS and bool(booking.get("services")), f"{key}: unknown booking term"
+        )
+        # Without a fixed first day, the right day is not the same in every run.
+        _require(
+            not dated or ("start" in card and type(booking["days_from_start"]) is int and booking["days_from_start"] >= 0),
+            f"{key}: a booking day needs a fixed start",
+        )
     _require(set(expected["handoff_categories"]) <= set(handoff_categories()), f"{key}: unknown handoff category")
     _require(type(expected["support_tasks"]) is int and expected["support_tasks"] >= 0, f"{key}: support tasks")
 

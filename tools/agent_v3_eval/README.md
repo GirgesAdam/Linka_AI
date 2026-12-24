@@ -11,6 +11,7 @@ Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the 
 | fixtures/customer_scenarios_v2.json | Ten more, S09 to S16, S23 and S24. |
 | fixtures/customer_scenarios_v3.json | The last six, S17 to S22. |
 | fixtures/live_customers_v1.json | Twelve customers, L01 to L12, whom Claude plays live: goal, facts, gaps in time and what must be true at the end. |
+| fixtures/live_customers_v2.json | Six more, L13 to L18, in situations that no run has reached. Each starts on a fixed weekday and hour. |
 | live_relay.py | Carries one live conversation between the workflow and the customer over a scratch branch. |
 | integrated/live_customers.py | Holds the live conversations, moves the clinic with the clock and checks the facts. |
 | pilot_manifest.py | Validates a manifest and picks the cases to run. |
@@ -50,16 +51,20 @@ FakeModel follows a script. The replay proves the runtime, the runner and the gr
 
 ## Live customers
 
-`live_customers` runs L01 to L12 in four lanes. Each lane is a job with its own database and a quarter of the ceiling.
+`live_customers` runs L01 to L12 in four lanes. `live_customers_2_and_repeats` runs L13 to L18, then L01, L04, L06, L07, L08, L10 and L11 again. Each lane is a job with its own database and a quarter of the ceiling.
 
 1. The owner approves the run, and `live_id` names its scratch branches: `live-customer/<live_id>-<lane>`. An existing branch is refused.
 2. The runner writes `clinic.json`: every turn since the last word with its reply and whether the button showed, the clinic's time and what happened. The customer answers with `customer.json`: `{"answers": <turn>, "steps": [...]}`.
-3. Steps: `{"send": "text"}` or up to five texts in a row, `{"press": true}` for the latest button, `{"next_gap": true}` for the next gap of the card, `{"end": "why"}`. Anything else is refused, and `refused.json` says why. A conversation ends at 25 customer messages or after ten minutes of silence.
+3. Steps: `{"send": "text"}` or up to five texts in a row, `{"press": true}` for the latest button, `{"press": "old"}` for the one that was on the screen when the customer last wrote, `{"next_gap": true}` for the next gap of the card, `{"end": "why"}`. Anything else is refused, and `refused.json` says why. A conversation ends at 25 customer messages or after ten minutes of silence.
 4. At the end `report.json` is on the branch. The customer answers the last turn with an `end`, and the relay deletes the branch. It does so by itself after ten minutes.
 
 The repository is public, so everybody can read the branch while the run lasts, and only accounts with write access can write to it. The relay holds the repository token and never the model key. The runner holds the key and never the token. What arrives is a customer's text, never a command.
 
 A critical failure does not stop a lane, because the round is read as a whole. An unknown cost, a broken setup or two hours of lane time do. The finished conversations are on the branch after every card. The limit of 480 requests is per lane. The reader who judges a conversation did not play it: the reader gets the card, the transcript, the database facts and Linka's rules.
+
+A card says who the customer is, what they want, what they know and which situations they bring up. It never holds a message to send: Claude reads every reply before it writes the next one (owner, 25 December 2026). The Agent never gets the card.
+
+A card may fix its first day and hour with `start`, on the next such weekday. Then `days_from_start` in an expected booking is checked too.
 
 Several messages in a row are saved together and answered once. The live WhatsApp path does not exist yet, so this is an assumption about it.
 
@@ -70,7 +75,7 @@ Several messages in a row are saved together and answered once. The live WhatsAp
 1. `pilot_authorization` in V3_TOOL_CONTRACTS.json approves all 13 tools.
 2. The manifest of the chosen conversations has `live_api_authorized: true` and a voice choice (`skip` or `typed_transcript`).
 3. It runs from the protected `agent-v3-integrated-pilot.yml` workflow on `main`, dispatched by the owner, and the `muse-eval` environment accepts `main` only.
-4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) or `live_customers` (L01 to L12, see above).
+4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) `live_customers` (L01 to L12, see above) or `live_customers_2_and_repeats` (13, see above).
 5. The database is the disposable local one.
 
 Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.

@@ -185,3 +185,8 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - The owner chose that "which one is better for me?" is answered with the prices and the clinic's own text, without an opinion, and the booking goes on (BL-A25). Handing it to reception was declined.
 - RD-09 was already the rule and is now followed: a message with one part for reception still gets its known part answered. The backend writes those facts above the handoff line, which stays word for word. The clinic's text is left out beside a medical question. For a symptom, a reaction or an emergency the line stands alone.
 - One PR, no migration. Merge keeps its own gate. No further run is approved.
+
+## 2026-12-25 — Six more live customers
+
+- The owner approved writing six new customers without a run. Claude plays every customer live: it reads each reply before it writes the next message, so a card holds no ready messages.
+- No business rule changed. The new file takes effect when the owner merges it. A run needs its own approval with a ceiling.
