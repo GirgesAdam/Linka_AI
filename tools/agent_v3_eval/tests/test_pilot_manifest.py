@@ -119,9 +119,19 @@ class PilotManifestTests(unittest.TestCase):
         for name in ("target_tools", "limits", "spend", "status", "live_api_authorized", "language_policy"):
             self.assertEqual(scenarios[name], self.manifest[name], name)
         self.assertEqual(select_cases(scenarios, None), (cases, []))
+        # The customer answers the terms only after they were on the screen.
+        for case, action in (("S01", 1), ("S05", 1), ("S06", 1)):
+            step = next(item for item in cases if item["case_id"] == case)["actions"][action]
+            self.assertEqual(step["when"], "if_proposal_displayed", case)
         # New situations, not the first 22 in other words.
         self.assertFalse({case["category"] for case in cases} & {case["category"] for case in self.cases.values()})
-        for update in ({"handoff_category": "medicine"}, {"handoff_delta": 0}):
+        broken = (
+            {"handoff_category": "medicine"},
+            {"handoff_delta": 0},
+            {"no_proposal_in_first_turn": "false"},
+            {"replaced_prices_minor": ["180000"]},
+        )
+        for update in broken:
             changed = deepcopy(scenarios)
             changed["cases"][1]["expected"].update(update)
             with self.subTest(update=update), self.assertRaises(ManifestError):

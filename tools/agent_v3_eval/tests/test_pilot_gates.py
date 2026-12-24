@@ -53,6 +53,11 @@ class PilotGateTests(unittest.TestCase):
             _code, output, _gateway = self.run_main()
         summary = json.loads(output)
         self.assertEqual((summary["cases"], summary["manifest_version"]), (8, "customer-scenarios-v1.0"))
+        with (
+            patch.dict("os.environ", {"PILOT_SCOPE": "customer_scenario"}),
+            self.assertRaisesRegex(run_pilot.PilotError, "pilot_scope_required"),
+        ):
+            self.run_main()
 
     def test_the_approval_alone_starts_nothing(self):
         """Outside the workflow a live run is refused, and a preflight wants the disposable database."""

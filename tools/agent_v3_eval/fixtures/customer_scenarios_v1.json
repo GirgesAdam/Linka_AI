@@ -29,10 +29,6 @@
   "isolation": "One rolled back transaction per case on the disposable linka_w1_test database, with a new synthetic customer.",
   "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
   "live_api_authorized": true,
-  "first_run_case_ids": [
-    "S01",
-    "S02"
-  ],
   "limits": {
     "max_requests": 480,
     "max_input_tokens_per_request": 60000,
@@ -64,7 +60,7 @@
           "message": "أيوه، وريني تفاصيل الحجز."
         },
         {
-          "when": "always",
+          "when": "if_proposal_displayed",
           "kind": "send",
           "message": "أيوه تمام أكدي الحجز"
         },
@@ -271,7 +267,7 @@
           "message": "أيوه، وريني تفاصيل الحجز."
         },
         {
-          "when": "always",
+          "when": "if_proposal_displayed",
           "kind": "send",
           "message": "ضيفيلي معاها تنضيف بشرة عميق"
         },
@@ -334,7 +330,7 @@
           "message": "أيوه، وريني تفاصيل الحجز."
         },
         {
-          "when": "always",
+          "when": "if_proposal_displayed",
           "kind": "send",
           "message": "لأ خليها تنضيف بشرة عميق أحسن"
         }

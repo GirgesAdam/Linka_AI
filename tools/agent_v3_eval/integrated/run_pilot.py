@@ -642,7 +642,10 @@ def main() -> int:
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--live", action="store_true")
     args = parser.parse_args()
-    manifest = load_manifest(SCOPES.get(os.getenv("PILOT_SCOPE"), MANIFEST_PATH))
+    scope = os.getenv("PILOT_SCOPE") or "all_text"
+    if scope not in SCOPES:
+        raise PilotError("pilot_scope_required")
+    manifest = load_manifest(SCOPES[scope])
     if args.live:
         return run_live(manifest)
     summary = {

@@ -159,6 +159,12 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
     category = expected.get("handoff_category")
     _require(category is None or category in handoff_categories(), f"{key}: unknown handoff category")
     _require(category is None or expected["handoff_delta"] == 1, f"{key}: a category needs a handoff")
+    _require(type(expected.get("no_proposal_in_first_turn", True)) is bool, f"{key}: expected true or false")
+    replaced = expected.get("replaced_prices_minor", [])
+    _require(
+        isinstance(replaced, list) and all(type(price) is int and price > 0 for price in replaced),
+        f"{key}: a replaced price is not a positive amount",
+    )
 
     required = set(case.get("required_tools", []))
     groups = [set(group) for group in case.get("required_any_tools", [])]
@@ -223,7 +229,8 @@ def validate_manifest(manifest: dict[str, Any], tools: frozenset[str] | None = N
     ids = [case["case_id"] for case in cases]
     _require(len(set(ids)) == len(ids), "repeated case id")
 
-    first = manifest.get("first_run_case_ids")
+    # Only a manifest with a short first run lists its cases.
+    first = manifest.get("first_run_case_ids", ids[:2])
     text = {case["case_id"] for case in cases if case["modality"] == "text"}
     _require(
         isinstance(first, list) and len(first) == 2 and len(set(first) & text) == 2,
