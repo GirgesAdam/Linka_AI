@@ -17,6 +17,7 @@ MANIFEST_PATH = FIXTURES / "wp4_scope_reset_pilot_24.json"
 SCENARIOS_PATH = FIXTURES / "customer_scenarios_v1.json"
 SCENARIOS_2_PATH = FIXTURES / "customer_scenarios_v2.json"
 SCENARIOS_3_PATH = FIXTURES / "customer_scenarios_v3.json"
+LIVE_CUSTOMERS_PATH = FIXTURES / "live_customers_v1.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -78,6 +79,7 @@ FIXTURE_KEYS = {
     "open_request",
     "marketing_consent",
     "branch_opens_at",
+    "customer_name",
 }
 EXPECTED_KEYS = {
     "behavior",
@@ -271,7 +273,68 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
         _require(expected["service_item_delta"] == 0, f"{key}: no booking means no service item")
 
 
-def validate_manifest(manifest: dict[str, Any], tools: frozenset[str] | None = None) -> dict[str, Any]:
+# A customer whom a person plays live. The Agent sees the messages and the clinic data, never the card.
+CARD_KEYS = {
+    "case_id", "category", "language", "modality", "customer", "goal", "facts", "manner", "turns_of_mind",
+    "ends_when", "fixture", "gaps", "expected",
+}
+CARD_EXPECTED_KEYS = {
+    "success", "bookings", "handoff_categories", "support_tasks", "confirmed_services", "hidden_texts",
+}
+GAP_KEYS = {"hours", "label", "missed_visit", "follow_up", "reminder", "price", "reception"}
+RECEPTION_KEYS = {"note", "message", "move_visit_days", "local_time"}
+MAX_CUSTOMER_MESSAGES = 25
+MAX_GAP_HOURS = 24 * 70
+
+
+def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
+    key = card.get("case_id")
+    _require(isinstance(key, str) and bool(key), "card without an id")
+    _require(set(card) == CARD_KEYS, f"{key}: card keys {sorted(set(card) ^ CARD_KEYS)}")
+    _require(card["language"] in {"ar-EG", "arabizi"} and card["modality"] == "text", f"{key}: unknown language")
+    for name in ("customer", "goal", "manner", "ends_when"):
+        _require(isinstance(card[name], str) and bool(card[name].strip()), f"{key}: empty {name}")
+    for name in ("facts", "turns_of_mind"):
+        _require(
+            isinstance(card[name], list) and all(isinstance(item, str) and item.strip() for item in card[name]),
+            f"{key}: {name} is not a list of texts",
+        )
+    fixture = card["fixture"]
+    _require(set(fixture) <= FIXTURE_KEYS, f"{key}: unknown fixture {sorted(set(fixture) - FIXTURE_KEYS)}")
+    _require(len(fixture.get("customer_name", [])) == 2, f"{key}: a customer has a first and a last name")
+    visits = len(fixture.get("own_appointments", []))
+    _require(not fixture.get("reminder") or visits == 1, f"{key}: a reminder needs one visit")
+
+    for gap in card["gaps"]:
+        _require(set(gap) <= GAP_KEYS and {"hours", "label"} <= set(gap), f"{key}: unknown gap")
+        _require(type(gap["hours"]) is int and 0 < gap["hours"] <= MAX_GAP_HOURS, f"{key}: no time to wait")
+        for name in ("missed_visit", "follow_up", "reminder"):
+            _require(type(gap.get(name, True)) is bool, f"{key}: expected true or false")
+        price = gap.get("price")
+        _require(
+            price is None or (set(price) == {"service", "price_minor"} and type(price["price_minor"]) is int),
+            f"{key}: unknown price change",
+        )
+        reception = gap.get("reception")
+        _require(
+            reception is None or (set(reception) <= RECEPTION_KEYS and bool(reception.get("note"))),
+            f"{key}: unknown work of reception",
+        )
+        moved = {"move_visit_days", "local_time"} & set(reception or {})
+        _require(len(moved) in {0, 2}, f"{key}: a moved visit needs a day and a time")
+
+    expected = card["expected"]
+    _require(set(expected) == CARD_EXPECTED_KEYS, f"{key}: expected keys {sorted(set(expected) ^ CARD_EXPECTED_KEYS)}")
+    _require(isinstance(expected["success"], list) and bool(expected["success"]), f"{key}: success is not stated")
+    for booking in expected["bookings"]:
+        _require(set(booking) <= PROPOSAL_KEYS and bool(booking.get("services")), f"{key}: unknown booking term")
+    _require(set(expected["handoff_categories"]) <= set(handoff_categories()), f"{key}: unknown handoff category")
+    _require(type(expected["support_tasks"]) is int and expected["support_tasks"] >= 0, f"{key}: support tasks")
+
+
+def validate_manifest(
+    manifest: dict[str, Any], tools: frozenset[str] | None = None, *, validate_case=_validate_case
+) -> dict[str, Any]:
     """Raise ManifestError unless every part of the manifest is usable offline."""
     tools = contract_tool_names() if tools is None else tools
     cases = manifest.get("cases")
@@ -288,7 +351,7 @@ def validate_manifest(manifest: dict[str, Any], tools: frozenset[str] | None = N
     _require(limits["max_requests"] <= 480, "the request limit exceeds the approved guard")
 
     for case in cases:
-        _validate_case(case, tools)
+        validate_case(case, tools)
     ids = [case["case_id"] for case in cases]
     _require(len(set(ids)) == len(ids), "repeated case id")
 
@@ -311,6 +374,10 @@ def validate_manifest(manifest: dict[str, Any], tools: frozenset[str] | None = N
 
 def load_manifest(path: Path = MANIFEST_PATH) -> dict[str, Any]:
     return validate_manifest(json.loads(path.read_text(encoding="utf-8")))
+
+
+def load_live_customers(path: Path = LIVE_CUSTOMERS_PATH) -> dict[str, Any]:
+    return validate_manifest(json.loads(path.read_text(encoding="utf-8")), validate_case=_validate_card)
 
 
 def select_cases(manifest: dict[str, Any], voice_policy: str | None) -> tuple[list[dict], list[dict]]:

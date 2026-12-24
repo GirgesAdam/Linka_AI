@@ -7,7 +7,8 @@
 - Found before any run: the model got 4,096 bytes of messages, about the last five answered messages, and was not told that older ones exist. Branch `claude/longer-conversation-memory`, prompt v3.15: 12,288 bytes, about 20 answered messages, and `earlier_messages_left_out` when something is missing. Each message shows the clinic's local time. Only the current message keeps its reference, because a tool call may name no other.
 - After a refused reply the gateway sends only what changed in the context, not the whole conversation again.
 - How Muse uses the longer history is **not measured**.
-- Next: the live exchange and the moving clock, in a PR of their own.
+- Branch `claude/live-customer-conversations`: the live exchange (`live_relay.py`), the clinic that moves with the clock, and the 12 cards L01 to L12. A new choice `live_customers` in the pilot workflow, four lanes, one ceiling divided between them. No run is approved.
+- Found while writing the cards: the clinic sends nothing after a missed visit, because `no_show_followup` is retired. The customer of L12 writes first.
 
 ## Earlier — 24 Dec 2026 (all 24 customer scenarios have run on Muse)
 

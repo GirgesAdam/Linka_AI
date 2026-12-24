@@ -26,7 +26,7 @@ from app.models.doctor import Doctor
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
-from app.models.patient_package import PatientPackage
+from app.models.patient_package import PackageUsage, PatientPackage
 from app.models.pulse_billing import PatientPulsePack
 from app.models.service import Service
 from app.models.service_package_offer import ServicePackageOffer
@@ -34,6 +34,7 @@ from app.models.staff import Staff
 from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
 from app.models.workspace import Workspace
 from app.services.clinic_knowledge_base import replace_knowledge_text
+from app.services.conversation_ownership import return_to_ai
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -158,26 +159,14 @@ def _add_reminder(scene: Scene, appointment: Appointment) -> None:
     scene.db.flush()
     service = scene.db.get(Service, appointment.service_id)
     start = appointment.start_at.astimezone(CAIRO)
-    scene.db.add(
-        Message(
-            workspace_id=scene.workspace.id,
-            conversation_id=scene.conversation.id,
-            sender_type="system",
-            direction="outbound",
-            message_type="template",
-            content=(
-                f"أهلًا {scene.patient.first_name}، ميعاد {service.name} بتاعك يوم {start:%d/%m/%Y} "
-                f"الساعة {start:%H:%M}. ياريت تأكد حضورك من الزر تحت."
-            ),
-            delivery_status="delivered",
-            metadata_json={
-                "source": "automation_engine",
-                "automation_rule_key": "appointment_reminder_6h",
-                "appointment_id": str(appointment.id),
-                "whatsapp_template": {"name": "tia_appointment_reminder_6h_ar", "language_code": "ar"},
-            },
-            created_at=scene.now - timedelta(minutes=30),
-        )
+    _template(
+        scene,
+        appointment,
+        "tia_appointment_reminder_6h_ar",
+        "appointment_reminder_6h",
+        f"أهلًا {scene.patient.first_name}، ميعاد {service.name} بتاعك يوم {start:%d/%m/%Y} "
+        f"الساعة {start:%H:%M}. ياريت تأكد حضورك من الزر تحت.",
+        scene.now - timedelta(minutes=30),
     )
 
 
@@ -206,10 +195,11 @@ def _open_branch_early(scene: Scene, clock: str) -> None:
 def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, booking_day: date) -> Scene:
     branch = db.scalars(select(Branch).filter_by(workspace_id=workspace.id, code=BRANCH_CODE)).one()
     fixture = case.get("fixture", {})
+    first_name, last_name = fixture.get("customer_name", ("Pilot", case["case_id"]))
     patient = Patient(
         workspace_id=workspace.id,
-        first_name="Pilot",
-        last_name=case["case_id"],
+        first_name=first_name,
+        last_name=last_name,
         status="active",
         preferred_language=LANGUAGES[case["language"]],
         marketing_consent=bool(fixture.get("marketing_consent", False)),
@@ -409,6 +399,140 @@ def take_slot(scene: Scene, proposal: V3BookingProposal) -> None:
         )
     )
     scene.db.commit()
+
+
+# ----------------------------------------------------------- time between two messages
+
+
+def _template(scene: Scene, appointment: Appointment, name: str, rule: str, content: str, created_at: datetime) -> None:
+    scene.db.add(
+        Message(
+            workspace_id=scene.workspace.id,
+            conversation_id=scene.conversation.id,
+            sender_type="system",
+            direction="outbound",
+            message_type="template",
+            content=content,
+            delivery_status="delivered",
+            metadata_json={
+                "source": "automation_engine",
+                "automation_rule_key": rule,
+                "appointment_id": str(appointment.id),
+                "whatsapp_template": {"name": name, "language_code": "ar"},
+            },
+            created_at=created_at,
+        )
+    )
+
+
+def _own_visits(scene: Scene, *statuses: str) -> list[Appointment]:
+    return list(
+        scene.db.scalars(
+            select(Appointment)
+            .filter_by(workspace_id=scene.workspace.id, patient_id=scene.patient.id)
+            .where(Appointment.status.in_(statuses))
+            .order_by(Appointment.start_at)
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+def _attend(scene: Scene, visit: Appointment) -> str:
+    """Reception closes the visit and deducts the session of a package for its service."""
+    visit.status = "completed"
+    package = scene.db.scalars(
+        select(PatientPackage).filter_by(
+            workspace_id=scene.workspace.id, patient_id=scene.patient.id, service_id=visit.service_id, status="active"
+        )
+    ).first()
+    if package is None:
+        return "visit attended"
+    scene.db.add(
+        PackageUsage(
+            workspace_id=scene.workspace.id,
+            patient_package_id=package.id,
+            appointment_id=visit.id,
+            sessions_used=1,
+            status="consumed",
+            used_at=visit.end_at,
+        )
+    )
+    return "visit attended, one package session used"
+
+
+def _reception_works(scene: Scene, work: dict) -> list[str]:
+    """Reception finishes the open request and gives the conversation back to the Agent."""
+    events = []
+    for request in scene.db.scalars(
+        select(HandoffRequest)
+        .filter_by(conversation_id=scene.conversation.id)
+        .where(HandoffRequest.status.in_(("pending", "claimed")))
+    ):
+        request.status = "resolved"
+        request.resolved_at = scene.now
+        request.resolution_note = work["note"]
+        events.append("reception resolved the request")
+    if "move_visit_days" in work:
+        visit = _own_visits(scene, "pending", "confirmed")[-1]
+        length = visit.end_at - visit.start_at
+        day = visit.start_at.astimezone(CAIRO).date() + timedelta(days=work["move_visit_days"])
+        visit.start_at = visit.busy_start_at = _local(day, work["local_time"])
+        visit.end_at = visit.busy_end_at = visit.start_at + length
+        events.append(f"reception moved the visit to {day:%d/%m/%Y} {work['local_time']}")
+    if message := work.get("message"):
+        scene.db.add(
+            Message(
+                workspace_id=scene.workspace.id,
+                conversation_id=scene.conversation.id,
+                sender_type="staff",
+                direction="outbound",
+                delivery_status="delivered",
+                content=message,
+                created_at=scene.now - timedelta(minutes=20),
+            )
+        )
+        events.append(f"reception wrote: {message}")
+    if scene.conversation.owner_type != "ai":
+        return_to_ai(scene.conversation, now=scene.now)
+    return events
+
+
+def let_time_pass(scene: Scene, now: datetime, gap: dict) -> list[str]:
+    """Move the clinic to `now` and do what its people and its automations did meanwhile.
+
+    The card fixes every gap before the run. What happened is returned for the reader.
+    """
+    db = scene.db
+    scene.now = now
+    events = [gap["label"]]
+    for visit in _own_visits(scene, "pending", "confirmed"):
+        if visit.end_at > now:
+            continue
+        if gap.get("missed_visit"):
+            visit.status = "no_show"
+            events.append("visit missed")
+        else:
+            events.append(_attend(scene, visit))
+    if price := gap.get("price"):
+        scene.service(price["service"]).price_minor = price["price_minor"]
+        events.append(f"price of {price['service']} is now {price['price_minor'] // 100}")
+    if gap.get("follow_up"):
+        visit = _own_visits(scene, "completed")[-1]
+        name = db.get(Service, visit.service_id).name
+        day = visit.start_at.astimezone(CAIRO)
+        text_sent = (
+            f"أهلًا {scene.patient.first_name} 💛 حابين نطمن إن كل حاجة تمام بعد {name} اللي كانت يوم {day:%d/%m/%Y}. "
+            "لو في أي سؤال إحنا موجودين."
+        )
+        _template(scene, visit, "tia_post_visit_02", "post_visit_followup", text_sent, now - timedelta(hours=1))
+        events.append(f"clinic sent: {text_sent}")
+    if gap.get("reminder"):
+        _add_reminder(scene, _own_visits(scene, "pending", "confirmed")[0])
+        events.append("clinic sent the visit reminder")
+    if work := gap.get("reception"):
+        events += _reception_works(scene, work)
+    db.commit()
+    return events
 
 
 # ------------------------------------------------------------------------- observation

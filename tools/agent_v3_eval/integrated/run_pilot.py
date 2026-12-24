@@ -42,7 +42,7 @@ from sqlalchemy.orm import Session
 
 from tools.agent_v3_eval.architecture_quality import PILOT_REVIEW_FIELDS
 from tools.agent_v3_eval.graders import grade_tool_arguments
-from tools.agent_v3_eval.integrated import persist_inbound
+from tools.agent_v3_eval.integrated import live_customers, persist_inbound
 from tools.agent_v3_eval.integrated import pilot_fixtures as fixtures
 from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
 from tools.agent_v3_eval.pilot_grading import compare_proposal, grade_case, summarize
@@ -54,6 +54,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     SCENARIOS_PATH,
     VOICE_POLICIES,
     booking_date,
+    load_live_customers,
     load_manifest,
     render_message,
     select_cases,
@@ -74,6 +75,9 @@ SCOPES = {
 }
 # Played before, and played again beside a newer set because a fix has changed what they measure.
 REPEATS = {"customer_scenarios_3_and_repeats": (SCENARIOS_2_PATH, ("S09", "S10", "S11", "S16"))}
+# Claude plays these customers live. The run has several lanes, each with its own database.
+LIVE_SCOPE = "live_customers"
+LIVE_LANES = 4
 # Two conversations in a row without a usable answer point at the setup, not at one answer.
 MAX_CONVERSATIONS_WITHOUT_ANSWER = 2
 # These mean the run itself is broken. More requests would only spend money.
@@ -138,13 +142,15 @@ def validate_live_gate() -> None:
         raise PilotError("missing_model_credential")
     if not os.getenv("SPEND_CEILING_USD", "").strip():
         raise PilotError("explicit_spend_ceiling_required")
-    if os.getenv("PILOT_SCOPE") not in SCOPES:
+    if os.getenv("PILOT_SCOPE") not in {*SCOPES, LIVE_SCOPE}:
         raise PilotError("pilot_scope_required")
     validate_isolated_database()
 
 
 def load_scope(scope: str | None) -> dict:
     """The conversations of one workflow choice. A repeat keeps its case exactly as it was."""
+    if scope == LIVE_SCOPE:
+        return load_live_customers()
     if scope not in SCOPES:
         raise PilotError("pilot_scope_required")
     manifest = load_manifest(SCOPES[scope])
@@ -632,7 +638,14 @@ def run_live(manifest: dict) -> int:
     validate_live_gate()
     contracts = require_authorization(manifest)
     limits = manifest["limits"]
-    spend_guard = SpendGuard(os.environ["SPEND_CEILING_USD"], max_requests=limits["max_requests"])
+    ceiling, live = os.environ["SPEND_CEILING_USD"], os.environ["PILOT_SCOPE"] == LIVE_SCOPE
+    if live:
+        # The lanes cannot see each other's spending, so each gets an equal part of the approved ceiling.
+        lane = int(os.environ["LIVE_LANE"])
+        cards = live_customers.lane_cards(manifest["cases"], lane, LIVE_LANES)
+        mailbox = live_customers.mailbox_from_environment()
+        ceiling = SpendGuard(ceiling).ceiling_usd / LIVE_LANES  # The whole ceiling has to be allowed first.
+    spend_guard = SpendGuard(ceiling, max_requests=limits["max_requests"])
     settings.agent_runtime_mode = "v3"
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     base = {
@@ -652,13 +665,27 @@ def run_live(manifest: dict) -> int:
                 select(Workspace.id).filter_by(slug=WORKSPACE_SLUG, is_active=True, is_demo=True)
             ).one()
         settings.agent_v3_clinics = (str(workspace_id),)
-        report = run_cases(
-            engine,
-            manifest,
-            muse_factory(spend_guard, limits),
-            scope=os.environ["PILOT_SCOPE"],
-            spend_guard=spend_guard,
-        )
+        if live:
+            report = live_customers.run_cards(
+                engine,
+                cards,
+                Conversation,
+                muse_factory(spend_guard, limits),
+                mailbox,
+                spend_guard=spend_guard,
+                broken=STOPPING_GATEWAY_ERRORS,
+            )
+            report.update(
+                report_version=REPORT_VERSION, scope=LIVE_SCOPE, lane=lane, pilot_manifest_version=manifest["version"]
+            )
+        else:
+            report = run_cases(
+                engine,
+                manifest,
+                muse_factory(spend_guard, limits),
+                scope=os.environ["PILOT_SCOPE"],
+                spend_guard=spend_guard,
+            )
     except Exception as exc:  # noqa: BLE001 - always leave a sanitized report behind
         code = exc.code if isinstance(exc, SpendGuardError) else type(exc).__name__
         report = {"report_version": REPORT_VERSION, "status": "stopped_for_review", "stopped": code}
@@ -675,6 +702,8 @@ def run_live(manifest: dict) -> int:
         ),
     )
     path = write_report(report)
+    if live:
+        mailbox.close(report)
     print(json.dumps({"report_path": str(path), "status": report["status"]}))
     return int(report["status"] == "stopped_for_review")
 

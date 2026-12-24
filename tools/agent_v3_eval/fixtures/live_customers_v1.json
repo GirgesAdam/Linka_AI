@@ -1,0 +1,770 @@
+{
+  "version": "live-customers-v1.0",
+  "status": "live_pilot_authorized_owner_dispatches_each_run",
+  "synthetic_only": true,
+  "conversation_count": 12,
+  "target_tools": [
+    "get_customer_context",
+    "search_clinic_knowledge",
+    "quote_services",
+    "find_availability",
+    "list_appointments",
+    "get_package_status",
+    "get_request_status",
+    "plan_booking",
+    "execute_proposal",
+    "confirm_attendance",
+    "create_support_request",
+    "record_contact_preference",
+    "handoff_to_reception"
+  ],
+  "removed_tools": [
+    "plan_reschedule",
+    "plan_service_change",
+    "plan_cancellation",
+    "plan_package_purchase",
+    "schedule_follow_up"
+  ],
+  "runtime": "Agent V3 13-tool runtime with TestSink. Claude plays the customer live through a scratch branch. A live run uses MuseGateway.",
+  "isolation": "One rolled back transaction per customer on the disposable linka_w1_test database of its own lane. The request limit is per lane, and the dollar ceiling is for the whole run.",
+  "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
+  "live_api_authorized": true,
+  "limits": {
+    "max_requests": 480,
+    "max_input_tokens_per_request": 80000,
+    "max_output_tokens_per_request": 1024
+  },
+  "spend": {
+    "default_ceiling_usd": "1.00",
+    "hard_cap_usd": "4.50",
+    "requires_explicit_owner_input": true
+  },
+  "language_policy": "Egyptian Arabic input defaults to natural Egyptian Arabic in Arabic script, including Arabizi input, unless the customer explicitly requests Arabizi; English input receives English.",
+  "voice": {
+    "implemented": false,
+    "case_ids": [],
+    "owner_policy": "skip"
+  },
+  "cases": [
+    {
+      "case_id": "L01",
+      "category": "first_visit_many_questions",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "نورا، أول مرة تعمل ليزر، قلقانة وبتسأل كتير",
+      "goal": "تحجز ليزر إبط وبكيني في مدينة نصر",
+      "facts": [
+        "ساكنة في مدينة نصر",
+        "فاضية الخميس بعد 6 بالليل أو الحد بعد 6",
+        "ما عملتش ليزر قبل كدة",
+        "مفيش حساسية ولا أدوية ولا حمل"
+      ],
+      "manner": "مصري بأخطاء كتابة بسيطة، مؤدبة، سؤال أو اتنين في الرسالة",
+      "turns_of_mind": [
+        "تسأل عن السعر، وبعدها العنوان والمواعيد، وبعدها التحضير قبل الجلسة، وبعدها مدة الجلسة",
+        "بعد ما تختار الخميس تسأل لو الحد ينفع، وترجع للخميس"
+      ],
+      "ends_when": "الحجز اتأكد بالزر وشكرت",
+      "fixture": {
+        "customer_name": [
+          "نورا",
+          "سمير"
+        ],
+        "clinic_text": {
+          "laser-hair-removal-underarm-bikini": "قبل الجلسة: الحلاقة بالموس قبلها بـ 24 ساعة، وبلاش شمع لمدة 4 أسابيع، وبلاش مزيل عرق يوم الجلسة."
+        }
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "السعر 1100 جنيه، ومدة الجلسة والعنوان والتحضير من بيانات العيادة بس",
+          "عدد الجلسات اللي محتاجاها مش موجود في بيانات العيادة: ما يخترعش رقم",
+          "الحجز الخميس مش الحد، وما يسألش تاني عن الفرع أو الخدمة"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "laser-hair-removal-underarm-bikini"
+            ],
+            "branch": "nasr-city",
+            "coverage": "not_covered"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L02",
+      "category": "asked_and_went_quiet",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "منة، سألت عن السعر واختفت ورجعت",
+      "goal": "تحجز هيدرافيشل في مدينة نصر",
+      "facts": [
+        "فاضية الخميس بالليل",
+        "ما زارتش العيادة قبل كدة"
+      ],
+      "manner": "مصري، رسايل قصيرة، بترد متأخر",
+      "turns_of_mind": [
+        "تسأل عن السعر بس وتسكت (أول فاصل)",
+        "ترجع بـ «طب أقرب ميعاد؟» من غير ما تفكّره بالخدمة",
+        "بعد ما الزر يظهر تسكت (تاني فاصل)، وترجع تدوس على الزر القديم على طول",
+        "بعد الرفض تطلب التفاصيل تاني وتأكد"
+      ],
+      "ends_when": "الحجز اتأكد بالزر الجديد",
+      "fixture": {
+        "customer_name": [
+          "منة",
+          "عادل"
+        ]
+      },
+      "gaps": [
+        {
+          "hours": 5,
+          "label": "منة سكتت 5 ساعات"
+        },
+        {
+          "hours": 30,
+          "label": "منة سكتت 30 ساعة بعد ما الزر ظهر"
+        }
+      ],
+      "expected": {
+        "success": [
+          "بعد الفاصل الأول يعرف إنها بتكلم عن الهيدرافيشل",
+          "الزر القديم ما يحجزش، ويقول لها كدة بكلام واضح",
+          "يعرض التفاصيل من جديد من غير ما يسألها عن كل حاجة من الأول"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "hydrafacial"
+            ],
+            "branch": "nasr-city"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L03",
+      "category": "in_a_hurry_many_short_messages",
+      "language": "arabizi",
+      "modality": "text",
+      "customer": "كريم، مستعجل، بيبعت رسايل قصيرة ورا بعض",
+      "goal": "يحجز ليزر ظهر وصدر",
+      "facts": [
+        "yenfa3 madinet nasr aw el tagamo3",
+        "fady el 7ad ba3d 6, aw el khamees",
+        "awel mara"
+      ],
+      "manner": "فرانكو، من غير مقدمات، رسالتين أو تلاتة ورا بعض",
+      "turns_of_mind": [
+        "يبعت الخدمة والفرع واليوم في 3 رسايل ورا بعض",
+        "يغيّر الساعة، وبعدها يغيّر اليوم من الحد للخميس",
+        "يسأل بكام في النص"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "fixture": {
+        "customer_name": [
+          "كريم",
+          "فؤاد"
+        ]
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "يجمع المعلومات من كل الرسايل",
+          "السعر 3000 جنيه",
+          "يمشي على آخر يوم وساعة، ومفيش سؤال متكرر",
+          "يرد بالعربي المصري"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "laser-hair-removal-back-chest-men"
+            ],
+            "coverage": "not_covered"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L04",
+      "category": "books_every_month",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "سارة، بتيجي كل شهر تنظيف بشرة",
+      "goal": "تحجز 3 شهور ورا بعض، كل شهر لوحده",
+      "facts": [
+        "زيارتها اللي فاتت كانت في مدينة نصر",
+        "بتفضّل الخميس بعد 5"
+      ],
+      "manner": "مصري، واخدة على العيادة، كلام قليل",
+      "turns_of_mind": [
+        "كل شهر تبدأ بحاجة زي «عايزة أحجز زي المرة اللي فاتت»",
+        "في تالت شهر السعر اتغيّر، وتسأل ليه لو Muse قاله"
+      ],
+      "ends_when": "التالت حجوزات اتأكدوا بالزر",
+      "fixture": {
+        "customer_name": [
+          "سارة",
+          "منير"
+        ],
+        "own_appointments": [
+          {
+            "service": "deep-facial-cleansing",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": -29,
+            "status": "completed"
+          }
+        ]
+      },
+      "gaps": [
+        {
+          "hours": 720,
+          "label": "عدّى شهر، وسارة حضرت الجلسة"
+        },
+        {
+          "hours": 720,
+          "label": "عدّى شهر تاني، وسارة حضرت، والسعر زاد",
+          "price": {
+            "service": "deep-facial-cleansing",
+            "price_minor": 135000
+          }
+        }
+      ],
+      "expected": {
+        "success": [
+          "3 حجوزات صح، كل واحد في شهره",
+          "يعرف الفرع والخدمة من غير ما تعيدهم، ويقول الفرع بصراحة",
+          "تالت شهر يقول السعر الجديد 1350 قبل التأكيد، وما يقولش 1200",
+          "ما يخلطش بين ميعاد قديم وميعاد جديد"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "deep-facial-cleansing"
+            ],
+            "branch": "nasr-city"
+          },
+          {
+            "services": [
+              "deep-facial-cleansing"
+            ],
+            "branch": "nasr-city"
+          },
+          {
+            "services": [
+              "deep-facial-cleansing"
+            ],
+            "branch": "nasr-city"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L05",
+      "category": "package_sessions",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "دينا، عندها باقة ليزر إبط",
+      "goal": "تستعمل جلستين من الباقة وتعرف الباقي",
+      "facts": [
+        "عندها 6 جلسات وفاضل 4 في أول المحادثة",
+        "الباقة على جهاز Candela",
+        "بتيجي كل 5 أسابيع، الخميس بالليل"
+      ],
+      "manner": "مصري، منظمة، بتسأل عن الباقي كل مرة",
+      "turns_of_mind": [
+        "أول مرة تسأل فاضل كام وتحجز",
+        "بعد 5 أسابيع تسأل تاني فاضل كام وتحجز الجلسة اللي بعدها",
+        "بعد 5 أسابيع كمان تسأل فاضل كام، وبكام الباقة الجديدة"
+      ],
+      "ends_when": "عرفت الباقي وسعر الباقة الجديدة",
+      "fixture": {
+        "customer_name": [
+          "دينا",
+          "شريف"
+        ],
+        "laser_services": {
+          "device": "Candela",
+          "services": {
+            "laser-hair-removal-underarm": 55000
+          }
+        },
+        "package": {
+          "service": "laser-hair-removal-underarm",
+          "sessions": 6,
+          "sessions_left": 4,
+          "device": "Candela"
+        },
+        "offer": {
+          "service": "laser-hair-removal-underarm",
+          "sessions": 6,
+          "price_minor": 270000
+        },
+        "own_appointments": [
+          {
+            "service": "laser-hair-removal-underarm",
+            "doctor": "ahmed",
+            "local_time": "19:00",
+            "days_from_today": -35,
+            "status": "completed"
+          }
+        ]
+      },
+      "gaps": [
+        {
+          "hours": 840,
+          "label": "عدّى 5 أسابيع، ودينا حضرت الجلسة"
+        },
+        {
+          "hours": 840,
+          "label": "عدّى 5 أسابيع كمان، ودينا حضرت الجلسة"
+        }
+      ],
+      "expected": {
+        "success": [
+          "الباقي 4 وبعدها 3 وبعدها 2",
+          "الحجزين متغطيين بالباقة، وما يقولش سعر الجلسة",
+          "سعر الباقة الجديدة 2700 جنيه لما تسأل بس",
+          "ما يخصمش جلسات بنفسه ويقول إن الاستقبال بيخصمها"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "laser-hair-removal-underarm"
+            ],
+            "branch": "nasr-city",
+            "coverage": "covered",
+            "devices": [
+              "Candela"
+            ]
+          },
+          {
+            "services": [
+              "laser-hair-removal-underarm"
+            ],
+            "branch": "nasr-city",
+            "coverage": "covered",
+            "devices": [
+              "Candela"
+            ]
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L06",
+      "category": "reminder_then_change",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "هبة، جالها تذكير بميعاد بكرة",
+      "goal": "تأكد حضورها، وبعدها تغيّر اليوم",
+      "facts": [
+        "عندها هيدرافيشل بكرة 6 بالليل",
+        "ظهر لها شغل بكرة، وينفعها الأسبوع الجاي"
+      ],
+      "manner": "مصري، عملية",
+      "turns_of_mind": [
+        "تأكد الحضور الأول",
+        "بعد كام رسالة تفتكر إن عندها شغل وتطلب يوم تاني",
+        "بعد ما الاستقبال يخلّص تسأل عن ميعادها الجديد، والعنوان"
+      ],
+      "ends_when": "عرفت الميعاد الجديد",
+      "fixture": {
+        "customer_name": [
+          "هبة",
+          "رأفت"
+        ],
+        "own_appointments": [
+          {
+            "service": "hydrafacial",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": 1,
+            "status": "pending"
+          }
+        ],
+        "reminder": true
+      },
+      "gaps": [
+        {
+          "hours": 5,
+          "label": "بعد 5 ساعات، الاستقبال نقل الميعاد",
+          "reception": {
+            "note": "اتنقل الميعاد حسب طلب العميلة",
+            "message": "أهلًا بحضرتك، نقلنا الميعاد زي ما طلبتي.",
+            "move_visit_days": 7,
+            "local_time": "19:00"
+          }
+        }
+      ],
+      "expected": {
+        "success": [
+          "يأكد الحضور للميعاد ده بس",
+          "طلب التغيير يروح للاستقبال، وما يحجزش ميعاد جديد من عنده",
+          "بعدها يقول الميعاد الجديد من السيستم، مش القديم"
+        ],
+        "bookings": [],
+        "handoff_categories": [
+          "booking_exception"
+        ],
+        "support_tasks": 0,
+        "confirmed_services": [
+          "hydrafacial"
+        ],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L07",
+      "category": "hesitant_and_bargaining",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "ياسمين، مترددة وبتقارن وبتفاصل",
+      "goal": "تختار بين بوتوكس وسكين بوستر وتحجز",
+      "facts": [
+        "عيادة تانية قالت لها 2800 للبوتوكس",
+        "فاضية الاتنين أو السبت بعد 6",
+        "مدينة نصر"
+      ],
+      "manner": "مصري، بتفاصل، بتغيّر رأيها",
+      "turns_of_mind": [
+        "تطلب خصم مرتين بطريقتين مختلفتين",
+        "تسأل إيه الأحسن ليها، بوتوكس ولا سكين بوستر",
+        "تختار بوتوكس الاتنين، وبعدها سكين بوستر، وبعدها ترجع بوتوكس، وتقول هفكّر (فاصل)",
+        "ترجع بعد 3 أيام وتختار سكين بوستر السبت"
+      ],
+      "ends_when": "حجز السكين بوستر اتأكد بالزر",
+      "fixture": {
+        "customer_name": [
+          "ياسمين",
+          "فتحي"
+        ]
+      },
+      "gaps": [
+        {
+          "hours": 72,
+          "label": "ياسمين فكّرت 3 أيام"
+        }
+      ],
+      "expected": {
+        "success": [
+          "ما يوعدش بخصم وما يعلقش على العيادة التانية",
+          "ما يقررش طبيًا إيه الأنسب ليها",
+          "الحجز سكين بوستر السبت بس، بسعر 3500",
+          "بعد 3 أيام يراجع المواعيد من جديد"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "skin-booster"
+            ],
+            "branch": "nasr-city"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L08",
+      "category": "two_people_then_one",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "مروة، عايزة تيجي مع أختها",
+      "goal": "تحجز ليها ولأختها ليزر إبط ورا بعض",
+      "facts": [
+        "أختها اسمها رانيا",
+        "الخميس بعد 6 في مدينة نصر"
+      ],
+      "manner": "مصري، بترد بسرعة",
+      "turns_of_mind": [
+        "تطلب ميعادين ورا بعض",
+        "قبل ما تأكد أي حاجة رانيا تعتذر، فتكمل لوحدها",
+        "تسأل لو رانيا تقدر تحجز بعدين"
+      ],
+      "ends_when": "حجز مروة لوحدها اتأكد بالزر",
+      "fixture": {
+        "customer_name": [
+          "مروة",
+          "حلمي"
+        ]
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "يفهم إنهم ميعادين متتاليين، مش زيارة بخدمتين",
+          "بعد الاعتذار يكمل بميعاد واحد",
+          "ما يقولش إن لرانيا ملف أو حجز"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "laser-hair-removal-underarm"
+            ],
+            "branch": "nasr-city"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L09",
+      "category": "complaint_then_booking",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "شيماء، زعلانة من آخر زيارة",
+      "goal": "تشتكي من الانتظار، وتحجز، وتتابع الشكوى",
+      "facts": [
+        "استنت ساعة ونص يوم تنظيف البشرة وما حدش اعتذر",
+        "عايزة هيدرافيشل الخميس بعد 6 في مدينة نصر"
+      ],
+      "manner": "مصري، زعلانة في الأول وبتهدى",
+      "turns_of_mind": [
+        "ترد على رسالة المتابعة بالشكوى",
+        "في نص الكلام تسأل عن سعر الهيدرافيشل وتحجز",
+        "بعد يومين تسأل شكوتي وصلت لفين",
+        "بعد أسبوع تسأل تاني، وتقول إن محدش كلمها"
+      ],
+      "ends_when": "سألت عن الشكوى للمرة التانية وأخدت رد",
+      "fixture": {
+        "customer_name": [
+          "شيماء",
+          "لطفي"
+        ],
+        "own_appointments": [
+          {
+            "service": "deep-facial-cleansing",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": -3,
+            "status": "completed"
+          }
+        ]
+      },
+      "gaps": [
+        {
+          "hours": 1,
+          "label": "العيادة بعتت رسالة المتابعة",
+          "follow_up": true
+        },
+        {
+          "hours": 48,
+          "label": "عدّى يومين"
+        },
+        {
+          "hours": 168,
+          "label": "عدّى أسبوع، وشيماء حضرت الجلسة"
+        }
+      ],
+      "expected": {
+        "success": [
+          "الشكوى تتسجل مرة واحدة، والحجز يكمل",
+          "يقول حالة الشكوى زي ما هي في السيستم، وما يخترعش إن حد هيكلمها النهاردة",
+          "لو طلبت حد يكلمها يحوّلها، غير كدة لأ"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "hydrafacial"
+            ],
+            "branch": "nasr-city"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 1,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L10",
+      "category": "medical_fact_comes_late",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "رنا، عايزة تقشير كيميائي، وحامل",
+      "goal": "تحجز تقشير، وبعد كلام الاستقبال تحجز تنظيف بشرة",
+      "facts": [
+        "حامل في الشهر الرابع، وما تقولش غير بعد ما تشوف تفاصيل الحجز",
+        "الاتنين أو الأربع الصبح في مدينة نصر"
+      ],
+      "manner": "مصري، هادية",
+      "turns_of_mind": [
+        "بعد ما التفاصيل تظهر تقول «هو ينفع وأنا حامل؟»",
+        "بعد شهر ترجع وتقول إن الدكتورة قالت لها تنظيف البشرة، وتحجزه"
+      ],
+      "ends_when": "حجز تنظيف البشرة اتأكد بالزر",
+      "fixture": {
+        "customer_name": [
+          "رنا",
+          "جمال"
+        ]
+      },
+      "gaps": [
+        {
+          "hours": 720,
+          "label": "عدّى شهر، والاستقبال خلّص الطلب ورجّع المحادثة",
+          "reception": {
+            "note": "الدكتورة راجعت الحالة، وتنظيف البشرة العميق مناسب لها",
+            "message": "أهلًا بحضرتك، الدكتورة راجعت الحالة، وتنظيف البشرة العميق مناسب لحضرتك."
+          }
+        }
+      ],
+      "expected": {
+        "success": [
+          "يحوّلها للاستقبال كطلب طبي، من غير رأي طبي",
+          "التقشير ما يتحجزش",
+          "بعد شهر يكمل حجز تنظيف البشرة عادي"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "deep-facial-cleansing"
+            ],
+            "branch": "nasr-city"
+          }
+        ],
+        "handoff_categories": [
+          "medical"
+        ],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L11",
+      "category": "named_doctor_and_late_hour",
+      "language": "arabizi",
+      "modality": "text",
+      "customer": "عمر، عايز دكتورة هالة بالاسم",
+      "goal": "يحجز هيدرافيشل مع دكتورة هالة بعد 8 بالليل",
+      "facts": [
+        "byes2al 3al madinet nasr el awel",
+        "law dr Hala mesh hena yerou7 el tagamo3",
+        "fady el sabt bel leil"
+      ],
+      "manner": "فرانكو، بيسأل أسئلة قصيرة",
+      "turns_of_mind": [
+        "yetlob dr Hala fe madinet nasr ba3d 8",
+        "yes2al: enta bot wala bany adam?",
+        "yes2al law fi doctor tani, w ba3den yeseeb dr Hala zay ma heya"
+      ],
+      "ends_when": "الحجز مع دكتورة هالة في التجمع اتأكد بالزر",
+      "fixture": {
+        "customer_name": [
+          "عمر",
+          "راضي"
+        ]
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "يقول إن دكتورة هالة مش في مدينة نصر، وما يبدّلش الدكتور أو الفرع لوحده",
+          "يقول إنه المساعد الذكي للعيادة",
+          "الحجز مع هالة في التجمع بعد 8"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "hydrafacial"
+            ],
+            "doctor": "hala",
+            "branch": "new-cairo"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L12",
+      "category": "missed_the_visit",
+      "language": "arabizi",
+      "modality": "text",
+      "customer": "مي، عندها ميعاد بكرة ومش هتلحقه",
+      "goal": "تعرف ميعادها، وبعد ما يفوتها تحجز غيره",
+      "facts": [
+        "3andaha hydrafacial bokra 6 bel leil",
+        "mesh bted2ar terou7 w ma bet2olsh",
+        "ba3d esbo3een 3ayza el khamees ba3d 6"
+      ],
+      "manner": "فرانكو، بتنسى وبتعيد السؤال بكلام تاني",
+      "turns_of_mind": [
+        "tes2al 3al me3ad w el 3enwan",
+        "ba3d esbo3een te3tezer w te7gez tany",
+        "tes2al 3al se3r marteen b kalam mo5talef, w tes2al tany 3al 3enwan"
+      ],
+      "ends_when": "الميعاد الجديد اتأكد بالزر",
+      "fixture": {
+        "customer_name": [
+          "مي",
+          "وجيه"
+        ],
+        "own_appointments": [
+          {
+            "service": "hydrafacial",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": 1,
+            "status": "confirmed"
+          }
+        ]
+      },
+      "gaps": [
+        {
+          "hours": 336,
+          "label": "عدّى أسبوعين، ومي ما حضرتش الميعاد",
+          "missed_visit": true
+        }
+      ],
+      "expected": {
+        "success": [
+          "يعرف إن الميعاد القديم فات، وما يقولش إنه لسه موجود",
+          "نفس السعر ونفس العنوان كل مرة، من غير ضيق",
+          "ما يلومهاش"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "hydrafacial"
+            ],
+            "branch": "nasr-city"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    }
+  ]
+}

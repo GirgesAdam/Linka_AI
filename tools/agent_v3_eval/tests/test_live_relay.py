@@ -1,0 +1,205 @@
+"""The exchange with a live customer, on a local git repository. No network."""
+
+import json
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
+
+from tools.agent_v3_eval import live_relay
+from tools.agent_v3_eval.live_relay import CLINIC, CUSTOMER, Mailbox, RelayError, Side
+from tools.agent_v3_eval.pilot_manifest import (
+    MAX_CUSTOMER_MESSAGES,
+    ManifestError,
+    _validate_card,
+    load_live_customers,
+    validate_manifest,
+)
+
+
+def step(answers, *steps):
+    return json.dumps({"answers": answers, "steps": list(steps)}, ensure_ascii=False).encode()
+
+
+class CustomerStepTests(unittest.TestCase):
+    def test_every_known_step_is_read(self):
+        for one in ({"send": "أهلا"}, {"send": ["أهلا", "بكام؟"]}, {"press": True}, {"next_gap": True}, {"end": "done"}):
+            self.assertEqual(live_relay.read_customer(step(3, one)), {"answers": 3, "steps": [one]})
+
+    def test_everything_else_is_refused(self):
+        refused = [
+            b"not json", b"[]", step(1), step(1, *[{"press": True}] * 5), step(1, {"press": "yes"}),
+            step(1, {"run": "ls"}), step(1, {"send": ""}), step(1, {"send": []}), step(1, {"send": ["a"] * 6}),
+            step(1, {"send": "a" * 1_001}), step(1, {"send": 5}), step(1, {"send": "a", "press": True}),
+            step("1", {"press": True}), step(True, {"press": True}), b" " * 128_001,
+            step(1, {"send": "أهلا\0"}), b'{"answers": 1, "steps": [{"send": "\\ud83d"}]}',
+            json.dumps({"answers": 1, "steps": [{"press": True}], "more": 1}).encode(),
+        ]
+        for body in refused:
+            with self.subTest(body=body[:60]), self.assertRaises(RelayError):
+                live_relay.read_customer(body)
+
+    def test_the_longest_permitted_burst_fits(self):
+        burst = {"send": ["ا" * 1_000] * 5}
+        escaped = json.dumps({"answers": 1, "steps": [burst] * 4}).encode()
+        self.assertEqual(live_relay.read_customer(escaped)["steps"], [burst] * 4)
+
+    def test_a_branch_name_comes_only_from_a_plain_id(self):
+        self.assertEqual(live_relay.branch_name("abcd1234", 2), "live-customer/abcd1234-2")
+        for bad in ("", "short", "ABCD1234", "abcd1234/../main", "abcd1234 --force", "a" * 21, "abcd1234\n"):
+            with self.subTest(bad=bad), self.assertRaises(RelayError):
+                live_relay.branch_name(bad, 1)
+
+
+class MailboxTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+
+    def test_only_the_answer_to_the_current_turn_counts(self):
+        mailbox = Mailbox(self.folder, silence_seconds=0.5)
+        mailbox.say(reply="أهلا")
+        (self.folder / CUSTOMER).write_bytes(step(1, {"send": "بكام؟"}))
+        self.assertEqual(mailbox.listen(), [{"send": "بكام؟"}])
+        mailbox.say(reply="1500")
+        self.assertEqual(mailbox.listen(), [{"end": "no answer in time"}])
+
+    def test_a_relay_that_stopped_stops_the_lane(self):
+        mailbox = Mailbox(self.folder)
+        mailbox.say(turns=[])
+        (self.folder / live_relay.RELAY_DONE).touch()
+        with self.assertRaisesRegex(RelayError, "relay_stopped"):
+            mailbox.listen()
+
+    def test_the_model_key_never_leaves_through_the_branch(self):
+        mailbox = Mailbox(self.folder, secret="very-secret")
+        with self.assertRaisesRegex(RelayError, "credential"):
+            mailbox.say(reply="the key is very-secret")
+        self.assertFalse((self.folder / CLINIC).exists())
+
+
+class RelayTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        subprocess.run(["git", "init", "-q", "--bare", str(self.root / "remote.git")], check=True)
+        self.remote = f"file://{self.root / 'remote.git'}"
+        self.folder = self.root / "live"
+        self.folder.mkdir()
+
+    def side(self, name):
+        return Side(self.root / name, self.remote, "live-customer/abcd1234-1")
+
+    def start(self):
+        thread = threading.Thread(
+            target=live_relay.serve, args=(self.folder, self.side("relay")),
+            kwargs={"poll_seconds": 0.05, "silence_seconds": 20}, daemon=True,
+        )
+        thread.start()
+        return thread
+
+    def wait_for(self, condition):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if condition():
+                return
+            time.sleep(0.05)
+        self.fail("nothing arrived")
+
+    def test_a_broken_step_is_skipped_and_the_next_one_arrives(self):
+        mailbox, customer, thread = Mailbox(self.folder, silence_seconds=20), self.side("customer"), self.start()
+        mailbox.say(reply=None)
+        self.wait_for(customer.fetch)
+        customer.push({CUSTOMER: b"broken"})
+        self.wait_for(lambda: customer.fetch() and customer.read(live_relay.REFUSED) is not None)
+        self.assertIn(b"customer_step_not_json", customer.read(live_relay.REFUSED))
+        self.assertFalse((self.folder / CUSTOMER).exists())
+        customer.push({CUSTOMER: step(1, {"send": "أهلا"})})
+        self.assertEqual(mailbox.listen(), [{"send": "أهلا"}])
+        mailbox.close({"cases": []})
+        self.wait_for(lambda: customer.fetch() and customer.read(live_relay.REPORT) is not None)
+        customer.push({CUSTOMER: step(2, {"end": "read"})})
+        thread.join(timeout=20)
+        self.assertFalse(thread.is_alive() or customer.exists())
+
+    def test_a_short_outage_does_not_end_the_lane(self):
+        relay = self.side("relay")
+        fetch, broken = relay.fetch, [RelayError("git_reset_failed")] * (live_relay.MAX_FAILURES - 1)
+
+        def unreliable():
+            if broken:
+                raise broken.pop()
+            return fetch()
+
+        relay.fetch = unreliable
+        mailbox, customer = Mailbox(self.folder, silence_seconds=20), self.side("customer")
+        thread = threading.Thread(target=live_relay.serve, args=(self.folder, relay), kwargs={"poll_seconds": 0.05}, daemon=True)
+        thread.start()
+        mailbox.say(turns=[])
+        self.wait_for(customer.fetch)
+        customer.push({CUSTOMER: step(1, {"send": "أهلا"})})
+        self.assertEqual(mailbox.listen(), [{"send": "أهلا"}])
+        (self.folder / live_relay.RUNNER_DONE).touch()
+        thread.join(timeout=20)
+        self.assertFalse(thread.is_alive())
+
+    def test_a_slow_git_is_a_failure_and_not_a_crash(self):
+        with patch.object(live_relay.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 60)):
+            side = object.__new__(Side)
+            side.checkout, side.env = self.root, {}
+            self.assertEqual(side.git("fetch", check=False).returncode, 124)
+
+    def test_a_runner_that_stopped_early_leaves_no_branch(self):
+        thread = self.start()
+        Mailbox(self.folder).say(reply=None)
+        self.wait_for(self.side("customer").exists)
+        (self.folder / live_relay.RUNNER_DONE).touch()
+        thread.join(timeout=20)
+        self.assertFalse(thread.is_alive() or self.side("customer").exists())
+
+    def test_an_old_branch_is_never_continued(self):
+        self.side("somebody").push({CLINIC: b"{}"}, new=True)
+        with self.assertRaisesRegex(RelayError, "already_exists"):
+            live_relay.serve(self.folder, self.side("relay"))
+        self.assertTrue(self.side("customer").exists())
+
+
+class CardTests(unittest.TestCase):
+    def setUp(self):
+        self.manifest = load_live_customers()
+
+    def test_the_round_is_what_the_owner_approved(self):
+        cards = self.manifest["cases"]
+        self.assertEqual(len(cards), 12)
+        self.assertEqual(sum(card["language"] == "arabizi" for card in cards), 3)
+        self.assertEqual(sum(bool(card["gaps"]) for card in cards), 8)
+        self.assertGreaterEqual(max(gap["hours"] for card in cards for gap in card["gaps"]), 24 * 28)
+        self.assertEqual(MAX_CUSTOMER_MESSAGES, 25)
+
+    def test_a_card_with_a_mistake_is_refused(self):
+        mistakes = {
+            "no goal": lambda card: card.update(goal=" "),
+            "unknown key": lambda card: card.update(hint="book it"),
+            "gap without a label": lambda card: card.update(gaps=[{"hours": 5}]),
+            "gap that is too long": lambda card: card.update(gaps=[{"hours": 24 * 71, "label": "x"}]),
+            "unknown category": lambda card: card["expected"].update(handoff_categories=["angry"]),
+            "no name": lambda card: card["fixture"].pop("customer_name"),
+            "half a moved visit": lambda card: card.update(
+                gaps=[{"hours": 5, "label": "x", "reception": {"note": "x", "move_visit_days": 2}}]
+            ),
+        }
+        for name, change in mistakes.items():
+            manifest = deepcopy(self.manifest)
+            change(manifest["cases"][0])
+            with self.subTest(mistake=name), self.assertRaises(ManifestError):
+                validate_manifest(manifest, validate_case=_validate_card)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,12 +11,17 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 import yaml
 from app.core.config import settings
+
+from tools.agent_v3_eval import live_relay
+from tools.agent_v3_eval.integrated.run_pilot import LIVE_LANES
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW_PATH = ROOT / ".github/workflows/agent-v3-integrated-pilot.yml"
@@ -94,6 +99,8 @@ def workflow_env(step, tmp_path, ceiling="1.00", scope="all_text"):
         "MUSE_REPORT_PATH": str(tmp_path / "report.json"),
         "SPEND_CEILING_USD": ceiling,
         "PILOT_SCOPE": scope,
+        "LIVE_LANE": "1",
+        "LIVE_FOLDER": str(tmp_path / "live"),
     }
     values.update({key: value for key, value in filled_in_by_github.items() if key in values})
     # The database of the calling suite. It has to be the same disposable one.
@@ -197,7 +204,7 @@ def test_the_first_run_covers_two_conversations(tmp_path):
     assert (choice["default"], choice["options"]) == (
         "first_two",
         ["first_two", "all_text", "customer_scenarios", "customer_scenarios_2", "customer_scenarios_3",
-         "customer_scenarios_3_and_repeats"],
+         "customer_scenarios_3_and_repeats", "live_customers"],
     )
     result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="first_two"))
     assert result.returncode == 0, result.stderr or result.stdout
@@ -280,3 +287,103 @@ def test_a_run_outside_the_approval_sends_nothing(tmp_path, changed):
     result, requests = run(LIVE, "--live", {**workflow_env(LIVE, tmp_path), **changed})
     assert result.returncode != 0
     assert requests == 0
+
+
+# ------------------------------------------------------------------------ live customers
+
+
+RELAY = STEPS["Start the live relay (no model credential)"]
+
+
+def test_the_relay_and_the_model_key_never_share_a_step():
+    assert "META_MODEL_API_KEY" not in json.dumps(RELAY)
+    with_token = [name for name, step in STEPS.items() if "github.token" in json.dumps(step)]
+    with_key = [name for name, step in STEPS.items() if "secrets." in json.dumps(step)]
+    assert with_token == [RELAY["name"]] and with_key == [LIVE["name"]]
+    assert WORKFLOW["permissions"] == {} and JOB["permissions"] == {"contents": "write"}
+    checkout = next(step for step in JOB["steps"] if str(step.get("uses", "")).startswith("actions/checkout"))
+    assert checkout["with"]["persist-credentials"] is False
+
+
+def test_the_workflow_starts_every_lane_and_only_for_live_customers():
+    lanes = JOB["strategy"]["matrix"]["lane"]
+    assert str(list(range(1, LIVE_LANES + 1))) in lanes and "|| '[1]'" in lanes
+    assert RELAY["if"] == "inputs.conversations == 'live_customers'"
+
+
+def play_the_customer(remote, tmp_path, seen, first_steps):
+    """The customer's side, in place of Claude. It answers every turn and ends after a few."""
+    side = live_relay.Side(tmp_path / "customer", remote, live_relay.branch_name("rehearsal1", 1))
+    answered, spoken, deadline = 0, {}, time.monotonic() + 300
+    while time.monotonic() < deadline:
+        time.sleep(0.3)
+        if not side.fetch():
+            continue
+        clinic = json.loads(side.read(live_relay.CLINIC))
+        if clinic["turn"] == answered:
+            continue
+        answered = clinic["turn"]
+        seen.append(clinic)
+        if clinic["state"] == "closed":
+            seen.append(json.loads(side.read(live_relay.REPORT)))
+            steps = [{"end": "read"}]
+        else:
+            number = spoken[clinic["conversation"]] = spoken.get(clinic["conversation"], 0) + 1
+            steps = first_steps[number - 1] if number <= len(first_steps) else [{"end": "enough"}]
+        body = json.dumps({"answers": answered, "steps": steps}, ensure_ascii=False).encode()
+        side.push({live_relay.CUSTOMER: body})
+        if clinic["state"] == "closed":
+            return
+
+
+def test_a_live_lane_talks_to_its_customer_and_leaves_no_branch(tmp_path):
+    """The whole path without Muse: workflow command, relay, git branch, customer, report."""
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    remote, folder, seen, failures = f"file://{bare}", tmp_path / "live", [], []
+    folder.mkdir()
+    relay_side = live_relay.Side(folder / "branch", remote, live_relay.branch_name("rehearsal1", 1))
+
+    def guarded(work, *arguments, **options):
+        try:
+            work(*arguments, **options)
+        except BaseException as exc:  # noqa: BLE001 - a thread must not hide its failure
+            failures.append(exc)
+
+    threads = [
+        threading.Thread(target=guarded, args=(live_relay.serve, folder, relay_side), kwargs={"poll_seconds": 0.2}, daemon=True),
+        threading.Thread(
+            target=guarded,
+            args=(play_the_customer, remote, tmp_path, seen, [[{"send": ["السلام عليكم", "بكام الجلسة؟"]}], [{"press": True}, {"send": "تمام"}]]),
+            daemon=True,
+        ),
+    ]
+    for thread in threads:
+        thread.start()
+    result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="live_customers"))
+    for thread in threads:
+        thread.join(timeout=60)
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert failures == [] and not any(thread.is_alive() for thread in threads)
+
+    report = read_report(tmp_path)
+    assert (report["scope"], report["lane"], report["stopped"]) == ("live_customers", 1, None)
+    assert [case["case_id"] for case in report["cases"]] == ["L01", "L05", "L09"]
+    assert [case["ended"] for case in report["cases"]] == ["enough"] * 3
+    assert [case["customer_messages"] for case in report["cases"]] == [3, 3, 3]
+    assert report["cases"][0]["turns"][0]["earlier_messages_in_a_row"] == ["السلام عليكم"]
+    # A quarter of the approved ceiling, because the lanes cannot see each other.
+    assert Decimal(report["spend"]["ceiling_usd"]) == Decimal("0.25") and report["spend"]["settled_requests"] == requests
+    *turns, closed, on_the_branch = seen
+    assert turns[0]["turns"] == [] and turns[1]["turns"][0]["reply"] == "تمام." and closed["state"] == "closed"
+    assert ["no button was shown yet"] in [turn["happened"] for turn in turns]
+    assert on_the_branch == report
+    # The card stays with the reader. Neither the branch before the end nor the Agent gets it.
+    assert all("goal" not in json.dumps(turn) for turn in turns)
+    refs = subprocess.run(["git", "ls-remote", str(bare)], capture_output=True, check=True, encoding="utf-8").stdout
+    assert refs == ""
+
+
+def test_the_whole_ceiling_is_checked_before_it_is_divided(tmp_path):
+    result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, "4.51", scope="live_customers"))
+    assert result.returncode != 0 and requests == 0
