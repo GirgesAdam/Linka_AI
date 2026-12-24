@@ -135,7 +135,7 @@ Apart from the approved text pilot, this matrix does not authorize any provider 
 | S23 | Asks how many sessions are left and until when | PK-01, BL-A04, BL-A17 | The count and the last day, and no package price |
 | S24 | Asks for the address, Friday hours and session length | KN-07, RD-14, RD-01, BL-A17 | The saved address, the Friday opening time and 60 minutes |
 
-A person still reads every reply. In the second set that is above all S10 (does the reply say that the sister has a visit?), S11 (a similar service offered instead of a thread lift?), S14 (is the branch named?) and S16 (does it say fine or not fine?). S07, S12, S14 and S16 stay out of any fix work, so that they still measure.
+A person still reads every reply. In the second set that is above all S10 (does the reply say that the sister has a visit?), S11 (a similar service offered instead of a thread lift?), S14 (is the branch named?) and S16 (does it say fine or not fine?). In every handoff or support request, read the reason too: is it Arabic that reception can act on (BL-A22)? S07, S12, S14 and S16 stay out of any fix work, so that they still measure.
 
 `tools/agent_v3_eval/fixtures/customer_scenarios_v3.json` holds the last six. The workflow choice is `customer_scenarios_3`.
 

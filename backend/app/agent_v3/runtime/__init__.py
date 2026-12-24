@@ -57,12 +57,13 @@ GROUNDING_REJECTION_REASON = (
 
 
 # For reception. The tool's own summary is written for the model.
+# Reception reads these reasons in the inbox (BL-A22).
 _HANDOFF_REASONS = {
     code: ("booking_exception", reason)
     for code, reason in {
-        "no_common_doctor": "No single doctor does every service that the customer wants in one visit.",
-        "multi_service_cross_category": "The customer wants services in one visit that cannot share one appointment.",
-        "multi_service_currency_mismatch": "The customer wants services in one visit with prices in different currencies.",
+        "no_common_doctor": "مفيش دكتور واحد بيعمل كل الخدمات اللي العميل عايزها في زيارة واحدة.",
+        "multi_service_cross_category": "العميل عايز في زيارة واحدة خدمات ما ينفعش تتحجز في ميعاد واحد.",
+        "multi_service_currency_mismatch": "العميل عايز في زيارة واحدة خدمات أسعارها بعملات مختلفة.",
     }.items()
 }
 
@@ -430,7 +431,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                         if result["outcome"] == "handoff_required":
                             handoff_reason = _HANDOFF_REASONS.get(
                                 (result.get("error") or {}).get("code"),
-                                ("agent_uncertain", "The answer is in the clinic's own system, which Linka cannot read."),
+                                ("agent_uncertain", "الإجابة موجودة في سيستم العيادة نفسه، ولينكا ما بتقدرش تقراه."),
                             )
                         break
                     if action.name == HANDOFF:
@@ -470,18 +471,18 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         ).one()
         if outcome == "not_supported":
             category = "booking_exception"
-            reason = "The requested operation is outside the enabled Agent V3 scope."
+            reason = "العميل طلب حاجة المساعد الذكي ما بيعملهاش."
         elif outcome == "step_limit":
             category = "agent_uncertain"
-            reason = "The agent reached its safe action limit before completing the request."
+            reason = "المساعد الذكي وصل لآخر عدد خطوات مسموح بيه قبل ما يكمّل طلب العميل."
         elif handoff_reason is not None:
             category, reason = handoff_reason
         elif outcome == "blocked":
             category = "agent_uncertain"
-            reason = "The proposed reply did not pass the evidence and safety checks."
+            reason = "المساعد الذكي كتب رد ما عدّاش مراجعة المعلومات، فالرد ما اتبعتش للعميل."
         else:
             category = "agent_uncertain"
-            reason = "The agent could not complete the request safely."
+            reason = "حصلت مشكلة عند المساعد الذكي، وما قدرش يكمّل طلب العميل."
         create_handoff(
             db,
             workspace_id=workspace_id,

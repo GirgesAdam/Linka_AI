@@ -162,3 +162,7 @@ The owner was asked whether the medical handoff line should also tell a customer
 ## 2026-12-24 — No price by doctor anywhere
 
 Owner approved one PR that removes the price of a doctor from the system, after BL-A21. It covers every booking path, not only the Agent. It has no migration and deletes no saved value. Merge keeps its own gate.
+
+## 2026-12-24 — Reception reads Arabic
+
+All seven handoffs that Muse wrote in the last four full runs had an English reason, and reception reads that text in the inbox. The owner chose Arabic (BL-A22). One PR, no migration. S16 joins the repeats of the next run, because none of its other conversations has to end in a handoff. That run still needs its own approval. Merge keeps its own gate.

@@ -42,6 +42,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Clinic information | RD-01 to RD-03, RD-08, RD-11, KN-01, KN-05 to KN-07, KN-09 (doctors of a service) | Pre-session text: DECISION_LOG, 22 December. Address, hours and session length: BL-A17 |
 | Medical, urgent, privacy, payment dispute | HF-01 to HF-04, KN-12, section I18.6 | |
 | Complaint or support request | HF-01, HF-10, section I18.2 G | Not medical: recorded with a support request, and the booking goes on: BL-A18 |
+| What reception reads | HF-01, HF-02 | Arabic with names, never an internal reference: BL-A22 |
 | "Are you a bot?" | | The smart assistant of the clinic, never a person: BL-A20 |
 | Follow-up and marketing | HF-06 | No follow-up by the Agent: BL-A08 replaces HF-05 |
 | Staff has the conversation | HF-03, HF-14, HF-15, CH-04 in section D2, CH-07 to CH-09 | |
@@ -53,7 +54,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 
 ## Check the current expectation
 
-`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A20 have no row yet. To find a case, from the repository root:
+`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A22 have no row yet. To find a case, from the repository root:
 
 ```bash
 python -X utf8 - "طبيب" <<'PY'

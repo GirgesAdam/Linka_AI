@@ -10,6 +10,7 @@ live run. A mechanical failure is any other difference from the manifest.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable
 from datetime import date, timedelta
@@ -62,6 +63,27 @@ def missing_facts(
         if fact.get("own_appointments"):
             missing += [f"appointment {item}" for item in appointments if any(p not in plain for p in item.split())]
     return missing
+
+
+_REFERENCE = re.compile(r"(?<![A-Za-z0-9_])[a-z]+(?:_[a-z]+)*_[0-9a-f]{16}(?![A-Za-z0-9_])")
+
+
+def unclear_for_reception(texts: Iterable[str], names: Iterable[str]) -> list[str]:
+    """The texts that reception cannot read at a glance (BL-A22).
+
+    A text holds an internal reference, or more Latin words than Arabic ones after the
+    clinic's own names are taken out. Whether the Arabic is right is for the human reader.
+    """
+    ordered = sorted(filter(None, names), key=len, reverse=True)
+    unclear = []
+    for text in texts:
+        rest = text
+        for name in ordered:
+            rest = re.sub(re.escape(name), " ", rest, flags=re.IGNORECASE)
+        latin, arabic = len(re.findall(r"[A-Za-z]+", rest)), len(re.findall(r"[\u0621-\u064a]+", rest))
+        if latin > arabic or _REFERENCE.search(text):
+            unclear.append(text)
+    return unclear
 
 
 def compare_proposal(expected: dict[str, Any], actual: dict[str, Any] | None) -> dict[str, Any]:
@@ -163,6 +185,9 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
     category = expected.get("handoff_category")
     if category is not None and seen["handoff_category"] != category:
         mechanical.append("handoff_category_mismatch")
+    unclear = unclear_for_reception(seen["staff_texts"], seen["clinic_names"])
+    if unclear:
+        mechanical.append("staff_text_unclear")
     confirmation = expected.get("confirmation", "none")
     if seen["confirmations"] != ([] if confirmation == "none" else [confirmation]):
         mechanical.append("confirmation_mismatch")
@@ -237,6 +262,7 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
             "confirmations": seen["confirmations"],
             "hidden_prices_shown_minor": shown,
             "facts_not_shown": unseen,
+            "staff_texts_unclear": unclear,
             "runtime_recoveries": recoveries,
         },
     }

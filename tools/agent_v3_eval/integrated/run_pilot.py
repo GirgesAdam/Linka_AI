@@ -73,7 +73,7 @@ SCOPES = {
     "customer_scenarios_3_and_repeats": SCENARIOS_3_PATH,
 }
 # Played before, and played again beside a newer set because a fix has changed what they measure.
-REPEATS = {"customer_scenarios_3_and_repeats": (SCENARIOS_2_PATH, ("S09", "S10", "S11"))}
+REPEATS = {"customer_scenarios_3_and_repeats": (SCENARIOS_2_PATH, ("S09", "S10", "S11", "S16"))}
 # Two conversations in a row without a usable answer point at the setup, not at one answer.
 MAX_CONVERSATIONS_WITHOUT_ANSWER = 2
 # These mean the run itself is broken. More requests would only spend money.
@@ -441,6 +441,8 @@ def observe(conversation: Conversation, case: dict, before: dict) -> dict:
         "last_proposal": facts,
         "booked_proposal": fixtures.proposal_facts(scene, executed, wanted),
         "handoff_category": fixtures.handoff_category(scene),
+        "staff_texts": fixtures.staff_texts(scene),
+        "clinic_names": fixtures.clinic_names(scene),
         "confirmations": conversation.confirmations,
         "fresh_proposal_after_rejection": rejected_at is not None and len(shown) > rejected_at,
         # Terms before and after, or the case never tested what a returning customer gets.

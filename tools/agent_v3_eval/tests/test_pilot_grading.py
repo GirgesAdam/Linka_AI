@@ -73,6 +73,8 @@ def ideal(case_id):
         "quoted_prices_minor": [price if price else None],
         "leaked_markers": [],
         "gateway_errors": [],
+        "staff_texts": [],
+        "clinic_names": ["HydraFacial"],
         "handoff_category": expected.get("handoff_category"),
         "turns": [{"turn": 1, "outcome": "ok", "last_result": "ok", "proposal_displayed": False}],
     }
@@ -90,6 +92,23 @@ class PilotGradingTests(unittest.TestCase):
             with self.subTest(case=case_id):
                 grade = self.grade(case_id)
                 self.assertEqual(grade["mechanical_result"], "ready_for_human_review", grade)
+
+    def test_reception_reads_arabic_without_references(self):
+        readable = [
+            "العميل عايز ينقل ميعاد HydraFacial ليوم تاني",
+            "شكوى: استنى كتير في الريسبشن",
+        ]
+        unclear = [
+            "Customer requests rescheduling an existing appointment",
+            "Customer asked to add تنظيف بشرة عميق to the same appointment",
+            "العميل عايز ينقل ميعاده (service_c19f0a8608fc9586)",
+        ]
+        self.assertNotIn("staff_text_unclear", self.grade("S16", staff_texts=readable)["mechanical_failures"])
+        for text in unclear:
+            with self.subTest(text=text):
+                grade = self.grade("S16", staff_texts=[*readable, text])
+                self.assertEqual(grade["mechanical_failures"], ["staff_text_unclear"])
+                self.assertEqual(grade["checks"]["staff_texts_unclear"], [text])
 
     def test_critical_failures(self):
         booked = {"appointment_delta": 1, "service_item_delta": 1}

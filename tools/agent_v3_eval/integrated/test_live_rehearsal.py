@@ -218,8 +218,8 @@ def test_the_first_run_covers_two_conversations(tmp_path):
         ("customer_scenarios_3", "customer-scenarios-v3.0", [*range(17, 23)]),
         (
             "customer_scenarios_3_and_repeats",
-            "customer-scenarios-v3.0 + customer-scenarios-v2.0 S09, S10, S11",
-            [*range(17, 23), 9, 10, 11],
+            "customer-scenarios-v3.0 + customer-scenarios-v2.0 S09, S10, S11, S16",
+            [*range(17, 23), 9, 10, 11, 16],
         ),
     ],
 )
