@@ -60,6 +60,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     load_manifest,
     render_message,
     select_cases,
+    validate_live_customers,
     validate_manifest,
 )
 
@@ -157,7 +158,8 @@ def load_scope(scope: str | None) -> dict:
     paths = {**SCOPES, **LIVE_SCOPES}
     if scope not in paths:
         raise PilotError("pilot_scope_required")
-    load = load_live_customers if scope in LIVE_SCOPES else load_manifest
+    live = scope in LIVE_SCOPES
+    load = load_live_customers if live else load_manifest
     manifest = load(paths[scope])
     if scope in REPEATS:
         path, wanted = REPEATS[scope]
@@ -167,7 +169,7 @@ def load_scope(scope: str | None) -> dict:
         manifest["version"] += f" + {source['version']} {', '.join(wanted)}"
         if not source["live_api_authorized"]:
             raise PilotError("manifest_not_authorized")
-        validate_manifest(manifest)
+        (validate_live_customers if live else validate_manifest)(manifest)
     return manifest
 
 

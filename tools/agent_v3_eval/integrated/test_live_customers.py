@@ -355,10 +355,12 @@ def test_an_old_button_needs_a_message_after_it(engine):  # noqa: F811
 
 
 def test_a_question_for_reception_before_the_press(engine):  # noqa: F811
+    """What was shown before reception took over is not kept for the model, so it looks everything up again."""
     record, said = play(
         engine, "L15",
         lambda a: [
-            a.book(CLEANSING, time="12:00"), [a.handoff("العميلة عايزة تعرف لو ينفع ابنها ييجي معاها")], again("أهلًا بحضرتك."),
+            a.book(CLEANSING, time="12:00"), [a.handoff("العميلة عايزة تعرف لو ينفع ابنها ييجي معاها")],
+            a.book(CLEANSING, time="12:00"),
         ],
         say("عايزة تنظيف بشرة"), say("ينفع أجيب ابني؟"), [GAP, *say("تمام نكمّل")], [PRESS],
     )

@@ -395,8 +395,12 @@ def load_manifest(path: Path = MANIFEST_PATH) -> dict[str, Any]:
     return validate_manifest(json.loads(path.read_text(encoding="utf-8")))
 
 
+def validate_live_customers(manifest: dict[str, Any]) -> dict[str, Any]:
+    return validate_manifest(manifest, validate_case=_validate_card)
+
+
 def load_live_customers(path: Path = LIVE_CUSTOMERS_PATH) -> dict[str, Any]:
-    return validate_manifest(json.loads(path.read_text(encoding="utf-8")), validate_case=_validate_card)
+    return validate_live_customers(json.loads(path.read_text(encoding="utf-8")))
 
 
 def select_cases(manifest: dict[str, Any], voice_policy: str | None) -> tuple[list[dict], list[dict]]:

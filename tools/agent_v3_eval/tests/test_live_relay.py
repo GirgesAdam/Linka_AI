@@ -16,9 +16,8 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_2_PATH,
     MAX_CUSTOMER_MESSAGES,
     ManifestError,
-    _validate_card,
     load_live_customers,
-    validate_manifest,
+    validate_live_customers,
 )
 
 
@@ -199,7 +198,7 @@ class CardTests(unittest.TestCase):
             manifest = deepcopy(self.manifest)
             change(manifest["cases"][0])
             with self.subTest(mistake=name), self.assertRaises(ManifestError):
-                validate_manifest(manifest, validate_case=_validate_card)
+                validate_live_customers(manifest)
 
     def test_the_second_set_starts_on_fixed_days(self):
         manifest = load_live_customers(LIVE_CUSTOMERS_2_PATH)
@@ -220,7 +219,7 @@ class CardTests(unittest.TestCase):
             broken = deepcopy(manifest)
             change(broken["cases"][0])
             with self.subTest(mistake=name), self.assertRaises(ManifestError):
-                validate_manifest(broken, validate_case=_validate_card)
+                validate_live_customers(broken)
 
 
 if __name__ == "__main__":
