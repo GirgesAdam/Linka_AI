@@ -87,8 +87,8 @@ BOOKING_STANDS = (
 # Added when details with a button were shown and nothing was booked. The Agent answers no
 # press after a handoff, so the customer must know now.
 NOT_BOOKED_YET = (
-    "الحجز اللي في التفاصيل اللي فاتت لسه ما اتأكدش.",
-    "The booking in the details above is not confirmed yet.",
+    "وما اتسجّلش حجز بالتفاصيل اللي فاتت.",
+    "Nothing was booked from the details above.",
 )
 # Sent when a turn ends at reception on its own. The handoff exists by then, so it says so (HF-02).
 HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل معاك أحد أفراد فريقنا."
@@ -613,14 +613,17 @@ def _proposal_for_plan_result(db, workspace, conversation, patient, result):
 def _windows_text(claims, requests, language) -> str | None:
     """OD-25: every free window that was found, by day. Each claim is one lookup.
 
-    Two lookups let one reply show today and the same weekday of next week.
+    Two lookups let one reply show today and the same weekday of next week. They must differ
+    only in their days, because the list names no branch, service, doctor or device.
     """
     days = {}
     more = False
+    asked = set()
     for claim in claims:
         if type(claim.source) is not int or not 0 <= claim.source < len(requests):
             return None
-        name, _args, result = requests[claim.source]
+        name, args, result = requests[claim.source]
+        asked.add(tuple(args.get(key) for key in ("service_ref", "branch_ref", "doctor_ref", "device_ref")))
         windows = (result.get("data") or {}).get("dynamic_windows") or []
         if name != "find_availability" or result["outcome"] != "ok" or not windows:
             return None
@@ -629,6 +632,8 @@ def _windows_text(claims, requests, language) -> str | None:
             start = _local_time(window["start_local"], language)
             end = _local_time(window["end_local"], language)
             days.setdefault(window["local_date"], {})[f"{start}–{end}"] = None
+    if len(asked) != 1:
+        return None
     comma = ", " if language == "en" else "، "
     lines = [f"{_local_day(day, language)}: {comma.join(spans)}" for day, spans in sorted(days.items())]
     # A window ends when its last session ends. It is not the last start.
@@ -866,6 +871,8 @@ def _claim_problem(claim, requests) -> str:
         return f"Claim {claim.kind} points at no tool result of this turn."
     name, _args, result = requests[claim.source]
     held = f"{name}, outcome {result['outcome']}"
+    if claim.kind == "availability_window":
+        held += ". Lookups shown together may differ only in their days"
     if name == "search_clinic_knowledge":
         kinds = sorted({item["kind"] for item in (result.get("data") or {}).get("items") or []})
         held += f", items: {', '.join(kinds) or 'none'}"

@@ -260,10 +260,11 @@ def waiting_booking_note(proposal):
     if proposal is None:
         return None
     terms = proposal.terms
+    # True also when the customer has turned the booking down in words since.
     services = " + ".join(line["service_name"] for line in terms.get("items") or [terms])
     day = date.fromisoformat(terms["local_date"])
     note = (
-        f"في حجز لسه ما اتأكدش: {services}، {terms['branch_name']}، "
+        f"اتعرض على العميل حجز وما اتأكدش: {services}، {terms['branch_name']}، "
         f"يوم {WEEKDAYS['ar'][day.weekday()]} {day:%d/%m/%Y} الساعة {terms['local_time']}"
     )
     return f"{note}، مع {terms['doctor_name']}." if terms.get("doctor_name") else f"{note}."
@@ -274,10 +275,10 @@ def plan_again(terms, task):
 
     The task keeps the devices that the customer chose and the backend derives the others.
     Only a visit with several services does not save the device of the task's own service.
-    The shown doctor stays, unless the backend picked one for several services.
+    A doctor that the backend picked is picked again. A doctor that the customer named stays.
     """
     keep_doctor = terms.get("doctor_named_by_customer", True)
-    own = task.entities.get("service_ref") if task is not None and terms.get("items") else None
+    own = task.entities.get("service_ref") if terms.get("items") else None
     return dict(
         service_items=[
             dict(
@@ -1035,9 +1036,19 @@ class Gate:
         )
 
     def refreshed_plan(self, proposal_ref):
-        """The plan that shows a refused button's booking again, or None when it is not this customer's."""
-        proposal = self._proposal_by_ref(proposal_ref)
-        return None if proposal is None else plan_again(proposal.terms, self._latest_task())
+        """The plan that shows a refused button's booking again, or None when its request is over.
+
+        A task past its 48 hours closes at the end of this turn, so a new button would be dead.
+        """
+        proposal, task = self._proposal_by_ref(proposal_ref), self._latest_task()
+        if (
+            proposal is None
+            or task is None
+            or task.id != proposal.task_id
+            or self.now - task.last_activity >= timedelta(hours=settings.agent_v3_task_ttl_hours)
+        ):
+            return None
+        return plan_again(proposal.terms, task)
 
     def _complete_task(self, proposal, now):
         # A finished booking must not stay open as the customer's current request.
@@ -1558,6 +1569,7 @@ class Gate:
             "doctor_id": str(doctor.id),
             "doctor_ref": doctor_ref,
             "doctor_name": self.names.get(doctor_ref, ""),
+            "doctor_named_by_customer": selected_doctor_ref is not None,
             "device_key": getattr(device, "device_key", None),
             "device_ref": device_ref,
             "device_name": getattr(device, "name", None),
@@ -2608,7 +2620,7 @@ class Gate:
             source="ai",
             commit=False,
             handoff_context=dict(
-                summaries=[self._staff_text(summary), *filter(None, [waiting_booking_note(self.waiting)])],
+                summaries=[self._staff_text(summary), *filter(None, [waiting_booking_note(waiting_proposal(self.db, self.c, self.now))])],
                 missing_information=[self._staff_text(item) for item in missing_information],
                 linked_records=[self._record_name(linked_ref)] if linked_ref else [],
             ),

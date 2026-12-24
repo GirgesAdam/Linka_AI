@@ -261,6 +261,10 @@ _NOT_BOOKED = {
     "slot_unavailable": _TAKEN,
     "slot_taken_concurrently": _TAKEN,
 }
+# What a new check says when the time itself is gone. Any other refusal keeps the first reason.
+_NO_SLOT = {
+    "exact_slot_unavailable", "no_availability", "multi_service_slot_unavailable", "named_doctor_unavailable",
+}
 _NOTHING_BOOKED = ("الحجز لسه ما اتأكدش.", "Nothing is booked yet.")
 # TEXT-02: a press is renewed intent, so the same request is checked again and shown with a
 # new button. The old one never works again. Any other refusal needs the customer's words.
@@ -291,7 +295,7 @@ def _confirmation_action(event, inbound, requests, language, gate):
             return Reply(
                 f"{reason} {again}\n{{{{proposal}}}}", proposal_ref=requests[1][2]["data"]["proposal"]["proposal_ref"]
             )
-        if requests[1][2]["outcome"] == "not_available":
+        if (requests[1][2].get("error") or {}).get("code") in _NO_SLOT:
             reason = _language_text(language, *_TAKEN)
     question = (
         ("ممكن نشوف مع حضرتك ميعاد تاني؟", "Shall we look for another time?")
@@ -303,6 +307,16 @@ def _confirmation_action(event, inbound, requests, language, gate):
 
 def _unanswered(db, c, inbound):
     """The customer's own words since our last message, for reception."""
+    answered = set(
+        db.scalars(
+            select(Message.in_reply_to_message_id).where(
+                Message.workspace_id == c.workspace_id,
+                Message.conversation_id == c.id,
+                Message.direction == "outbound",
+                Message.in_reply_to_message_id.is_not(None),
+            )
+        )
+    )
     rows = db.scalars(
         select(Message)
         .where(
@@ -315,7 +329,8 @@ def _unanswered(db, c, inbound):
     )
     words = []
     for row in rows:
-        if row.direction != "inbound":
+        # A reply can leave after the next message arrived, so its time alone does not tell.
+        if row.direction != "inbound" or row.id in answered:
             break
         words.append(" ".join((row.content or "").split()))
     asked = " / ".join(filter(None, reversed(words)))

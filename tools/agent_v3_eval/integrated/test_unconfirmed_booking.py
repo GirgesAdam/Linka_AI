@@ -16,6 +16,7 @@ from app.agent_v3.tasks import Task, Update
 from app.agent_v3.tools.registry import waiting_booking_note
 from app.models.doctor import Doctor
 from app.models.handoff_request import HandoffRequest
+from app.models.message import Message
 from app.models.patient import Patient
 from app.models.service import Service
 from app.services.conversation_ownership import return_to_ai, transfer_to_human
@@ -115,7 +116,7 @@ def test_a_changed_price_is_shown_before_the_booking(shown):
     h.db.commit()
     assert h.click() == "ok"
     text = h.sink.messages[-1]
-    assert text.startswith("الحجز لسه ما اتأكدش، لأن في تفاصيل اتغيّرت من ساعة ما الزر ظهر.") and "1750 جنيه" in text
+    assert text.startswith("الحجز لسه ما اتأكدش، لأن في تفاصيل اتغيّرت من ساعة ما الزر ظهر.") and "١٧٥٠ جنيه" in text
     assert _appointment_count(h) == h.count
 
 
@@ -141,6 +142,44 @@ def test_a_button_of_another_hour_does_not_bring_its_hour_back(shown):
     assert codes(h) == [("execute_proposal", "conflict")]
     assert h.sink.messages[-1].startswith("الحجز ما اتأكدش، لأن الزر ده لتفاصيل قديمة.")
     assert len(h.sink.buttons) == 1 and _appointment_count(h) == h.count
+
+
+def test_a_request_past_its_two_days_gets_no_dead_button(shown):
+    """BL-A14. The task closes in this turn, so a button shown now could never book."""
+    h = shown
+    h.now += timedelta(hours=30)
+    assert h.send("ثواني", OK) == "ok"
+    h.now += timedelta(hours=19)
+    assert h.click(h.old) == "ok"
+    assert codes(h) == [("execute_proposal", "conflict")]
+    assert h.sink.messages[-1] == f"{RETIRED} ممكن نراجع مع حضرتك تفاصيل الحجز من جديد؟"
+    assert len(h.sink.buttons) == 1 and _appointment_count(h) == h.count
+
+
+def test_a_doctor_that_nobody_named_is_not_kept(shown):
+    h = shown
+    assert h.proposal.terms["doctor_named_by_customer"] is False
+
+    def look(ctx, results):
+        (line,) = ctx["unconfirmed_booking"]["plan_booking"]["service_items"]
+        assert line["doctor_preference_ref"] is None
+        return OK
+
+    assert h.send("ثواني", look) == "ok"
+
+
+def test_a_missing_device_is_not_called_a_taken_time(booking_chat):
+    h = booking_chat
+    _make_laser(h, "laser-hair-removal", [("w2-device-a", "Candela", 100000)])
+    _task(h)
+    _display(h, _items(h, "laser-hair-removal"))
+    old = h.sink.buttons[-1]
+    assert h.send("ثواني", OK) == "ok"
+    _device(h, "w2-device-a").is_active = False
+    h.db.commit()
+    assert h.click(old) == "ok"
+    assert h.sink.messages[-1].startswith(RETIRED)
+    assert "ما بقاش فاضي" not in h.sink.messages[-1]
 
 
 def test_a_press_keeps_the_device_of_every_service(booking_chat):
@@ -233,7 +272,7 @@ def test_reception_and_the_customer_learn_that_nothing_is_booked(shown):
     assert request(h).context_json["summaries"] == [
         "العميل طلب مكالمة",
         (
-            f"في حجز لسه ما اتأكدش: {terms['service_name']}، {terms['branch_name']}، "
+            f"اتعرض على العميل حجز وما اتأكدش: {terms['service_name']}، {terms['branch_name']}، "
             f"يوم الخميس 17/12/2026 الساعة 20:00، مع {terms['doctor_name']}."
         ),
     ]
@@ -267,6 +306,24 @@ def test_a_turn_that_fails_still_tells_reception_what_was_asked(shown):
     assert unclear_for_reception([asked, waiting], names) == []
 
 
+def test_a_message_that_was_answered_is_not_called_unanswered(chat):
+    """The reply to the first message can leave after the second one arrived."""
+    h = chat
+    assert h.send("بكام؟", OK) == "ok"
+    first = h.inbound
+    reply = h.db.scalars(select(Message).filter_by(in_reply_to_message_id=first.id)).one()
+    reply.created_at = h.now + timedelta(minutes=1)
+    h.db.commit()
+    guess = Reply("بـ 900 جنيه")
+    assert h.send("طب والفرع؟", guess, guess) == "blocked"
+    h.handoffs = 1
+    assert request(h).context_json["summaries"] == ["رسالة العميل اللي ما اتردش عليها: «طب والفرع؟»"]
+
+
+def test_only_the_quoted_message_of_the_customer_may_be_in_another_script():
+    assert unclear_for_reception(["العميل «wants to move the visit to another day»"], [])
+
+
 # ------------------------------------------------------------- days, dates and devices
 
 
@@ -284,6 +341,14 @@ def test_the_same_weekday_of_two_weeks_fits_in_one_reply(booking_chat):
     lines = h.sink.messages[-1].splitlines()
     assert lines[1].startswith("الخميس ١٧/١٢/٢٠٢٦: ") and lines[2].startswith("الخميس ٢٤/١٢/٢٠٢٦: ")
     assert sum(line.startswith("نهاية كل فترة") for line in lines) == 1
+
+
+def test_free_times_of_two_services_are_never_one_list(booking_chat):
+    h = booking_chat
+    day = with_args(availability(h, None), requested_date="2026-12-17")
+    other = with_args(day, service_ref=_items(h, "hydrafacial")[0]["service_ref"])
+    found = Reply("المتاح:\n{{window}}", tuple(Claim("availability_window", n, "{{window}}") for n in (0, 1)))
+    assert h.send("ينفع الخميس؟", day, other, found, found) == "blocked"
 
 
 def test_two_lookups_never_hide_that_one_is_not_a_free_time(booking_chat):
@@ -333,6 +398,7 @@ def rule(part):
 
 def test_a_question_without_a_saved_answer_goes_to_reception():
     """BL-A24, the owner's decision."""
+    assert "agrees in words" in rule("context.unconfirmed_booking holds")
     line = rule("When the clinic saved no answer")
     assert "handoff_to_reception" in line and "do not guess" in line
     assert "ask whether the same one suits them" in rule("A branch the customer names always wins")
