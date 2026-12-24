@@ -8,7 +8,8 @@ Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the 
 |---|---|
 | fixtures/wp4_scope_reset_pilot_24.json | The 24 cases: messages, allowed tools, expected database effects, limits and voice choice. |
 | fixtures/customer_scenarios_v1.json | Eight newer conversations, S01 to S08, in the same format. |
-| fixtures/customer_scenarios_v2.json | Ten more, S09 to S16, S23 and S24. S17 to S22 need more fixture data and are not written yet. |
+| fixtures/customer_scenarios_v2.json | Ten more, S09 to S16, S23 and S24. |
+| fixtures/customer_scenarios_v3.json | The last six, S17 to S22. |
 | pilot_manifest.py | Validates a manifest and picks the cases to run. |
 | integrated/pilot_fixtures.py | Builds one synthetic customer per case and reads the database before and after. |
 | integrated/run_pilot.py | Runs cases through the real runtime with TestSink and writes the report. |
@@ -51,7 +52,7 @@ FakeModel follows a script. The replay proves the runtime, the runner and the gr
 1. `pilot_authorization` in V3_TOOL_CONTRACTS.json approves all 13 tools.
 2. The manifest of the chosen conversations has `live_api_authorized: true` and a voice choice (`skip` or `typed_transcript`).
 3. It runs from the protected `agent-v3-integrated-pilot.yml` workflow on `main`, dispatched by the owner, and the `muse-eval` environment accepts `main` only.
-4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08) or `customer_scenarios_2` (S09 to S16, S23 and S24).
+4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24) or `customer_scenarios_3` (S17 to S22).
 5. The database is the disposable local one.
 
 Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.

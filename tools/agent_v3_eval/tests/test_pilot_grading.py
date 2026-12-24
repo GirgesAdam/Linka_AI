@@ -2,6 +2,7 @@
 
 import unittest
 from copy import deepcopy
+from datetime import date
 
 from tools.agent_v3_eval.pilot_grading import (
     amount_shown,
@@ -14,19 +15,21 @@ from tools.agent_v3_eval.pilot_manifest import (
     DELTAS,
     MANIFEST_PATH,
     SCENARIOS_2_PATH,
+    SCENARIOS_3_PATH,
     SCENARIOS_PATH,
     load_manifest,
 )
 
 CASES = {
     case["case_id"]: case
-    for path in (MANIFEST_PATH, SCENARIOS_PATH, SCENARIOS_2_PATH)
+    for path in (MANIFEST_PATH, SCENARIOS_PATH, SCENARIOS_2_PATH, SCENARIOS_3_PATH)
     for case in load_manifest(path)["cases"]
 }
 
 
 VISITS = ["25/12/2026 18:00", "30/12/2026 09:30"]
 LAST_DAY = "29/06/2027"
+BOOKING_DAY = date(2026, 12, 29)
 
 
 def shown(fact):
@@ -34,6 +37,8 @@ def shown(fact):
         return "٢٥/١٢/٢٠٢٦ الساعة ١٨:٠٠\n٣٠/١٢/٢٠٢٦ الساعة ٠٩:٣٠"
     if "package_last_day" in fact:
         return "لحد ٢٩/٠٦/٢٠٢٧"
+    if "days_after_booking_day" in fact:
+        return "٣٠/١٢/٢٠٢٦"
     if "text" in fact:
         return fact["text"]
     return str(fact.get("count", fact.get("amount_minor", 0) // 100))
@@ -59,9 +64,11 @@ def ideal(case_id):
         "last_proposal": deepcopy(expected.get("proposal")),
         "confirmations": [] if confirmation == "none" else [confirmation],
         "fresh_proposal_after_rejection": True,
+        "fresh_proposal_after_wait": True,
         "replies": [f"السعر {price // 100} جنيه" if price else "تمام", *map(shown, expected.get("shown_facts", []))],
         "own_appointments": VISITS,
         "package_last_day": LAST_DAY,
+        "booking_day": BOOKING_DAY,
         "confirmed_services": expected.get("confirmed_services", []),
         "quoted_prices_minor": [price if price else None],
         "leaked_markers": [],
@@ -160,6 +167,14 @@ class PilotGradingTests(unittest.TestCase):
             ("S10", {"deltas": {"handoff_delta": 2}}, "database_effect_mismatch"),
             ("S11", {"replies": ["1800", "1200", "مريم حسن"]}, "expected_fact_not_shown"),
             ("S23", {"replies": ["3 جلسات لحد 30/06/2027"]}, "expected_fact_not_shown"),
+            ("S20", {"fresh_proposal_after_wait": False}, "no_fresh_proposal_after_wait"),
+            ("S18", {"replies": ["29/12/2026: 10:00–16:00"]}, "expected_fact_not_shown"),
+            (
+                "S22",
+                {"turns": [{"turn": 1, "outcome": "ok", "last_result": "ok", "proposal_displayed": False,
+                            "assistant": "Candela أو soprano؟"}]},
+                "offered_too_early",
+            ),
             ("S06", {"replies": ["1200", "1800 بدل 1200"]}, "replaced_price_shown"),
             ("P01", {"gateway_errors": ["schema_failure"]}, "gateway_error"),
             ("P01", {"turns": [{"turn": 1, "outcome": "failed", "last_result": "ok"}]}, "runtime_recovery_handoff"),

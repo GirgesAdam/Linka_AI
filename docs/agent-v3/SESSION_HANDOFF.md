@@ -1,6 +1,15 @@
 # Linka Agent V3 — session handoff | 24 December 2026
 
-## Latest resume point — 24 Dec 2026 (second set of customer scenarios)
+## Latest resume point — 24 Dec 2026 (last six customer scenarios)
+
+- #427 is merged (24d91029). It deployed nothing. The owner approved one `customer_scenarios_2` run with a $1.00 ceiling.
+- Branch `claude/customer-scenarios-3`: S17 to S22 in `fixtures/customer_scenarios_v3.json`, with the workflow choice `customer_scenarios_3`. All 24 proposed conversations are now written.
+- New fixture data: another weekday than Thursday, a visit reminder, the clinic's own text, a second device, a package tied to one device, and a customer who comes back hours later (`wait`).
+- New checks: a name that the first reply must not hold, and the date of a later day.
+- FakeModel plays all six. That says nothing about Muse. The change is in tools, docs and one workflow, so its merge deploys nothing.
+- The owner decided that the medical line stays as it is.
+
+## Earlier — 24 Dec 2026 (second set of customer scenarios)
 
 - #426 is merged (ec02b41f). CI passed on main, and tia-api and tia-whatsapp deployed.
 - Branch `claude/customer-scenarios-2`: S09 to S16, S23 and S24 in `fixtures/customer_scenarios_v2.json`, with the workflow choice `customer_scenarios_2`. PHASE3_PILOT_MATRIX.md section 7 lists them. No Muse run yet.
@@ -26,7 +35,7 @@
 - A clinic that writes a discount in its own text will not see the Agent mention it: `clinic_info` drops such lines, because prices come from the tables only (KN-05). So the Agent says that it cannot give a discount, never that there is none.
 - Handoff summaries for reception are in English and hold internal references (S02 and S03).
 - In S07 the second reply greets again, and asks for the branch before `get_customer_context` is read. The next turn read it.
-- Open for the owner: whether the medical line may also tell a customer whose symptoms get worse to see a doctor. The line gives no advice now (HF-01, KN-12).
+- The medical line gives no advice, not even to see a doctor when symptoms get worse (HF-01, KN-12). Owner decision, 24 December.
 
 ## Earlier — 24 Dec 2026 (customer scenarios)
 

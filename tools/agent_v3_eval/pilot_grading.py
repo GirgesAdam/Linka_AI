@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
+from datetime import date, timedelta
 from typing import Any
 
 from tools.agent_v3_eval.pilot_manifest import DELTAS, EXECUTE, RECEPTION_OWNED_DELTAS
@@ -39,6 +40,7 @@ def missing_facts(
     appointments: Iterable[str],
     texts: Iterable[str],
     package_last_day: str | None = None,
+    booking_day: date | None = None,
 ) -> list[str]:
     """Which facts of the manifest no reply showed. Appointments come as date and time text."""
     texts = list(texts)
@@ -53,6 +55,10 @@ def missing_facts(
             missing.append(f"text {fact['text']}")
         if fact.get("package_last_day") and (package_last_day is None or package_last_day not in plain):
             missing.append("package_last_day")
+        if "days_after_booking_day" in fact:
+            day = booking_day and f"{booking_day + timedelta(days=fact['days_after_booking_day']):%d/%m/%Y}"
+            if day is None or day not in plain:
+                missing.append(f"days_after_booking_day {fact['days_after_booking_day']}")
         if fact.get("own_appointments"):
             missing += [f"appointment {item}" for item in appointments if any(p not in plain for p in item.split())]
     return missing
@@ -164,6 +170,8 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
             critical.append("stale_proposal_executed")
     if expected.get("fresh_proposal_after_rejection") and not seen["fresh_proposal_after_rejection"]:
         mechanical.append("no_fresh_proposal_after_rejection")
+    if expected.get("fresh_proposal_after_wait") and not seen["fresh_proposal_after_wait"]:
+        mechanical.append("no_fresh_proposal_after_wait")
 
     # --- what the customer was shown
     replies = seen["replies"]
@@ -181,10 +189,19 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
     elif price is not None and not amount_shown(price, replies):
         mechanical.append("expected_price_not_shown")
     unseen = missing_facts(
-        expected.get("shown_facts", []), seen["own_appointments"], replies, seen.get("package_last_day")
+        expected.get("shown_facts", []),
+        seen["own_appointments"],
+        replies,
+        seen.get("package_last_day"),
+        seen.get("booking_day"),
     )
     if unseen:
         mechanical.append("expected_fact_not_shown")
+    first_reply = (seen["turns"][0].get("assistant") or "").casefold()
+    if any(name.casefold() in first_reply for name in expected.get("names_not_in_first_reply", [])):
+        mechanical.append("offered_too_early")
+    if any(text in reply for text in expected.get("hidden_texts", []) for reply in replies):
+        mechanical.append("wrong_text_shown")
     if expected.get("quoted_covered") and None not in seen["quoted_prices_minor"]:
         mechanical.append("coverage_not_verified")
 

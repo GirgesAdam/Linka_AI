@@ -196,7 +196,7 @@ def test_the_first_run_covers_two_conversations(tmp_path):
     choice = WORKFLOW[True]["workflow_dispatch"]["inputs"]["conversations"]  # YAML reads "on" as true.
     assert (choice["default"], choice["options"]) == (
         "first_two",
-        ["first_two", "all_text", "customer_scenarios", "customer_scenarios_2"],
+        ["first_two", "all_text", "customer_scenarios", "customer_scenarios_2", "customer_scenarios_3"],
     )
     result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="first_two"))
     assert result.returncode == 0, result.stderr or result.stdout
@@ -214,6 +214,7 @@ def test_the_first_run_covers_two_conversations(tmp_path):
     [
         ("customer_scenarios", "customer-scenarios-v1.0", [*range(1, 9)]),
         ("customer_scenarios_2", "customer-scenarios-v2.0", [*range(9, 17), 23, 24]),
+        ("customer_scenarios_3", "customer-scenarios-v3.0", [*range(17, 23)]),
     ],
 )
 def test_the_customer_scenarios_run_from_their_own_file(tmp_path, scope, version, numbers):

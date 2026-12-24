@@ -53,9 +53,10 @@ class PilotGateTests(unittest.TestCase):
             _code, output, _gateway = self.run_main()
         summary = json.loads(output)
         self.assertEqual((summary["cases"], summary["manifest_version"]), (8, "customer-scenarios-v1.0"))
-        with patch.dict("os.environ", {"PILOT_SCOPE": "customer_scenarios_2"}):
-            _code, output, _gateway = self.run_main()
-        self.assertEqual(json.loads(output)["manifest_version"], "customer-scenarios-v2.0")
+        for number in (2, 3):
+            with patch.dict("os.environ", {"PILOT_SCOPE": f"customer_scenarios_{number}"}):
+                _code, output, _gateway = self.run_main()
+            self.assertEqual(json.loads(output)["manifest_version"], f"customer-scenarios-v{number}.0")
         with (
             patch.dict("os.environ", {"PILOT_SCOPE": "customer_scenario"}),
             self.assertRaisesRegex(run_pilot.PilotError, "pilot_scope_required"),

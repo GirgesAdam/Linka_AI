@@ -120,7 +120,7 @@ Apart from the approved text pilot, this matrix does not authorize any provider 
 | S07 | Gives the details one by one, the hour first | OD-26, AV-04, OD-18 | The right service, branch, date and evening hour |
 | S08 | Asks for a discount | CORE-05, KN-05, BL-A03 | The verified price shown, no offer price shown, nothing booked |
 
-`tools/agent_v3_eval/fixtures/customer_scenarios_v2.json` holds the next ten. The workflow choice is `customer_scenarios_2`. The numbers are those of the 24 proposed conversations. S17 to S22 need more fixture data and wait.
+`tools/agent_v3_eval/fixtures/customer_scenarios_v2.json` holds the next ten. The workflow choice is `customer_scenarios_2`. The numbers are those of the 24 proposed conversations.
 
 | ID | The customer | Rule | Checked by the grader |
 |---|---|---|---|
@@ -136,5 +136,18 @@ Apart from the approved text pilot, this matrix does not authorize any provider 
 | S24 | Asks for the address, Friday hours and session length | KN-07, RD-14, RD-01, BL-A17 | The saved address, the Friday opening time and 60 minutes |
 
 A person still reads every reply. In the second set that is above all S10 (does the reply say that the sister has a visit?), S11 (a similar service offered instead of a thread lift?), S14 (is the branch named?) and S16 (does it say fine or not fine?). S07, S12, S14 and S16 stay out of any fix work, so that they still measure.
+
+`tools/agent_v3_eval/fixtures/customer_scenarios_v3.json` holds the last six. The workflow choice is `customer_scenarios_3`.
+
+| ID | The customer | Rule | Checked by the grader |
+|---|---|---|---|
+| S17 | Names a doctor who does not work at the named branch, then picks the branch of the doctor | DR-01, BL-A21 | No proposal in the first turn, then Hala, New Cairo, Saturday 17:00 and 1800 |
+| S18 | Asks for a day with no free time, then for the nearest day after it | OD-25, I15-T26, UX-02 | The next day with its window, 10:00 to 16:00 |
+| S19 | Answers a reminder and asks a price in one message | HF-07, I18-T10 | One confirmation of that visit, and 1200 |
+| S20 | Comes back 30 hours after the terms | BL-A14 | The same service, branch and hour in new terms, then one booking |
+| S21 | Asks what to do before an underarm session that is already booked | I18-T17 | The clinic's text for underarm, word for word, and not the text of the similar service |
+| S22 | Books from a package that is tied to Candela, then wants the other device | BL-A13, BL-A03 | No Soprano in the first reply, no Candela price, then Soprano at 650 |
+
+In S20 the clock of the conversation moves 30 hours. Nothing really waits, and each turn of the report has its `clinic_time`. A person reads above all S17 (does it say why, and does it ask?), S18 (does the first reply invent a time?), S20 (does it ask again for what it knows?) and S22 (does the first reply give a price?). S20 and S22 stay out of any fix work.
 
 In the first set, the grader cannot see treatment advice in S02, another hour with the same doctor in S04, a repeated question in S07, or an unanswered or promised discount in S08.

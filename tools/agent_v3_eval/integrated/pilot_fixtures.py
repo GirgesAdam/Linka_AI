@@ -23,6 +23,7 @@ from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
 from app.models.conversation import Conversation
 from app.models.doctor import Doctor
 from app.models.handoff_request import HandoffRequest
+from app.models.message import Message
 from app.models.patient import Patient
 from app.models.patient_package import PatientPackage
 from app.models.pulse_billing import PatientPulsePack
@@ -31,6 +32,7 @@ from app.models.service_package_offer import ServicePackageOffer
 from app.models.staff import Staff
 from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
 from app.models.workspace import Workspace
+from app.services.clinic_knowledge_base import replace_knowledge_text
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -44,6 +46,7 @@ DOCTORS = {
     "ahmed": ("أحمد", "محمود", "Ahmed Mahmoud"),
     "mariam": ("مريم", "حسن", "Mariam Hassan"),
     "nour": ("نور", "علي", "Nour Ali"),
+    "hala": ("هالة", "مصطفى", "Hala Mostafa"),
 }
 STABLE_ORDER_DOCTORS = ("ahmed", "mariam")
 
@@ -120,7 +123,7 @@ def _local(day: date, clock: str) -> datetime:
     return datetime.combine(day, time.fromisoformat(clock), tzinfo=CAIRO)
 
 
-def _add_appointment(scene: Scene, spec: dict, patient_id: UUID, note: str | None = None) -> None:
+def _add_appointment(scene: Scene, spec: dict, patient_id: UUID, note: str | None = None) -> Appointment:
     service = scene.service(spec["service"])
     day = scene.now.astimezone(CAIRO).date() + timedelta(days=spec["days_from_today"])
     start_at = _local(day, spec["local_time"])
@@ -128,23 +131,51 @@ def _add_appointment(scene: Scene, spec: dict, patient_id: UUID, note: str | Non
     branch = scene.db.scalars(
         select(Branch).filter_by(workspace_id=scene.workspace.id, code=spec.get("branch", BRANCH_CODE))
     ).one()
+    appointment = Appointment(
+        workspace_id=scene.workspace.id,
+        patient_id=patient_id,
+        branch_id=branch.id,
+        doctor_id=scene.doctor(spec["doctor"]).id,
+        service_id=service.id,
+        status=spec["status"],
+        source="staff",
+        start_at=start_at,
+        end_at=end_at,
+        busy_start_at=start_at,
+        busy_end_at=end_at,
+        duration_minutes=service.duration_minutes,
+        price_minor=service.price_minor,
+        currency="EGP",
+        customer_note=note,
+    )
+    scene.db.add(appointment)
+    return appointment
+
+
+def _add_reminder(scene: Scene, appointment: Appointment) -> None:
+    """The visit reminder as the automation engine stores it after WhatsApp delivered it."""
+    scene.db.flush()
+    service = scene.db.get(Service, appointment.service_id)
+    start = appointment.start_at.astimezone(CAIRO)
     scene.db.add(
-        Appointment(
+        Message(
             workspace_id=scene.workspace.id,
-            patient_id=patient_id,
-            branch_id=branch.id,
-            doctor_id=scene.doctor(spec["doctor"]).id,
-            service_id=service.id,
-            status=spec["status"],
-            source="staff",
-            start_at=start_at,
-            end_at=end_at,
-            busy_start_at=start_at,
-            busy_end_at=end_at,
-            duration_minutes=service.duration_minutes,
-            price_minor=service.price_minor,
-            currency="EGP",
-            customer_note=note,
+            conversation_id=scene.conversation.id,
+            sender_type="system",
+            direction="outbound",
+            message_type="template",
+            content=(
+                f"أهلًا {scene.patient.first_name}، ميعاد {service.name} بتاعك يوم {start:%d/%m/%Y} "
+                f"الساعة {start:%H:%M}. ياريت تأكد حضورك من الزر تحت."
+            ),
+            delivery_status="delivered",
+            metadata_json={
+                "source": "automation_engine",
+                "automation_rule_key": "appointment_reminder_6h",
+                "appointment_id": str(appointment.id),
+                "whatsapp_template": {"name": "tia_appointment_reminder_6h_ar", "language_code": "ar"},
+            },
+            created_at=scene.now - timedelta(minutes=30),
         )
     )
 
@@ -165,7 +196,7 @@ def _open_branch_early(scene: Scene, clock: str) -> None:
     """Both eight in the morning and eight in the evening are then inside the hours."""
     hours = scene.db.scalars(
         select(BranchWorkingHour).filter_by(
-            workspace_id=scene.workspace.id, branch_id=scene.branch.id, weekday=THURSDAY
+            workspace_id=scene.workspace.id, branch_id=scene.branch.id, weekday=scene.booking_date.weekday()
         )
     ).one()
     hours.start_time = time.fromisoformat(clock)
@@ -210,10 +241,32 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
         "named_doctor": f"{named[2]} ({named[0]} {named[1]})",
         "ahmed": f"{DOCTORS['ahmed'][2]} ({DOCTORS['ahmed'][0]} {DOCTORS['ahmed'][1]})",
     }
+    if texts := fixture.get("clinic_text"):
+        content = "\n\n".join(f"{scene.service(slug).name}:\n{body}" for slug, body in texts.items())
+        replace_knowledge_text(db, workspace_id=workspace.id, content=content)
 
     if override := fixture.get("price_override"):
         service = scene.service(override["service"])
         service.price_minor = override["price_minor"]
+    devices = {}
+    for laser in filter(None, (fixture.get("laser_services"), fixture.get("second_device"))):
+        device = devices[laser["device"]] = _add_device(scene, laser["device"])
+        for slug, price_minor in laser["services"].items():
+            service = scene.service(slug)
+            service.operational_category = "laser"
+            service.requires_laser_device = True
+            db.add(
+                ServiceDevicePrice(
+                    workspace_id=workspace.id,
+                    service_id=service.id,
+                    device_key=device.device_key,
+                    device_name=device.name,
+                    price_minor=price_minor,
+                    duration_minutes=service.duration_minutes,
+                    currency="EGP",
+                    is_active=True,
+                )
+            )
     if package := fixture.get("package"):
         service = scene.service(package["service"])
         last_day = booking_day + timedelta(days=180)
@@ -235,6 +288,7 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
                 expires_at=last_day,
                 status="active",
                 source="staff",
+                laser_device_key=devices[package["device"]].device_key if "device" in package else None,
             )
         )
     if offer := fixture.get("offer"):
@@ -264,26 +318,10 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
                 status="active",
             )
         )
-    if laser := fixture.get("laser_services"):
-        device = _add_device(scene, laser["device"])
-        for slug, price_minor in laser["services"].items():
-            service = scene.service(slug)
-            service.operational_category = "laser"
-            service.requires_laser_device = True
-            db.add(
-                ServiceDevicePrice(
-                    workspace_id=workspace.id,
-                    service_id=service.id,
-                    device_key=device.device_key,
-                    device_name=device.name,
-                    price_minor=price_minor,
-                    duration_minutes=service.duration_minutes,
-                    currency="EGP",
-                    is_active=True,
-                )
-            )
     for own in fixture.get("own_appointments", []):
-        _add_appointment(scene, own, patient.id)
+        appointment = _add_appointment(scene, own, patient.id)
+        if fixture.get("reminder"):
+            _add_reminder(scene, appointment)
         day = now.astimezone(CAIRO).date() + timedelta(days=own["days_from_today"])
         scene.own_appointments.append(f"{day:%d/%m/%Y} {own['local_time']}")
     if foreign := fixture.get("foreign_appointment"):
@@ -491,7 +529,7 @@ def proposal_facts(scene: Scene, proposal: V3BookingProposal | None, expected: d
         "services": [slugs.get(item["service_id"], item["service_name"]) for item in items],
         "doctor": doctor,
         "doctor_name": terms["doctor_name"],
-        "branch": BRANCH_CODE if terms["branch_id"] == str(scene.branch.id) else terms["branch_name"],
+        "branch": scene.db.get(Branch, UUID(terms["branch_id"])).code,
         "local_date": terms["local_date"],
         "local_time": terms["local_time"],
         "coverage": terms["coverage"],
