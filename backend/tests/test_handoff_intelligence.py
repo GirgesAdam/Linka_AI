@@ -123,6 +123,36 @@ def test_duplicate_handoff_context_is_idempotent() -> None:
     assert repeated == context
     assert repeated["escalation_count"] == 1
 
+def test_a_second_handoff_keeps_the_notes_of_the_first() -> None:
+    """BL-A23: what reception already read never disappears because the customer wrote again."""
+    first = merge_handoff_context(
+        {}, {"summaries": ["عايز ينقل ميعاده"], "missing_information": ["اليوم الجديد"], "linked_records": ["HydraFacial"]}
+    )
+    second = merge_handoff_context(first, {"summaries": ["عايز يضيف خدمة كمان"], "missing_information": ["اليوم الجديد"]})
+
+    assert second["summaries"] == ["عايز ينقل ميعاده", "عايز يضيف خدمة كمان"]
+    assert second["missing_information"] == ["اليوم الجديد"]
+    assert second["linked_records"] == ["HydraFacial"]
+    assert (first["escalation_count"], second["escalation_count"]) == (1, 2)
+    assert merge_handoff_context(second, {"summaries": ["عايز يضيف خدمة كمان"]}) == second
+    # The customer gave the day, so it is not missing any more.
+    third = merge_handoff_context(second, {"summaries": ["عايز ينقل ميعاده"], "missing_information": []})
+    assert third["missing_information"] == []
+    assert third["summaries"] == ["عايز يضيف خدمة كمان", "عايز ينقل ميعاده"]
+    # A handoff without notes, like a staff takeover, does not clear them either.
+    takeover = merge_handoff_context(second, build_handoff_context(trigger="manual_takeover"))
+    assert takeover["summaries"] == second["summaries"]
+
+
+def test_handoff_notes_are_bounded_and_the_newest_stay() -> None:
+    context: dict = {}
+    for number in range(8):
+        context = merge_handoff_context(context, {"summaries": [f"{number} " + "س" * 2000, None, "  "]})
+
+    assert [text[0] for text in context["summaries"]] == ["3", "4", "5", "6", "7"]
+    assert all(len(text) <= 1200 for text in context["summaries"])
+
+
 def test_new_handoff_persists_context_and_created_event_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
     conversation = _conversation()
     patient = _patient(conversation)

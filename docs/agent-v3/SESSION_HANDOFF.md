@@ -6,8 +6,11 @@
 - Owner decision BL-A22: what the Agent writes for reception is in Arabic, with names and no internal references. Branch `claude/arabic-handoff-reasons`, prompt v3.13.
 - New check `staff_text_unclear`: the pilot marks a conversation when reception would read English or a reference.
 - `customer_scenarios_3_and_repeats` now plays S16 again too, ten conversations in all. S16 has to end in a handoff, and its reason was in English in run 51606446523.
-- Found and not changed: `create_handoff` keeps only known context fields, so the summary, the missing information and the linked record of a V3 handoff are never saved. Reception sees the reason alone.
-- Next: merge, then one `customer_scenarios_3_and_repeats` run with its own owner approval and ceiling.
+- #430 is merged (731e7296). CI passed on main, and tia-api and tia-whatsapp deployed.
+- Owner decision BL-A23: the summary of a handoff is saved and shows under the reason in the inbox. Branch `claude/handoff-summary`. Before it, `merge_handoff_context` dropped the summary, the missing information and the linked record.
+- Found and not changed: it still drops the failure class of a V3 turn and the media details of a WhatsApp file. The message and its event keep the media details.
+- Run 51619662492 (`customer_scenarios_3_and_repeats`, ceiling $1.00) was started on 731e7296 with its own owner approval, before BL-A23. Its replies are not read yet.
+- Next: read that run, then the owner merges the summary PR.
 
 ## Earlier — 24 Dec 2026 (first Muse run of S09 to S16, S23 and S24)
 

@@ -2497,9 +2497,9 @@ class Gate:
             source="ai",
             commit=False,
             handoff_context=dict(
-                summary=self._staff_text(summary),
+                summaries=[self._staff_text(summary)],
                 missing_information=[self._staff_text(item) for item in missing_information],
-                linked_ref=linked_ref,
+                linked_records=[self._record_name(linked_ref)] if linked_ref else [],
             ),
         )
         return envelope(

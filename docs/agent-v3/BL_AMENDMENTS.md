@@ -119,4 +119,13 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Not affected:** requests saved before this change keep their text. What staff write themselves stays as it is.
 - **Evidence:** `tools/agent_v3_eval/integrated/test_reception_text.py`. The pilot marks a conversation for review when reception would read English or a reference. The Arabic of Muse is not measured yet.
 
+## BL-A23 — Reception sees the summary of a handoff | 24 December 2026
+
+- **Authority:** Explicit owner decision recorded on 24 December 2026: save the summary.
+- **Decision:** The summary that the Agent writes with a handoff is saved and shows under the reason in the inbox. The missing information and the name of the linked record are saved with it. BL-A22 applies to all of them.
+- **Who sees it:** staff only. It is not in the reply to the customer or in the answer about a request's status.
+- **A second handoff on an open request** adds its summary and never replaces the first. The last five stay. The missing information is replaced by the latest list.
+- **Before this:** `merge_handoff_context` kept only the fields it knew, so these were lost. Requests saved then have no summary.
+- **Evidence:** `backend/tests/test_handoff_intelligence.py` and `tools/agent_v3_eval/integrated/test_reception_text.py`.
+
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
