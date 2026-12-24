@@ -149,6 +149,16 @@ After the 22-conversation run, every price without a date told the customer that
 - S09 to S16 are written as proposed. S23 and S24 joined, because BL-A17 gave the Agent those facts. S24 names the service and the branch, so that it has one right answer. No business rule changed.
 - The file carries the same live approval as the other two. It takes effect when the owner merges it. Each dispatch and its spend still need their own approval.
 
+## 2026-12-24 — The medical line gives no advice
+
+The owner was asked whether the medical handoff line should also tell a customer whose symptoms get worse to see a doctor. The answer is no: the line stays as #426 merged it (HF-01, KN-12).
+
+## 2026-12-24 — The last six customer conversations
+
+- S17 to S22 complete the 24 proposed conversations. They are in `customer_scenarios_v3.json`. No business rule changed.
+- Two differ from the proposal. S17 expects 1800 and not the doctor's own 2000 (BL-A21). S18 asks for the nearest day "after it", because Monday and Wednesday are equally near to Tuesday.
+- The owner approved one `customer_scenarios_2` run with a $1.00 ceiling. The new file takes effect when the owner merges it, and its run needs its own approval.
+
 ## 2026-12-24 — No price by doctor anywhere
 
 Owner approved one PR that removes the price of a doctor from the system, after BL-A21. It covers every booking path, not only the Agent. It has no migration and deletes no saved value. Merge keeps its own gate.

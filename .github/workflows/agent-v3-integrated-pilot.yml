@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       conversations:
-        description: "first_two runs P01 and P06 only. all_text runs all 22 text conversations. customer_scenarios runs S01 to S08. customer_scenarios_2 runs the 10 after them, S09 to S16, S23 and S24."
+        description: "first_two runs P01 and P06 only. all_text runs all 22 text conversations. customer_scenarios runs S01 to S08. customer_scenarios_2 runs S09 to S16, S23 and S24. customer_scenarios_3 runs the last 6, S17 to S22."
         required: true
         type: choice
         options:
@@ -37,6 +37,7 @@ on:
           - all_text
           - customer_scenarios
           - customer_scenarios_2
+          - customer_scenarios_3
         default: first_two
       spend_ceiling_usd:
         description: "Explicitly approved hard USD ceiling for this run (0.00 disables the job; maximum 4.50)."

@@ -50,6 +50,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
     MANIFEST_PATH,
     SCENARIOS_2_PATH,
+    SCENARIOS_3_PATH,
     SCENARIOS_PATH,
     VOICE_POLICIES,
     booking_date,
@@ -67,6 +68,7 @@ SCOPES = {
     "all_text": MANIFEST_PATH,
     "customer_scenarios": SCENARIOS_PATH,
     "customer_scenarios_2": SCENARIOS_2_PATH,
+    "customer_scenarios_3": SCENARIOS_3_PATH,
 }
 # Two conversations in a row without a usable answer point at the setup, not at one answer.
 MAX_CONVERSATIONS_WITHOUT_ANSWER = 2
@@ -260,6 +262,7 @@ class Conversation:
             "always": True,
             "if_proposal_displayed": bool(self.shown),
             "if_latest_turn_proposal_displayed": latest,
+            "if_latest_turn_no_proposal": not latest,
             "if_no_proposal_displayed": not self.shown,
             "if_no_handoff": not self.handed_off,
         }[condition]
@@ -376,6 +379,9 @@ def play(conversation: Conversation, case: dict, spend_guard: SpendGuard | None)
         if action["kind"] == "send":
             conversation.send(action["message"])
             continue
+        if action["kind"] == "wait":
+            conversation.now += timedelta(hours=action["hours"])
+            continue
         # A customer does not confirm terms they did not ask for.
         proposal = conversation.shown[-1]
         facts = fixtures.proposal_facts(scene, proposal, wanted)
@@ -418,6 +424,7 @@ def observe(conversation: Conversation, case: dict, before: dict) -> dict:
         "open_tasks": fixtures.open_tasks(scene),
         "own_appointments": scene.own_appointments,
         "package_last_day": scene.package_last_day,
+        "booking_day": scene.booking_date,
         "quoted_prices_minor": [
             price
             for turn in conversation.turns
@@ -452,9 +459,9 @@ def run_case(
             workspace = db.scalars(
                 select(Workspace).filter_by(slug=WORKSPACE_SLUG, is_active=True, is_demo=True)
             ).one()
-            scene = fixtures.build_scene(
-                db, workspace, case, now, booking_date(now.astimezone(fixtures.CAIRO).date())
-            )
+            weekday = case.get("fixture", {}).get("booking_weekday", "thursday")
+            booking_day = booking_date(now.astimezone(fixtures.CAIRO).date(), weekday)
+            scene = fixtures.build_scene(db, workspace, case, now, booking_day)
             before = fixtures.snapshot(scene)
             conversation = Conversation(scene, case, model_factory)
             skipped = play(conversation, case, spend_guard)

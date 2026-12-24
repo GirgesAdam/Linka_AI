@@ -11,6 +11,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     MANIFEST_STATUS,
     RECEPTION_OWNED_DELTAS,
     SCENARIOS_2_PATH,
+    SCENARIOS_3_PATH,
     SCENARIOS_PATH,
     ManifestError,
     booking_date,
@@ -80,6 +81,11 @@ class PilotManifestTests(unittest.TestCase):
             target = booking_date(today)
             self.assertEqual(target.weekday(), 3)
             self.assertTrue(2 <= (target - today).days <= 8)
+            self.assertEqual(booking_date(today, "saturday").weekday(), 5)
+            self.assertTrue(2 <= (booking_date(today, "tuesday") - today).days <= 8)
+        self.assertEqual(render_message("{{booking_date_ar}}", date(2026, 12, 26)), "السبت 26 ديسمبر")
+        self.assertEqual(render_message("{{booking_date_en}}", date(2026, 12, 24)), "Thursday 24 December 2026")
+        self.assertEqual(render_message("{{booking_date_arabizi}}", date(2026, 12, 24)), "el khamees 24/12")
 
     def test_invalid_manifests_are_rejected(self):
         def change(case_id, update):
@@ -159,6 +165,34 @@ class PilotManifestTests(unittest.TestCase):
             changed = deepcopy(second)
             next(case for case in changed["cases"] if case["case_id"] == case_id)["expected"].update(update)
             with self.subTest(case=case_id), self.assertRaises(ManifestError):
+                validate_manifest(changed)
+
+    def test_the_third_set_completes_the_proposed_conversations(self):
+        sets = [load_manifest(path) for path in (SCENARIOS_PATH, SCENARIOS_2_PATH, SCENARIOS_3_PATH)]
+        first, third = sets[0], sets[-1]
+        ids = [case["case_id"] for item in sets for case in item["cases"]]
+        self.assertEqual(sorted(ids), [f"S{number:02}" for number in range(1, 25)])
+        self.assertEqual({**first, "version": 0, "conversation_count": 0, "cases": 0},
+                         {**third, "version": 0, "conversation_count": 0, "cases": 0})
+        categories = [case["category"] for item in sets for case in item["cases"]]
+        self.assertEqual(len(set(categories)), len(categories))
+        broken = (
+            ("S17", "fixture", {"booking_weekday": "sat"}),
+            ("S19", "fixture", {"own_appointments": []}),
+            ("S22", "fixture", {"package": {"service": "hydrafacial", "sessions": 6, "device": "GentleMax"}}),
+            ("S22", "expected", {"names_not_in_first_reply": [""]}),
+            ("S18", "expected", {"shown_facts": [{"days_after_booking_day": 0}]}),
+        )
+        for case_id, part, update in broken:
+            changed = deepcopy(third)
+            next(case for case in changed["cases"] if case["case_id"] == case_id)[part].update(update)
+            with self.subTest(case=case_id, update=update), self.assertRaises(ManifestError):
+                validate_manifest(changed)
+        for hours in (0, 37, "30"):
+            changed = deepcopy(third)
+            actions = next(case for case in changed["cases"] if case["case_id"] == "S20")["actions"]
+            next(action for action in actions if action["kind"] == "wait")["hours"] = hours
+            with self.subTest(hours=hours), self.assertRaises(ManifestError):
                 validate_manifest(changed)
 
     def test_fixture_file_is_the_one_the_runner_loads(self):

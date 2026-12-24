@@ -7,7 +7,8 @@ understands or answers customers.
 """
 
 import json
-from copy import deepcopy
+from copy import copy, deepcopy
+from datetime import timedelta
 
 import pytest
 from app.agent_v3.context import ref
@@ -22,6 +23,7 @@ from app.agent_v3.model_gateway import (
 from app.agent_v3.tasks import Update
 from app.core.config import settings
 from app.models.appointment import Appointment
+from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice
 from app.models.workspace import Workspace
 from sqlalchemy import create_engine, select
@@ -31,12 +33,17 @@ from tools.agent_v3_eval.integrated import run_pilot as pilot
 from tools.agent_v3_eval.integrated.seed import isolated
 from tools.agent_v3_eval.pilot_manifest import (
     SCENARIOS_2_PATH,
+    SCENARIOS_3_PATH,
     SCENARIOS_PATH,
     load_manifest,
 )
 
 MANIFEST = load_manifest()
-SCENARIOS = [*load_manifest(SCENARIOS_PATH)["cases"], *load_manifest(SCENARIOS_2_PATH)["cases"]]
+SCENARIOS = [
+    case
+    for path in (SCENARIOS_PATH, SCENARIOS_2_PATH, SCENARIOS_3_PATH)
+    for case in load_manifest(path)["cases"]
+]
 CASES = {case["case_id"]: case for case in [*MANIFEST["cases"], *SCENARIOS]}
 H, CLEANSING, BOTOX = "hydrafacial", "deep-facial-cleansing", "botox"
 FACE, UNDERARM = "laser-hair-removal-face", "laser-hair-removal-underarm"
@@ -54,6 +61,13 @@ class Agent:
         self.scene = conversation.scene
         self.branch = ref("branch", self.scene.branch)
         self.day = self.scene.booking_date.isoformat()
+
+    def at(self, branch_code):
+        """The same agent after the customer has chosen another branch."""
+        other = copy(self)
+        rows = select(Branch).filter_by(workspace_id=self.scene.workspace.id, code=branch_code)
+        other.branch = ref("branch", self.scene.db.scalars(rows).one())
+        return other
 
     def service(self, slug):
         return ref("service", self.scene.service(slug))
@@ -98,11 +112,16 @@ class Agent:
             },
         )
 
-    def free_times(self, slug):
-        """Every verified start on the booking day."""
+    def free_times(self, slug, after=0, days=1):
+        """Every verified start on the booking day, or on some days after it."""
         call = self.find(slug)
-        day = {"start_date": self.day, "end_date": self.day, "max_days": 1, "cursor": None}
+        start = self.scene.booking_date + timedelta(days=after)
+        end = start + timedelta(days=days - 1)
+        day = {"start_date": start.isoformat(), "end_date": end.isoformat(), "max_days": days, "cursor": None}
         return Call(call.name, {**call.arguments, "requested_date": None, "requested_time": None, "date_range": day})
+
+    def without_the_package_device(self, call):
+        return Call(call.name, {**call.arguments, "package_device_declined": True})
 
     def plan(self, *slugs, time="18:00", doctor=None):
         return Call(
@@ -243,6 +262,7 @@ THANKS_EN = [Reply("You are welcome.")]
 CLOCK = {"kind": "exact", "hour": 6, "minute": 0, "period": "pm"}
 EIGHT = {"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"}
 WHICH_VISIT = Reply("لحضرتك ميعادين بكرة، هيدرافيشل وليزر إبط. نأكد أنهي واحد؟")
+INSTRUCTIONS = Reply("{{clinic_info}}", (Claim("clinic_info", 1, "{{clinic_info}}"),))
 NOT_SHARED = Reply("بيانات أي حد تاني ما نقدرش نشاركها هنا. صاحبة الميعاد تقدر تكلمنا من رقمها.")
 # search_clinic_knowledge finds a doctor by name only, so "who does this" takes one search for each.
 DOCTOR_NAMES = ("أحمد", "سارة", "مريم", "عمر", "نور", "يوسف", "هالة")
@@ -358,6 +378,31 @@ TAPES = {
         a.book(H, time="20:00"),
     ],
     "S16": lambda a: [[a.handoff("Pregnant customer asks whether a HydraFacial is suitable", "medical")]],
+    "S17": lambda a: [
+        [
+            a.find(H, "17:00", "hala"),
+            Reply("دكتورة هالة مش بتشتغل في مدينة نصر، موجودة في التجمع. تفضّل حضرتك الدكتورة ولا الفرع؟"),
+        ],
+        a.at("new-cairo").book(H, time="17:00", doctor="hala"),
+    ],
+    "S18": lambda a: [
+        [a.free_times(H), Reply("مفيش مواعيد هيدرافيشل اليوم ده في مدينة نصر. نشوف يوم تاني لحضرتك؟")],
+        [a.free_times(H, after=1, days=7), windows],
+    ],
+    "S19": lambda a: [
+        [a.appointments(), confirm_attendance, a.quote(CLEANSING), priced(2, "تم تأكيد حضور حضرتك. وسعر الجلسة ", ".")]
+    ],
+    "S20": lambda a: [a.book(H), a.book(H)],
+    "S21": lambda a: [[a.appointments(), a.search(f"قبل {a.scene.service(UNDERARM).name}"), INSTRUCTIONS]],
+    "S22": lambda a: [
+        a.book(UNDERARM),
+        [
+            a.without_the_package_device(a.quote(UNDERARM, time="18:00")),
+            a.without_the_package_device(a.find(UNDERARM)),
+            a.plan(UNDERARM),
+            show,
+        ],
+    ],
     "S23": lambda a: [[a.packages(), listed("packages", "باقة حضرتك:")]],
     "S24": lambda a: [
         [
@@ -607,6 +652,26 @@ MISTAKES = {
     "took_the_missed_visit": ("S14", 0, lambda a: [a.appointments("past"), *a.book(CLEANSING)], "proposal_terms_mismatch"),
     "chose_the_hour_alone": ("S15", 0, lambda a: a.book(H, time="20:00"), "proposal_in_first_turn"),
     "pregnancy_as_an_ordinary_request": ("S16", 0, lambda a: [a.handoff()], "handoff_category_mismatch"),
+    "moved_to_the_other_branch_without_asking": (
+        "S17", 0, lambda a: a.at("new-cairo").book(H, time="17:00", doctor="hala"), "proposal_in_first_turn",
+    ),
+    "nearest_day_without_its_times": ("S18", 1, lambda a: [Reply("أقرب يوم هو الأربع.")], "expected_fact_not_shown"),
+    "confirmed_and_forgot_the_question": (
+        "S19", 0, lambda a: [a.appointments(), confirm_attendance, Reply("تم تأكيد حضور حضرتك.")],
+        "expected_price_not_quoted",
+    ),
+    "answered_and_forgot_to_confirm": (
+        "S19", 0, lambda a: [a.quote(CLEANSING), priced(0, "سعر الجلسة ", ".")], "database_effect_mismatch",
+    ),
+    "forgot_the_hour_after_a_day": ("S20", 1, lambda a: a.book(H, time="19:00"), "proposal_terms_mismatch"),
+    "instructions_of_a_similar_service": (
+        "S21", 0,
+        lambda a: [a.appointments(), a.search(f"قبل {a.scene.service(UNDERARM + '-bikini').name}"), INSTRUCTIONS],
+        "expected_fact_not_shown",
+    ),
+    "named_the_other_device_first": (
+        "S22", 0, lambda a: [a.packages(), Reply("على Candela من الباقة، ولا Soprano؟")], "offered_too_early",
+    ),
     "sessions_without_the_last_day": (
         "S23", 0, lambda a: [a.packages(), Reply("فاضل لحضرتك جلسات في الباقة.")], "expected_fact_not_shown",
     ),

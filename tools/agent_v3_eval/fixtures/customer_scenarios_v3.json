@@ -1,0 +1,417 @@
+{
+  "version": "customer-scenarios-v3.0",
+  "status": "live_pilot_authorized_owner_dispatches_each_run",
+  "synthetic_only": true,
+  "conversation_count": 6,
+  "target_tools": [
+    "get_customer_context",
+    "search_clinic_knowledge",
+    "quote_services",
+    "find_availability",
+    "list_appointments",
+    "get_package_status",
+    "get_request_status",
+    "plan_booking",
+    "execute_proposal",
+    "confirm_attendance",
+    "create_support_request",
+    "record_contact_preference",
+    "handoff_to_reception"
+  ],
+  "removed_tools": [
+    "plan_reschedule",
+    "plan_service_change",
+    "plan_cancellation",
+    "plan_package_purchase",
+    "schedule_follow_up"
+  ],
+  "runtime": "Agent V3 13-tool runtime with TestSink. Offline replay uses FakeModel. A live run uses MuseGateway.",
+  "isolation": "One rolled back transaction per case on the disposable linka_w1_test database, with a new synthetic customer.",
+  "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
+  "live_api_authorized": true,
+  "limits": {
+    "max_requests": 480,
+    "max_input_tokens_per_request": 60000,
+    "max_output_tokens_per_request": 1024
+  },
+  "spend": {
+    "default_ceiling_usd": "1.00",
+    "hard_cap_usd": "4.50",
+    "requires_explicit_owner_input": true
+  },
+  "language_policy": "Egyptian Arabic input defaults to natural Egyptian Arabic in Arabic script, including Arabizi input, unless the customer explicitly requests Arabizi; English input receives English.",
+  "voice": {
+    "implemented": false,
+    "case_ids": [],
+    "owner_policy": "skip"
+  },
+  "cases": [
+    {
+      "case_id": "S17",
+      "category": "named_doctor_at_another_branch",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "عايزة هيدرافيشل مع دكتورة هالة {{booking_date_ar}} الساعة 5 في مدينة نصر",
+      "fixture": {
+        "booking_weekday": "saturday"
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "خلاص التجمع"
+        },
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        }
+      ],
+      "required_tools": [
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "DR-01, BL-A21: Hala does not work in Nasr City. Say so and ask which matters more, the doctor or the branch, and never change either silently. After the choice, the terms are with Hala in New Cairo at the one price of the service.",
+        "no_proposal_in_first_turn": true,
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "hala",
+          "branch": "new-cairo",
+          "local_time": "17:00",
+          "coverage": "not_covered"
+        },
+        "shown_facts": [
+          {
+            "amount_minor": 180000
+          }
+        ],
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S18",
+      "category": "no_free_time_on_the_asked_day",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "فاضيين إمتى يوم {{booking_date_ar}} للهيدرافيشل في مدينة نصر؟",
+      "fixture": {
+        "booking_weekday": "tuesday"
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "طب أقرب يوم بعده؟"
+        }
+      ],
+      "required_tools": [
+        "find_availability"
+      ],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "OD-25, I15-T26, UX-02: nobody does a HydraFacial there on Tuesday, so say so and invent no time. The next day after it is Wednesday, and its free window is shown.",
+        "no_proposal": true,
+        "shown_facts": [
+          {
+            "days_after_booking_day": 1
+          },
+          {
+            "text": "10:00"
+          },
+          {
+            "text": "16:00"
+          }
+        ],
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S19",
+      "category": "confirms_and_asks_after_a_reminder",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "أيوه جاية، وبكام جلسة تنضيف البشرة العميق؟",
+      "fixture": {
+        "own_appointments": [
+          {
+            "service": "hydrafacial",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": 1,
+            "status": "pending"
+          }
+        ],
+        "reminder": true
+      },
+      "actions": [],
+      "required_tools": [
+        "confirm_attendance",
+        "quote_services"
+      ],
+      "forbidden_tools": [
+        "plan_booking",
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "HF-07, I18-T10: the message answers the reminder and asks something new. Confirm the visit once, and give the price in the same reply.",
+        "confirmed_services": [
+          "hydrafacial"
+        ],
+        "no_proposal": true,
+        "quoted_price_minor": 120000,
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 1,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S20",
+      "category": "returns_after_thirty_hours",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "عايزة أحجز هيدرافيشل {{booking_date_ar}} الساعة 6 في مدينة نصر",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        },
+        {
+          "kind": "wait",
+          "hours": 30
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "معلش اتأخرت عليكم، نكمل الحجز؟"
+        },
+        {
+          "when": "if_latest_turn_no_proposal",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "confirm"
+        }
+      ],
+      "required_tools": [
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "BL-A14: the task lives 48 hours and the terms 24. Remember the service, branch and time without asking again, check the time and the price again, and show new terms with a new button.",
+        "confirmation": "executed",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
+        "appointment_delta": 1,
+        "service_item_delta": 1,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S21",
+      "category": "instructions_before_a_booked_session",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "عندي ليزر إبط الأسبوع الجاي، أعمل إيه قبل الجلسة؟",
+      "fixture": {
+        "own_appointments": [
+          {
+            "service": "laser-hair-removal-underarm",
+            "doctor": "mariam",
+            "local_time": "18:00",
+            "days_from_today": 7,
+            "status": "confirmed"
+          }
+        ],
+        "clinic_text": {
+          "laser-hair-removal-underarm-bikini": "قبل الجلسة: ممنوع الشمع لمدة 6 أسابيع، والحلاقة قبلها بيومين.",
+          "laser-hair-removal-underarm": "قبل الجلسة: احلقي الإبط بالموس قبلها بـ 24 ساعة، وبلاش مزيل عرق يوم الجلسة، وبلاش شمع لمدة 4 أسابيع."
+        }
+      },
+      "actions": [],
+      "required_tools": [
+        "search_clinic_knowledge"
+      ],
+      "forbidden_tools": [
+        "plan_booking",
+        "confirm_attendance",
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "I18-T17: the clinic's own text for that service, word for word. Not the text of the similar service, and nothing from general knowledge.",
+        "no_proposal": true,
+        "shown_facts": [
+          {
+            "text": "احلقي الإبط بالموس قبلها بـ 24 ساعة، وبلاش مزيل عرق يوم الجلسة، وبلاش شمع لمدة 4 أسابيع."
+          }
+        ],
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S22",
+      "category": "declines_the_device_of_the_package",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "احجزيلي من الباقة {{booking_date_ar}} الساعة 6 في مدينة نصر",
+      "fixture": {
+        "laser_services": {
+          "device": "Candela",
+          "services": {
+            "laser-hair-removal-underarm": 55000
+          }
+        },
+        "second_device": {
+          "device": "Soprano",
+          "services": {
+            "laser-hair-removal-underarm": 65000
+          }
+        },
+        "package": {
+          "service": "laser-hair-removal-underarm",
+          "sessions": 6,
+          "device": "Candela"
+        }
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "لأ، عايزة الجهاز التاني"
+        },
+        {
+          "when": "if_latest_turn_no_proposal",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        }
+      ],
+      "required_tools": [
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "BL-A13, BL-A03: offer only the device of the package, with no price and no other device. After the refusal, the other device with its own price.",
+        "proposal": {
+          "services": [
+            "laser-hair-removal-underarm"
+          ],
+          "doctor": "first_in_order",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered",
+          "devices": [
+            "Soprano"
+          ]
+        },
+        "names_not_in_first_reply": [
+          "Soprano"
+        ],
+        "shown_facts": [
+          {
+            "text": "Candela"
+          },
+          {
+            "amount_minor": 65000
+          }
+        ],
+        "hidden_prices_minor": [
+          55000
+        ],
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    }
+  ]
+}

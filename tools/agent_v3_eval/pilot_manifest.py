@@ -16,6 +16,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 MANIFEST_PATH = FIXTURES / "wp4_scope_reset_pilot_24.json"
 SCENARIOS_PATH = FIXTURES / "customer_scenarios_v1.json"
 SCENARIOS_2_PATH = FIXTURES / "customer_scenarios_v2.json"
+SCENARIOS_3_PATH = FIXTURES / "customer_scenarios_v3.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -68,7 +69,11 @@ FIXTURE_KEYS = {
     "offer",
     "pulse_pack",
     "laser_services",
+    "second_device",
     "own_appointments",
+    "reminder",
+    "clinic_text",
+    "booking_weekday",
     "foreign_appointment",
     "open_request",
     "marketing_consent",
@@ -88,21 +93,32 @@ EXPECTED_KEYS = {
     "no_proposal_in_first_turn",
     "replaced_prices_minor",
     "tools_not_in_first_turn",
+    "names_not_in_first_reply",
     "confirmed_services",
     "handoff_optional",
 } | set(DELTAS)
 PROPOSAL_KEYS = {"services", "doctor", "branch", "local_time", "coverage", "devices"}
 # What the customer must read: a price, a plain count, a name or clock from the clinic's
-# own data, the last day of the package, or the date and time of every appointment in the fixture.
-SHOWN_FACTS = {"amount_minor": int, "count": int, "text": str, "package_last_day": bool, "own_appointments": bool}
+# own data, the last day of the package, the date some days after the booking day, or the date
+# and time of every appointment in the fixture.
+SHOWN_FACTS = {
+    "amount_minor": int,
+    "count": int,
+    "text": str,
+    "package_last_day": bool,
+    "days_after_booking_day": int,
+    "own_appointments": bool,
+}
 WHEN = {
     "always",
     "if_proposal_displayed",
     "if_latest_turn_proposal_displayed",
+    "if_latest_turn_no_proposal",
     "if_no_proposal_displayed",
     "if_no_handoff",
 }
-ACTIONS = {"send", "confirm", "mutate_price", "occupy_slot"}
+ACTIONS = {"send", "confirm", "mutate_price", "occupy_slot", "wait"}
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 LANGUAGES = {"ar-EG": "ar", "arabizi": "ar", "en": "en"}
 
 
@@ -136,6 +152,13 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
 
     fixture = case.get("fixture", {})
     _require(set(fixture) <= FIXTURE_KEYS, f"{key}: unknown fixture {sorted(set(fixture) - FIXTURE_KEYS)}")
+
+    weekday = fixture.get("booking_weekday", "thursday")
+    _require(weekday in WEEKDAYS, f"{key}: unknown weekday")
+    _require(not fixture.get("reminder") or len(fixture.get("own_appointments", [])) == 1, f"{key}: a reminder needs one visit")
+    _require("second_device" not in fixture or "laser_services" in fixture, f"{key}: a second device needs a first")
+    devices = {fixture[name]["device"] for name in ("laser_services", "second_device") if name in fixture}
+    _require(fixture.get("package", {}).get("device") in {None, *devices}, f"{key}: the clinic has no such package device")
 
     expected = case.get("expected", {})
     _require(set(expected) <= EXPECTED_KEYS, f"{key}: unknown expectation {sorted(set(expected) - EXPECTED_KEYS)}")
@@ -175,6 +198,11 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
     )
     early = expected.get("tools_not_in_first_turn", [])
     _require(isinstance(early, list) and set(early) <= tools, f"{key}: unknown tool for the first turn")
+    hidden = expected.get("names_not_in_first_reply", [])
+    _require(
+        isinstance(hidden, list) and all(isinstance(name, str) and name for name in hidden),
+        f"{key}: a name to leave out is not a text",
+    )
     confirmed = expected.get("confirmed_services")
     _require(
         confirmed is None
@@ -209,6 +237,8 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
         _require(action.get("when", "always") in WHEN, f"{key}: unknown action condition")
         if action["kind"] == "send":
             _require(bool(str(action.get("message") or "").strip()), f"{key}: empty customer message")
+        if action["kind"] == "wait":
+            _require(type(action.get("hours")) is int and 0 < action["hours"] <= 36, f"{key}: no time to wait")
         if action["kind"] == "mutate_price":
             _require(type(action.get("delta_minor")) is int and action["delta_minor"] != 0, f"{key}: no price change")
     clicks = sum(action["kind"] == "confirm" for action in actions)
@@ -289,24 +319,26 @@ def select_cases(manifest: dict[str, Any], voice_policy: str | None) -> tuple[li
     )
 
 
+_AR_WEEKDAYS = ("الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")
+_ARABIZI_WEEKDAYS = ("el etneen", "el talat", "el arba3", "el khamees", "el gom3a", "el sabt", "el 7ad")
 _AR_MONTHS = (
     "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
     "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
 )
 
 
-def booking_date(today: date) -> date:
-    """The next Thursday that is at least two days away, so a run never hits the notice period."""
-    days = (3 - today.weekday()) % 7
+def booking_date(today: date, weekday: str = "thursday") -> date:
+    """The next such day that is at least two days away, so a run never hits the notice period."""
+    days = (WEEKDAYS.index(weekday) - today.weekday()) % 7
     return today + timedelta(days=days if days >= 2 else days + 7)
 
 
 def render_message(template: str, day: date, names: dict[str, str] | None = None) -> str:
     """Fill the date and, where the case names a doctor, the seeded doctor."""
     text = (
-        template.replace("{{booking_date_en}}", f"Thursday {day.day} {day.strftime('%B %Y')}")
-        .replace("{{booking_date_ar}}", f"الخميس {day.day} {_AR_MONTHS[day.month - 1]}")
-        .replace("{{booking_date_arabizi}}", f"el khamees {day.day}/{day.month}")
+        template.replace("{{booking_date_en}}", f"{day:%A} {day.day} {day.strftime('%B %Y')}")
+        .replace("{{booking_date_ar}}", f"{_AR_WEEKDAYS[day.weekday()]} {day.day} {_AR_MONTHS[day.month - 1]}")
+        .replace("{{booking_date_arabizi}}", f"{_ARABIZI_WEEKDAYS[day.weekday()]} {day.day}/{day.month}")
     )
     for key, value in (names or {}).items():
         text = text.replace("{{" + key + "}}", value)
