@@ -108,6 +108,6 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Supersedes for V3:** BK-17 and DR-07 where they expect a doctor to change the price.
 - **Decision:** The Agent gives the price of the service, and never offers or compares a price by doctor.
 - **Everywhere, not only the Agent (owner approval, 24 December 2026):** reception booking, additional services and a service change by staff use the price of the service too. Laser services keep their price per device.
-- **What stays:** the `custom_price_minor` column of `doctor_services`, like the unused length beside it. Nothing reads it, and the API accepts only null. A price saved there before is not deleted by this change, but no booking uses it. Saving that doctor and service again clears it. Existing appointments keep their price.
+- **What stays:** the `custom_price_minor` column of `doctor_services`, like the unused length beside it. Nothing reads it, and the API accepts only null. A price saved there before is not deleted by this change, but no booking uses it. Saving that doctor and service again clears it. An existing appointment keeps its price until staff move it, because a move already takes the current price.
 
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

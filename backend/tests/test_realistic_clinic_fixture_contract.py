@@ -49,7 +49,6 @@ def test_fixture_has_doctor_branch_and_schedule_edge_cases() -> None:
     assert '"branches": ["nasr-city", "new-cairo"]' in SOURCE
     assert '"branches": ["new-cairo", "sheikh-zayed"]' in SOURCE
     assert '("16:00", "19:00"), ("20:00", "22:00")' in SOURCE
-    assert '"custom_services"' in SOURCE
 
 
 def test_fixture_deactivates_legacy_demo_and_regression_records_by_default() -> None:

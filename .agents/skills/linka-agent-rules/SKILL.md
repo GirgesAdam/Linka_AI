@@ -53,7 +53,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 
 ## Check the current expectation
 
-`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A21 have no row yet. To find a case, from the repository root:
+`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A20 have no row yet. To find a case, from the repository root:
 
 ```bash
 python -X utf8 - "طبيب" <<'PY'
