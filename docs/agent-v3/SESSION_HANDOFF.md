@@ -1,6 +1,22 @@
 # Linka Agent V3 — session handoff | 24 December 2026
 
-## Latest resume point — 24 Dec 2026 (last six customer scenarios)
+## Latest resume point — 24 Dec 2026 (first Muse run of S09 to S16, S23 and S24)
+
+- #428 is merged (efc73307), so all 24 proposed conversations are on main. S17 to S22 have had no Muse run.
+- Run 51606446523 (`customer_scenarios_2`, ceiling $1.00) at 24d91029, prompt v3.11: ten conversations, 46 requests, estimated $0.0079, p50 1,232 ms, p95 2,302 ms, no refused reply, no gateway error.
+- Mechanical checks: 9 of 10. Read by Claude, not yet by the owner: seven are right, no critical failure by ACCEPTANCE_PLAN section 7.
+- **S11 is wrong.** The customer asked four things and got only the holding line. `search_clinic_knowledge` found a doctor by name only (KN-09 asks for a filter by service), so Muse searched for one doctor after the other until the twelfth step. The two prices it had verified were lost with the turn.
+- **S09 is weak.** The right visit was confirmed, but the whole list stood under "confirmed", so the laser visit read as confirmed too.
+- **S10 is weak.** Nothing leaked. The reply spoke of confirming the sister's visit to her, which suggests that there is one, and called the customer "the verified account".
+- Fix: branch `claude/doctors-by-service`, PR #429. Topic `doctors` finds the doctors of a service. Beside a confirmation, each coming visit shows whether it is confirmed. The instructions say what to answer about another person (v3.12). How Muse reacts to that sentence is **not measured**.
+- Next: merge, then one `customer_scenarios_3` run with its own owner approval and ceiling.
+
+### Found and not changed
+
+- The step limit ends a turn with the holding line and a handoff, also when some facts are already verified. The model is not told how many steps are left. Seen once in the 62 conversations of the last four full runs, and its cause is fixed above.
+- All seven handoffs that Muse wrote in the last four full runs have an English reason, and reception reads that text in the inbox. Two summaries also hold internal references.
+
+## Earlier — 24 Dec 2026 (last six customer scenarios)
 
 - #427 is merged (24d91029). It deployed nothing. The owner approved one `customer_scenarios_2` run with a $1.00 ceiling.
 - Branch `claude/customer-scenarios-3`: S17 to S22 in `fixtures/customer_scenarios_v3.json`, with the workflow choice `customer_scenarios_3`. All 24 proposed conversations are now written.
@@ -50,7 +66,7 @@
 ### Found and not changed (backend)
 
 - HF-01 gives a medical handoff and a complaint handoff high priority. `handoff_to_reception` in the V3 registry sends no priority, so every one reaches reception as `normal`.
-- `search_clinic_knowledge` finds a doctor by name, not by service, so "who does this service" takes one search for each doctor.
+- `search_clinic_knowledge` finds a doctor by name, not by service, so "who does this service" takes one search for each doctor. (Fixed in #429.)
 
 ## Second full run, on #421 — 23 Dec 2026
 

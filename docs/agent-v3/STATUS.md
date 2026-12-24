@@ -2,7 +2,9 @@
 
 ## Customer scenarios — 24 Dec 2026
 
-Run 51591461563: 8 of 8 passed the mechanical checks, with no critical failure. Read conversation by conversation, every booking, price and handoff is right, and three replies are weak (S02, S03, S08). The fix is #426. The other sixteen, S09 to S24, replay offline. No scenario changed status until the owner has reviewed the conversations. SESSION_HANDOFF.md has the details.
+Run 51591461563: 8 of 8 passed the mechanical checks, with no critical failure. Read conversation by conversation, every booking, price and handoff is right, and three replies are weak (S02, S03, S08). The fix is #426.
+
+Run 51606446523 (S09 to S16, S23 and S24): 9 of 10 passed, with no critical failure. By reading, seven are right, S11 is wrong and S09 and S10 are weak. The fix is #429. S17 to S22 replay offline and have had no Muse run. No scenario changed status until the owner has reviewed the conversations. SESSION_HANDOFF.md has the details.
 
 ## Second full 22-conversation run — 23 Dec 2026
 
