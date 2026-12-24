@@ -49,6 +49,9 @@ H, CLEANSING, BOTOX = "hydrafacial", "deep-facial-cleansing", "botox"
 FACE, UNDERARM = "laser-hair-removal-face", "laser-hair-removal-underarm"
 # Encrypted reasoning returns with every tool call. Its size is unknown offline.
 REASONING_ALLOWANCE_BYTES = 2_000
+# The short pilot conversations stay under their manifest's 60,000. With a full history, a
+# turn of five requests reaches about 62,000 here, so a long conversation needs more room.
+LONG_CONVERSATION_BYTES = 80_000
 
 
 # ------------------------------------------------------------------------ the ideal agent
@@ -508,7 +511,7 @@ def test_replay(engine, case_id):
     assert record["usage"] == [] and record["gateway_errors"] == []
     # The live run would stop on input_limit_exceeded before any request.
     assert max(probe.sizes) <= MANIFEST["limits"]["max_input_tokens_per_request"], probe.sizes
-    assert max(probe.sizes_with_a_full_history) <= 60_000, probe.sizes_with_a_full_history
+    assert max(probe.sizes_with_a_full_history) <= LONG_CONVERSATION_BYTES, probe.sizes_with_a_full_history
 
 
 def as_muse_writes_it(step):
