@@ -46,6 +46,10 @@ function contextString(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function contextStrings(value: unknown) {
+  return Array.isArray(value) ? value.map(contextString).filter((item) => item !== null) : [];
+}
+
 function freeformReplyAllowed(conversation: InboxConversation) {
   if (conversation.channel !== "whatsapp") return true;
   for (let index = conversation.messages.length - 1; index >= 0; index -= 1) {
@@ -83,6 +87,11 @@ export default async function ConversationPage({
     handoff && handoff.status !== "resolved" && (assignedToMe || ctx.workspace.role === "admin"),
   );
   const latestCustomerMessage = contextString(handoff?.context_json?.latest_customer_message);
+  // The reason holds one line for each handoff on this request.
+  const reasonLines = (handoff?.reason ?? "").split("\n").map((line) => line.trim());
+  const summaries = contextStrings(handoff?.context_json?.summaries).filter(
+    (summary) => !reasonLines.includes(summary),
+  );
   const patientName = `${conversation.patient.first_name} ${conversation.patient.last_name || ""}`.trim();
   const canSendFreeform = freeformReplyAllowed(conversation);
   const followupState = query.followup === "pending" || query.followup === "unavailable" ? query.followup : null;
@@ -263,6 +272,14 @@ export default async function ConversationPage({
                     <div className="text-xs font-bold text-[var(--muted)]">سبب المتابعة</div>
                     <p className="mt-1 leading-6">{handoff.reason}</p>
                   </div>
+                  {summaries.length > 0 && (
+                    <div>
+                      <div className="text-xs font-bold text-[var(--muted)]">ملخص المحادثة</div>
+                      {summaries.map((summary) => (
+                        <p key={summary} className="mt-1 break-words leading-6">{summary}</p>
+                      ))}
+                    </div>
+                  )}
                   {handoff.category && (
                     <div className="text-xs text-[var(--muted)]">
                       {categoryLabels[handoff.category] || "متابعة من الفريق"}

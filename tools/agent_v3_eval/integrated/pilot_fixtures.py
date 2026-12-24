@@ -551,12 +551,19 @@ def handoff_category(scene: Scene) -> str | None:
 
 
 def staff_texts(scene: Scene) -> list[str]:
-    """What reception reads about this customer: handoff reasons, then the titles and descriptions of tasks."""
-    reasons = scene.db.scalars(
-        select(HandoffRequest.reason).where(HandoffRequest.conversation_id == scene.conversation.id)
+    """What reception reads about this customer: the reason and notes of a handoff, then the title and description of a task."""
+    handoffs = scene.db.scalars(
+        select(HandoffRequest).where(HandoffRequest.conversation_id == scene.conversation.id)
     )
+    written = [
+        text
+        for row in handoffs
+        for text in (
+            row.reason, *row.context_json.get("summaries", []), *row.context_json.get("missing_information", [])
+        )
+    ]
     tasks = scene.db.scalars(select(CRMTask).where(CRMTask.conversation_id == scene.conversation.id))
-    return [*reasons, *(text for task in tasks for text in (task.title, task.description) if text)]
+    return [*written, *(text for task in tasks for text in (task.title, task.description) if text)]
 
 
 def clinic_names(scene: Scene) -> list[str]:

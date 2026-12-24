@@ -4,6 +4,8 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 HANDOFF_CONTEXT_SCHEMA_VERSION = 1
+# What the Agent tells reception beside the reason (BL-A23): the limit of one text, then how many.
+_STAFF_NOTES = {"summaries": (1200, 5), "missing_information": (200, 10), "linked_records": (200, 5)}
 _CONTEXT_TRIGGERS = {"semantic_policy", "agent_tool", "manual_takeover", "system"}
 
 
@@ -116,6 +118,9 @@ def normalize_handoff_context(value: object) -> dict[str, Any]:
     except (TypeError, ValueError):
         escalation_count = 1
     context["escalation_count"] = max(1, min(escalation_count, 1000))
+    for key, (item_limit, max_items) in _STAFF_NOTES.items():
+        if key in value:
+            context[key] = _clean_list(value[key], item_limit=item_limit, max_items=max_items)
     return context
 
 
@@ -138,6 +143,14 @@ def merge_handoff_context(existing: object, incoming: object) -> dict[str, Any]:
     for key in ("semantic_reason", "confidence", "latest_customer_message", "flow"):
         if key in new:
             merged[key] = new[key]
+    # A later summary adds to the earlier ones, and a repeated one counts as the latest.
+    for key in ("summaries", "linked_records"):
+        if key in new:
+            rows = [row for row in old.get(key, []) if row not in new[key]] + new[key]
+            merged[key] = rows[-_STAFF_NOTES[key][1]:]
+    # What is still missing is a state, so the latest list replaces the earlier one.
+    if "missing_information" in new:
+        merged["missing_information"] = new["missing_information"]
 
     merged["risk_flags"] = _clean_list(
         [*(old.get("risk_flags") or []), *(new.get("risk_flags") or [])],
@@ -158,6 +171,7 @@ def merge_handoff_context(existing: object, incoming: object) -> dict[str, Any]:
         "flow",
         "risk_flags",
         "capabilities",
+        *_STAFF_NOTES,
     )
     if all(merged.get(key) == old.get(key) for key in material_keys):
         return old

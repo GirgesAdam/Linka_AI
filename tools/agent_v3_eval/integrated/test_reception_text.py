@@ -16,6 +16,7 @@ from app.models.service import Service
 from sqlalchemy import select
 
 from tools.agent_v3_eval.integrated.test_customer_wording import with_args
+from tools.agent_v3_eval.integrated.test_text03_branch import gate
 from tools.agent_v3_eval.integrated.test_w1 import handoff
 from tools.agent_v3_eval.integrated.test_wp13_behavior import OK, _appointment, _support
 from tools.agent_v3_eval.pilot_grading import unclear_for_reception
@@ -44,6 +45,28 @@ def test_a_handoff_names_the_service(booking_chat, face):
 
 def test_a_handoff_that_is_only_a_reference_still_reaches_reception(booking_chat, face):
     assert reason(booking_chat, ref("message", face)) == "العميل محتاج رد من الريسبشن."
+
+
+def test_the_notes_of_a_handoff_are_saved_with_names(booking_chat, face):
+    """BL-A23. They were dropped before, so reception had the reason alone."""
+    h, key = booking_chat, ref("service", face)
+    call = with_args(
+        handoff(key), summary=f"العميل سأل عن {key} وعايز حد يكلمه", missing_information=["اليوم المناسب"]
+    )
+    assert h.send("عايز أكلم حد", call) == "handoff"
+    row = h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).one()
+    assert row.context_json["summaries"] == [f"العميل سأل عن {face.name} وعايز حد يكلمه"]
+    assert row.context_json["missing_information"] == ["اليوم المناسب"]
+    assert row.context_json["linked_records"] == [face.name]
+    assert key not in str(row.context_json)
+
+
+def test_the_customer_never_gets_the_notes(booking_chat):
+    h = booking_chat
+    assert h.send("عايز أكلم حد", with_args(handoff(), summary="ملخص للفريق بس")) == "handoff"
+    assert "ملخص للفريق بس" not in h.sink.messages[-1]
+    status = gate(h).get_request_status(None, "all")
+    assert "ملخص للفريق بس" not in str(status)
 
 
 def test_a_complaint_reads_in_arabic(booking_chat):

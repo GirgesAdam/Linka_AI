@@ -6,7 +6,7 @@ Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMEND
 
 ## 1. Authority and scope
 
-The Business Logic v1.7 source under source/ remains unchanged. BL-A01 through BL-A22 in BL_AMENDMENTS.md and OWNER_SCOPE_AMENDMENT_2026-12-14.md are the controlling owner amendments for V3. Where earlier architecture exports, OD wording, Engineering Plan v1.0 or the previous 18-tool draft conflict with those amendments, the dated owner decisions control V3.
+The Business Logic v1.7 source under source/ remains unchanged. BL-A01 through BL-A23 in BL_AMENDMENTS.md and OWNER_SCOPE_AMENDMENT_2026-12-14.md are the controlling owner amendments for V3. Where earlier architecture exports, OD wording, Engineering Plan v1.0 or the previous 18-tool draft conflict with those amendments, the dated owner decisions control V3.
 
 The product remains one independent Agent V3 reasoning loop using Muse Ember 1.1 only. Do not add sub-agents, a GPT fallback or a second reasoning model. Incoming voice notes use Muse Voice Transcribe for speech-to-text, then the same Muse Ember 1.1 runtime. Unsupported non-audio media goes to reception.
 
