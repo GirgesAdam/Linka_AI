@@ -424,7 +424,7 @@ def calculate_availability(
     for doctor_hour in doctor_hour_rows:
         doctor_hours_by_doctor.setdefault(doctor_hour.doctor_id, []).append(doctor_hour)
 
-    for _, doctor_service, doctor in assignments:
+    for _, _, doctor in assignments:
         # All doctors (including legacy rows still marked visiting) need
         # explicit weekly hours; archived dated windows are never bookable.
         availability_intervals = _interval_intersections(
@@ -442,11 +442,7 @@ def calculate_availability(
             device_key = device_price.device_key
             device_name = device_price.device_name
         else:
-            price_minor = (
-                doctor_service.custom_price_minor
-                if doctor_service.custom_price_minor is not None
-                else service.price_minor
-            )
+            price_minor = service.price_minor
             currency = service.currency or settings.default_currency
             device_key = None
             device_name = None

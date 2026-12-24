@@ -323,9 +323,15 @@ def test_inactive_doctor_service_is_not_listed(booking_chat):
     assert BOTOX not in items(h, "نور علي", "doctors")[0]["summary"]
 
 
-@pytest.mark.parametrize(("first_name", "expected"), [("نور", 380000), (None, 350000)])
-def test_quote_uses_the_named_doctor_price(booking_chat, first_name, expected):
+@pytest.mark.parametrize("first_name", ["نور", None])
+def test_a_named_doctor_does_not_change_the_price(booking_chat, first_name):
+    """BL-A21. A price that was saved for a doctor is never read."""
     h = booking_chat
+    line = h.db.scalars(
+        select(DoctorService).filter_by(doctor_id=doctor(h, "نور").id, service_id=service(h, "botox").id)
+    ).one()
+    line.custom_price_minor = 380000
+    h.db.commit()
     item = {
         "service_ref": ref("service", service(h, "botox")),
         "doctor_ref": ref("doctor", doctor(h, first_name)) if first_name else None,
@@ -334,4 +340,4 @@ def test_quote_uses_the_named_doctor_price(booking_chat, first_name, expected):
     result = gate(h).execute(
         Call("quote_services", dict(branch_ref=ref("branch", h.branch), items=[item], **QUOTE_DEFAULTS))
     )
-    assert [row["price_minor"] for row in result["data"]["quotes"]] == [expected]
+    assert [row["price_minor"] for row in result["data"]["quotes"]] == [350000]

@@ -18,10 +18,16 @@ def test_doctor_service_write_rejects_custom_duration_override() -> None:
         DoctorServiceAssignment(custom_duration_minutes=45)
 
 
-def test_doctor_service_write_still_accepts_null_duration_for_old_clients() -> None:
-    payload = DoctorServiceAssignment(custom_duration_minutes=None, custom_price_minor=150000)
+def test_doctor_service_write_rejects_a_price_of_the_doctor() -> None:
+    """BL-A21: a service has one price, whoever the doctor is."""
+    with pytest.raises(ValidationError):
+        DoctorServiceAssignment(custom_price_minor=150000)
+
+
+def test_doctor_service_write_still_accepts_null_overrides_for_old_clients() -> None:
+    payload = DoctorServiceAssignment(custom_duration_minutes=None, custom_price_minor=None)
     assert payload.custom_duration_minutes is None
-    assert payload.custom_price_minor == 150000
+    assert payload.custom_price_minor is None
 
 
 def test_realistic_fixture_clears_legacy_doctor_duration_overrides() -> None:
@@ -31,7 +37,8 @@ def test_realistic_fixture_clears_legacy_doctor_duration_overrides() -> None:
         / "seed_realistic_aesthetic_clinic.py"
     ).read_text(encoding="utf-8")
     assert '"custom_duration_minutes": None' in source
-    assert '"laser-hair-removal": {"duration": 40' not in source
+    assert '"custom_price_minor": None' in source
+    assert "custom_services" not in source
 
 
 def test_realistic_fixture_full_body_is_one_hour_and_underarm_is_15_minutes() -> None:

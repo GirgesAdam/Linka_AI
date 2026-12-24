@@ -11,6 +11,7 @@ from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import INSTRUCTIONS, Claim, Reply
 from app.models.appointment import Appointment
 from app.models.crm_task import CRMTask
+from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.working_hours import BranchWorkingHour
 from app.models.workspace import Workspace
@@ -213,9 +214,15 @@ def test_the_session_length_is_stated_beside_the_price(customer):
 
 
 def test_the_length_is_the_one_that_booking_uses(customer):
-    """The doctor's row says 75 minutes, and no booking reads it."""
+    """A length saved for a doctor is not read by any booking."""
     h = customer
-    doctor = ref("doctor", _doctor(h, "هالة"))
+    hala = _doctor(h, "هالة")
+    line = h.db.scalars(
+        select(DoctorService).filter_by(doctor_id=hala.id, service_id=_service(h, "hydrafacial").id)
+    ).one()
+    line.custom_duration_minutes = 75
+    h.db.commit()
+    doctor = ref("doctor", hala)
     assert said(h, _quoted(h, "hydrafacial", doctor=doctor), state("duration")) == "٦٠ دقيقة"
 
 
@@ -324,6 +331,25 @@ def test_a_number_in_the_clinic_name_does_not_block_the_answer(booking_chat):
     assert chat.send("إنتي بوت؟", Reply("أنا المساعد الذكي لعيادة Derma 32.")) == "ok"
     invented = Reply("Derma 32 فيها 5 فروع")
     assert chat.send("كام فرع؟", invented, invented) == "blocked"
+
+
+def test_a_price_saved_for_the_doctor_is_not_charged(customer):
+    """The proposal and the appointment both hold the price of the service."""
+    h = customer
+    line = h.db.scalars(
+        select(DoctorService).filter_by(
+            doctor_id=_doctor(h, "مريم").id, service_id=_service(h, "hydrafacial").id
+        )
+    ).one()
+    line.custom_price_minor = 222200
+    h.db.commit()
+    items = _items(h, "hydrafacial")
+    lookup = with_args(availability(h, TIME), service_ref=items[0]["service_ref"], requested_date=DATE)
+    assert h.send("احجزيلي هيدرافيشل الأربع ١١", lookup, _plan(h, items), show) == "ok"
+    assert "١٨٠٠ جنيه" in h.sink.messages[-1]
+    assert h.click() == "ok"
+    (visit,) = _booked(h)
+    assert (visit.doctor_id, visit.price_minor) == (line.doctor_id, 180000)
 
 
 def test_the_model_is_not_told_to_compare_prices_by_doctor():

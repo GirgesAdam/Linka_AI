@@ -162,6 +162,7 @@ def _fixture(db: Session):
                 workspace_id=workspace.id,
                 doctor_id=doctor.id,
                 service_id=additional.id,
+                # Saved before BL-A21. Nothing reads it.
                 custom_price_minor=125_000,
                 is_active=True,
             ),
@@ -288,7 +289,7 @@ def test_multi_service_proposal_writes_one_appointment_and_one_additional() -> N
         assert line.appointment_id == appointment.id
         assert line.service_id == additional.id
         assert line.service_name == additional.name
-        assert line.unit_price_minor == 125_000
+        assert line.unit_price_minor == additional.price_minor != 125_000
         assert line.billing_context == "standard"
 
 

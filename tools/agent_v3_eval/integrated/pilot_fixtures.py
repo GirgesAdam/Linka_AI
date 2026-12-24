@@ -21,7 +21,6 @@ from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
 from app.models.conversation import Conversation
 from app.models.doctor import Doctor
-from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.patient import Patient
 from app.models.patient_package import PatientPackage
@@ -329,14 +328,8 @@ def displayed_proposals(scene: Scene) -> list[V3BookingProposal]:
 
 
 def change_price(scene: Scene, proposal: V3BookingProposal, delta_minor: int) -> None:
-    row = scene.db.scalars(
-        select(DoctorService).filter_by(
-            workspace_id=scene.workspace.id,
-            doctor_id=UUID(proposal.terms["doctor_id"]),
-            service_id=UUID(proposal.terms["service_id"]),
-        )
-    ).one()
-    row.custom_price_minor = int(proposal.terms["price_minor"]) + delta_minor
+    service = scene.db.get(Service, UUID(proposal.terms["service_id"]))
+    service.price_minor = int(proposal.terms["price_minor"]) + delta_minor
     scene.db.commit()
 
 

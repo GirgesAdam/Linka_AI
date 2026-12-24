@@ -546,11 +546,7 @@ def add_additional_service(
         device_key = device_price.device_key
         device_name = device_price.device_name
     else:
-        price_minor = int(
-            doctor_service.custom_price_minor
-            if doctor_service is not None and doctor_service.custom_price_minor is not None
-            else service.price_minor
-        )
+        price_minor = int(service.price_minor)
         currency = service.currency or appointment.currency
 
     if currency != appointment.currency:

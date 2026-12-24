@@ -107,6 +107,7 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Authority:** Explicit owner decision recorded on 24 December 2026.
 - **Supersedes for V3:** BK-17 and DR-07 where they expect a doctor to change the price.
 - **Decision:** The Agent gives the price of the service, and never offers or compares a price by doctor.
-- **Still in the code:** the table that links a doctor to a service has an optional price. No setup screen fills it, but the API accepts one and the booking service charges it. While it exists, a proposal keeps showing the price that will be charged, so that the customer never confirms another one. Removing it is a separate owner decision. The synthetic clinic has such prices, for example hydrafacial with Dr Hala.
+- **Everywhere, not only the Agent (owner approval, 24 December 2026):** reception booking, additional services and a service change by staff use the price of the service too. Laser services keep their price per device.
+- **What stays:** the `custom_price_minor` column of `doctor_services`, like the unused length beside it. Nothing reads it, and the API accepts only null. A price saved there before is not deleted by this change, but no booking uses it. Saving that doctor and service again clears it. Existing appointments keep their price.
 
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

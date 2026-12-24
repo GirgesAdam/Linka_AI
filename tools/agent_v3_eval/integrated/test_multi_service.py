@@ -832,13 +832,7 @@ def test_additional_service_price_drift_requires_a_new_proposal(multi_chat):
     chat = multi_chat
     before = _appointment_count(chat)
     proposal = _display_two(chat)
-    mariam = _doctor(chat, "مريم")
-    laser_line = chat.db.scalars(
-        select(DoctorService).filter_by(
-            doctor_id=mariam.id, service_id=_service(chat, "laser-hair-removal").id
-        )
-    ).one()
-    laser_line.custom_price_minor = 99900
+    _service(chat, "laser-hair-removal").price_minor = 99900
     chat.db.commit()
     chat.click()
     assert chat.run.calls[-1]["result"] == "conflict"

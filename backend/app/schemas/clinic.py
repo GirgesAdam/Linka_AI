@@ -244,8 +244,9 @@ class DoctorBranchRead(ORMModel):
 
 
 class DoctorServiceAssignment(BaseModel):
+    # Length and price belong to the service. Old clients may still send null.
     custom_duration_minutes: None = None
-    custom_price_minor: int | None = Field(default=None, ge=0)
+    custom_price_minor: None = None
     is_active: bool = True
 
 

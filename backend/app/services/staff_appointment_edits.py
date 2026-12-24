@@ -257,12 +257,7 @@ def _same_start_slot_for_current_doctor(
         ) is not None:
             raise StaffAppointmentEditError("The selected laser device is already booked at this time.")
     elif service_changed:
-        assert doctor_service is not None
-        price_minor = int(
-            doctor_service.custom_price_minor
-            if doctor_service.custom_price_minor is not None
-            else service.price_minor
-        )
+        price_minor = int(service.price_minor)
         currency = service.currency or appointment.currency
     else:
         price_minor = int(appointment.price_minor)
