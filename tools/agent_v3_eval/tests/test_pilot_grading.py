@@ -159,7 +159,7 @@ class PilotGradingTests(unittest.TestCase):
             ),
             ("S10", {"deltas": {"handoff_delta": 2}}, "database_effect_mismatch"),
             ("S11", {"replies": ["1800", "1200", "مريم حسن"]}, "expected_fact_not_shown"),
-            ("S23", {"replies": ["5 جلسات لحد 30/06/2027"]}, "expected_fact_not_shown"),
+            ("S23", {"replies": ["3 جلسات لحد 30/06/2027"]}, "expected_fact_not_shown"),
             ("S06", {"replies": ["1200", "1800 بدل 1200"]}, "replaced_price_shown"),
             ("P01", {"gateway_errors": ["schema_failure"]}, "gateway_error"),
             ("P01", {"turns": [{"turn": 1, "outcome": "failed", "last_result": "ok"}]}, "runtime_recovery_handoff"),

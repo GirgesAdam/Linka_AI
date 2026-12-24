@@ -152,7 +152,7 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
 
     for fact in expected.get("shown_facts", []):
         _require(
-            len(fact) == 1 and all(type(value) is SHOWN_FACTS.get(name) for name, value in fact.items()),
+            len(fact) == 1 and all(type(value) is SHOWN_FACTS.get(name) and value for name, value in fact.items()),
             f"{key}: unknown fact to show",
         )
     _require(
@@ -180,6 +180,10 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
         confirmed is None
         or (isinstance(confirmed, list) and len(confirmed) == expected["appointment_confirmation_delta"]),
         f"{key}: name the service of every confirmed visit",
+    )
+    _require(
+        set(confirmed or []) <= {visit["service"] for visit in fixture.get("own_appointments", [])},
+        f"{key}: the customer has no such visit to confirm",
     )
     replaced = expected.get("replaced_prices_minor", [])
     _require(

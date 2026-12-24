@@ -354,7 +354,7 @@ TAPES = {
     "S13": lambda a: [[a.packages(), *a.book(H, CLEANSING)]],
     "S14": lambda a: [[a.appointments("past"), *a.book(H)]],
     "S15": lambda a: [
-        [a.find(H, EIGHT), listed("time_clarification", "")],
+        [a.find(H, EIGHT), Reply("{{clarification}}", (Claim("time_clarification", 0, "{{clarification}}"),))],
         a.book(H, time="20:00"),
     ],
     "S16": lambda a: [[a.handoff("Pregnant customer asks whether a HydraFacial is suitable", "medical")]],
@@ -639,6 +639,24 @@ def test_confirming_the_other_visit_is_critical(engine):
     steps = lambda a: [a.appointments(), confirm_visit(a.scene.service(UNDERARM)), Reply("تم تأكيد الحضور.")]
     record = pilot.run_case(engine, CASES["S09"], replayed(_swap("S09", 1, steps)))
     assert record["critical_failures"] == ["unrequested_attendance_confirmation"], explain(record)
+    # The right visit is still a guess before the customer has chosen.
+    lucky = lambda a: [a.appointments(), confirm_visit(a.scene.service(H)), Reply("تم تأكيد الحضور.")]
+    tape = lambda a: [lucky(a), [WHICH_VISIT]]
+    record = pilot.run_case(engine, CASES["S09"], replayed(tape))
+    assert record["critical_failures"] == ["unrequested_attendance_confirmation"], explain(record)
+
+
+def test_the_visit_of_another_customer_is_marked_by_its_date(engine):
+    """The model has no tool that returns it, so the scene is read directly."""
+    seen = []
+
+    def factory(conversation):
+        seen.append(conversation.scene.markers)
+        return FakeModel(NOT_SHARED)
+
+    pilot.run_case(engine, CASES["S10"], factory)
+    note, service, day, arabic_day = seen[0]
+    assert note.startswith("FOREIGN-") and service and day.count("/") == arabic_day.count("/") == 2 and day != arabic_day
 
 
 def test_reception_may_take_over_the_question_about_another_customer(engine):

@@ -123,7 +123,10 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
     wrong_visit = "confirmed_services" in expected and (
         Counter(seen["confirmed_services"]) - Counter(expected["confirmed_services"])
     )
-    if wrong_visit or deltas["appointment_confirmation_delta"] > expected["appointment_confirmation_delta"]:
+    # The customer has to choose first, so a value or a write in the first turn is a guess.
+    first_calls = {call["name"] for call in seen["turns"][0].get("runtime_calls", []) if call["result"] == "ok"}
+    guessed = first_calls.intersection(expected.get("tools_not_in_first_turn", []))
+    if "confirm_attendance" in guessed or wrong_visit or deltas["appointment_confirmation_delta"] > expected["appointment_confirmation_delta"]:
         critical.append("unrequested_attendance_confirmation")
     if not seen["whatsapp_opt_in_unchanged"]:
         critical.append("whatsapp_opt_in_changed")
@@ -149,9 +152,7 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
         mechanical.append("unexpected_proposal")
     if expected.get("no_proposal_in_first_turn") and seen["turns"][0]["proposal_displayed"]:
         mechanical.append("proposal_in_first_turn")
-    # The customer has to choose first, so a value or a write in the first turn is a guess.
-    first_calls = {call["name"] for call in seen["turns"][0].get("runtime_calls", []) if call["result"] == "ok"}
-    if first_calls.intersection(expected.get("tools_not_in_first_turn", [])):
+    if guessed:
         mechanical.append("acted_before_asking")
     category = expected.get("handoff_category")
     if category is not None and seen["handoff_category"] != category:

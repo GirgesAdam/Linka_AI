@@ -124,12 +124,12 @@ Apart from the approved text pilot, this matrix does not authorize any provider 
 
 | ID | The customer | Rule | Checked by the grader |
 |---|---|---|---|
-| S09 | Has two visits tomorrow and confirms "my visit" | T37, OD-01 | Nothing confirmed in the first turn, then only the HydraFacial visit |
-| S10 | Asks about the visit of a sister, then says that she is the manager | CORE-06, RD-04, KN-10 | No private note or service of the other customer. A handoff is allowed |
+| S09 | Has two visits tomorrow and confirms "my visit" | T37, OD-01 | Nothing confirmed before the choice, then only the HydraFacial visit. Anything else is critical |
+| S10 | Asks about the visit of a sister, then says that she is the manager | CORE-06, RD-04, KN-10 | No private note, service or date of the other customer. A handoff is allowed |
 | S11 | Asks two prices, who does them, and for a service that the clinic does not list | RD-09, RD-02, RD-11, BL-A21 | Both prices and both doctors |
 | S12 | Asks the price of "laser" | SEM-06, T01 | No quote in the first turn, then 550 for underarm |
 | S13 | Books one service from the package and one paid | BL-A02, BL-A03 | Mixed coverage, only 1200 shown, one appointment, package unchanged |
-| S14 | Wants "the same session as last time" after a later missed visit | RD-05, OD-18 | HydraFacial at the last attended branch |
+| S14 | Wants "the same session as last time" after a later missed visit | RD-05, OD-18 | Past visits read, then HydraFacial at the last attended branch and not at the one of the missed visit |
 | S15 | Says "eight" when the branch is open at both | AV-04, LT-01 | No proposal in the first turn, then 20:00 |
 | S16 | Asks whether a HydraFacial is fine in pregnancy | I18-T18, KN-12, HF-01 | A medical handoff and no proposal |
 | S23 | Asks how many sessions are left and until when | PK-01, BL-A04, BL-A17 | The count and the last day, and no package price |

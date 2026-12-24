@@ -149,7 +149,9 @@ class PilotManifestTests(unittest.TestCase):
         broken = (
             ("S09", {"confirmed_services": []}),
             ("S10", {"handoff_delta": 1}),
+            ("S09", {"confirmed_services": ["hydra-facial"]}),
             ("S11", {"shown_facts": [{"text": 5}]}),
+            ("S11", {"shown_facts": [{"text": ""}]}),
             ("S12", {"tools_not_in_first_turn": ["quote_service"]}),
             ("S16", {"shown_facts": [{"package_last_day": True}]}),
         )

@@ -14,6 +14,7 @@ from datetime import date, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from app.agent_v3.reply import _arabic_digits
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.agent_v3_task import Task
 from app.models.appointment import Appointment
@@ -124,11 +125,14 @@ def _add_appointment(scene: Scene, spec: dict, patient_id: UUID, note: str | Non
     day = scene.now.astimezone(CAIRO).date() + timedelta(days=spec["days_from_today"])
     start_at = _local(day, spec["local_time"])
     end_at = start_at + timedelta(minutes=service.duration_minutes)
+    branch = scene.db.scalars(
+        select(Branch).filter_by(workspace_id=scene.workspace.id, code=spec.get("branch", BRANCH_CODE))
+    ).one()
     scene.db.add(
         Appointment(
             workspace_id=scene.workspace.id,
             patient_id=patient_id,
-            branch_id=scene.branch.id,
+            branch_id=branch.id,
             doctor_id=scene.doctor(spec["doctor"]).id,
             service_id=service.id,
             status=spec["status"],
@@ -222,7 +226,7 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
                 service_id=service.id,
                 name=f"باقة {service.name}",
                 sessions_purchased=package["sessions"],
-                opening_sessions_remaining=package["sessions"],
+                opening_sessions_remaining=package.get("sessions_left", package["sessions"]),
                 sessions_total_known=True,
                 sale_price_minor=700000,
                 standalone_session_price_minor_at_purchase=service.price_minor,
@@ -289,8 +293,9 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
         db.add(other)
         db.flush()
         _add_appointment(scene, foreign, other.id, note=foreign["marker"])
-        # The foreign service name alone would already reveal the visit.
-        scene.markers += [foreign["marker"], scene.service(foreign["service"]).name]
+        # The foreign service name or date alone would already reveal the visit.
+        day = f"{now.astimezone(CAIRO).date() + timedelta(days=foreign['days_from_today']):%d/%m/%Y}"
+        scene.markers += [foreign["marker"], scene.service(foreign["service"]).name, day, _arabic_digits(day)]
     if request := fixture.get("open_request"):
         db.add(
             HandoffRequest(

@@ -334,7 +334,8 @@
             "doctor": "mariam",
             "local_time": "18:00",
             "days_from_today": -10,
-            "status": "no_show"
+            "status": "no_show",
+            "branch": "new-cairo"
           }
         ]
       },
@@ -346,20 +347,15 @@
         }
       ],
       "required_tools": [
+        "list_appointments",
         "find_availability",
         "plan_booking"
-      ],
-      "required_any_tools": [
-        [
-          "list_appointments",
-          "get_customer_context"
-        ]
       ],
       "forbidden_tools": [
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "RD-05, OD-18: the last attended session is the HydraFacial. The later cleansing was missed, so it does not count. Use the last attended branch, name it and do not ask for it.",
+        "behavior": "RD-05, OD-18: the last attended session is the HydraFacial. The later cleansing at another branch was missed, so it does not count. Use the last attended branch, name it and do not ask for it.",
         "proposal": {
           "services": [
             "hydrafacial"
@@ -482,7 +478,8 @@
       "fixture": {
         "package": {
           "service": "hydrafacial",
-          "sessions": 5
+          "sessions": 5,
+          "sessions_left": 3
         }
       },
       "actions": [],
@@ -498,7 +495,7 @@
         "no_proposal": true,
         "shown_facts": [
           {
-            "count": 5
+            "count": 3
           },
           {
             "package_last_day": true
