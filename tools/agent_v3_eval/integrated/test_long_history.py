@@ -7,6 +7,7 @@ and refuses. They do not prove how Muse uses a longer history.
 import json
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from app.agent_v3.context import MESSAGE_BYTES, MESSAGE_LIMIT, ref, sent_bytes
 from app.agent_v3.model_gateway import Reply
 from app.models.message import Message
@@ -79,11 +80,24 @@ def test_many_short_messages_are_counted_too(chat):
     assert seen["earlier_messages_left_out"] is True and len(seen["messages"]) <= MESSAGE_LIMIT + 1
 
 
-def test_a_very_long_message_is_cut_and_still_answered(chat):
-    seen = seen_after(chat, "سطر\n" * 5_000)
+@pytest.mark.parametrize("text", ["\n" * 3_000 + "ا" * 6_000, "ا" * 6_000 + "\"" * 3_000, "كلام " * 3_000])
+def test_a_very_long_message_is_cut_marked_and_still_answered(chat, text):
+    seen = seen_after(chat, text)
     (current,) = seen["messages"]
-    assert seen["earlier_messages_left_out"] is True and current["text"].endswith("…")
-    assert sent_bytes(current) <= MESSAGE_BYTES < sent_bytes({**current, "text": "سطر\n" * 5_000})
+    # Nothing older exists, so only this message is marked.
+    assert current["cut"] is True and seen["earlier_messages_left_out"] is False
+    assert text.startswith(current["text"]) and MESSAGE_BYTES - 10 < sent_bytes(current) <= MESSAGE_BYTES
+
+
+def test_the_question_that_a_long_answer_belongs_to_is_not_lost(chat):
+    earlier(chat, "أقدم رسالة", 9)
+    question = "ممكن تفاصيل أكتر عن الحالة؟ " * 120
+    earlier(chat, question, 5, "outbound")
+    chat.db.commit()
+    seen = seen_after(chat, "تفاصيل " * 600)
+    asked, answered = seen["messages"]
+    assert asked["cut"] is True and question.startswith(asked["text"]) and len(asked["text"]) > 100
+    assert "cut" not in answered and seen["earlier_messages_left_out"] is True
 
 
 def test_the_size_counts_the_text_as_the_request_carries_it():

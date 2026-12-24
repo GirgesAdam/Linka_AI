@@ -1,4 +1,5 @@
 import json
+from bisect import bisect_right
 from hashlib import sha256
 
 from sqlalchemy import and_, or_, select
@@ -31,6 +32,14 @@ def outbound_link(message, appointment_refs):
     )
 
 
+def _zone(db, c):
+    return resolve_timezone(db.get(Workspace, c.workspace_id), None)
+
+
+def _local(message, zone):
+    return message.created_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M")
+
+
 def _reply_to(db, c, inbound):
     """The outbound message this customer message quotes, when the channel says so."""
     if inbound.in_reply_to_message_id is None:
@@ -51,7 +60,7 @@ def _reply_to(db, c, inbound):
         )
     )
     return dict(
-        message_ref=ref("message", quoted),
+        sent_at=_local(quoted, _zone(db, c)),
         text=(quoted.content or "").encode()[:512].decode(errors="ignore"),
         **outbound_link(quoted, {str(row.id): ref("appointment", row) for row in owned}),
     )
@@ -62,6 +71,7 @@ def _reply_to(db, c, inbound):
 # whole, and the model is told.
 MESSAGE_BYTES = 12_288
 MESSAGE_LIMIT = 64
+_SMALLEST_CUT = 512
 
 
 def sent_bytes(item):
@@ -70,11 +80,11 @@ def sent_bytes(item):
 
 
 def _start_of(item, budget):
-    """The start of a message that is too long by itself. Line breaks and quotes take more room."""
-    keys = sent_bytes({**item, "text": "…"})
-    text = item["text"].encode()
-    room = len(text) * (budget - keys) // (sent_bytes(item) - keys) - len("…".encode())
-    return text[:room].decode(errors="ignore") + "…"
+    """The longest start of a message that fits, marked as cut."""
+    fits = bisect_right(
+        range(len(item["text"])), budget, key=lambda length: sent_bytes({**item, "text": item["text"][:length], "cut": True})
+    )
+    return {**item, "text": item["text"][: max(0, fits - 1)], "cut": True}
 
 
 def build(db, c, inbound, now, budget=MESSAGE_BYTES):
@@ -124,22 +134,22 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
         .order_by(Message.created_at.desc(), Message.direction.desc(), Message.id.desc())
         .limit(MESSAGE_LIMIT + 1)
     ).all()
-    zone = resolve_timezone(db.get(Workspace, c.workspace_id), None)
+    zone = _zone(db, c)
     messages = []
     awaiting = []
     left_out = len(rows) > MESSAGE_LIMIT
     for m in [inbound, *rows[:MESSAGE_LIMIT]]:
         # The clinic's own clock, as in context.now. Some conversations last for months.
-        sent_at = m.created_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M")
-        item = dict(direction=m.direction, text=m.content or "", sent_at=sent_at)
+        item = dict(direction=m.direction, text=m.content or "", sent_at=_local(m, zone))
         if m is inbound:
             # A tool call may name this message as the request, and no older one.
             item["message_ref"] = ref("message", m)
         if sent_bytes(item) > budget:
-            left_out = True
-            if messages:
+            # The message being answered, and what it answers, are never lost whole.
+            if len(messages) > 1 or budget < _SMALLEST_CUT:
+                left_out = True
                 break
-            item["text"] = _start_of(item, budget)
+            item = _start_of(item, budget)
         budget -= sent_bytes(item)
         messages.append(item)
         if (
