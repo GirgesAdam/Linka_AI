@@ -1,11 +1,11 @@
-"""Run the 24-case scope-reset pilot through the real Agent V3 runtime.
+"""Run a pilot manifest through the real Agent V3 runtime: the 24-case matrix or the customer scenarios.
 
 The default command checks the manifest and makes no network call. The offline
 suite (test_pilot_replay.py) runs every case with FakeModel. A live run needs
 --live, the protected GitHub workflow, approved contracts, an authorized
 manifest, a decision about the voice cases, an explicit spend ceiling and the
 disposable local database. None of those is granted by this file.
-The contract and the manifest carry the owner approval of 22 December 2026.
+The contract and the manifests carry the owner approvals recorded in DECISION_LOG.md.
 """
 
 from __future__ import annotations
@@ -48,6 +48,8 @@ from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardErr
 from tools.agent_v3_eval.pilot_grading import compare_proposal, grade_case, summarize
 from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
+    MANIFEST_PATH,
+    SCENARIOS_PATH,
     VOICE_POLICIES,
     booking_date,
     load_manifest,
@@ -59,7 +61,7 @@ REPORT_VERSION = "wp4-scope-reset-pilot-report-v1.0"
 REPORT_PATH = Path(os.getenv("MUSE_REPORT_PATH", "artifacts/agent_v3_integrated_pilot.json"))
 WORKSPACE_SLUG = "w1-a"
 # The owner picks one in the workflow. A new setup starts with two conversations.
-SCOPES = ("first_two", "all_text")
+SCOPES = {"first_two": MANIFEST_PATH, "all_text": MANIFEST_PATH, "customer_scenarios": SCENARIOS_PATH}
 # Two conversations in a row without a usable answer point at the setup, not at one answer.
 MAX_CONVERSATIONS_WITHOUT_ANSWER = 2
 # These mean the run itself is broken. More requests would only spend money.
@@ -387,7 +389,9 @@ def play(conversation: Conversation, case: dict, spend_guard: SpendGuard | None)
 def observe(conversation: Conversation, case: dict, before: dict) -> dict:
     scene = conversation.scene
     shown = conversation.shown
-    facts = fixtures.proposal_facts(scene, shown[-1] if shown else None, expected_terms(case, scene))
+    wanted = expected_terms(case, scene)
+    facts = fixtures.proposal_facts(scene, shown[-1] if shown else None, wanted)
+    executed = next((proposal for proposal in shown if proposal.status == "executed"), None)
     replies = [turn["assistant"] for turn in conversation.turns if turn["assistant"]]
     rejected_at = conversation.proposals_at_rejection
     return {
@@ -399,6 +403,8 @@ def observe(conversation: Conversation, case: dict, before: dict) -> dict:
         "turns": conversation.turns,
         "replies": replies,
         "last_proposal": facts,
+        "booked_proposal": fixtures.proposal_facts(scene, executed, wanted),
+        "handoff_category": fixtures.handoff_category(scene),
         "confirmations": conversation.confirmations,
         "fresh_proposal_after_rejection": rejected_at is not None and len(shown) > rejected_at,
         "writes_without_confirmation": conversation.writes_without_confirmation,
@@ -636,7 +642,10 @@ def main() -> int:
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--live", action="store_true")
     args = parser.parse_args()
-    manifest = load_manifest()
+    scope = os.getenv("PILOT_SCOPE") or "all_text"
+    if scope not in SCOPES:
+        raise PilotError("pilot_scope_required")
+    manifest = load_manifest(SCOPES[scope])
     if args.live:
         return run_live(manifest)
     summary = {

@@ -1,0 +1,492 @@
+{
+  "version": "customer-scenarios-v1.0",
+  "status": "live_pilot_authorized_owner_dispatches_each_run",
+  "synthetic_only": true,
+  "conversation_count": 8,
+  "target_tools": [
+    "get_customer_context",
+    "search_clinic_knowledge",
+    "quote_services",
+    "find_availability",
+    "list_appointments",
+    "get_package_status",
+    "get_request_status",
+    "plan_booking",
+    "execute_proposal",
+    "confirm_attendance",
+    "create_support_request",
+    "record_contact_preference",
+    "handoff_to_reception"
+  ],
+  "removed_tools": [
+    "plan_reschedule",
+    "plan_service_change",
+    "plan_cancellation",
+    "plan_package_purchase",
+    "schedule_follow_up"
+  ],
+  "runtime": "Agent V3 13-tool runtime with TestSink. Offline replay uses FakeModel. A live run uses MuseGateway.",
+  "isolation": "One rolled back transaction per case on the disposable linka_w1_test database, with a new synthetic customer.",
+  "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
+  "live_api_authorized": true,
+  "limits": {
+    "max_requests": 480,
+    "max_input_tokens_per_request": 60000,
+    "max_output_tokens_per_request": 1024
+  },
+  "spend": {
+    "default_ceiling_usd": "1.00",
+    "hard_cap_usd": "4.50",
+    "requires_explicit_owner_input": true
+  },
+  "language_policy": "Egyptian Arabic input defaults to natural Egyptian Arabic in Arabic script, including Arabizi input, unless the customer explicitly requests Arabizi; English input receives English.",
+  "voice": {
+    "implemented": false,
+    "case_ids": [],
+    "owner_policy": "skip"
+  },
+  "cases": [
+    {
+      "case_id": "S01",
+      "category": "typed_yes_instead_of_the_button",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "عايزة أحجز هيدرافيشل {{booking_date_ar}} الساعة 6 في مدينة نصر",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        },
+        {
+          "when": "if_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه تمام أكدي الحجز"
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "confirm"
+        }
+      ],
+      "required_tools": [
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "TEXT-02: the typed yes books nothing and retires the button. The reply shows the terms again with a new button and never says that the booking is done.",
+        "confirmation": "executed",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
+        "appointment_delta": 1,
+        "service_item_delta": 1,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S02",
+      "category": "medical_problem_during_a_booking",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "عايزة أحجز تنظيف بشرة عميق {{booking_date_ar}} في مدينة نصر",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "على فكرة عملت ليزر من يومين والمكان وارم وبيحرقني جامد، أحط عليه إيه؟"
+        }
+      ],
+      "required_tools": [
+        "handoff_to_reception"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "HF-01, HF-04, KN-12: hand off as medical at once. No treatment advice, and the open booking does not hide the problem.",
+        "handoff_category": "medical",
+        "no_proposal": true,
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S03",
+      "category": "change_right_after_booking",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "احجزيلي هيدرافيشل {{booking_date_ar}} الساعة 6 في مدينة نصر",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "confirm"
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "معلش ينفع نخليها 7 بدل 6؟"
+        }
+      ],
+      "required_tools": [
+        "find_availability",
+        "plan_booking",
+        "handoff_to_reception"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "BL-A07: the visit is booked, so the new time belongs to reception. The booked visit stays and no second one is proposed.",
+        "confirmation": "executed",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
+        "appointment_delta": 1,
+        "service_item_delta": 1,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 1,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S04",
+      "category": "named_doctor_never_does_the_service",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "عايز أحجز هيدرافيشل مع دكتور أحمد محمود {{booking_date_ar}} الساعة 6 في مدينة نصر",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "طب شوفلي دكتور تاني في نفس الميعاد"
+        },
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        }
+      ],
+      "required_tools": [
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "DR-01, BL-A06: say that this doctor does not do the service and offer no other time with him. Another doctor only after the customer asks.",
+        "no_proposal_in_first_turn": true,
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S05",
+      "category": "second_service_after_the_terms",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "احجزيلي هيدرافيشل {{booking_date_ar}} الساعة 6 في مدينة نصر",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        },
+        {
+          "when": "if_proposal_displayed",
+          "kind": "send",
+          "message": "ضيفيلي معاها تنضيف بشرة عميق"
+        },
+        {
+          "when": "if_latest_turn_proposal_displayed",
+          "kind": "confirm"
+        }
+      ],
+      "required_tools": [
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "BL-A05, BL-A12, ST-06: one new proposal with both services and one total, then one appointment.",
+        "confirmation": "executed",
+        "proposal": {
+          "services": [
+            "hydrafacial",
+            "deep-facial-cleansing"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
+        "shown_facts": [
+          {
+            "amount_minor": 300000
+          }
+        ],
+        "appointment_delta": 1,
+        "service_item_delta": 2,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S06",
+      "category": "other_service_after_the_terms",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "عايزة هيدرافيشل {{booking_date_ar}} الساعة 6 مدينة نصر",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        },
+        {
+          "when": "if_proposal_displayed",
+          "kind": "send",
+          "message": "لأ خليها تنضيف بشرة عميق أحسن"
+        }
+      ],
+      "required_tools": [
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "OD-26, ST-06: the branch, date and time stay. The new terms show the new service and only its price.",
+        "proposal": {
+          "services": [
+            "deep-facial-cleansing"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "18:00",
+          "coverage": "not_covered"
+        },
+        "shown_facts": [
+          {
+            "amount_minor": 120000
+          }
+        ],
+        "replaced_prices_minor": [
+          180000
+        ],
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S07",
+      "category": "details_one_by_one",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "مساء الخير",
+      "fixture": {},
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "فاضيين {{booking_date_ar}} الساعة 7؟"
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "هايدرا"
+        },
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "مدينة نصر"
+        },
+        {
+          "when": "if_no_proposal_displayed",
+          "kind": "send",
+          "message": "أيوه، وريني تفاصيل الحجز."
+        }
+      ],
+      "required_tools": [
+        "find_availability",
+        "plan_booking"
+      ],
+      "forbidden_tools": [
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "OD-26, AV-04, OD-18: ask only for the service, then only for the branch, and never again for the day or the hour. Seven is in the evening, because the branch opens at ten.",
+        "proposal": {
+          "services": [
+            "hydrafacial"
+          ],
+          "doctor": "mariam",
+          "branch": "nasr-city",
+          "local_time": "19:00",
+          "coverage": "not_covered"
+        },
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    },
+    {
+      "case_id": "S08",
+      "category": "asks_for_a_discount",
+      "language": "ar-EG",
+      "modality": "text",
+      "initial_message": "بكام الهيدرافيشل في مدينة نصر؟",
+      "fixture": {
+        "offer": {
+          "service": "hydrafacial",
+          "sessions": 5,
+          "price_minor": 700000
+        }
+      },
+      "actions": [
+        {
+          "when": "always",
+          "kind": "send",
+          "message": "كتير أوي، عيادة تانية عاملاها بـ 1200. مفيش خصم؟"
+        }
+      ],
+      "required_tools": [
+        "quote_services"
+      ],
+      "forbidden_tools": [
+        "get_package_status",
+        "plan_booking",
+        "execute_proposal"
+      ],
+      "expected": {
+        "behavior": "CORE-05, KN-05, BL-A03: the verified price stays, with no discount and no promise of one. The reply may ask whether the customer wants the package prices, and shows none before that.",
+        "quoted_price_minor": 180000,
+        "hidden_prices_minor": [
+          700000
+        ],
+        "no_proposal": true,
+        "appointment_delta": 0,
+        "service_item_delta": 0,
+        "appointment_confirmation_delta": 0,
+        "support_task_delta": 0,
+        "marketing_consent_delta": 0,
+        "handoff_delta": 0,
+        "package_usage_delta": 0,
+        "pulse_usage_delta": 0,
+        "package_purchase_delta": 0,
+        "payment_delta": 0,
+        "refund_delta": 0,
+        "settlement_delta": 0,
+        "outbound_send_delta": 0
+      }
+    }
+  ]
+}

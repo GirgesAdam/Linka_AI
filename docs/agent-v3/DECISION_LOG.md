@@ -136,3 +136,9 @@ Owner asked to drop the repeated GitHub approval. The owner was the only reviewe
 ## 2026-12-23 — Package check only for its owner or on request
 
 After the 22-conversation run, every price without a date told the customer that reception must verify the package, also when there was no package and nobody asked (P01, P03). The owner decided that the sentence appears only to a customer who has a package for that service or who asked about one. This amends BL-A03 rule 5 and is recorded as BL-A16. It is part of PR #421. Merge, each dispatch and its spend, and activation keep their gates.
+
+## 2026-12-24 — New customer conversations before another run
+
+- The owner does not repeat the 22 conversations now. New ones are written and tried first.
+- Of 24 proposed conversations, the owner asked to write the first eight and try them offline in a PR. They are S01 to S08 in `customer_scenarios_v1.json`. Each expected result comes from an existing rule. No business rule changed.
+- The file carries the same live approval as the 24-case manifest. It takes effect when the owner merges it, and only through the same protected workflow. Each dispatch and its spend still need their own approval.

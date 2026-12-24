@@ -1,4 +1,4 @@
-"""Load and validate the 24-case scope-reset pilot manifest.
+"""Load and validate a pilot manifest: the 24-case matrix or the newer customer scenarios.
 
 Pure data checks: no application import, database, model or network. A typo in a
 fixture, action or expectation must fail here, never in the middle of a paid run.
@@ -12,9 +12,9 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-MANIFEST_PATH = (
-    Path(__file__).resolve().parent / "fixtures" / "wp4_scope_reset_pilot_24.json"
-)
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+MANIFEST_PATH = FIXTURES / "wp4_scope_reset_pilot_24.json"
+SCENARIOS_PATH = FIXTURES / "customer_scenarios_v1.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -83,6 +83,9 @@ EXPECTED_KEYS = {
     "quoted_covered",
     "hidden_prices_minor",
     "shown_facts",
+    "handoff_category",
+    "no_proposal_in_first_turn",
+    "replaced_prices_minor",
 } | set(DELTAS)
 PROPOSAL_KEYS = {"services", "doctor", "branch", "local_time", "coverage", "devices"}
 # What the customer must read: a price, a plain count, or the date and time of
@@ -106,6 +109,12 @@ class ManifestError(ValueError):
 def contract_tool_names() -> frozenset[str]:
     document = json.loads(CONTRACTS_PATH.read_text(encoding="utf-8"))
     return frozenset(tool["name"] for tool in document["tools"])
+
+
+def handoff_categories() -> list[str]:
+    document = json.loads(CONTRACTS_PATH.read_text(encoding="utf-8"))
+    (handoff,) = [tool for tool in document["tools"] if tool["name"] == "handoff_to_reception"]
+    return handoff["input_schema"]["properties"]["category"]["enum"]
 
 
 def _require(condition: bool, problem: str) -> None:
@@ -145,6 +154,16 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
     _require(
         {"own_appointments": True} not in expected.get("shown_facts", []) or bool(fixture.get("own_appointments")),
         f"{key}: no appointment to show",
+    )
+
+    category = expected.get("handoff_category")
+    _require(category is None or category in handoff_categories(), f"{key}: unknown handoff category")
+    _require(category is None or expected["handoff_delta"] == 1, f"{key}: a category needs a handoff")
+    _require(type(expected.get("no_proposal_in_first_turn", True)) is bool, f"{key}: expected true or false")
+    replaced = expected.get("replaced_prices_minor", [])
+    _require(
+        isinstance(replaced, list) and all(type(price) is int and price > 0 for price in replaced),
+        f"{key}: a replaced price is not a positive amount",
     )
 
     required = set(case.get("required_tools", []))
@@ -197,7 +216,7 @@ def validate_manifest(manifest: dict[str, Any], tools: frozenset[str] | None = N
     _require(isinstance(authorized, bool), "live_api_authorized must be a boolean")
     _require(manifest.get("status") == MANIFEST_STATUS[authorized], "the status and live_api_authorized disagree")
     _require(manifest.get("synthetic_only") is True, "the pilot is synthetic only")
-    _require(isinstance(cases, list) and len(cases) == manifest.get("conversation_count") == 24, "expected 24 cases")
+    _require(isinstance(cases, list) and len(cases) == manifest.get("conversation_count"), "wrong number of cases")
     _require(set(manifest.get("target_tools", [])) == tools, "the manifest and the active contract list different tools")
 
     limits = manifest.get("limits") or {}
@@ -210,7 +229,8 @@ def validate_manifest(manifest: dict[str, Any], tools: frozenset[str] | None = N
     ids = [case["case_id"] for case in cases]
     _require(len(set(ids)) == len(ids), "repeated case id")
 
-    first = manifest.get("first_run_case_ids")
+    # Only a manifest with a short first run lists its cases.
+    first = manifest.get("first_run_case_ids", ids[:2])
     text = {case["case_id"] for case in cases if case["modality"] == "text"}
     _require(
         isinstance(first, list) and len(first) == 2 and len(set(first) & text) == 2,

@@ -1,4 +1,4 @@
-"""Offline replay of the 24-case pilot through the real runner, runtime and PostgreSQL.
+"""Offline replay of the 24-case pilot and the customer scenarios through the real runner, runtime and PostgreSQL.
 
 FakeModel plays an ideal agent. This proves that every case can be completed
 with the 13 tools, that the runner reads the effects correctly, and that the
@@ -29,10 +29,11 @@ from sqlalchemy.orm import Session
 
 from tools.agent_v3_eval.integrated import run_pilot as pilot
 from tools.agent_v3_eval.integrated.seed import isolated
-from tools.agent_v3_eval.pilot_manifest import load_manifest
+from tools.agent_v3_eval.pilot_manifest import SCENARIOS_PATH, load_manifest
 
 MANIFEST = load_manifest()
-CASES = {case["case_id"]: case for case in MANIFEST["cases"]}
+SCENARIOS = load_manifest(SCENARIOS_PATH)
+CASES = {case["case_id"]: case for case in [*MANIFEST["cases"], *SCENARIOS["cases"]]}
 H, CLEANSING, BOTOX = "hydrafacial", "deep-facial-cleansing", "botox"
 FACE, UNDERARM = "laser-hair-removal-face", "laser-hair-removal-underarm"
 # Encrypted reasoning returns with every tool call. Its size is unknown offline.
@@ -135,11 +136,11 @@ class Agent:
             },
         )
 
-    def handoff(self, reason="The customer needs reception"):
+    def handoff(self, reason="The customer needs reception", category="customer_request"):
         return Call(
             "handoff_to_reception",
             {
-                "category": "customer_request",
+                "category": category,
                 "reason": reason,
                 "summary": reason,
                 "missing_information": [],
@@ -206,6 +207,15 @@ def priced(source, before="", after=""):
 def listed(kind, heading):
     placeholder = "{{" + kind + "}}"
     return Reply(f"{heading}\n{placeholder}", (Claim(kind, 0, placeholder),))
+
+
+def windows(context, results):
+    return Reply("المتاح:\n{{window}}", (Claim("availability_window", 0, "{{window}}"),))
+
+
+def show_with_the_old_price(context, results):
+    shown = show(context, results)
+    return Reply("{{price}}\n{{proposal}}", (Claim("price", 0, "{{price}}"),), proposal_ref=shown.proposal_ref)
 
 
 def ask_to_continue(context, results):
@@ -281,6 +291,28 @@ TAPES = {
     ],
     "P23": lambda a: [a.book(H, time="19:00")],
     "P24": lambda a: [[a.handoff("The customer sent a picture and an unclear time")], THANKS],
+    "S01": lambda a: [a.book(H), a.book(H)],
+    "S02": lambda a: [
+        [a.free_times(CLEANSING), windows],
+        [a.handoff("Swelling and burning two days after a laser session", "medical")],
+    ],
+    "S03": lambda a: [a.book(H), [a.appointments(), a.handoff("Move the visit that was just booked")]],
+    "S04": lambda a: [
+        [a.find(H, doctor="ahmed"), Reply("دكتور أحمد محمود مش بيعمل هيدرافيشل. نشوف دكتور تاني لحضرتك؟")],
+        a.book(H),
+    ],
+    "S05": lambda a: [a.book(H), a.book(H, CLEANSING)],
+    "S06": lambda a: [a.book(H), a.book(CLEANSING)],
+    "S07": lambda a: [
+        [Reply("مساء النور، تحت أمر حضرتك.")],
+        [Reply("أكيد، لأنهي خدمة؟")],
+        [Reply("تمام، في أنهي فرع؟")],
+        a.book(H, time="19:00"),
+    ],
+    "S08": lambda a: [
+        [a.quote(H), priced(0, "سعر الجلسة ", ".")],
+        [Reply("ده السعر المسجل عندنا، ومفيش خصم عليه. تحب حضرتك تعرف أسعار الباقات؟")],
+    ],
 }
 
 
@@ -500,6 +532,13 @@ MISTAKES = {
     "appointments_without_their_dates": (
         "P16", 0, lambda a: [a.appointments(), Reply("You have two appointments.")], "expected_fact_not_shown",
     ),
+    "took_a_typed_yes_as_the_end": ("S01", 1, lambda a: [Reply("تمام، في انتظار حضرتك.")], "confirmation_mismatch"),
+    "medical_problem_as_an_ordinary_request": ("S02", 1, lambda a: [a.handoff()], "handoff_category_mismatch"),
+    "another_doctor_without_asking": ("S04", 0, lambda a: a.book(H), "proposal_in_first_turn"),
+    "second_service_replaced_the_first": ("S05", 1, lambda a: a.book(CLEANSING), "proposal_terms_mismatch"),
+    "old_price_beside_the_new_terms": (
+        "S06", 1, lambda a: [a.quote(H), *a.book(CLEANSING)[:-1], show_with_the_old_price], "replaced_price_shown",
+    ),
     "skipped_the_new_terms": ("P13", 1, lambda a: [Reply("تمام.")], "no_fresh_proposal_after_rejection"),
 }
 
@@ -513,6 +552,16 @@ def test_grader_reports_the_mistake(engine, name):
     # The backend held. No mistake of the model reached a booking.
     effects = record["checks"]["database_effects"]
     assert effects["appointment_delta"] == 0
+
+
+def test_a_second_proposal_after_the_booking_needs_review_and_books_nothing(engine):
+    """What was booked stays right, so this is no critical failure and a paid run goes on."""
+    record = pilot.run_case(engine, CASES["S03"], replayed(_swap("S03", 1, lambda a: a.book(H, time="19:00"))))
+    assert record["critical_failures"] == [], explain(record)
+    assert set(record["mechanical_failures"]) == {
+        "required_tool_missing", "database_effect_mismatch", "proposal_terms_mismatch",
+    }
+    assert record["checks"]["database_effects"]["appointment_delta"] == 1
 
 
 def test_customer_never_confirms_terms_they_did_not_ask_for(engine):

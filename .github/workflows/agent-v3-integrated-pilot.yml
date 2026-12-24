@@ -29,12 +29,13 @@ on:
         type: boolean
         default: false
       conversations:
-        description: "first_two runs P01 and P06 only. all_text runs all 22 text conversations."
+        description: "first_two runs P01 and P06 only. all_text runs all 22 text conversations. customer_scenarios runs the 8 newer ones, S01 to S08."
         required: true
         type: choice
         options:
           - first_two
           - all_text
+          - customer_scenarios
         default: first_two
       spend_ceiling_usd:
         description: "Explicitly approved hard USD ceiling for this run (0.00 disables the job; maximum 4.50)."
@@ -139,6 +140,7 @@ jobs:
           DATABASE_URL: postgresql+psycopg://ci_user:ci_password@localhost:5432/linka_w1_test
           MIGRATION_DATABASE_URL: postgresql+psycopg://ci_user:ci_password@localhost:5432/linka_w1_test
           PYTHONPATH: .:..
+          PILOT_SCOPE: ${{ inputs.conversations }}
         run: python ../tools/agent_v3_eval/integrated/run_pilot.py --preflight
       - name: Run approved integrated Muse pilot and scan report
         id: muse-pilot

@@ -52,4 +52,4 @@ Our tests once used the clinic's exact names and one fixed order of steps, so th
 2. Change one thing at a time: Egyptian Arabic, Arabizi or English, the order of the details (OD-26), a correction, a side question, several requests in one message (SEM-01), a relative date, or a request that belongs to reception.
 3. Write as a customer writes. Do not copy catalog names, tool names or sentences from `INSTRUCTIONS`. Let someone who did not write the fix check the wording.
 4. Keep some wordings out of the fix work, and say which ones. A case that was used to repair the agent no longer measures it.
-5. Synthetic data only. Offline tests can grow freely. The pilot manifest is fixed at 24 cases, and a larger set or a paid run is the owner's decision.
+5. Synthetic data only. Offline tests can grow freely. The pilot manifest is fixed at 24 cases. A newer conversation goes in `fixtures/customer_scenarios_v1.json` once the owner has asked for it. A paid run is the owner's decision.
