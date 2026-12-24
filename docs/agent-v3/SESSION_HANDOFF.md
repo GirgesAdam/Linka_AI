@@ -7,6 +7,7 @@
 - **Wording is weak in five of the ten.** S09, S17, S18 and S21 use verbs that assume a man or a woman («تحب», «توضح لي», «تتبعي»), against the decision of 14 December. S18 says «النوافذ» and leaves the nearest day to the customer to find. S10 leaks nothing, but promises that the sister will get "the details".
 - Muse repeated in its plan the package device that the quote had returned, and `plan_booking` refused it as a device nobody chose. The booking still ended right, two requests later.
 - Fix: branch `claude/neutral-plain-replies`. Prompt v3.14 names neutral and everyday wording. `plan_booking` accepts the package device by name (BL-A13). How Muse reacts to the wording is **not measured**.
+- Found and not changed: with several services in one visit, `plan_booking` takes any compatible device that the model names, also one that the customer did not choose. The proposal shows it before the customer confirms.
 
 ### Readiness for a first trial with real customers (a view for the owner, not a decision)
 

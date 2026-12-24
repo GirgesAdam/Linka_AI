@@ -466,20 +466,37 @@ def test_customer_can_decline_package_device_and_choose_another(booking_chat):
     assert _package_usage_count(booking_chat, package) == 0
 
 
+def _refused_device(chat, device):
+    def check(ctx, results):
+        assert (results[0].get("error") or {}).get("code") in {"device_choice_not_grounded", "device_selection_changed"}
+        return OK
+
+    assert chat.send("كمّل الحجز", _booking_plan_call(chat, device_ref=ref("device", device)), check) == "ok"
+
+
 def test_the_plan_may_name_the_package_device(booking_chat):
     """BL-A13. The quote returns that device, so repeating it in the plan is not a new choice."""
     candela, soprano = _two_devices(booking_chat)
     _package_on(booking_chat, soprano)
     _booking_task(booking_chat)
-    call = _booking_plan_call(booking_chat)
-    (item,) = call.arguments["service_items"]
-    other = Call(call.name, {**call.arguments, "service_items": [{**item, "device_ref": ref("device", candela)}]})
-    assert booking_chat.send("كمّل الحجز", other, OK) == "ok"
-    assert booking_chat.run.calls[-1]["result"] == "conflict"  # Nobody chose the other device.
+    _refused_device(booking_chat, candela)  # Nobody chose the other device.
 
     named = _display_booking_proposal(booking_chat, device_ref=ref("device", soprano))
     assert named.terms["device_ref"] == ref("device", soprano)
     assert named.terms["coverage"] == "covered"
+
+    task = booking_chat.db.scalars(
+        select(Task).where(Task.conversation_id == booking_chat.c.id, Task.status == "open")
+    ).one()
+    declined = availability(booking_chat, "20:00").arguments | {"package_device_declined": True}
+    update = Update(source=0, task_ref=ref("task", task))
+    assert booking_chat.send(
+        "لا، جهاز تاني", Call("find_availability", declined), Reply("الموعد متاح.", update=update)
+    ) == "ok"
+    _refused_device(booking_chat, soprano)
+    assert _display_booking_proposal(booking_chat, device_ref=ref("device", candela)).terms["device_ref"] == ref(
+        "device", candela
+    )
 
 
 def test_inactive_package_does_not_steer_device(booking_chat):

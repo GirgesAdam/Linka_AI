@@ -207,7 +207,7 @@ def _device_options_text(options, language: str) -> str | None:
         else:
             lines.append(f"{index}. {option['name']}")
     lines.append(
-        "حضرتك تفضل أنهي جهاز؟"
+        "أنهي جهاز يناسب حضرتك؟"
         if language != "en"
         else "Which device would you prefer?"
     )

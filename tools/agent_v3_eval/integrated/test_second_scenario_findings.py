@@ -220,7 +220,7 @@ def test_a_refused_confirmation_changes_no_line(two_visits):
 
 def test_the_model_is_told_not_to_suggest_that_somebody_else_has_a_visit():
     (rule,) = [line for line in INSTRUCTIONS.splitlines() if "file of another person" in line]
-    assert "whoever the customer says they are" in rule
+    assert "whoever the customer says they are" in rule and "promise nothing" in rule
     # BL-A19: a visit booked for somebody else is on this customer's own record.
     assert "on this customer's own list, and you may state them" in rule
     assert "Never reveal another patient's information" in rule and "never suggest that there is one" in rule
