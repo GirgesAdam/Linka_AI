@@ -40,6 +40,7 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 
 - Offer prices, Pulse balances and appointment dates reach the customer through three claims: `package_offers`, `pulse_balances` and `appointments`. Each one renders the whole list that the tool returned. More than ten items are refused, never cut. A number typed by the model is refused, as before.
 - Pulse balances are not stated when another system owns payments. `list_appointments` hands off when another system owns appointments, because the reply can now state its dates.
+- BL-A17 adds four claims. `packages` states the sessions left and the last day of the customer's packages, and never a payment. `duration` states the session length from `quote_services`. `branch_info` and `branch_hours` state the saved address, phone and weekly hours from `search_clinic_knowledge` with topic `branches` or `hours`. The query is then the exact branch name, or `all`. More branches than the limit return `branch_required`, never a cut list.
 - What is left to pay on a package is still never stated. It goes to reception.
 
 - The model context carries `catalog`: active names with their references, for this clinic only. It shows no name when another system owns the catalog. An unknown reference in a read or a plan returns `not_found` with `reference_not_found`.
@@ -62,7 +63,7 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 
 - Appointment lookup exposes only the backend-computed `confirm_attendance` action. Reschedule, cancellation and changes to an existing appointment's services/doctor/device go to reception.
 - Attendance confirmation requires the current inbound customer message and the existing confirmation window.
-- Support requests create deduplicated `general` CRM tasks with human execution ownership. Medical questions/concerns go to reception.
+- Support requests create deduplicated `general` CRM tasks with human execution ownership. A complaint is recorded there and the booking goes on (BL-A18). A complaint, and a medical handoff, have high priority, which the code sets. Medical questions/concerns go to reception.
 - `get_request_status` returns status and customer-safe summaries only.
 - `record_contact_preference` changes `marketing_consent` only and records its source message; it never touches `whatsapp_opt_in`.
 - There is no Agent proactive-follow-up tool. Approved appointment reminders/confirmations remain template-owned.

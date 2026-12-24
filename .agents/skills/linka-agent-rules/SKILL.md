@@ -31,16 +31,18 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Branch | OD-18, OD-23, OD-24 (sections I5 and I15.1) | |
 | Doctor | OD-06, BK-13, DR-01 (a named doctor is never replaced silently) | No history or workload ranking: BL-A06 replaces OD-09, OD-12, OD-15 and the ranking in section I4 |
 | Several services | OD-11, UX-10, MS-07, MS-08 | One appointment and one common doctor, or reception: BL-A05 and BL-A12 replace OD-14, OD-22 and the part on several doctors in section I8. Duration and primary device: BL-A15 |
+| Booking for two people | | Consecutive appointments, one for each person: BL-A19 |
 | Device | OD-08, OD-08a, MS-22 to MS-29 | Package device first: BL-A13. Each service its own device: BL-A15 |
-| Price and package coverage | OD-05, OD-17, BK-04, PK-06 | Covered service shows no price: BL-A03. The package check is mentioned only to its owner or on request: BL-A16. The Agent never picks or uses a package: BL-A02 replaces the automatic use in OD-04 |
-| Package and Pulse questions | PK-01, PK-02, PK-12 (an estimate is not a refund), PU-01, PU-02, PU-05, PU-11, PU-19 | Read only: BL-A02, BL-A04. Offer prices only when asked: BL-A03. Balance due goes to reception: DECISION_LOG, 22 December |
+| Price and package coverage | OD-05, OD-17, BK-04, PK-06 | Covered service shows no price: BL-A03. The package check is mentioned only to its owner or on request: BL-A16. The price does not depend on the doctor: BL-A21 replaces that part of BK-17 and DR-07. The Agent never picks or uses a package: BL-A02 replaces the automatic use in OD-04 |
+| Package and Pulse questions | PK-01, PK-02, PK-12 (an estimate is not a refund), PU-01, PU-02, PU-05, PU-11, PU-19 | Read only: BL-A02, BL-A04. Sessions left and last day are stated: BL-A17. Offer prices only when asked: BL-A03. Balance due goes to reception: DECISION_LOG, 22 December |
 | Consent to book | CORE-04, OD-05, BK-08, BK-09, ST-20, CH-05 in section D2 | Only the trusted button on the exact proposal books: DECISION_LOG, TEXT-02. A proposal lives 24 hours: BL-A14 |
 | Existing appointment | AP-01, AP-02, RD-06 | Reschedule, cancel and service changes go to reception: BL-A07 replaces what OD-02, OD-07, OD-10 and OD-16 to OD-21 let the Agent do itself, except OD-17 and OD-18 |
 | Attendance confirmation | OD-01, AP-03, AP-08 (accepting a booking is not confirming attendance), CH-01 to CH-03 in section D2 | |
 | Reply to a reminder or template | HF-07, section I18.3 | A change request goes to reception: BL-A07 |
-| Clinic information | RD-01 to RD-03, RD-08, RD-11, KN-01, KN-05 to KN-07 | Pre-session text: DECISION_LOG, 22 December |
+| Clinic information | RD-01 to RD-03, RD-08, RD-11, KN-01, KN-05 to KN-07 | Pre-session text: DECISION_LOG, 22 December. Address, hours and session length: BL-A17 |
 | Medical, urgent, privacy, payment dispute | HF-01 to HF-04, KN-12, section I18.6 | |
-| Complaint or support request | HF-01, HF-10, section I18.2 G | Not medical: a support request, ARCHITECTURE_SPECIFICATION section 3.4 |
+| Complaint or support request | HF-01, HF-10, section I18.2 G | Not medical: recorded with a support request, and the booking goes on: BL-A18 |
+| "Are you a bot?" | | The smart assistant of the clinic, never a person: BL-A20 |
 | Follow-up and marketing | HF-06 | No follow-up by the Agent: BL-A08 replaces HF-05 |
 | Staff has the conversation | HF-03, HF-14, HF-15, CH-04 in section D2, CH-07 to CH-09 | |
 | Another patient, clinic or source of truth | CORE-06, RD-04, LT-22, KN-10, KN-11, IN-02, IN-08 | |
@@ -51,7 +53,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 
 ## Check the current expectation
 
-`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13, BL-A14, BL-A15 and BL-A16 have no row yet. To find a case, from the repository root:
+`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A21 have no row yet. To find a case, from the repository root:
 
 ```bash
 python -X utf8 - "طبيب" <<'PY'

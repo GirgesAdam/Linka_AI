@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from app.agent_v3.context import outbound_link, ref
 from app.agent_v3.reply import ConfirmationButton, TrustedConfirmation, eligible, epoch_key
 from app.agent_v3.tools import find_availability_v3
+from app.agent_v3.tools.branch_facts import branch_contact, branch_week
 from app.agent_v3.tools.clinic_info import find_sections
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.core.config import settings
@@ -41,6 +42,7 @@ from app.models.patient_package import PatientPackage
 from app.models.service import Service
 from app.models.service_package_offer import ServicePackageOffer
 from app.models.staff import Staff
+from app.models.working_hours import BranchWorkingHour
 from app.services.activity import record_activity_event
 from app.services.appointment_commerce import AppointmentCommerceError, add_additional_service
 from app.services.appointment_confirmation import can_customer_confirm_appointment
@@ -386,7 +388,62 @@ class Gate:
         integration = self.db.get(ClinicIntegration, self.workspace.id)
         return integration is None or domain_authority_owner(integration, "payments") == "tia"
 
+    def _branch_facts(self, query, topic, limit):
+        """Address and phone, or weekly hours, of the named branch or of every branch."""
+        wanted = query.strip().casefold()
+        branches = list(self.catalog["branch"].items())
+        rows = (
+            branches
+            if wanted == "all"
+            # A full name can be part of a longer one, and then only the full name is meant.
+            else [row for row in branches if row[1].name.strip().casefold() == wanted]
+            or [row for row in branches if wanted in row[1].name.casefold()]
+        )
+        rows = sorted(rows, key=lambda row: (len(row[1].name), row[1].name))
+        if len(rows) > limit:
+            # A partial list would read as complete.
+            return envelope(
+                None,
+                "needs_clarification",
+                error_code="branch_required",
+                summary="More branches match than the limit. Raise the limit or ask which branch the customer means.",
+            )
+        language = self.patient.preferred_language
+        if topic == "branches":
+            found = [(key, "branch", branch, branch_contact(branch, language)) for key, branch in rows]
+        else:
+            hours = {}
+            for row in self.db.scalars(
+                select(BranchWorkingHour).where(
+                    BranchWorkingHour.workspace_id == self.workspace.id,
+                    BranchWorkingHour.branch_id.in_([branch.id for _key, branch in rows]),
+                )
+            ):
+                hours.setdefault(row.branch_id, []).append(row)
+            found = [
+                (key, "hours", branch, branch_week(branch, hours.get(branch.id), language)) for key, branch in rows
+            ]
+        # Never cut a fact short, and never offer text that imitates a reply placeholder.
+        # A branch with nothing to state keeps its name, so that no list reads as complete.
+        return envelope(
+            dict(
+                items=[
+                    dict(
+                        ref=key,
+                        kind=kind,
+                        name=branch.name[:160],
+                        summary=text
+                        if text and len(text) <= 1000 and "{{" not in text and "}}" not in text
+                        else branch.name,
+                    )
+                    for key, kind, branch, text in found
+                ]
+            )
+        )
+
     def search_clinic_knowledge(self, query, topic, limit):
+        if topic in {"branches", "hours"}:
+            return self._branch_facts(query, topic, limit)
         matches = []
         for kind, rows in self.catalog.items():
             if topic not in (None, "general", SEARCH_TOPICS[kind]):
@@ -622,6 +679,7 @@ class Gate:
                         doctor_ref=item["doctor_ref"],
                         price_minor=None if coverage == "covered" else int(price_minor),
                         currency=price.currency,
+                        duration_minutes=int(price.duration_minutes),
                         package_coverage=coverage,
                         customer_has_package=has_package or coverage == "covered",
                         has_active_package_offer=has_offer,
@@ -2274,7 +2332,8 @@ class Gate:
         )
         if related_ref is not None and related_ref not in valid_refs:
             return envelope(None, "not_found", error_code="related_record_not_found")
-        dedupe_key = f"agent-v3-support:{self.c.id}:{self.inbound.id}"
+        # One message can hold a complaint and another request. Neither may hide the other.
+        dedupe_key = f"agent-v3-support:{self.c.id}:{self.inbound.id}:{topic}"
         existing = self.db.scalar(
             select(CRMTask).where(
                 CRMTask.workspace_id == self.workspace.id,
@@ -2299,7 +2358,8 @@ class Gate:
             title=title,
             due_at=self.now,
             task_type="general",
-            priority="normal",
+            # HF-01: the priority comes from the code, never from the model.
+            priority="high" if topic == "complaint" else "normal",
             description="\n".join(description_parts) or summary,
             conversation_id=self.c.id,
             source="ai",
@@ -2386,6 +2446,8 @@ class Gate:
             patient=self.patient,
             reason=reason,
             category=category,
+            # HF-01: the priority comes from the code, never from the model.
+            priority="high" if category in {"medical", "complaint"} else "normal",
             source="ai",
             commit=False,
             handoff_context=dict(
