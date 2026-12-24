@@ -272,6 +272,7 @@ def test_reception_and_the_customer_learn_that_nothing_is_booked(shown):
     assert request(h).context_json["summaries"] == [
         "العميل طلب مكالمة",
         (
+            "اللي وصل للعميل: رسالة التحويل بس. "
             f"اتعرض على العميل حجز وما اتأكدش: {terms['service_name']}، {terms['branch_name']}، "
             f"يوم الخميس 17/12/2026 الساعة 20:00، مع {terms['doctor_name']}."
         ),
@@ -283,7 +284,7 @@ def test_a_medical_answer_keeps_its_own_words(shown):
     h = shown
     assert h.send("عندي حساسية، ينفع؟", with_args(handoff(), category="medical")) == "handoff"
     assert h.sink.messages[-1] == MEDICAL_HANDOFF[0]
-    assert request(h).context_json["summaries"][-1] == waiting_booking_note(h.proposal)
+    assert request(h).context_json["summaries"][-1].endswith(waiting_booking_note(h.proposal))
 
 
 def test_a_confirmed_booking_is_not_called_unconfirmed(shown):
@@ -291,7 +292,7 @@ def test_a_confirmed_booking_is_not_called_unconfirmed(shown):
     assert h.click() == "ok"
     assert h.send("عايز أكلم حد", with_args(handoff(), summary="العميل طلب مكالمة")) == "handoff"
     assert h.sink.messages[-1] == HANDOFF_AR
-    assert request(h).context_json["summaries"] == ["العميل طلب مكالمة"]
+    assert request(h).context_json["summaries"] == ["العميل طلب مكالمة", "اللي وصل للعميل: رسالة التحويل بس."]
 
 
 def test_a_turn_that_fails_still_tells_reception_what_was_asked(shown):
@@ -401,6 +402,6 @@ def test_a_question_without_a_saved_answer_goes_to_reception():
     assert "agrees in words" in rule("context.unconfirmed_booking holds")
     line = rule("When the clinic saved no answer")
     assert "handoff_to_reception" in line and "do not guess" in line
-    assert "ask whether the same one suits them" in rule("A branch the customer names always wins")
+    assert "ask about that one by its name" in rule("A branch the customer names always wins")
     assert "do not hand off" in rule("how a visit can be changed or cancelled later")
     assert "Never promise that somebody will call" in rule("Say that the team was told only in the turn")

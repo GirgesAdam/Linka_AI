@@ -260,6 +260,34 @@
                       }
                     ]
                   },
+                  "last_requested_branch": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "branch_ref": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 64,
+                            "pattern": "^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          }
+                        },
+                        "required": [
+                          "branch_ref",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "open_requests": {
                     "type": "array",
                     "items": {
@@ -355,6 +383,7 @@
                   "upcoming_appointments",
                   "packages",
                   "last_attended_branch",
+                  "last_requested_branch",
                   "open_requests",
                   "recent_outbound_messages"
                 ],
@@ -4361,7 +4390,7 @@
         "BL-A08",
         "BL-A11"
       ],
-      "description": "Create/reuse reception handoff, transfer ownership to staff and quiesce AI work. Existing staff ownership must be preserved.",
+      "description": "Create/reuse reception handoff, transfer ownership to staff and quiesce AI work. Existing staff ownership must be preserved. It ends the turn: the customer reads the facts listed in answers, then a fixed line, and nothing else.",
       "authorization": "Verified conversation/patient/workspace injected by runtime; staff ownership always wins.",
       "side_effects": "Creates/reuses handoff and transfers conversation ownership only; no booking/financial mutation.",
       "input_schema": {
@@ -4377,7 +4406,8 @@
               "booking_exception",
               "agent_uncertain",
               "other"
-            ]
+            ],
+            "description": "medical: a symptom, an illness, pregnancy, a medicine, pain, or whether a treatment is safe for the customer. Asking which service is better is not a handoff. customer_request: a question that the clinic saved no answer to and that is none of these, such as how to prepare for a visit, or a wish to talk to a person. booking_exception: a change to an existing appointment, or a booking that the tools cannot make. payment: what was paid or is left to pay."
           },
           "reason": {
             "type": "string",
@@ -4387,7 +4417,8 @@
           "summary": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1200
+            "maxLength": 1200,
+            "description": "For reception only: what the customer needs and has said. The backend adds what the customer was told, so do not say that anything was answered."
           },
           "missing_information": {
             "type": "array",
@@ -4411,6 +4442,47 @@
                 "type": "null"
               }
             ]
+          },
+          "answers": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "price",
+                        "duration",
+                        "packages",
+                        "package_offers",
+                        "pulse_balances",
+                        "appointments",
+                        "clinic_info",
+                        "branch_info",
+                        "branch_hours"
+                      ]
+                    },
+                    "source": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "source"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0,
+                "maxItems": 5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RD-09: the other things that this message asks and a tool of this turn answered, as reply claims without text. kind is the fact and source is the zero-based index of its tool result. The backend writes them above the fixed line. Null when the customer asked nothing else, or describes a symptom, a reaction or an emergency."
           }
         },
         "required": [
@@ -4418,7 +4490,8 @@
           "reason",
           "summary",
           "missing_information",
-          "linked_ref"
+          "linked_ref",
+          "answers"
         ],
         "additionalProperties": false
       },

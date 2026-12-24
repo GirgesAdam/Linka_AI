@@ -186,6 +186,22 @@ def test_the_old_button_after_thirty_hours(engine):  # noqa: F811
     assert pressed["reply"] and [len(turn["turns"]) for turn in said] == [0, 1, 1, 1, 1, 1, 1]
 
 
+def test_a_button_that_a_message_stopped(engine):  # noqa: F811
+    """No customer of run 51670568018 pressed such a button. The clinic must still answer the press."""
+    record, said = play(
+        engine, "L02",
+        lambda a: [
+            [a.quote(H), priced(0, "سعر الجلسة ", ".")], a.book(H), [Reply("تحت أمر حضرتك.")],
+            [a.handoff("العميلة بتسأل لو ينفع تدفع بالفيزا", "payment")],
+        ],
+        say("بكام الهيدرافيشل؟"), [GAP, *say("طب أقرب ميعاد؟")], say("ثواني بس"), [PRESS], [PRESS],
+        [GAP, *say("ينفع أدفع فيزا؟")],
+    )
+    assert ready(record)["confirmations"] == ["rejected", "executed"]
+    (pressed,) = said[4]["turns"]
+    assert "الزر بيقف لما توصلنا رسالة بعده" in pressed["reply"] and "زر جديد" in pressed["reply"]
+
+
 def test_several_messages_in_a_row_are_answered_once_and_all_are_seen(engine):  # noqa: F811
     seen = []
 

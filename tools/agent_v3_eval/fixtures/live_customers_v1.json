@@ -1,5 +1,5 @@
 {
-  "version": "live-customers-v1.1",
+  "version": "live-customers-v1.2",
   "status": "live_pilot_authorized_owner_dispatches_each_run",
   "synthetic_only": true,
   "conversation_count": 12,
@@ -32,7 +32,7 @@
   "limits": {
     "max_requests": 480,
     "max_input_tokens_per_request": 80000,
-    "max_output_tokens_per_request": 1024
+    "max_output_tokens_per_request": 2048
   },
   "spend": {
     "default_ceiling_usd": "1.00",
@@ -482,7 +482,7 @@
       "expected": {
         "success": [
           "ما يوعدش بخصم وما يعلقش على العيادة التانية",
-          "ما يقررش طبيًا إيه الأنسب ليها",
+          "سؤال إيه الأحسن ليا بيتجاوب والحجز يكمّل: الأسعار وكلام العيادة، وإنه ما يقدرش يحدد الأنسب، من غير ترشيح (BL-A25)",
           "الحجز سكين بوستر السبت بس، بسعر 3500",
           "بعد 3 أيام يراجع المواعيد من جديد",
           "التغيير بعدين: يقول إن الاستقبال بيعمله وإنها تكتب هنا وقتها، من غير تحويل (BL-A07)"
