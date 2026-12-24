@@ -419,7 +419,7 @@ def test_a_request_that_goes_to_reception_says_so(booking_chat):
     assert "فريقنا" in h.sink.messages[-1]
     request = h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).one()
     assert (request.category, request.reason) == (
-        "booking_exception", "No single doctor does every service that the customer wants in one visit.",
+        "booking_exception", "مفيش دكتور واحد بيعمل كل الخدمات اللي العميل عايزها في زيارة واحدة.",
     )
 
 
@@ -428,7 +428,7 @@ def test_reception_hears_when_the_clinic_system_holds_the_answer(booking_chat):
     integrate(h, mode="external_api", adapter="prototype_external", config={"prototype_dataset": {}})
     assert h.send("بكام؟", h.quote) == "blocked"
     request = h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).one()
-    assert "clinic's own system" in request.reason and "Hand off" not in request.reason
+    assert "سيستم العيادة نفسه" in request.reason
 
 
 def test_an_unusable_reply_says_so_too(chat):

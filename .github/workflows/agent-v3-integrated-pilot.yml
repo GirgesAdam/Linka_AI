@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       conversations:
-        description: "first_two runs P01 and P06 only. all_text runs all 22 text conversations. customer_scenarios runs S01 to S08. customer_scenarios_2 runs S09 to S16, S23 and S24. customer_scenarios_3 runs the last 6, S17 to S22. customer_scenarios_3_and_repeats adds S09, S10 and S11 again, 9 in all."
+        description: "first_two runs P01 and P06 only. all_text runs all 22 text conversations. customer_scenarios runs S01 to S08. customer_scenarios_2 runs S09 to S16, S23 and S24. customer_scenarios_3 runs the last 6, S17 to S22. customer_scenarios_3_and_repeats adds S09, S10, S11 and S16 again, 10 in all."
         required: true
         type: choice
         options:

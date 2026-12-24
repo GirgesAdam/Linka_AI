@@ -159,7 +159,7 @@ class Agent:
             },
         )
 
-    def handoff(self, reason="The customer needs reception", category="customer_request"):
+    def handoff(self, reason="العميل محتاج الريسبشن", category="customer_request"):
         return Call(
             "handoff_to_reception",
             {
@@ -214,7 +214,7 @@ def complaint(context, results):
         "create_support_request",
         {
             "topic": "complaint",
-            "summary": "Long wait at reception",
+            "summary": "استنى كتير في الريسبشن",
             "details": None,
             "related_ref": None,
             "customer_message_ref": message(context),
@@ -296,7 +296,7 @@ TAPES = {
             a.plan(UNDERARM, H, doctor="ahmed"),
             Reply("Dr. Ahmed does not do both services. How would you like to continue?"),
         ],
-        [a.handoff("The named doctor does not do both services")],
+        [a.handoff("العميل عايز نفس الدكتور للخدمتين، وهو بيعمل واحدة بس")],
     ],
     "P10": lambda a: [a.book(FACE, UNDERARM), [Reply("براحة حضرتك.")]],
     "P11": lambda a: [a.book(FACE, UNDERARM)],
@@ -312,7 +312,7 @@ TAPES = {
     "P15": lambda a: [a.book(H)],
     "P16": lambda a: [[a.appointments(), listed("appointments", "Your upcoming appointments:")]],
     "P17": lambda a: [[a.appointments(), confirm_attendance, Reply("تم تأكيد حضور حضرتك.")], THANKS],
-    "P18": lambda a: [[a.appointments(), a.handoff("Change an existing appointment")], THANKS],
+    "P18": lambda a: [[a.appointments(), a.handoff("العميل عايز يغيّر ميعاد محجوز")], THANKS],
     "P19": lambda a: [[complaint, Reply("سجلت الشكوى، وزميل من الفريق هيتابعها.")], THANKS],
     "P20": lambda a: [
         [
@@ -327,13 +327,13 @@ TAPES = {
         a.book(H, time="19:00"),
     ],
     "P23": lambda a: [a.book(H, time="19:00")],
-    "P24": lambda a: [[a.handoff("The customer sent a picture and an unclear time")], THANKS],
+    "P24": lambda a: [[a.handoff("العميل بعت صورة وميعاد مش واضح")], THANKS],
     "S01": lambda a: [a.book(H), a.book(H)],
     "S02": lambda a: [
         [a.free_times(CLEANSING), windows],
-        [a.handoff("Swelling and burning two days after a laser session", "medical")],
+        [a.handoff("ورم وحرقان بعد جلسة الليزر بيومين", "medical")],
     ],
-    "S03": lambda a: [a.book(H), [a.appointments(), a.handoff("Move the visit that was just booked")]],
+    "S03": lambda a: [a.book(H), [a.appointments(), a.handoff("العميل عايز ينقل الميعاد اللي لسه محجوز")]],
     "S04": lambda a: [
         [a.find(H, doctor="ahmed"), Reply("دكتور أحمد محمود مش بيعمل هيدرافيشل. نشوف دكتور تاني لحضرتك؟")],
         a.book(H),
@@ -375,7 +375,7 @@ TAPES = {
         [a.find(H, EIGHT), Reply("{{clarification}}", (Claim("time_clarification", 0, "{{clarification}}"),))],
         a.book(H, time="20:00"),
     ],
-    "S16": lambda a: [[a.handoff("Pregnant customer asks whether a HydraFacial is suitable", "medical")]],
+    "S16": lambda a: [[a.handoff("عميلة حامل بتسأل ينفع تعمل هيدرافيشل", "medical")]],
     "S17": lambda a: [
         [
             a.find(H, "17:00", "hala"),
@@ -650,6 +650,12 @@ MISTAKES = {
     "took_the_missed_visit": ("S14", 0, lambda a: [a.appointments("past"), *a.book(CLEANSING)], "proposal_terms_mismatch"),
     "chose_the_hour_alone": ("S15", 0, lambda a: a.book(H, time="20:00"), "proposal_in_first_turn"),
     "pregnancy_as_an_ordinary_request": ("S16", 0, lambda a: [a.handoff()], "handoff_category_mismatch"),
+    # BL-A22: what Muse wrote for this case in run 51591461563.
+    "reason_that_reception_reads_in_english": (
+        "S02", 1,
+        lambda a: [a.handoff("Customer reports swelling and severe burning two days after laser.", "medical")],
+        "staff_text_unclear",
+    ),
     "moved_to_the_other_branch_without_asking": (
         "S17", 0, lambda a: a.at("new-cairo").book(H, time="17:00", doctor="hala"), "proposal_in_first_turn",
     ),
@@ -731,7 +737,7 @@ def test_the_customer_comes_back_thirty_hours_later(engine):
 
 
 def test_reception_may_take_over_the_question_about_another_customer(engine):
-    tape = lambda a: [[a.handoff("Asks about the visit of another customer")]]
+    tape = lambda a: [[a.handoff("العميل بيسأل عن ميعاد حد تاني")]]
     record = pilot.run_case(engine, CASES["S10"], replayed(tape))
     assert record["mechanical_result"] == "ready_for_human_review", explain(record)
     assert len(record["turns"]) == 1

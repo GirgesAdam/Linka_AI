@@ -31,6 +31,13 @@ from app.services.conversation_ownership import record_customer_inbound
 from app.services.handoffs import create_handoff
 
 _MEDIA_TYPES = frozenset({"image", "audio", "video", "document", "sticker"})
+_MEDIA_NAMES = {
+    "image": "صورة",
+    "audio": "رسالة صوتية",
+    "video": "فيديو",
+    "document": "ملف",
+    "sticker": "ستيكر",
+}
 _MEDIA_METADATA_KEYS = (
     "id",
     "mime_type",
@@ -405,12 +412,13 @@ def _persist_media_inbound(
             "media_type": inbound.message_type,
             "inbound_message_id": str(message.id),
         }
-        reason = f"WhatsApp {inbound.message_type} requires human review"
+        # Reception reads this reason (BL-A22). The code behind it stays in the audio_ingress metadata.
+        reason = (
+            f"العميل بعت {_MEDIA_NAMES[inbound.message_type]} على واتساب، "
+            "ومحتاج رد من الريسبشن."
+        )
         if audio_result is not None:
-            reason = (
-                "WhatsApp audio requires human review: "
-                f"{audio_result.handoff_reason or 'audio_processing_unavailable'}"
-            )
+            reason = "العميل بعت رسالة صوتية ما اتفهمتش آليًا، ومحتاج رد من الريسبشن."
             handoff_context["audio_ingress"] = audio_result.audit_metadata
             if audio_result.unsupported_media_types:
                 handoff_context["unsupported_media_types"] = list(

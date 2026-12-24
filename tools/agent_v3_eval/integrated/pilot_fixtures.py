@@ -21,6 +21,7 @@ from app.models.appointment import Appointment
 from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
 from app.models.conversation import Conversation
+from app.models.crm_task import CRMTask
 from app.models.doctor import Doctor
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
@@ -547,6 +548,26 @@ def handoff_category(scene: Scene) -> str | None:
         .order_by(HandoffRequest.created_at.desc())
         .limit(1)
     )
+
+
+def staff_texts(scene: Scene) -> list[str]:
+    """What reception reads about this customer: handoff reasons, then the titles and descriptions of tasks."""
+    reasons = scene.db.scalars(
+        select(HandoffRequest.reason).where(HandoffRequest.conversation_id == scene.conversation.id)
+    )
+    tasks = scene.db.scalars(select(CRMTask).where(CRMTask.conversation_id == scene.conversation.id))
+    return [*reasons, *(text for task in tasks for text in (task.title, task.description) if text)]
+
+
+def clinic_names(scene: Scene) -> list[str]:
+    """Names that stay as the clinic writes them, in Latin letters too."""
+    rows = [
+        name
+        for model in (Service, Branch, ClinicLaserDevice)
+        for name in scene.db.scalars(select(model.name).where(model.workspace_id == scene.workspace.id))
+    ]
+    doctors = [name for *_, name in DOCTORS.values()]
+    return [*rows, *doctors, f"{scene.patient.first_name} {scene.patient.last_name}"]
 
 
 def open_tasks(scene: Scene) -> int:

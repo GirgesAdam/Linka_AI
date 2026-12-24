@@ -110,4 +110,13 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Everywhere, not only the Agent (owner approval, 24 December 2026):** reception booking, additional services and a service change by staff use the price of the service too. Laser services keep their price per device.
 - **What stays:** the `custom_price_minor` column of `doctor_services`, like the unused length beside it. Nothing reads it, and the API accepts only null. A price saved there before is not deleted by this change, but no booking uses it. Saving that doctor and service again clears it. An existing appointment keeps its price until staff move it, because a move already takes the current price.
 
+## BL-A22 — Reception reads Arabic | 24 December 2026
+
+- **Authority:** Explicit owner decision recorded on 24 December 2026: write it in Arabic.
+- **Decision:** What the Agent writes for reception is in short, plain Arabic, whatever language the customer uses. It names services, doctors, branches and visits. It never holds an internal reference, a tool name or an error code.
+- **Where:** the reason and summary of a handoff, the title and description of a support request, the reasons that the backend writes when a turn cannot finish, and the reason for a WhatsApp picture, file or voice note that goes to reception.
+- **How it works:** the model writes the Arabic, because the instructions ask for it. The code writes the labels and its own reasons, and puts a name in place of a reference or drops it. The code never refuses a handoff because of its wording: a customer who needs reception gets it.
+- **Not affected:** requests saved before this change keep their text. What staff write themselves stays as it is.
+- **Evidence:** `tools/agent_v3_eval/integrated/test_reception_text.py`. The pilot marks a conversation for review when reception would read English or a reference. The Arabic of Muse is not measured yet.
+
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

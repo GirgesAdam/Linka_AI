@@ -14,6 +14,7 @@ from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.branch_facts import branch_contact, branch_week
 from app.agent_v3.tools.clinic_info import find_sections
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
+from app.agent_v3.tools.staff_text import NEEDS_RECEPTION, SUPPORT_LABELS, without_references
 from app.core.config import settings
 from app.integrations.clinic.authority import (
     ClinicIntegrationAuthorityError,
@@ -296,6 +297,22 @@ class Gate:
 
     def _name(self, kind, key):
         return self.names[key] if kind == "doctor" else self.catalog[kind][key].name
+
+    def _record_name(self, key):
+        """How reception calls the record behind a reference, or None."""
+        for kind, rows in self.catalog.items():
+            if key in rows:
+                return self._name(kind, key)
+        if key in self.packages:
+            return self.packages[key].name
+        if key in self.appointments:
+            appointment = self.appointments[key]
+            zone = resolve_timezone(self.workspace, self.db.get(Branch, appointment.branch_id))
+            return f"ميعاد يوم {appointment.start_at.astimezone(zone):%d/%m/%Y}"
+        return None
+
+    def _staff_text(self, text):
+        return without_references(text, self._record_name)
 
     def catalog_names(self, budget=MAX_CATALOG_BYTES):
         """Active names with their references, for the model to match the customer's words.
@@ -2375,17 +2392,11 @@ class Gate:
                 CRMTask.dedupe_key == dedupe_key,
             )
         )
-        topic_label = {
-            "complaint": "Complaint",
-            "payment": "Payment question",
-            "customer_request": "Customer request",
-            "booking_exception": "Booking exception",
-            "other": "Customer support",
-        }.get(topic, "Customer support")
-        title = f"{topic_label}: {summary}".strip()[:200]
-        description_parts = [details.strip()] if details and details.strip() else []
+        # BL-A22: reception reads the title and the description, so both are in Arabic.
+        title = ": ".join(filter(None, (SUPPORT_LABELS[topic], self._staff_text(summary))))[:200]
+        description = self._staff_text(details or summary) or title
         if related_ref is not None:
-            description_parts.append(f"Related record reference: {related_ref}")
+            description += f"\nبخصوص: {self._record_name(related_ref)}"
         task = create_crm_task(
             self.db,
             workspace_id=self.workspace.id,
@@ -2395,7 +2406,7 @@ class Gate:
             task_type="general",
             # HF-01: the priority comes from the code, never from the model.
             priority="high" if topic == "complaint" else "normal",
-            description="\n".join(description_parts) or summary,
+            description=description,
             conversation_id=self.c.id,
             source="ai",
             execution_mode="human",
@@ -2479,14 +2490,16 @@ class Gate:
             workspace_id=self.workspace.id,
             conversation=self.c,
             patient=self.patient,
-            reason=reason,
+            reason=self._staff_text(reason) or NEEDS_RECEPTION,
             category=category,
             # HF-01: the priority comes from the code, never from the model.
             priority="high" if category in {"medical", "complaint"} else "normal",
             source="ai",
             commit=False,
             handoff_context=dict(
-                summary=summary, missing_information=missing_information, linked_ref=linked_ref
+                summary=self._staff_text(summary),
+                missing_information=[self._staff_text(item) for item in missing_information],
+                linked_ref=linked_ref,
             ),
         )
         return envelope(

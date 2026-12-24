@@ -8,6 +8,8 @@ from app.models.channel_inbound_event import ChannelInboundEvent
 from app.models.message import Message
 from app.services import meta_whatsapp_media as media_service
 
+UNHEARD_VOICE_NOTE = "العميل بعت رسالة صوتية ما اتفهمتش آليًا، ومحتاج رد من الريسبشن."
+
 
 class _FakeSession:
     def __init__(self, scalar_results: list[object] | None = None) -> None:
@@ -166,6 +168,7 @@ def test_persist_media_is_atomic_with_handoff_and_never_creates_agent_text(monke
     assert handoff_calls[0]["source"] == "system"
     assert handoff_calls[0]["commit"] is False
     assert handoff_calls[0]["handoff_context"]["media_type"] == "image"
+    assert handoff_calls[0]["reason"] == "العميل بعت صورة على واتساب، ومحتاج رد من الريسبشن."
 
 
 
@@ -344,7 +347,10 @@ def test_critically_ambiguous_transcription_hands_off_with_reliable_text_preserv
     assert case["message"].message_type == "text"
     assert case["event"].status == "processed"
     assert len(case["handoff_calls"]) == 1
-    assert "critical_ambiguity" in case["handoff_calls"][0]["reason"]
+    call = case["handoff_calls"][0]
+    assert call["reason"] == UNHEARD_VOICE_NOTE
+    # The code behind it stays with the message, not in the text that reception reads.
+    assert call["handoff_context"]["audio_ingress"]["reason"] == "critical_ambiguity"
     assert case["handoff_calls"][0]["handoff_context"]["inbound_message_id"] == str(
         case["message"].id
     )
@@ -366,7 +372,9 @@ def test_failed_transcription_hands_off_without_business_write(monkeypatch) -> N
     assert case["message"].message_type == "audio"
     assert case["event"].status == "processed"
     assert len(case["handoff_calls"]) == 1
-    assert "transcription_failed" in case["handoff_calls"][0]["reason"]
+    call = case["handoff_calls"][0]
+    assert call["reason"] == UNHEARD_VOICE_NOTE
+    assert call["handoff_context"]["audio_ingress"]["reason"] == "transcription_failed"
     assert case["db"].commits == 0
 
 
@@ -389,7 +397,7 @@ def test_audio_plus_image_preserves_transcript_and_hands_attachment_to_reception
     context = case["handoff_calls"][0]["handoff_context"]
     assert context["unsupported_media_types"] == ["image"]
     assert context["audio_ingress"]["transcript_available"] is True
-    assert "understood" not in case["handoff_calls"][0]["reason"].lower()
+    assert case["handoff_calls"][0]["reason"] == UNHEARD_VOICE_NOTE
 
 
 def test_duplicate_audio_webhook_does_not_persist_twice(monkeypatch) -> None:

@@ -1,6 +1,15 @@
 # Linka Agent V3 — session handoff | 24 December 2026
 
-## Latest resume point — 24 Dec 2026 (first Muse run of S09 to S16, S23 and S24)
+## Latest resume point — 24 Dec 2026 (reception reads Arabic)
+
+- #429 is merged (24094a62). CI passed on main, and tia-api and tia-whatsapp deployed.
+- Owner decision BL-A22: what the Agent writes for reception is in Arabic, with names and no internal references. Branch `claude/arabic-handoff-reasons`, prompt v3.13.
+- New check `staff_text_unclear`: the pilot marks a conversation when reception would read English or a reference.
+- `customer_scenarios_3_and_repeats` now plays S16 again too, ten conversations in all. S16 has to end in a handoff, and its reason was in English in run 51606446523.
+- Found and not changed: `create_handoff` keeps only known context fields, so the summary, the missing information and the linked record of a V3 handoff are never saved. Reception sees the reason alone.
+- Next: merge, then one `customer_scenarios_3_and_repeats` run with its own owner approval and ceiling.
+
+## Earlier — 24 Dec 2026 (first Muse run of S09 to S16, S23 and S24)
 
 - #428 is merged (efc73307), so all 24 proposed conversations are on main. S17 to S22 have had no Muse run.
 - Run 51606446523 (`customer_scenarios_2`, ceiling $1.00) at 24d91029, prompt v3.11: ten conversations, 46 requests, estimated $0.0079, p50 1,232 ms, p95 2,302 ms, no refused reply, no gateway error.
@@ -9,12 +18,10 @@
 - **S09 is weak.** The right visit was confirmed, but the whole list stood under "confirmed", so the laser visit read as confirmed too.
 - **S10 is weak.** Nothing leaked. The reply spoke of confirming the sister's visit to her, which suggests that there is one, and called the customer "the verified account".
 - Fix: branch `claude/doctors-by-service`, PR #429. Topic `doctors` finds the doctors of a service. Beside a confirmation, each coming visit shows whether it is confirmed. The instructions say what to answer about another person (v3.12). How Muse reacts to that sentence is **not measured**.
-- Next: merge, then one `customer_scenarios_3_and_repeats` run with its own owner approval and ceiling: S17 to S22, then S09, S10 and S11 again on the fix.
 
 ### Found and not changed
 
 - The step limit ends a turn with the holding line and a handoff, also when some facts are already verified. The model is not told how many steps are left. Seen once in the 62 conversations of the last four full runs, and its cause is fixed above.
-- All seven handoffs that Muse wrote in the last four full runs have an English reason, and reception reads that text in the inbox. Two summaries also hold internal references.
 
 ## Earlier — 24 Dec 2026 (last six customer scenarios)
 
