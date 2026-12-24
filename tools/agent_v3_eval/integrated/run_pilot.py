@@ -48,6 +48,8 @@ from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardErr
 from tools.agent_v3_eval.pilot_grading import compare_proposal, grade_case, summarize
 from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
+    LIVE_CUSTOMERS_2_PATH,
+    LIVE_CUSTOMERS_PATH,
     MANIFEST_PATH,
     SCENARIOS_2_PATH,
     SCENARIOS_3_PATH,
@@ -58,6 +60,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     load_manifest,
     render_message,
     select_cases,
+    validate_live_customers,
     validate_manifest,
 )
 
@@ -74,9 +77,12 @@ SCOPES = {
     "customer_scenarios_3_and_repeats": SCENARIOS_3_PATH,
 }
 # Played before, and played again beside a newer set because a fix has changed what they measure.
-REPEATS = {"customer_scenarios_3_and_repeats": (SCENARIOS_2_PATH, ("S09", "S10", "S11", "S16"))}
+REPEATS = {
+    "customer_scenarios_3_and_repeats": (SCENARIOS_2_PATH, ("S09", "S10", "S11", "S16")),
+    "live_customers_2_and_repeats": (LIVE_CUSTOMERS_PATH, ("L01", "L04", "L06", "L07", "L08", "L10", "L11")),
+}
 # Claude plays these customers live. The run has several lanes, each with its own database.
-LIVE_SCOPE = "live_customers"
+LIVE_SCOPES = {"live_customers": LIVE_CUSTOMERS_PATH, "live_customers_2_and_repeats": LIVE_CUSTOMERS_2_PATH}
 LIVE_LANES = 4
 # Two conversations in a row without a usable answer point at the setup, not at one answer.
 MAX_CONVERSATIONS_WITHOUT_ANSWER = 2
@@ -142,27 +148,28 @@ def validate_live_gate() -> None:
         raise PilotError("missing_model_credential")
     if not os.getenv("SPEND_CEILING_USD", "").strip():
         raise PilotError("explicit_spend_ceiling_required")
-    if os.getenv("PILOT_SCOPE") not in {*SCOPES, LIVE_SCOPE}:
+    if os.getenv("PILOT_SCOPE") not in {*SCOPES, *LIVE_SCOPES}:
         raise PilotError("pilot_scope_required")
     validate_isolated_database()
 
 
 def load_scope(scope: str | None) -> dict:
     """The conversations of one workflow choice. A repeat keeps its case exactly as it was."""
-    if scope == LIVE_SCOPE:
-        return load_live_customers()
-    if scope not in SCOPES:
+    paths = {**SCOPES, **LIVE_SCOPES}
+    if scope not in paths:
         raise PilotError("pilot_scope_required")
-    manifest = load_manifest(SCOPES[scope])
+    live = scope in LIVE_SCOPES
+    load = load_live_customers if live else load_manifest
+    manifest = load(paths[scope])
     if scope in REPEATS:
         path, wanted = REPEATS[scope]
-        source = load_manifest(path)
+        source = load(path)
         manifest["cases"] += [case for case in source["cases"] if case["case_id"] in wanted]
         manifest["conversation_count"] = len(manifest["cases"])
         manifest["version"] += f" + {source['version']} {', '.join(wanted)}"
         if not source["live_api_authorized"]:
             raise PilotError("manifest_not_authorized")
-        validate_manifest(manifest)
+        (validate_live_customers if live else validate_manifest)(manifest)
     return manifest
 
 
@@ -300,9 +307,10 @@ class Conversation:
     def send(self, template: str) -> dict:
         return self._turn(render_message(template, self.scene.booking_date, self.scene.names))
 
-    def confirm(self) -> dict:
-        """Press the button of the displayed proposal. No model runs in this turn."""
-        return self._turn(self.sink.buttons[-1].title, button=self.sink.buttons[-1])
+    def confirm(self, button=None) -> dict:
+        """Press the button of the displayed proposal, or an older one. No model runs in this turn."""
+        button = button or self.sink.buttons[-1]
+        return self._turn(button.title, button=button)
 
     def _turn(self, content: str, button=None) -> dict:
         db, scene = self.scene.db, self.scene
@@ -638,7 +646,7 @@ def run_live(manifest: dict) -> int:
     validate_live_gate()
     contracts = require_authorization(manifest)
     limits = manifest["limits"]
-    ceiling, live = os.environ["SPEND_CEILING_USD"], os.environ["PILOT_SCOPE"] == LIVE_SCOPE
+    ceiling, live = os.environ["SPEND_CEILING_USD"], os.environ["PILOT_SCOPE"] in LIVE_SCOPES
     if live:
         # The lanes cannot see each other's spending, so each gets an equal part of the approved ceiling.
         lane = int(os.environ["LIVE_LANE"])
@@ -676,7 +684,7 @@ def run_live(manifest: dict) -> int:
                 broken=STOPPING_GATEWAY_ERRORS,
             )
             report.update(
-                report_version=REPORT_VERSION, scope=LIVE_SCOPE, lane=lane, pilot_manifest_version=manifest["version"]
+                report_version=REPORT_VERSION, scope=os.environ["PILOT_SCOPE"], lane=lane, pilot_manifest_version=manifest["version"]
             )
         else:
             report = run_cases(

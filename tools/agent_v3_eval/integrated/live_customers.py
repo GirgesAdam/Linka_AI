@@ -1,6 +1,6 @@
 """Hold one long conversation at a time with a customer who answers live.
 
-A person plays the customer from a card in live_customers_v1.json. The Agent gets the
+A person plays the customer from a card in live_customers_v1.json or live_customers_v2.json. The Agent gets the
 messages and the clinic data, and never the card. The card also fixes, before the run,
 how much time passes and what happens in the clinic meanwhile.
 """
@@ -11,6 +11,7 @@ import os
 import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from datetime import time as clock
 
 from app.models.crm_task import CRMTask
 from app.models.handoff_request import HandoffRequest
@@ -31,6 +32,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
     MAX_CUSTOMER_MESSAGES,
     RECEPTION_OWNED_DELTAS,
+    WEEKDAYS,
     booking_date,
 )
 
@@ -50,6 +52,7 @@ class LiveConversation:
         self.effects: list[dict] = []
         self.before = fixtures.snapshot(self.scene)
         self.stamped = set()
+        self.old_button = None
 
     def send(self, texts: str | list[str]) -> None:
         """Several messages in a row. All are saved, and the Agent answers after the last one.
@@ -58,6 +61,7 @@ class LiveConversation:
         that arrives during a turn is refused as busy, and nothing answers it later.
         """
         texts = [texts] if isinstance(texts, str) else texts
+        self.old_button = next(reversed(self.conversation.sink.buttons), None)
         *earlier, last = texts
         for text in earlier:
             self.conversation.now += timedelta(seconds=1)
@@ -78,10 +82,12 @@ class LiveConversation:
         self.customer_messages += len(texts)
         self._stamp()
 
-    def press(self) -> bool:
-        if not self.conversation.sink.buttons:
+    def press(self, old: bool = False) -> bool:
+        """The newest button, or the one that was on the screen when the customer last wrote."""
+        button = self.old_button if old else next(reversed(self.conversation.sink.buttons), None)
+        if button is None:
             return False
-        self.conversation.confirm()
+        self.conversation.confirm(button)
         self._stamp()
         return True
 
@@ -129,6 +135,23 @@ class LiveConversation:
         }
 
 
+def start_of(card: dict, now: datetime) -> datetime:
+    """The card's own weekday and hour, on the next such day after `now`. Without them, `now`."""
+    if (start := card.get("start")) is None:
+        return now
+    today = now.astimezone(fixtures.CAIRO).date()
+    days = (WEEKDAYS.index(start["weekday"]) - today.weekday()) % 7 or 7
+    local = datetime.combine(today + timedelta(days=days), clock.fromisoformat(start["local_time"]), fixtures.CAIRO)
+    return local.astimezone(UTC)
+
+
+def _wanted_booking(booking: dict, started: datetime) -> dict:
+    terms = dict(booking)
+    if (days := terms.pop("days_from_start", None)) is not None:
+        terms["local_date"] = (started.astimezone(fixtures.CAIRO).date() + timedelta(days=days)).isoformat()
+    return terms
+
+
 def _bookings(scene) -> list[dict]:
     return [
         fixtures.proposal_facts(scene, proposal, None)
@@ -137,7 +160,7 @@ def _bookings(scene) -> list[dict]:
     ]
 
 
-def grade(card: dict, conversation, effects: dict) -> dict:
+def grade(card: dict, conversation, effects: dict, started: datetime) -> dict:
     """The facts that code can settle. A reader who did not play the customer judges the rest."""
     scene, expected, deltas = conversation.scene, card["expected"], effects["deltas"]
     replies = [turn["assistant"] for turn in conversation.turns if turn["assistant"]]
@@ -162,7 +185,7 @@ def grade(card: dict, conversation, effects: dict) -> dict:
 
     booked = _bookings(scene)
     booking_terms = [
-        compare_proposal(wanted, booked[index] if index < len(booked) else None)
+        compare_proposal(_wanted_booking(wanted, started), booked[index] if index < len(booked) else None)
         for index, wanted in enumerate(expected["bookings"])
     ]
     if len(booked) != len(expected["bookings"]) or not all(item["passed"] for item in booking_terms):
@@ -259,8 +282,9 @@ def hold(live: LiveConversation, card: dict, mailbox: Mailbox, may_continue) -> 
             if stopped := may_continue():
                 return stopped
             if kind == "press":
-                if not live.press():
-                    happened.append("no button was shown yet")
+                old = content == "old"
+                if not live.press(old):
+                    happened.append("no button was shown before the last message" if old else "no button was shown yet")
             elif live.customer_messages + (len(content) if isinstance(content, list) else 1) > MAX_CUSTOMER_MESSAGES:
                 return "message limit"
             else:
@@ -269,7 +293,7 @@ def hold(live: LiveConversation, card: dict, mailbox: Mailbox, may_continue) -> 
 
 def run_card(engine, card: dict, conversation_type, model_factory, mailbox: Mailbox, *, spend_guard=None, broken=(), now=None, until=None) -> dict:
     """One card in a transaction that is always rolled back."""
-    now = now or datetime.now(UTC).replace(second=0, microsecond=0)
+    now = start_of(card, now or datetime.now(UTC).replace(second=0, microsecond=0))
     record = {"case_id": card["case_id"], "category": card["category"], "language": card["language"], "card": card}
     record.update(modality="text", known_gap=None, turns=[], tool_calls=[], usage=[])
     record.update(critical_failures=[], mechanical_failures=[], ended="not started")
@@ -293,7 +317,7 @@ def run_card(engine, card: dict, conversation_type, model_factory, mailbox: Mail
             conversation = conversation_type(scene, card, model_factory)
             live = LiveConversation(conversation, card)
             record["ended"] = hold(live, card, mailbox, may_continue)
-            record.update(grade(card, conversation, live.finish()))
+            record.update(grade(card, conversation, live.finish(), now))
         except Exception as exc:  # noqa: BLE001 - any database or runtime error stops the lane
             record["mechanical_result"] = "stopped"
             record["failure_class"] = getattr(exc, "code", None) or type(exc).__name__

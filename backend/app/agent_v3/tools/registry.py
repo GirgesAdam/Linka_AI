@@ -15,6 +15,7 @@ from app.agent_v3.reply import (
     TrustedConfirmation,
     eligible,
     epoch_key,
+    sent_with_handoff,
 )
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.branch_facts import branch_contact, branch_week
@@ -132,6 +133,10 @@ ATTENDED_STATUSES = frozenset({"completed", "checked_in", "in_progress"})
 IMPORTED_VISIT_PREFIX = "historical:"
 
 
+# RD-16: said beside the facts it is about, because an hour was offered from them alone.
+NOT_A_FREE_TIME = "This does not show any free day or hour. Only find_availability does."
+
+
 def envelope(data, outcome="ok", *, error_code=None, error_message=None, summary=None):
     message = summary or ("Verified clinic response" if outcome == "ok" else "The requested operation needs attention.")
     error = (
@@ -224,10 +229,24 @@ def owns_turn(db, workspace_id, conversation_id, patient_id, epoch, inbound, now
         )
 
 
+def _same_booking(terms, other):
+    """Whether two proposals are the same visit to the customer. A doctor counts only when named."""
+
+    def visit(of):
+        lines = of.get("items") or [of]
+        services = sorted((line["service_ref"], line.get("device_ref") or "") for line in lines)
+        doctor = of["doctor_ref"] if of.get("doctor_named_by_customer") else None
+        return services, of["branch_ref"], doctor, of["local_date"], of["local_time"]
+
+    return visit(terms) == visit(other)
+
+
 def waiting_proposal(db, c, now):
     """The booking details that the customer was shown last and has not confirmed, or None.
 
-    A change of the request replaces or retires them, and so does the end of its task.
+    A change of the request replaces or retires them, and so does the end of its task. Planning
+    the same visit again does not: the new plan replaces the row, and the customer still saw
+    this booking and confirmed nothing.
     """
     from app.agent_v3.tasks import Task
 
@@ -239,7 +258,7 @@ def waiting_proposal(db, c, now):
             V3BookingProposal.workspace_id == c.workspace_id,
             V3BookingProposal.conversation_id == c.id,
             V3BookingProposal.patient_id == c.patient_id,
-            V3BookingProposal.status == "ready_for_approval",
+            V3BookingProposal.status.in_(("ready_for_approval", "superseded")),
             Task.status == "open",
             Task.last_activity > now - timedelta(hours=settings.agent_v3_task_ttl_hours),
         )
@@ -252,6 +271,17 @@ def waiting_proposal(db, c, now):
         or datetime.fromisoformat(proposal.terms["start_at"]) <= now
     ):
         return None
+    if proposal.status == "superseded":
+        replaced_by = db.scalars(
+            select(V3BookingProposal).where(
+                V3BookingProposal.workspace_id == c.workspace_id,
+                V3BookingProposal.conversation_id == c.id,
+                V3BookingProposal.task_id == proposal.task_id,
+                V3BookingProposal.status == "ready_for_approval",
+            )
+        ).first()
+        if replaced_by is None or not _same_booking(proposal.terms, replaced_by.terms):
+            return None
     return proposal
 
 
@@ -340,6 +370,8 @@ class Gate:
             kind: {o.id: key for key, o in rows.items()} for kind, rows in self.catalog.items()
         }
         self.waiting = waiting_proposal(db, c, now)
+        # What the customer reads with a handoff. The runtime knows it before the tool runs.
+        self.sent_with_handoff = sent_with_handoff([])
         self.packages = {
             ref("package", package): package
             for package in db.scalars(
@@ -556,7 +588,8 @@ class Gate:
         for match in matches:
             if match["kind"] == "doctor":
                 match["summary"] = self._doctor_summary(match["ref"])
-        return envelope(dict(items=(matches + texts)[:limit]))
+        doctors = any(match["kind"] == "doctor" for match in matches)
+        return envelope(dict(items=(matches + texts)[:limit]), summary=NOT_A_FREE_TIME if doctors else None)
 
     def _doctors_by_service(self, query, limit):
         """KN-09: every doctor who takes bookings for the named service, in name order and never ranked."""
@@ -585,10 +618,10 @@ class Gate:
             dict(ref=key, kind="doctor", name=self.names[key], summary=self._doctor_summary(key, done[key]))
             for key in found[:limit]
         ]
-        summary = None
+        summary = NOT_A_FREE_TIME
         if len(found) > len(items):
             # A short list would read as complete.
-            summary = f"{len(found)} doctors match and only {len(items)} are listed. Raise the limit, or say that there are others."
+            summary = f"{len(found)} doctors match and only {len(items)} are listed. Raise the limit, or say that there are others. {NOT_A_FREE_TIME}"
         elif not named:
             summary = "No doctor and no service has this name. Use the exact name from context.catalog."
         elif not found:
@@ -832,7 +865,7 @@ class Gate:
                         has_active_package_offer=has_offer,
                     )
                 )
-        return envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()))
+        return envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()), summary=NOT_A_FREE_TIME)
 
     def _named_doctor_refusal(self, doctor, branch, service, args):
         """DR-01: a doctor who never does the service must not read as a busy one."""
@@ -996,6 +1029,23 @@ class Gate:
             return None
         return dict(branch_ref=key, name=self.catalog["branch"][key].name[:120])
 
+    def _last_requested_branch(self):
+        """The branch of the newest booking request in this conversation, finished or not.
+
+        It is not evidence of a visit. The Agent only asks about it by its name.
+        """
+        from app.agent_v3.tasks import Task
+
+        entities = self.db.scalars(
+            select(Task.entities)
+            .where(Task.workspace_id == self.workspace.id, Task.conversation_id == self.c.id)
+            .order_by(Task.last_activity.desc(), Task.id.desc())
+        )
+        key = next((row["branch_ref"] for row in entities if row.get("branch_ref")), None)
+        if key not in self.catalog["branch"]:
+            return None
+        return dict(branch_ref=key, name=self.catalog["branch"][key].name[:120])
+
     def has_upcoming_appointment(self):
         """False when another system owns the appointments, because Linka cannot vouch for them."""
         if self._source_refusal("list_appointments") is not None:
@@ -1138,6 +1188,7 @@ class Gate:
                     for package in packages[:5]
                 ],
                 last_attended_branch=self._last_attended_branch(),
+                last_requested_branch=self._last_requested_branch(),
                 open_requests=open_requests[:10],
                 recent_outbound_messages=self._recent_outbound_messages(),
             )
@@ -2594,8 +2645,12 @@ class Gate:
             )
         )
 
-    def handoff_to_reception(self, category, reason, summary, missing_information, linked_ref):
+    def handoff_to_reception(self, category, reason, summary, missing_information, linked_ref, answers=None):
         self._authorize_write()
+        # The runtime puts the answers in the reply. A saved request keeps the last few texts,
+        # so what the code adds is one of them.
+        waiting = waiting_booking_note(waiting_proposal(self.db, self.c, self.now))
+        added = " ".join(filter(None, [self.sent_with_handoff, waiting]))
         valid_refs = (
             set(self.appointments)
             | set(self.packages)
@@ -2620,7 +2675,7 @@ class Gate:
             source="ai",
             commit=False,
             handoff_context=dict(
-                summaries=[self._staff_text(summary), *filter(None, [waiting_booking_note(waiting_proposal(self.db, self.c, self.now))])],
+                summaries=[self._staff_text(summary), added],
                 missing_information=[self._staff_text(item) for item in missing_information],
                 linked_records=[self._record_name(linked_ref)] if linked_ref else [],
             ),

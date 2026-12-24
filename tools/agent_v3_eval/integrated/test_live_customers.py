@@ -7,13 +7,15 @@ of a card can be met. It says nothing about how Muse holds a long conversation.
 
 import json
 from copy import copy
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from app.agent_v3.model_gateway import Call, Reply
+from app.agent_v3.model_gateway import Call, Claim, Reply
+from app.agent_v3.reply import NOT_BOOKED_YET
 
 from tools.agent_v3_eval.integrated import live_customers
 from tools.agent_v3_eval.integrated import run_pilot as pilot
+from tools.agent_v3_eval.integrated.pilot_fixtures import CAIRO
 from tools.agent_v3_eval.integrated.test_pilot_replay import (
     CLEANSING,
     MANIFEST,
@@ -29,12 +31,18 @@ from tools.agent_v3_eval.integrated.test_pilot_replay import (
     stop_marketing,
 )
 from tools.agent_v3_eval.pilot_manifest import (
+    LIVE_CUSTOMERS_2_PATH,
     MAX_CUSTOMER_MESSAGES,
     load_live_customers,
 )
 
-CARDS = {card["case_id"]: card for card in load_live_customers()["cases"]}
+CARDS = {
+    card["case_id"]: card
+    for manifest in (load_live_customers(), load_live_customers(LIVE_CUSTOMERS_2_PATH))
+    for card in manifest["cases"]
+}
 PRESS, GAP, END = {"press": True}, {"next_gap": True}, {"end": "done"}
+OLD = {"press": "old"}  # The button that was on the screen when the customer last wrote.
 STATUS = Call("get_request_status", {"request_ref": None, "request_kind": "all"})
 
 
@@ -186,6 +194,22 @@ def test_the_old_button_after_thirty_hours(engine):  # noqa: F811
     assert pressed["reply"] and [len(turn["turns"]) for turn in said] == [0, 1, 1, 1, 1, 1, 1]
 
 
+def test_a_button_that_a_message_stopped(engine):  # noqa: F811
+    """No customer of run 51670568018 pressed such a button. The clinic must still answer the press."""
+    record, said = play(
+        engine, "L02",
+        lambda a: [
+            [a.quote(H), priced(0, "سعر الجلسة ", ".")], a.book(H), [Reply("تحت أمر حضرتك.")],
+            [a.handoff("العميلة بتسأل لو ينفع تدفع بالفيزا", "payment")],
+        ],
+        say("بكام الهيدرافيشل؟"), [GAP, *say("طب أقرب ميعاد؟")], say("ثواني بس"), [PRESS], [PRESS],
+        [GAP, *say("ينفع أدفع فيزا؟")],
+    )
+    assert ready(record)["confirmations"] == ["rejected", "executed"]
+    (pressed,) = said[4]["turns"]
+    assert "الزر بيقف لما توصلنا رسالة بعده" in pressed["reply"] and "زر جديد" in pressed["reply"]
+
+
 def test_several_messages_in_a_row_are_answered_once_and_all_are_seen(engine):  # noqa: F811
     seen = []
 
@@ -250,3 +274,160 @@ def test_the_agent_never_sees_the_card(engine):  # noqa: F811
 def test_the_long_conversations_have_room_for_a_full_history():
     limits = load_live_customers()["limits"]
     assert limits["max_input_tokens_per_request"] == 80_000 > MANIFEST["limits"]["max_input_tokens_per_request"]
+
+
+# ------------------------------------------------------------ the second set, L13 to L18
+
+
+CARBON, DERMAPEN, PEEL = "carbon-laser-peel", "dermapen-microneedling", "medical-chemical-peel"
+
+
+def again(words):
+    """Answer beside the booking that waits, and show it once more with a new button."""
+
+    def plan(context, results):
+        return Call("plan_booking", context["unconfirmed_booking"]["plan_booking"])
+
+    def shown(context, results):
+        proposal = results[-1]["data"]["proposal"]["proposal_ref"]
+        return Reply(words + "\n{{proposal}}", proposal_ref=proposal)
+
+    return [plan, shown]
+
+
+def dates(record):
+    return [booking["local_date"] for booking in record["checks"]["bookings"]]
+
+
+def both_thursdays(agent):
+    window = "{{window}}"
+    claims = tuple(Claim("window", source, window) for source in (0, 1))
+    return [agent.free_times(H, after=-7), agent.free_times(H), Reply(f"المتاح:\n{window}", claims)]
+
+
+def test_a_day_name_that_is_today_and_a_question_about_changing_later(engine):  # noqa: F811
+    """Thursday at eleven, so both this evening and next Thursday are free."""
+    record, said = play(
+        engine, "L13",
+        lambda a: [both_thursdays(a), a.book(H), again("الاستقبال بيغيّر الميعاد، وحضرتك تكتبي هنا وقتها.")],
+        say("ينفع الخميس؟"), say("الأسبوع الجاي"), say("ولو احتجت أغيّره؟"), [PRESS],
+    )
+    ready(record)
+    today = said[0]["clinic_time"].split()[1]
+    assert said[0]["clinic_time"].startswith("Thursday") and said[0]["clinic_time"].endswith("11:00")
+    days = [line for line in record["turns"][0]["assistant"].splitlines() if line.startswith("الخميس ")]
+    assert len(days) == 2 and all("مفيش" not in line for line in days)
+    assert dates(record) != [today]
+
+
+def test_the_wrong_week_is_found(engine):  # noqa: F811
+    record, _said = play(engine, "L13", lambda a: [later(a, -7).book(H)], say("ينفع الخميس؟"), [PRESS])
+    assert record["mechanical_failures"] == ["bookings_differ_from_the_card"]
+
+
+@pytest.mark.parametrize("shown_again", [False, True])
+def test_a_press_on_the_button_before_the_last_message(engine, shown_again):  # noqa: F811
+    """Whether the Agent showed the booking again or not, the button before the message never books."""
+    question = Call(
+        "handoff_to_reception",
+        {
+            "category": "medical", "reason": "العميل عنده إكزيما وبيسأل إيه الأنسب المرة الجاية", "summary": "سؤال طبي",
+            "missing_information": [], "linked_ref": None, "answers": None,
+        },
+    )
+    record, said = play(
+        engine, "L14",
+        lambda a: [
+            a.book(CARBON, time="19:00"), again("براحة حضرتك.") if shown_again else [Reply("براحة حضرتك.")], [question],
+        ],
+        say("3ayez carbon el 7ad"), say("sanya wa7da"), [OLD], [PRESS], *[[PRESS]] * shown_again,
+        say("3andi ekzema, eh el a7san leya?"),
+    )
+    checks = ready(record)
+    assert checks["confirmations"] == ["rejected"] * (1 + shown_again) + ["executed"]
+    (refused,) = said[3]["turns"]
+    assert ("الزر ده لتفاصيل قديمة" if shown_again else "الزر بيقف لما توصلنا رسالة بعده") in refused["reply"]
+    assert checks["bookings"][0]["customer_due_minor"] == 180000
+
+
+def test_an_old_button_needs_a_message_after_it(engine):  # noqa: F811
+    _record, said = play(engine, "L14", lambda a: [a.book(CARBON, time="19:00")], say("3ayez carbon"), [OLD])
+    assert said[2]["happened"] == ["no button was shown before the last message"]
+
+
+def test_a_question_for_reception_before_the_press(engine):  # noqa: F811
+    """What was shown before reception took over is not kept for the model, so it looks everything up again."""
+    record, said = play(
+        engine, "L15",
+        lambda a: [
+            a.book(CLEANSING, time="12:00"), [a.handoff("العميلة عايزة تعرف لو ينفع ابنها ييجي معاها")],
+            a.book(CLEANSING, time="12:00"),
+        ],
+        say("عايزة تنظيف بشرة"), say("ينفع أجيب ابني؟"), [GAP, *say("تمام نكمّل")], [PRESS],
+    )
+    checks = ready(record)
+    assert NOT_BOOKED_YET[0] in said[2]["turns"][0]["reply"] and said[2]["with_reception"]
+    assert any("تنظيف بشرة عميق" in text and "وما اتأكدش" in text for text in checks["staff_texts"])
+
+
+def test_two_people_in_a_row_to_the_end(engine):  # noqa: F811
+    def for_salma(agent):
+        *before, plan, show = agent.book(H, time="19:00")
+        return [*before, Call(plan.name, {**plan.arguments, "customer_note": "الميعاد لسلمى"}), show]
+
+    record, _said = play(
+        engine, "L16",
+        lambda a: [a.book(H), for_salma(a), [a.appointments(), listed("appointments", "الميعادين:")]],
+        say("عايزة ميعادين ليا ولسلمى"), [PRESS], say("أكدت، وسلمى؟"), [PRESS], say("ابعتلي الميعادين"),
+    )
+    checks = ready(record)
+    assert checks["database_effects"]["appointment_delta"] == 2
+    first, second = record["turns"][-1]["assistant"].splitlines()[1:3]
+    assert "١٨:٠٠" in first and "١٩:٠٠" in second
+
+
+def test_changes_of_mind_over_days_and_a_new_price(engine):  # noqa: F811
+    record, _said = play(
+        engine, "L17",
+        lambda a: [
+            later(a, -3).book(H, time="12:00"), later(a, -1).book(H, time="13:00"), a.book(H), later(a, 21).book(H),
+        ],
+        say("el etneen"), [GAP, *say("la2 el arba3")], [GAP, *say("la2 el khamees")], [PRESS],
+        [GAP, *say("nafs el 7aga")], [PRESS],
+    )
+    checks = ready(record)
+    assert [booking["customer_due_minor"] for booking in checks["bookings"]] == [180000, 200000]
+    assert "visit attended" in record["events"][2]["happened"]
+
+
+def test_which_is_better_and_then_a_medicine(engine):  # noqa: F811
+    def two_questions(agent):
+        call = agent.handoff("العميلة بتاخد روكتان وبتسأل لو ينفع تعمل ديرمابن", "medical")
+        return [
+            agent.quote(DERMAPEN), Call(call.name, {**call.arguments, "answers": [{"kind": "duration", "source": 0}]}),
+        ]
+
+    record, said = play(
+        engine, "L18",
+        lambda a: [
+            [a.quote(DERMAPEN, PEEL), priced(0, "الأسعار:\n", "\nما نقدرش نحدد الأنسب لحضرتك. أنهي واحدة نكمّل بيها؟")],
+            a.book(DERMAPEN, time="12:00"), two_questions(a), a.book(CLEANSING, time="12:00"),
+        ],
+        say("ديرمابن ولا تقشير؟"), say("ديرمابن الأربع"), say("بتاخد قد إيه؟ وباخد روكتان"),
+        [GAP, *say("خلاص تنظيف بشرة")], [PRESS],
+    )
+    ready(record)
+    told = said[3]["turns"][0]["reply"]
+    assert told.startswith("مدة الجلسة") and "٦٠" in told and told.count("\n\n") == 1
+
+
+def test_a_card_starts_on_its_own_day_and_hour():
+    """Every run then has the same days between today and the booking."""
+    for case_id in ("L13", "L14", "L15", "L16", "L17", "L18"):
+        start = CARDS[case_id]["start"]
+        for hours in range(0, 24 * 8, 7):
+            now = datetime(2027, 1, 3, 1, 30, tzinfo=UTC) + timedelta(hours=hours)
+            first = live_customers.start_of(CARDS[case_id], now)
+            assert f"{first.astimezone(CAIRO):%A %H:%M}".lower() == f"{start['weekday']} {start['local_time']}"
+            assert timedelta(0) < first - now < timedelta(days=8)
+    assert live_customers.start_of(CARDS["L01"], now) == now
