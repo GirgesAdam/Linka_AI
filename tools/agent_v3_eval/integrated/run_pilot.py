@@ -57,6 +57,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     load_manifest,
     render_message,
     select_cases,
+    validate_manifest,
 )
 
 REPORT_VERSION = "wp4-scope-reset-pilot-report-v1.0"
@@ -69,7 +70,10 @@ SCOPES = {
     "customer_scenarios": SCENARIOS_PATH,
     "customer_scenarios_2": SCENARIOS_2_PATH,
     "customer_scenarios_3": SCENARIOS_3_PATH,
+    "customer_scenarios_3_and_repeats": SCENARIOS_3_PATH,
 }
+# Played before, and played again beside a newer set because a fix has changed what they measure.
+REPEATS = {"customer_scenarios_3_and_repeats": (SCENARIOS_2_PATH, ("S09", "S10", "S11"))}
 # Two conversations in a row without a usable answer point at the setup, not at one answer.
 MAX_CONVERSATIONS_WITHOUT_ANSWER = 2
 # These mean the run itself is broken. More requests would only spend money.
@@ -137,6 +141,23 @@ def validate_live_gate() -> None:
     if os.getenv("PILOT_SCOPE") not in SCOPES:
         raise PilotError("pilot_scope_required")
     validate_isolated_database()
+
+
+def load_scope(scope: str | None) -> dict:
+    """The conversations of one workflow choice. A repeat keeps its case exactly as it was."""
+    if scope not in SCOPES:
+        raise PilotError("pilot_scope_required")
+    manifest = load_manifest(SCOPES[scope])
+    if scope in REPEATS:
+        path, wanted = REPEATS[scope]
+        source = load_manifest(path)
+        manifest["cases"] += [case for case in source["cases"] if case["case_id"] in wanted]
+        manifest["conversation_count"] = len(manifest["cases"])
+        manifest["version"] += f" + {source['version']} {', '.join(wanted)}"
+        if not source["live_api_authorized"]:
+            raise PilotError("manifest_not_authorized")
+        validate_manifest(manifest)
+    return manifest
 
 
 def require_authorization(manifest: dict) -> dict:
@@ -661,10 +682,7 @@ def main() -> int:
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--live", action="store_true")
     args = parser.parse_args()
-    scope = os.getenv("PILOT_SCOPE") or "all_text"
-    if scope not in SCOPES:
-        raise PilotError("pilot_scope_required")
-    manifest = load_manifest(SCOPES[scope])
+    manifest = load_scope(os.getenv("PILOT_SCOPE") or "all_text")
     if args.live:
         return run_live(manifest)
     summary = {

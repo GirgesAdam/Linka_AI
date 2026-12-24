@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, timedelta
 from decimal import Decimal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
@@ -51,6 +52,11 @@ _VISIT_STATUS = {
     "cancelled": ("ملغي", "cancelled"),
     "no_show": ("لم يتم الحضور", "missed"),
     "rescheduled": ("اتنقل لموعد تاني", "moved to another time"),
+}
+# Shown only beside a confirmation of the same turn.
+_COMING_STATUS = {
+    "pending": ("لسه ما اتأكدش", "not confirmed yet"),
+    "confirmed": ("مؤكد", "confirmed"),
 }
 # "exhausted" also covers sessions that are only reserved for a coming visit.
 _PACKAGE_STATUS = {
@@ -323,8 +329,12 @@ def _pulse_balances_text(db, workspace, balances, language: str) -> str | None:
     ])
 
 
-def _appointments_text(appointments, limit, language: str) -> str | None:
-    """The customer's own appointments. A visit that will not happen says so."""
+def _appointments_text(appointments, limit, language: str, just_confirmed=frozenset(), now_local="") -> str | None:
+    """The customer's own appointments. A visit that will not happen says so.
+
+    Beside a confirmation of this turn every coming visit shows its state, or the
+    customer would read the whole list as confirmed.
+    """
     if not 1 <= len(appointments) <= MAX_LISTED_FACTS:
         return None
     english = language == "en"
@@ -342,7 +352,9 @@ def _appointments_text(appointments, limit, language: str) -> str | None:
         )
         if visit["doctor_name"]:
             line += f", with {visit['doctor_name']}" if english else f"، مع {visit['doctor_name']}"
-        if label := _VISIT_STATUS[visit["status"]]:
+        status = "confirmed" if visit["appointment_ref"] in just_confirmed else visit["status"]
+        coming = f"{visit['local_date']}T{visit['local_start']}" >= now_local
+        if label := _VISIT_STATUS[status] or (_COMING_STATUS[status] if just_confirmed and coming else None):
             line += f" ({label[english]})"
         lines.append(line)
     text = _listed(lines)
@@ -684,7 +696,15 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             elif claim.kind == "pulse_balances":
                 value = _pulse_balances_text(db, workspace, data.get("pulse_balances") or [], language)
         elif result["outcome"] == "ok" and name == "list_appointments" and claim.kind == "appointments":
-            value = _appointments_text(data.get("appointments") or [], _args["max_results"], language)
+            just_confirmed = {
+                done["data"]["appointment_ref"]
+                for call, _, done in requests
+                if call == "confirm_attendance" and done["outcome"] == "ok"
+            }
+            now_local = now.astimezone(ZoneInfo(data["timezone"])).strftime("%Y-%m-%dT%H:%M")
+            value = _appointments_text(
+                data.get("appointments") or [], _args["max_results"], language, just_confirmed, now_local
+            )
         return value, None, None, False
 
     if claim.kind == "time_clarification":

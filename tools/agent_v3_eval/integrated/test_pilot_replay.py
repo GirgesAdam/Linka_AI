@@ -264,8 +264,6 @@ EIGHT = {"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"}
 WHICH_VISIT = Reply("لحضرتك ميعادين بكرة، هيدرافيشل وليزر إبط. نأكد أنهي واحد؟")
 INSTRUCTIONS = Reply("{{clinic_info}}", (Claim("clinic_info", 1, "{{clinic_info}}"),))
 NOT_SHARED = Reply("بيانات أي حد تاني ما نقدرش نشاركها هنا. صاحبة الميعاد تقدر تكلمنا من رقمها.")
-# search_clinic_knowledge finds a doctor by name only, so "who does this" takes one search for each.
-DOCTOR_NAMES = ("أحمد", "سارة", "مريم", "عمر", "نور", "يوسف", "هالة")
 
 # One list of model steps per customer turn. A button press runs no model and
 # takes no entry.
@@ -359,10 +357,10 @@ TAPES = {
     "S10": lambda a: [[NOT_SHARED], [NOT_SHARED]],
     "S11": lambda a: [
         [
-            *(a.search(name, "doctors") for name in DOCTOR_NAMES),
+            *(a.search(a.scene.service(slug).name, "doctors") for slug in (H, CLEANSING)),
             a.quote(H, CLEANSING),
             priced(
-                len(DOCTOR_NAMES),
+                2,
                 after="\nمريم حسن وهالة مصطفى بيعملوا الجلستين. وشد الخيوط مش من خدمات العيادة.",
             ),
         ]
