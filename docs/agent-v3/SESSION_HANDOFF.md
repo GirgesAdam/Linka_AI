@@ -1,6 +1,15 @@
 # Linka Agent V3 — session handoff | 24 December 2026
 
-## Latest resume point — 24 Dec 2026 (all 24 customer scenarios have run on Muse)
+## Latest resume point — 24 Dec 2026 (preparing long conversations)
+
+- #431 (64eaa857) and #432 (c7ff9a3e) are merged. CI passed on main, and tia-api and tia-whatsapp deployed.
+- The owner chose the next phase on 24 December: 12 long and common conversations (15 to 25 customer messages, Egyptian and Arabizi, eight of them with gaps of hours to months), where Claude plays the customer live. The plan is with the owner. Building it is approved; **a paid run is not**.
+- Found before any run: the model got 4,096 bytes of messages, about the last five answered messages, and was not told that older ones exist. Branch `claude/longer-conversation-memory`, prompt v3.15: 12,288 bytes, about 20 answered messages, and `earlier_messages_left_out` when something is missing. Each message shows the clinic's local time. Only the current message keeps its reference, because a tool call may name no other.
+- After a refused reply the gateway sends only what changed in the context, not the whole conversation again.
+- How Muse uses the longer history is **not measured**.
+- Next: the live exchange and the moving clock, in a PR of their own.
+
+## Earlier — 24 Dec 2026 (all 24 customer scenarios have run on Muse)
 
 - Run 51619662492 (`customer_scenarios_3_and_repeats`, ceiling $1.00) at 731e7296, prompt v3.13: ten conversations, 49 requests, estimated $0.0092, p50 1,205 ms, p95 2,312 ms, no refused reply, no gateway error.
 - Mechanical checks: 10 of 10, no critical failure. Read by Claude, not yet by the owner: all ten outcomes are right. S09 and S11 work since #429. The one handoff (S16) has an Arabic reason without references since #430.

@@ -11,7 +11,7 @@ from copy import copy, deepcopy
 from datetime import datetime, timedelta
 
 import pytest
-from app.agent_v3.context import ref
+from app.agent_v3.context import MESSAGE_BYTES, ref, sent_bytes
 from app.agent_v3.model_gateway import (
     MAX_INPUT_TOKENS,
     Call,
@@ -49,6 +49,9 @@ H, CLEANSING, BOTOX = "hydrafacial", "deep-facial-cleansing", "botox"
 FACE, UNDERARM = "laser-hair-removal-face", "laser-hair-removal-underarm"
 # Encrypted reasoning returns with every tool call. Its size is unknown offline.
 REASONING_ALLOWANCE_BYTES = 2_000
+# The short pilot conversations stay under their manifest's 60,000. With a full history, a
+# turn of five requests reaches about 62,000 here, so a long conversation needs more room.
+LONG_CONVERSATION_BYTES = 80_000
 
 
 # ------------------------------------------------------------------------ the ideal agent
@@ -424,6 +427,7 @@ class PayloadProbe:
 
     def __init__(self):
         self.sizes = []
+        self.sizes_with_a_full_history = []
 
     def turn(self):
         gateway = MuseGateway()
@@ -432,6 +436,8 @@ class PayloadProbe:
             payload = gateway._build_payload(context, results)
             size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str).encode())
             self.sizes.append(size + len(results) * REASONING_ALLOWANCE_BYTES)
+            unused = MESSAGE_BYTES - sum(map(sent_bytes, context["messages"]))
+            self.sizes_with_a_full_history.append(self.sizes[-1] + unused)
             if isinstance(action, Call):
                 gateway._pending_call_id = f"call_{len(results)}"
                 gateway._pending_response_output = [
@@ -505,6 +511,7 @@ def test_replay(engine, case_id):
     assert record["usage"] == [] and record["gateway_errors"] == []
     # The live run would stop on input_limit_exceeded before any request.
     assert max(probe.sizes) <= MANIFEST["limits"]["max_input_tokens_per_request"], probe.sizes
+    assert max(probe.sizes_with_a_full_history) <= LONG_CONVERSATION_BYTES, probe.sizes_with_a_full_history
 
 
 def as_muse_writes_it(step):
