@@ -35,6 +35,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     SCENARIOS_2_PATH,
     SCENARIOS_3_PATH,
     SCENARIOS_PATH,
+    load_live_customers,
     load_manifest,
 )
 
@@ -51,7 +52,7 @@ FACE, UNDERARM = "laser-hair-removal-face", "laser-hair-removal-underarm"
 REASONING_ALLOWANCE_BYTES = 2_000
 # The short pilot conversations stay under their manifest's 60,000. With a full history, a
 # turn of five requests reaches about 62,000 here, so a long conversation needs more room.
-LONG_CONVERSATION_BYTES = 80_000
+LONG_CONVERSATION_BYTES = load_live_customers()["limits"]["max_input_tokens_per_request"]
 
 
 # ------------------------------------------------------------------------ the ideal agent
