@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.agent_v3.model_gateway import Call, Claim, Reply
+from app.agent_v3.reply import NOT_BOOKED_YET
 
 from tools.agent_v3_eval.integrated import live_customers
 from tools.agent_v3_eval.integrated import run_pilot as pilot
@@ -365,7 +366,7 @@ def test_a_question_for_reception_before_the_press(engine):  # noqa: F811
         say("عايزة تنظيف بشرة"), say("ينفع أجيب ابني؟"), [GAP, *say("تمام نكمّل")], [PRESS],
     )
     checks = ready(record)
-    assert "لسه ما اتأكدش" in said[2]["turns"][0]["reply"] and said[2]["with_reception"]
+    assert NOT_BOOKED_YET[0] in said[2]["turns"][0]["reply"] and said[2]["with_reception"]
     assert any("تنظيف بشرة عميق" in text and "وما اتأكدش" in text for text in checks["staff_texts"])
 
 
