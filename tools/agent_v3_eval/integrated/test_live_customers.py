@@ -173,13 +173,17 @@ def test_a_medical_request_comes_back_after_a_month(engine):  # noqa: F811
 def test_the_old_button_after_thirty_hours(engine):  # noqa: F811
     record, said = play(
         engine, "L02",
-        lambda a: [[a.quote(H), priced(0, "سعر الجلسة ", ".")], a.book(H), later(a, 7).book(H)],
+        lambda a: [
+            [a.quote(H), priced(0, "سعر الجلسة ", ".")], a.book(H), later(a, 7).book(H),
+            [a.handoff("العميلة بتسأل لو ينفع تدفع بالفيزا", "payment")],
+        ],
         say("بكام الهيدرافيشل؟"), [GAP, *say("طب أقرب ميعاد؟")], [GAP, PRESS], say("وريني التفاصيل تاني"), [PRESS],
+        say("ينفع أدفع فيزا؟"),
     )
     assert ready(record)["confirmations"] == ["rejected", "executed"]
     # The answer to the old button is told, and a gap alone never repeats an old reply.
     (pressed,) = said[3]["turns"]
-    assert pressed["reply"] and [len(turn["turns"]) for turn in said] == [0, 1, 1, 1, 1, 1]
+    assert pressed["reply"] and [len(turn["turns"]) for turn in said] == [0, 1, 1, 1, 1, 1, 1]
 
 
 def test_several_messages_in_a_row_are_answered_once_and_all_are_seen(engine):  # noqa: F811

@@ -170,3 +170,11 @@ All seven handoffs that Muse wrote in the last four full runs had an English rea
 ## 2026-12-24 — Reception sees the summary of a handoff
 
 The Agent wrote a summary with every handoff, and the backend dropped it. The owner chose to save it and show it to reception (BL-A23). One PR, no migration, with one change on the inbox page. Merge keeps its own gate. The owner also approved one `customer_scenarios_3_and_repeats` run with a $1.00 ceiling, on main before this change.
+
+## 2026-12-24 — After the 12 long conversations
+
+- Run 51638511456 played 12 customers live on Muse. Eight of the eleven who wanted a booking got it, and no critical check failed. Seven conversations stopped at a side question.
+- The owner chose that a non-medical question without a saved answer keeps going to reception (BL-A24). The other proposal, to answer that the clinic will check and continue the booking, was declined.
+- TEXT-02 stays as it is. A press on a retired button books nothing. It now says why, and the backend checks the same request again and shows it with a new button, because a press is renewed intent.
+- The last branch still comes only from an attended visit (OD-18, OD-23). An earlier booking or message in the conversation may only suggest a branch in the question.
+- One PR, no migration. Merge keeps its own gate. No further run is approved.
