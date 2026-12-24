@@ -301,9 +301,14 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
             isinstance(card[name], list) and all(isinstance(item, str) and item.strip() for item in card[name]),
             f"{key}: {name} is not a list of texts",
         )
-    if (start := card.get("start")) is not None:
-        _require(set(start) == {"weekday", "local_time"} and start["weekday"] in WEEKDAYS, f"{key}: unknown start")
-        _require(bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", start["local_time"])), f"{key}: unknown start time")
+    if "start" in card:
+        start = card["start"]
+        _require(isinstance(start, dict) and set(start) == {"weekday", "local_time"}, f"{key}: unknown start")
+        _require(start["weekday"] in WEEKDAYS, f"{key}: unknown start day")
+        _require(
+            isinstance(start["local_time"], str) and bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", start["local_time"])),
+            f"{key}: unknown start time",
+        )
 
     fixture = card["fixture"]
     _require(set(fixture) <= FIXTURE_KEYS, f"{key}: unknown fixture {sorted(set(fixture) - FIXTURE_KEYS)}")

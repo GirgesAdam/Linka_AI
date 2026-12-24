@@ -37,7 +37,7 @@ class CustomerStepTests(unittest.TestCase):
             step(1, {"run": "ls"}), step(1, {"next_gap": "old"}), step(1, {"send": ""}), step(1, {"send": []}), step(1, {"send": ["a"] * 6}),
             step(1, {"send": "a" * 1_001}), step(1, {"send": 5}), step(1, {"send": "a", "press": True}),
             step("1", {"press": True}), step(True, {"press": True}), b" " * 128_001,
-            step(1, {"send": "أهلا\0"}), b'{"answers": 1, "steps": [{"send": "\\ud83d"}]}',
+            step(1, {"send": "أهلا\0"}), step(1, {"send": "{{window}}"}), b'{"answers": 1, "steps": [{"send": "\\ud83d"}]}',
             json.dumps({"answers": 1, "steps": [{"press": True}], "more": 1}).encode(),
         ]
         for body in refused:
@@ -209,6 +209,8 @@ class CardTests(unittest.TestCase):
         self.assertEqual(manifest["limits"], self.manifest["limits"])
         mistakes = {
             "unknown day": lambda card: card["start"].update(weekday="someday"),
+            "nothing": lambda card: card.update(start=None),
+            "an hour that is a number": lambda card: card["start"].update(local_time=11),
             "no hour": lambda card: card["start"].pop("local_time"),
             "impossible hour": lambda card: card["start"].update(local_time="24:00"),
             "a booking day without a start": lambda card: card.pop("start"),

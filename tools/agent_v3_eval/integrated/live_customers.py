@@ -282,8 +282,9 @@ def hold(live: LiveConversation, card: dict, mailbox: Mailbox, may_continue) -> 
             if stopped := may_continue():
                 return stopped
             if kind == "press":
-                if not live.press(old=content == "old"):
-                    happened.append("no button was shown yet")
+                old = content == "old"
+                if not live.press(old):
+                    happened.append("no button was shown before the last message" if old else "no button was shown yet")
             elif live.customer_messages + (len(content) if isinstance(content, list) else 1) > MAX_CUSTOMER_MESSAGES:
                 return "message limit"
             else:

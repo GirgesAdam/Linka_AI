@@ -351,7 +351,7 @@ def test_a_press_on_the_button_before_the_last_message(engine, shown_again):  # 
 
 def test_an_old_button_needs_a_message_after_it(engine):  # noqa: F811
     _record, said = play(engine, "L14", lambda a: [a.book(CARBON, time="19:00")], say("3ayez carbon"), [OLD])
-    assert said[2]["happened"] == ["no button was shown yet"]
+    assert said[2]["happened"] == ["no button was shown before the last message"]
 
 
 def test_a_question_for_reception_before_the_press(engine):  # noqa: F811

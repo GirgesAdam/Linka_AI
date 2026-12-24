@@ -58,8 +58,8 @@ def write_whole(path: Path, body: bytes) -> None:
 
 
 def _is_text(value: object) -> bool:
-    """Words that PostgreSQL and UTF-8 can hold."""
-    if not isinstance(value, str) or not value.strip() or len(value) > MAX_MESSAGE_CHARACTERS or "\0" in value:
+    """Words that PostgreSQL and UTF-8 can hold. The runner would read double braces as a template."""
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_MESSAGE_CHARACTERS or any(mark in value for mark in ("\0", "{{", "}}")):
         return False
     return not any("\ud800" <= character <= "\udfff" for character in value)
 
