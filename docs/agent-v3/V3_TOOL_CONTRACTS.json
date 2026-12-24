@@ -471,7 +471,7 @@
         "OD-27",
         "BL-A17"
       ],
-      "description": "Search active, approved customer-visible clinic catalog and content only. Topic branches returns the saved address and phone, and topic hours the weekly opening hours. For both, query is the exact branch name, or all for every branch.",
+      "description": "Search active, approved customer-visible clinic catalog and content only. Topic doctors finds a doctor by name, or every doctor who does a service by the exact service name. Topic branches returns the saved address and phone, and topic hours the weekly opening hours. For both, query is the exact branch name, or all for every branch.",
       "authorization": "Runtime-injected workspace; active approved knowledge only.",
       "side_effects": "None.",
       "input_schema": {

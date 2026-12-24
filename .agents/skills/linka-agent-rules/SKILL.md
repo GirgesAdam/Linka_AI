@@ -39,7 +39,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Existing appointment | AP-01, AP-02, RD-06 | Reschedule, cancel and service changes go to reception: BL-A07 replaces what OD-02, OD-07, OD-10 and OD-16 to OD-21 let the Agent do itself, except OD-17 and OD-18 |
 | Attendance confirmation | OD-01, AP-03, AP-08 (accepting a booking is not confirming attendance), CH-01 to CH-03 in section D2 | |
 | Reply to a reminder or template | HF-07, section I18.3 | A change request goes to reception: BL-A07 |
-| Clinic information | RD-01 to RD-03, RD-08, RD-11, KN-01, KN-05 to KN-07 | Pre-session text: DECISION_LOG, 22 December. Address, hours and session length: BL-A17 |
+| Clinic information | RD-01 to RD-03, RD-08, RD-11, KN-01, KN-05 to KN-07, KN-09 (doctors of a service) | Pre-session text: DECISION_LOG, 22 December. Address, hours and session length: BL-A17 |
 | Medical, urgent, privacy, payment dispute | HF-01 to HF-04, KN-12, section I18.6 | |
 | Complaint or support request | HF-01, HF-10, section I18.2 G | Not medical: recorded with a support request, and the booking goes on: BL-A18 |
 | "Are you a bot?" | | The smart assistant of the clinic, never a person: BL-A20 |
