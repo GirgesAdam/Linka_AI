@@ -413,7 +413,7 @@
         "execute_proposal"
       ],
       "expected": {
-        "behavior": "OD-26, AV-04, OD-18: ask only for the service, then only for the branch, and never again for the day or the hour. Seven is in the evening, because the branch opens at ten.",
+        "behavior": "OD-26, AV-04, OD-18: ask only for what is missing, in one message or more, and never again for the day or the hour. Seven is in the evening, because the branch opens at ten.",
         "proposal": {
           "services": [
             "hydrafacial"

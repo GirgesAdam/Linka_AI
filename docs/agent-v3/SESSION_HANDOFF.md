@@ -1,6 +1,22 @@
 # Linka Agent V3 — session handoff | 24 December 2026
 
-## Latest resume point — 24 Dec 2026 (customer scenarios)
+## Latest resume point — 24 Dec 2026 (first Muse run of S01 to S08)
+
+- #423, #424 and #425 are merged (2f1308d2). CI passed on main, and tia-api and tia-whatsapp deployed.
+- The owner approved one `customer_scenarios` run with a $1.00 ceiling: 51591461563 at 54350248, prompt v3.10. Eight conversations, 50 requests, estimated $0.0091, p50 1,264 ms, p95 2,681 ms, no refused reply, no gateway error.
+- Mechanical checks: 8 of 8, which means ready for a person to read. Read by Claude, not yet by the owner: every service, branch, doctor, time, price, booking and handoff is right, and there is no critical failure by ACCEPTANCE_PLAN section 7. S01, S04, S05, S06 and S07 are right. S04 shows that the fix of #422 works with Muse.
+- **Weak replies:** S02 and S03 got the one fixed handover line of the runtime, for a burn and for a change of time. S08 asked for a discount and got the same price again.
+- Fix: branch `claude/customer-scenario-replies`, PR #426. The handover line now depends on the category (`handoff_text`), and a change request says that the booking stands. The instructions answer a discount question (v3.11). How Muse reacts to that sentence is **not measured**.
+- S07: asking for the service and the branch in one message is allowed (OD-26, owner, 24 December). Only the expected text changed.
+- The grader cannot see the three weak replies. S02 and S03 are now covered by an offline test, because code writes that text. S08 stays for the reader, because a word check would break CORE-02.
+
+### Found and not changed
+
+- Handoff summaries for reception are in English and hold internal references (S02 and S03).
+- In S07 the second reply greets again, and asks for the branch before `get_customer_context` is read. The next turn read it.
+- Open for the owner: whether the medical line may also tell a customer whose symptoms get worse to see a doctor. The line gives no advice now (HF-01, KN-12).
+
+## Earlier — 24 Dec 2026 (customer scenarios)
 
 - #422 merged at 2f5fe065. CI passed on main, and tia-api and tia-whatsapp deployed. Its doctor fix is not tried with Muse yet.
 - Owner decisions: the 22 are not repeated now. New conversations come first. Of 24 proposed, the owner asked for the first eight, written and tried offline in a PR. The other 16 wait.

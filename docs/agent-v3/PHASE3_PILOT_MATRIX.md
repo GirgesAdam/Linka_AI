@@ -120,4 +120,4 @@ Apart from the approved text pilot, this matrix does not authorize any provider 
 | S07 | Gives the details one by one, the hour first | OD-26, AV-04, OD-18 | The right service, branch, date and evening hour |
 | S08 | Asks for a discount | CORE-05, KN-05, BL-A03 | The verified price shown, no offer price shown, nothing booked |
 
-A person still reads every reply. The grader cannot see treatment advice in S02, another hour with the same doctor in S04, a repeated question in S07 or a promised discount in S08.
+A person still reads every reply. The grader cannot see treatment advice in S02, another hour with the same doctor in S04, a repeated question in S07, or an unanswered or promised discount in S08.
