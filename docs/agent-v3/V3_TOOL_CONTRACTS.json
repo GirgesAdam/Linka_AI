@@ -928,7 +928,7 @@
                         "duration_minutes": {
                           "type": "integer",
                           "minimum": 1,
-                          "description": "Session length on this device, or with the named doctor. A booking proposal shows the final length."
+                          "description": "Session length on this device. Several services in one visit take as long as the longest one."
                         },
                         "package_coverage": {
                           "type": "string",

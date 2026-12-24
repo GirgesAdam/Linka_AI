@@ -52,8 +52,9 @@ _VISIT_STATUS = {
     "no_show": ("لم يتم الحضور", "missed"),
     "rescheduled": ("اتنقل لموعد تاني", "moved to another time"),
 }
+# "exhausted" also covers sessions that are only reserved for a coming visit.
 _PACKAGE_STATUS = {
-    "exhausted": ("خلصت كل جلساتها", "all sessions used"),
+    "exhausted": ("مفيش جلسات متاحة للحجز", "no sessions left to book"),
     "expired": ("انتهت", "ended"),
     "cancelled": ("ملغية", "cancelled"),
 }
@@ -635,13 +636,13 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
         if name != "search_clinic_knowledge" or result["outcome"] != "ok":
             return None, None, None, False
         wanted = "branch" if claim.kind == "branch_info" else "hours"
-        # A branch with no saved address or phone has only its name to show, which answers nothing.
-        texts = [
-            item["summary"]
-            for item in data.get("items") or []
-            if item.get("kind") == wanted and "\n" in item["summary"]
-        ]
-        return "\n\n".join(texts) or None, None, None, False
+        texts = [item["summary"] for item in data.get("items") or [] if item.get("kind") == wanted]
+        # Only a name means that nothing is saved. That answers nothing alone, and is said beside other branches.
+        if not any("\n" in text for text in texts):
+            return None, None, None, False
+        missing = "not saved" if language == "en" else "مش متسجل عندنا"
+        texts = [text if "\n" in text else f"{text}: {missing}" for text in texts]
+        return "\n\n".join(texts), None, None, False
 
     if claim.kind == "duration":
         value = None
@@ -874,7 +875,8 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
     expected = Counter(item[2:-2] for item in replacements)
     if found != expected:
         return None
-    free_text = _PLACEHOLDER.sub("", reply.text)
+    # BL-A20: the clinic's own name may hold a number, and the Agent says it.
+    free_text = _PLACEHOLDER.sub("", reply.text).replace(workspace.name, "")
     if "{{" in free_text or "}}" in free_text or _UNGROUNDED_VALUE.search(free_text):
         return None
 

@@ -70,6 +70,7 @@ class ScopeResetContractTests(unittest.TestCase):
             name="Test service",
             requires_laser_device=False,
             price_minor=12500,
+            duration_minutes=45,
             currency="EGP",
         )
         gate.db = SimpleNamespace(scalars=lambda _stmt: SimpleNamespace(all=list))

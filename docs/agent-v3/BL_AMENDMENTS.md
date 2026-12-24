@@ -79,7 +79,7 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Authority:** Explicit owner decision recorded on 24 December 2026.
 - **Decision:** The Agent answers from the clinic's own tables: sessions left and the last day of the customer's packages (PK-01, BL-A04), the address, phone and weekly opening hours of a branch (KN-07, RD-14), and how long a session takes (RD-01).
 - **Unchanged:** It never states what was paid or what is left to pay on a package. A field that the clinic did not save is never invented. Weekly hours do not prove a free appointment.
-- **Limits:** Sessions left do not count a session that is reserved for a coming visit. Packages are not stated when another system owns payments. Weekly hours do not show a one-off closure. With no doctor named, the length is the service's own, and the proposal shows the final one.
+- **Limits:** Sessions left do not count a session that is reserved for a coming visit. Packages are not stated when another system owns payments. Weekly hours do not show a one-off closure. The session length is the one that booking uses. It does not read the optional length of a doctor, which booking ignores.
 - **Implementation:** the claims `packages`, `branch_info`, `branch_hours` and `duration` in `backend/app/agent_v3/reply/__init__.py`, `backend/app/agent_v3/tools/branch_facts.py`, the topics `branches` and `hours` of `search_clinic_knowledge`, and `duration_minutes` in `quote_services`. No new tool.
 
 ## BL-A18 — A complaint is recorded and the booking goes on | 24 December 2026
@@ -95,7 +95,7 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Decision:** When a customer books for more than one person, each person gets an appointment and the appointments follow one another.
 - **Not affected:** BL-A12. Several services for one person are still one appointment with one common doctor.
 - **How it works:** each appointment has its own proposal and its own button. The second is looked up after the first is confirmed. Both are on the record of the customer who writes, because only that customer is verified. The other person's name is in the appointment note.
-- **Limits:** the second time is not held while the first is waiting. A package of the customer who writes can show as covering the second appointment too. Reception decides that at the visit (BL-A02).
+- **Limits:** the Agent checks first that the day has room for everyone in a row. The second time is not held while the first is waiting, and the reply says so. A package of the customer who writes can show as covering the second appointment too. Reception decides that at the visit (BL-A02).
 
 ## BL-A20 — What the Agent calls itself | 24 December 2026
 

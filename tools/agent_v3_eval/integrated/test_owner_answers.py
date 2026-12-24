@@ -99,7 +99,7 @@ def test_a_finished_package_does_not_hide_the_active_one(customer):
     "changes,ending",
     [
         ({"expires_at": date(2026, 6, 1)}, "انتهت يوم ٠١/٠٦/٢٠٢٦"),
-        ({"opening_sessions_remaining": 0}, "خلصت كل جلساتها"),
+        ({"opening_sessions_remaining": 0}, "مفيش جلسات متاحة للحجز"),
     ],
     ids=["expired", "exhausted"],
 )
@@ -173,8 +173,21 @@ def test_every_branch_is_listed_or_none(booking_chat):
     branches = len(gate(h).catalog["branch"])
     assert branches > 1
     assert len(facts(h, "all", "branches")[1]) == len(facts(h, "all", "hours")[1]) == branches
+    h.db.execute(delete(BranchWorkingHour).filter_by(branch_id=h.branch.id))
+    h.db.commit()
+    text = said(h, search("all", "hours", 10), state("branch_hours"))
+    assert f"{BRANCH}: مش متسجل عندنا" in text and len(text.split("\n\n")) == branches
     result, texts = facts(h, "all", "hours", limit=branches - 1)
     assert (result["outcome"], result["error"]["code"], texts) == ("needs_clarification", "branch_required", [])
+
+
+def test_a_full_name_inside_a_longer_one_means_that_branch(booking_chat):
+    h = booking_chat
+    other = next(row for row in gate(h).catalog["branch"].values() if row.id != h.branch.id)
+    other.name = f"{BRANCH} الجديد"
+    h.db.commit()
+    result, texts = facts(h, BRANCH, "branches", limit=1)
+    assert result["outcome"] == "ok" and texts[0].splitlines()[0] == BRANCH
 
 
 def test_hours_are_not_a_source_for_an_address(booking_chat):
@@ -199,10 +212,11 @@ def test_the_session_length_is_stated_beside_the_price(customer):
     assert [line.split(":")[0] for line in text.splitlines()] == ["- هيدرافيشل", "- تنظيف بشرة عميق"]
 
 
-def test_a_named_doctor_has_the_length_the_clinic_set_for_them(customer):
+def test_the_length_is_the_one_that_booking_uses(customer):
+    """The doctor's row says 75 minutes, and no booking reads it."""
     h = customer
     doctor = ref("doctor", _doctor(h, "هالة"))
-    assert said(h, _quoted(h, "hydrafacial", doctor=doctor), state("duration")) == "٧٥ دقيقة"
+    assert said(h, _quoted(h, "hydrafacial", doctor=doctor), state("duration")) == "٦٠ دقيقة"
 
 
 # ---------------------------------------- BL-A18: a complaint is recorded and the booking goes on
@@ -230,6 +244,14 @@ def test_another_request_keeps_the_normal_priority(booking_chat):
     h = booking_chat
     assert h.send("ممكن فاتورة؟", _support(h, "customer_request"), Reply("سجّلنا طلب حضرتك.")) == "ok"
     assert h.db.scalars(select(CRMTask).filter_by(conversation_id=h.c.id)).one().priority == "normal"
+
+
+def test_a_complaint_beside_another_request_is_not_lost(booking_chat):
+    h = booking_chat
+    steps = (_support(h, "customer_request"), _support(h), Reply("سجّلنا الطلب والشكوى."))
+    assert h.send("عايزة فاتورة، والدكتورة عاملتني وحش", *steps) == "ok"
+    tasks = h.db.scalars(select(CRMTask).filter_by(conversation_id=h.c.id)).all()
+    assert sorted(task.priority for task in tasks) == ["high", "normal"]
 
 
 @pytest.mark.parametrize(
@@ -292,6 +314,16 @@ def test_the_model_knows_the_clinic_name_and_what_to_call_itself(chat):
 
     assert chat.send("إنتي بوت ولا حد حقيقي؟", answer) == "ok"
     assert "Never say or suggest that you are a person" in INSTRUCTIONS
+
+
+def test_a_number_in_the_clinic_name_does_not_block_the_answer(booking_chat):
+    """Any other number that the model types is still refused."""
+    chat = booking_chat
+    chat.db.get(Workspace, chat.c.workspace_id).name = "Derma 32"
+    chat.db.commit()
+    assert chat.send("إنتي بوت؟", Reply("أنا المساعد الذكي لعيادة Derma 32.")) == "ok"
+    invented = Reply("Derma 32 فيها 5 فروع")
+    assert chat.send("كام فرع؟", invented, invented) == "blocked"
 
 
 def test_the_model_is_not_told_to_compare_prices_by_doctor():

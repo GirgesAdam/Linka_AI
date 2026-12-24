@@ -390,13 +390,16 @@ class Gate:
 
     def _branch_facts(self, query, topic, limit):
         """Address and phone, or weekly hours, of the named branch or of every branch."""
-        every = query.strip().casefold() == "all"
-        rows = [
-            (key, branch)
-            for key, branch in self.catalog["branch"].items()
-            if every or query.casefold() in branch.name.casefold()
-        ]
-        rows.sort(key=lambda row: (len(row[1].name), row[1].name))
+        wanted = query.strip().casefold()
+        branches = list(self.catalog["branch"].items())
+        rows = (
+            branches
+            if wanted == "all"
+            # A full name can be part of a longer one, and then only the full name is meant.
+            else [row for row in branches if row[1].name.strip().casefold() == wanted]
+            or [row for row in branches if wanted in row[1].name.casefold()]
+        )
+        rows = sorted(rows, key=lambda row: (len(row[1].name), row[1].name))
         if len(rows) > limit:
             # A partial list would read as complete.
             return envelope(
@@ -420,13 +423,20 @@ class Gate:
             found = [
                 (key, "hours", branch, branch_week(branch, hours.get(branch.id), language)) for key, branch in rows
             ]
+        # Never cut a fact short, and never offer text that imitates a reply placeholder.
+        # A branch with nothing to state keeps its name, so that no list reads as complete.
         return envelope(
             dict(
                 items=[
-                    dict(ref=key, kind=kind, name=branch.name[:160], summary=text)
+                    dict(
+                        ref=key,
+                        kind=kind,
+                        name=branch.name[:160],
+                        summary=text
+                        if text and len(text) <= 1000 and "{{" not in text and "}}" not in text
+                        else branch.name,
+                    )
                     for key, kind, branch, text in found
-                    # Never cut a fact short, and never offer text that imitates a reply placeholder.
-                    if text and len(text) <= 1000 and "{{" not in text and "}}" not in text
                 ]
             )
         )
@@ -669,28 +679,13 @@ class Gate:
                         doctor_ref=item["doctor_ref"],
                         price_minor=None if coverage == "covered" else int(price_minor),
                         currency=price.currency,
-                        duration_minutes=self._quoted_duration(service, price, doctor),
+                        duration_minutes=int(price.duration_minutes),
                         package_coverage=coverage,
                         customer_has_package=has_package or coverage == "covered",
                         has_active_package_offer=has_offer,
                     )
                 )
         return envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()))
-
-    def _quoted_duration(self, service, price, doctor):
-        """The session length on this device, or with the named doctor when the clinic set one."""
-        if doctor is not None and not service.requires_laser_device:
-            custom = self.db.scalar(
-                select(DoctorService.custom_duration_minutes).where(
-                    DoctorService.workspace_id == self.workspace.id,
-                    DoctorService.doctor_id == doctor.id,
-                    DoctorService.service_id == service.id,
-                    DoctorService.is_active.is_(True),
-                )
-            )
-            if custom is not None:
-                return int(custom)
-        return int(price.duration_minutes)
 
     def _named_doctor_refusal(self, doctor, branch, service, args):
         """DR-01: a doctor who never does the service must not read as a busy one."""
@@ -2337,7 +2332,8 @@ class Gate:
         )
         if related_ref is not None and related_ref not in valid_refs:
             return envelope(None, "not_found", error_code="related_record_not_found")
-        dedupe_key = f"agent-v3-support:{self.c.id}:{self.inbound.id}"
+        # One message can hold a complaint and another request. Neither may hide the other.
+        dedupe_key = f"agent-v3-support:{self.c.id}:{self.inbound.id}:{topic}"
         existing = self.db.scalar(
             select(CRMTask).where(
                 CRMTask.workspace_id == self.workspace.id,
