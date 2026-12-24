@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, timedelta
 from decimal import Decimal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
@@ -328,7 +329,7 @@ def _pulse_balances_text(db, workspace, balances, language: str) -> str | None:
     ])
 
 
-def _appointments_text(appointments, limit, language: str, just_confirmed=frozenset()) -> str | None:
+def _appointments_text(appointments, limit, language: str, just_confirmed=frozenset(), now_local="") -> str | None:
     """The customer's own appointments. A visit that will not happen says so.
 
     Beside a confirmation of this turn every coming visit shows its state, or the
@@ -352,7 +353,8 @@ def _appointments_text(appointments, limit, language: str, just_confirmed=frozen
         if visit["doctor_name"]:
             line += f", with {visit['doctor_name']}" if english else f"، مع {visit['doctor_name']}"
         status = "confirmed" if visit["appointment_ref"] in just_confirmed else visit["status"]
-        if label := _VISIT_STATUS[status] or (_COMING_STATUS[status] if just_confirmed else None):
+        coming = f"{visit['local_date']}T{visit['local_start']}" >= now_local
+        if label := _VISIT_STATUS[status] or (_COMING_STATUS[status] if just_confirmed and coming else None):
             line += f" ({label[english]})"
         lines.append(line)
     text = _listed(lines)
@@ -699,8 +701,9 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
                 for call, _, done in requests
                 if call == "confirm_attendance" and done["outcome"] == "ok"
             }
+            now_local = now.astimezone(ZoneInfo(data["timezone"])).strftime("%Y-%m-%dT%H:%M")
             value = _appointments_text(
-                data.get("appointments") or [], _args["max_results"], language, just_confirmed
+                data.get("appointments") or [], _args["max_results"], language, just_confirmed, now_local
             )
         return value, None, None, False
 

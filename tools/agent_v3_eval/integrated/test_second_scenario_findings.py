@@ -51,6 +51,7 @@ def expected(h, *services):
         .join(DoctorService, DoctorService.doctor_id == Doctor.id)
         .where(
             Doctor.is_active,
+            Doctor.booking_enabled,
             DoctorService.is_active,
             DoctorService.service_id.in_([row.id for row in services]),
         )
@@ -116,9 +117,10 @@ def test_a_short_list_says_that_it_is_not_complete(booking_chat):
     assert "doctors" not in whole["customer_visible"]["summary"]
 
 
-def test_an_inactive_doctor_is_not_named(booking_chat):
+@pytest.mark.parametrize("field", ["is_active", "booking_enabled"])
+def test_a_doctor_who_cannot_be_booked_is_not_named(booking_chat, field):
     h = booking_chat
-    doctor(h, "هالة").is_active = False
+    setattr(doctor(h, "هالة"), field, False)
     h.db.commit()
     assert names(h, "هيدرافيشل", "doctors", 10) == {"مريم حسن"}
 
@@ -129,7 +131,27 @@ def test_a_doctor_name_and_a_service_search_work_as_before(booking_chat):
     assert "Dermatology" in items(h, "هالة", "doctors")[0]["summary"]
     # A search for the service itself does not fill up with doctors.
     assert names(h, "هيدرافيشل", "services", 10) == names(h, "هيدرافيشل", None, 10) == set()
-    assert items(h, "شد بالخيوط", "doctors", 10) == []
+
+
+def test_an_empty_answer_says_why(booking_chat):
+    h = booking_chat
+    unknown = gate(h).execute(search("شد بالخيوط", "doctors", 10))
+    assert unknown["data"]["items"] == []
+    assert "no service has this name" in unknown["customer_visible"]["summary"]
+    row = service(h, "hydrafacial")
+    for line in h.db.scalars(select(DoctorService).filter_by(service_id=row.id)):
+        line.is_active = False
+    h.db.commit()
+    nobody = gate(h).execute(search(row.name, "doctors", 10))
+    assert nobody["data"]["items"] == []
+    assert "No doctor takes bookings" in nobody["customer_visible"]["summary"]
+
+
+def test_the_summary_names_the_searched_service_and_the_other_ones(booking_chat):
+    h = booking_chat
+    summary = next(row["summary"] for row in items(h, "هيدرافيشل", "doctors", 10) if row["name"] == "هالة مصطفى")
+    assert "Does the searched service: هيدرافيشل\n" in summary
+    assert "Services: " in summary and "تنظيف بشرة عميق" in summary
 
 
 # ------------------------------------------------------------ one visit of two confirmed
@@ -177,6 +199,14 @@ def test_a_list_without_a_confirmation_stays_as_it_was(two_visits):
     assert "(" not in h.sink.messages[-1]
 
 
+def test_a_past_visit_that_was_never_closed_gets_no_state(two_visits):
+    h, first, _second = two_visits
+    _appointment(h, start_at=h.now - timedelta(days=7))
+    lines = said_after_confirming(h, first, visits(scope="all"), _confirm(h, ref("appointment", first)), VISITS)
+    assert not lines[0].endswith(")")
+    assert lines[1].endswith("(مؤكد)") and lines[2].endswith("(لسه ما اتأكدش)")
+
+
 def test_a_refused_confirmation_changes_no_line(two_visits):
     h, _first, _second = two_visits
     far = _appointment(h, start_at=h.now + timedelta(days=6))
@@ -189,6 +219,8 @@ def test_a_refused_confirmation_changes_no_line(two_visits):
 
 
 def test_the_model_is_told_not_to_suggest_that_somebody_else_has_a_visit():
-    (rule,) = [line for line in INSTRUCTIONS.splitlines() if "another person" in line and "visit" in line and "file" in line]
+    (rule,) = [line for line in INSTRUCTIONS.splitlines() if "file of another person" in line]
     assert "whoever the customer says they are" in rule
+    # BL-A19: a visit booked for somebody else is on this customer's own record.
+    assert "on this customer's own list, and you may state them" in rule
     assert "Never reveal another patient's information" in rule and "never suggest that there is one" in rule

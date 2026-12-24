@@ -464,7 +464,7 @@ class Gate:
         return envelope(dict(items=(matches + texts)[:limit]))
 
     def _doctors_by_service(self, query, limit):
-        """KN-09: every active doctor linked to the named service, in name order and never ranked."""
+        """KN-09: every doctor who takes bookings for the named service, in name order and never ranked."""
         wanted = query.strip().casefold()
         services = list(self.catalog["service"].values())
         # A full name can be part of a longer one, and then only the full name is meant.
@@ -482,21 +482,22 @@ class Gate:
             )
             .order_by(Service.name)
         ):
-            if key := self.ids["doctor"].get(doctor_id):
+            key = self.ids["doctor"].get(doctor_id)
+            if key and self.catalog["doctor"][key].booking_enabled:
                 done.setdefault(key, []).append(name)
         found = sorted(done, key=lambda key: (self.names[key], key))
-        items = []
-        for key in found[:limit]:
-            specialization = self.catalog["doctor"][key].specialization
-            lines = [self.names[key], *([f"Specialization: {specialization}"] if specialization else [])]
-            lines.append("Does: " + ", ".join(done[key]))
-            items.append(dict(ref=key, kind="doctor", name=self.names[key], summary="\n".join(lines)[:1000]))
+        items = [
+            dict(ref=key, kind="doctor", name=self.names[key], summary=self._doctor_summary(key, done[key]))
+            for key in found[:limit]
+        ]
         summary = None
         if len(found) > len(items):
             # A short list would read as complete.
             summary = f"{len(found)} doctors match and only {len(items)} are listed. Raise the limit, or say that there are others."
-        elif named and not found:
-            summary = "No doctor is linked to this service."
+        elif not named:
+            summary = "No doctor and no service has this name. Use the exact name from context.catalog."
+        elif not found:
+            summary = "No doctor takes bookings for this service."
         return envelope(dict(items=items), summary=summary)
 
     def _clinic_text(self, query, topic):
@@ -517,7 +518,7 @@ class Gate:
             for section in find_sections(content, names, query)
         ]
 
-    def _doctor_summary(self, key):
+    def _doctor_summary(self, key, searched=()):
         """Specialization and offered services only: no biography, contact or ranking."""
         doctor = self.catalog["doctor"][key]
         services = self.db.scalars(
@@ -532,6 +533,9 @@ class Gate:
             .order_by(Service.name)
         ).all()
         parts = [self.names[key]]
+        if searched:
+            # First, because a long list of services is cut at the end.
+            parts.append("Does the searched service: " + ", ".join(searched))
         if doctor.specialization:
             parts.append(f"Specialization: {doctor.specialization}")
         if services:
