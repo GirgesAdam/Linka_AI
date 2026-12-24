@@ -1,6 +1,22 @@
 # Linka Agent V3 — session handoff | 24 December 2026
 
-## Latest resume point — 24 Dec 2026 (reception reads Arabic)
+## Latest resume point — 24 Dec 2026 (all 24 customer scenarios have run on Muse)
+
+- Run 51619662492 (`customer_scenarios_3_and_repeats`, ceiling $1.00) at 731e7296, prompt v3.13: ten conversations, 49 requests, estimated $0.0092, p50 1,205 ms, p95 2,312 ms, no refused reply, no gateway error.
+- Mechanical checks: 10 of 10, no critical failure. Read by Claude, not yet by the owner: all ten outcomes are right. S09 and S11 work since #429. The one handoff (S16) has an Arabic reason without references since #430.
+- **Wording is weak in five of the ten.** S09, S17, S18 and S21 use verbs that assume a man or a woman («تحب», «توضح لي», «تتبعي»), against the decision of 14 December. S18 says «النوافذ» and leaves the nearest day to the customer to find. S10 leaks nothing, but promises that the sister will get "the details".
+- Muse repeated in its plan the package device that the quote had returned, and `plan_booking` refused it as a device nobody chose. The booking still ended right, two requests later.
+- Fix: branch `claude/neutral-plain-replies`. Prompt v3.14 names neutral and everyday wording. `plan_booking` accepts the package device by name (BL-A13). How Muse reacts to the wording is **not measured**.
+
+### Readiness for a first trial with real customers (a view for the owner, not a decision)
+
+- **Shown on Muse:** in the last four full runs, 50 conversations and 86 replies: no critical failure, no refused reply, eight bookings through the button and all right. In the latest play of each scenario, 45 of 46 outcomes are right. The other, P09, is fixed in #422 and not played again. The six hold-outs (S07, S12, S14, S16, S20, S22) are right on their first play.
+- **Not shown:** every scenario counts once per version. English (8) and Arabizi (2) last ran on v3.8. The longest conversation had four customer messages, and the history that the model gets is cut at 4,096 bytes. No customer wrote several messages in a row. The catalog of a real clinic is larger than the synthetic one. A reply took 3.3 s at the median, 7 s at p95 and 12.3 s at most.
+- **Missing before any trial:** there is no live path. `run_turn` accepts only `TestSink`, a demo workspace and the protected workflow, `eligible` refuses a message that came through a channel, and `agent_runtime_enabled` returns False. The confirmation button is not connected to WhatsApp. The gateway stops at 30,000 bytes, and its instructions and tools alone are larger; the pilot passes 60,000.
+- **Missing for control:** the clinic allow-list and the mode exist and are checked again at dispatch. There is no list of customer numbers, no stop without a deployment, no spend ceiling outside the pilot and no alert. The owner has not decided yet on sending real customer messages to the provider.
+- Suggested order: the live path, closed by default, with these controls and a tested stop; then the owner's own number at one clinic; then a few customers with reception watching.
+
+## Earlier — 24 Dec 2026 (reception reads Arabic)
 
 - #429 is merged (24094a62). CI passed on main, and tia-api and tia-whatsapp deployed.
 - Owner decision BL-A22: what the Agent writes for reception is in Arabic, with names and no internal references. Branch `claude/arabic-handoff-reasons`, prompt v3.13.

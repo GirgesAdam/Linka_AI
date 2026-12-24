@@ -1351,7 +1351,7 @@ class Gate:
         device_options = compatible_devices(self.db, service, branch)
         option_refs = {device_reference(device) for device, _price in device_options}
         package_device_ref = None
-        if selected_device_ref is None and len(device_options) > 1:
+        if not task.entities.get("device_ref") and len(device_options) > 1:
             preferred = self._preferred_package_device(service, branch, requested_date)
             if preferred is not None and task.constraints.get("package_device_declined"):
                 # The customer declined the package device; the one remaining
@@ -1359,12 +1359,12 @@ class Gate:
                 others = [d for d, _price in device_options if d.id != preferred.id]
                 if len(others) == 1:
                     package_device_ref = device_reference(others[0])
-                    selected_device_ref = package_device_ref
             elif preferred is not None:
                 # BL-A13: the displayed proposal names the package device and
                 # asks for approval; declining lets the customer pick another.
                 package_device_ref = device_reference(preferred)
-                selected_device_ref = package_device_ref
+            # The plan may leave it out or name it, because the quote returns it by name.
+            selected_device_ref = selected_device_ref or package_device_ref
         if device_options and selected_device_ref is None:
             if len(device_options) > 1:
                 return envelope(

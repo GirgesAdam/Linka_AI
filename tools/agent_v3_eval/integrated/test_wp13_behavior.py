@@ -466,6 +466,22 @@ def test_customer_can_decline_package_device_and_choose_another(booking_chat):
     assert _package_usage_count(booking_chat, package) == 0
 
 
+def test_the_plan_may_name_the_package_device(booking_chat):
+    """BL-A13. The quote returns that device, so repeating it in the plan is not a new choice."""
+    candela, soprano = _two_devices(booking_chat)
+    _package_on(booking_chat, soprano)
+    _booking_task(booking_chat)
+    call = _booking_plan_call(booking_chat)
+    (item,) = call.arguments["service_items"]
+    other = Call(call.name, {**call.arguments, "service_items": [{**item, "device_ref": ref("device", candela)}]})
+    assert booking_chat.send("كمّل الحجز", other, OK) == "ok"
+    assert booking_chat.run.calls[-1]["result"] == "conflict"  # Nobody chose the other device.
+
+    named = _display_booking_proposal(booking_chat, device_ref=ref("device", soprano))
+    assert named.terms["device_ref"] == ref("device", soprano)
+    assert named.terms["coverage"] == "covered"
+
+
 def test_inactive_package_does_not_steer_device(booking_chat):
     _candela, soprano = _two_devices(booking_chat)
     package = _package_on(booking_chat, soprano)
