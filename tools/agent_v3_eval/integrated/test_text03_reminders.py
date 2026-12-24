@@ -6,6 +6,7 @@ belongs to the deferred live channel, so the link is persisted here directly.
 """
 
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from app.agent_v3.context import ref
@@ -124,7 +125,8 @@ def test_quoted_reminder_identifies_its_message_and_appointment(reminded):
     h = reminded
     assert reply_to(h, h.reminder, "أكد حضوري", _confirm(h, ref("appointment", h.appointment)), OK) == "ok"
     assert h.model.contexts[0]["reply_to"] == {
-        "message_ref": ref("message", h.reminder),
+        # The same time finds it in context.messages. Only the current message has a reference.
+        "sent_at": f"{h.reminder.created_at.astimezone(ZoneInfo('Africa/Cairo')):%Y-%m-%dT%H:%M}",
         "text": "تذكير بموعدك بكرة.",
         "template_name": "appointment_reminder_6h",
         "linked_ref": ref("appointment", h.appointment),
