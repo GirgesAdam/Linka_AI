@@ -46,6 +46,8 @@ from tools.agent_v3_eval.integrated.test_unconfirmed_booking import (  # noqa: F
 from tools.agent_v3_eval.integrated.test_w1 import (
     _booking_plan_call,
     _booking_task,
+    _display_booking_proposal,
+    _new_package,
     availability,
     handoff,
 )
@@ -248,11 +250,13 @@ def test_the_price_may_come_from_the_plan(shown):  # noqa: F811
     assert note.startswith("اللي وصل للعميل مع رسالة التحويل: السعر.") and "وما اتأكدش" in note
 
 
-def test_a_price_never_contradicts_the_booking_on_the_screen(shown):  # noqa: F811
+def test_a_price_never_contradicts_the_booking_on_the_screen(customer):  # noqa: F811
     """A quote without a date cannot check the package, and the booking already did."""
-    h = shown
-    h.proposal.terms = {**h.proposal.terms, "coverage": "covered"}
+    h = customer
+    _new_package(h)
     h.db.commit()
+    _booking_task(h)
+    assert _display_booking_proposal(h).terms["coverage"] == "covered"
     facts, _line, _note = answered(h, "medical", ("price", 0), before=[h.quote])
     assert "مغطاة بالباقة" in facts[0] and "جنيه" not in facts[0]
 
@@ -318,7 +322,7 @@ def test_names_and_franco_are_not_system_words(customer):  # noqa: F811
     for text in (
         "الجهاز Soprano_ICE متاح في الفرع.",
         "_مهم_ حضرتك توصل بدري.",
-        "ahlan beek, el hydrafacial mawgood fe el far3.",
+        "ahlan beek, el hydrafacial mawgood el nahrda.",
         "عندنا Candela و GentleMax Pro-U.",
         "_ملحوظة مهمة!_ الفرع زحمة.",
         "الدكتورة Hala_M موجودة.",
