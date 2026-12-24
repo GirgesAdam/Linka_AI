@@ -8,6 +8,7 @@ import time
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.agent_v3_eval import live_relay
 from tools.agent_v3_eval.live_relay import CLINIC, CUSTOMER, Mailbox, RelayError, Side
@@ -34,12 +35,18 @@ class CustomerStepTests(unittest.TestCase):
             b"not json", b"[]", step(1), step(1, *[{"press": True}] * 5), step(1, {"press": "yes"}),
             step(1, {"run": "ls"}), step(1, {"send": ""}), step(1, {"send": []}), step(1, {"send": ["a"] * 6}),
             step(1, {"send": "a" * 1_001}), step(1, {"send": 5}), step(1, {"send": "a", "press": True}),
-            step("1", {"press": True}), step(True, {"press": True}), b" " * 8_001,
+            step("1", {"press": True}), step(True, {"press": True}), b" " * 128_001,
+            step(1, {"send": "أهلا\0"}), b'{"answers": 1, "steps": [{"send": "\\ud83d"}]}',
             json.dumps({"answers": 1, "steps": [{"press": True}], "more": 1}).encode(),
         ]
         for body in refused:
             with self.subTest(body=body[:60]), self.assertRaises(RelayError):
                 live_relay.read_customer(body)
+
+    def test_the_longest_permitted_burst_fits(self):
+        burst = {"send": ["ا" * 1_000] * 5}
+        escaped = json.dumps({"answers": 1, "steps": [burst] * 4}).encode()
+        self.assertEqual(live_relay.read_customer(escaped)["steps"], [burst] * 4)
 
     def test_a_branch_name_comes_only_from_a_plain_id(self):
         self.assertEqual(live_relay.branch_name("abcd1234", 2), "live-customer/abcd1234-2")
@@ -61,6 +68,13 @@ class MailboxTests(unittest.TestCase):
         self.assertEqual(mailbox.listen(), [{"send": "بكام؟"}])
         mailbox.say(reply="1500")
         self.assertEqual(mailbox.listen(), [{"end": "no answer in time"}])
+
+    def test_a_relay_that_stopped_stops_the_lane(self):
+        mailbox = Mailbox(self.folder)
+        mailbox.say(turns=[])
+        (self.folder / live_relay.RELAY_DONE).touch()
+        with self.assertRaisesRegex(RelayError, "relay_stopped"):
+            mailbox.listen()
 
     def test_the_model_key_never_leaves_through_the_branch(self):
         mailbox = Mailbox(self.folder, secret="very-secret")
@@ -103,7 +117,8 @@ class RelayTests(unittest.TestCase):
         mailbox.say(reply=None)
         self.wait_for(customer.fetch)
         customer.push({CUSTOMER: b"broken"})
-        time.sleep(0.5)
+        self.wait_for(lambda: customer.fetch() and customer.read(live_relay.REFUSED) is not None)
+        self.assertIn(b"customer_step_not_json", customer.read(live_relay.REFUSED))
         self.assertFalse((self.folder / CUSTOMER).exists())
         customer.push({CUSTOMER: step(1, {"send": "أهلا"})})
         self.assertEqual(mailbox.listen(), [{"send": "أهلا"}])
@@ -112,6 +127,33 @@ class RelayTests(unittest.TestCase):
         customer.push({CUSTOMER: step(2, {"end": "read"})})
         thread.join(timeout=20)
         self.assertFalse(thread.is_alive() or customer.exists())
+
+    def test_a_short_outage_does_not_end_the_lane(self):
+        relay = self.side("relay")
+        fetch, broken = relay.fetch, [RelayError("git_reset_failed")] * (live_relay.MAX_FAILURES - 1)
+
+        def unreliable():
+            if broken:
+                raise broken.pop()
+            return fetch()
+
+        relay.fetch = unreliable
+        mailbox, customer = Mailbox(self.folder, silence_seconds=20), self.side("customer")
+        thread = threading.Thread(target=live_relay.serve, args=(self.folder, relay), kwargs={"poll_seconds": 0.05}, daemon=True)
+        thread.start()
+        mailbox.say(turns=[])
+        self.wait_for(customer.fetch)
+        customer.push({CUSTOMER: step(1, {"send": "أهلا"})})
+        self.assertEqual(mailbox.listen(), [{"send": "أهلا"}])
+        (self.folder / live_relay.RUNNER_DONE).touch()
+        thread.join(timeout=20)
+        self.assertFalse(thread.is_alive())
+
+    def test_a_slow_git_is_a_failure_and_not_a_crash(self):
+        with patch.object(live_relay.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 60)):
+            side = object.__new__(Side)
+            side.checkout, side.env = self.root, {}
+            self.assertEqual(side.git("fetch", check=False).returncode, 124)
 
     def test_a_runner_that_stopped_early_leaves_no_branch(self):
         thread = self.start()

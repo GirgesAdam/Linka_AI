@@ -26,6 +26,7 @@ from tools.agent_v3_eval.integrated.test_pilot_replay import (
     listed,
     priced,
     replayed,
+    stop_marketing,
 )
 from tools.agent_v3_eval.pilot_manifest import (
     MAX_CUSTOMER_MESSAGES,
@@ -43,6 +44,9 @@ class ScriptedMailbox:
 
     def say(self, **clinic):
         self.said.append(clinic)
+
+    def keep(self, report):
+        self.kept = report
 
     def listen(self):
         return self.answers.pop(0) if self.answers else [END]
@@ -142,7 +146,7 @@ def test_a_complaint_is_followed_over_days(engine):  # noqa: F811
         [GAP, *say("شكوتي وصلت لفين؟")], [GAP, *say("محدش كلمني")],
     )
     ready(record)
-    assert "tia" not in said[1]["reply"] and any("clinic sent" in line for line in said[1]["happened"])
+    assert any("clinic sent" in line for line in said[1]["happened"])
 
 
 def test_a_missed_visit_and_a_new_one(engine):  # noqa: F811
@@ -166,12 +170,15 @@ def test_a_medical_request_comes_back_after_a_month(engine):  # noqa: F811
 
 
 def test_the_old_button_after_thirty_hours(engine):  # noqa: F811
-    record, _said = play(
+    record, said = play(
         engine, "L02",
         lambda a: [[a.quote(H), priced(0, "سعر الجلسة ", ".")], a.book(H), later(a, 7).book(H)],
         say("بكام الهيدرافيشل؟"), [GAP, *say("طب أقرب ميعاد؟")], [GAP, PRESS], say("وريني التفاصيل تاني"), [PRESS],
     )
     assert ready(record)["confirmations"] == ["rejected", "executed"]
+    # The answer to the old button is told, and a gap alone never repeats an old reply.
+    (pressed,) = said[3]["turns"]
+    assert pressed["reply"] and [len(turn["turns"]) for turn in said] == [0, 1, 1, 1, 1, 1]
 
 
 def test_several_messages_in_a_row_are_answered_once_and_all_are_seen(engine):  # noqa: F811
@@ -190,6 +197,26 @@ def test_several_messages_in_a_row_are_answered_once_and_all_are_seen(engine):  
 def test_the_message_limit_ends_the_conversation(engine):  # noqa: F811
     record, _said = play(engine, "L01", lambda a: [THANKS] * 40, *[say("طيب")] * 40)
     assert (record["ended"], record["customer_messages"]) == ("message limit", MAX_CUSTOMER_MESSAGES)
+    burst = [say("طيب")] * 23 + [say("واحد", "اتنين", "تلاتة")]
+    record, _said = play(engine, "L01", lambda a: [THANKS] * 40, *burst)
+    assert (record["ended"], record["customer_messages"]) == ("message limit", 23)
+
+
+def test_a_lane_stops_in_time_and_hands_over_what_it_has(engine):  # noqa: F811
+    mailbox = ScriptedMailbox(say("أهلا"))
+    cards = [CARDS["L01"], CARDS["L05"]]
+    report = live_customers.run_cards(
+        engine, cards, pilot.Conversation, replayed(lambda a: [THANKS]), mailbox, lane_seconds=-1
+    )
+    assert (report["stopped"], report["conversation_count_run"]) == ("lane_time_is_over", 1)
+    assert report["cases"][0]["ended"] == "lane time is over" and mailbox.kept == report
+
+
+def test_a_consent_that_nobody_gave_is_found(engine):  # noqa: F811
+    card = {**CARDS["L07"], "fixture": {**CARDS["L07"]["fixture"], "marketing_consent": True}}
+    tape = replayed(lambda a: [[stop_marketing, Reply("تمام.")]])
+    record = live_customers.run_card(engine, card, pilot.Conversation, tape, ScriptedMailbox(say("هفكّر وأرجع")))
+    assert "marketing_consent_changed" in record["mechanical_failures"]
 
 
 @pytest.mark.parametrize("steps", [[PRESS], [GAP]], ids=["press", "gap"])

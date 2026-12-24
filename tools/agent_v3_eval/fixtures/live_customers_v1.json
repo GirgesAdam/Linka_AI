@@ -26,7 +26,7 @@
     "schedule_follow_up"
   ],
   "runtime": "Agent V3 13-tool runtime with TestSink. Claude plays the customer live through a scratch branch. A live run uses MuseGateway.",
-  "isolation": "One rolled back transaction per customer on the disposable linka_w1_test database of its own lane.",
+  "isolation": "One rolled back transaction per customer on the disposable linka_w1_test database of its own lane. The request limit is per lane, and the dollar ceiling is for the whole run.",
   "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
   "live_api_authorized": true,
   "limits": {

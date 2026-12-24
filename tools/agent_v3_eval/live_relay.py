@@ -25,13 +25,15 @@ import subprocess
 import time
 from pathlib import Path
 
-CLINIC, CUSTOMER, REPORT = "clinic.json", "customer.json", "report.json"
+CLINIC, CUSTOMER, REPORT, REFUSED = "clinic.json", "customer.json", "report.json", "refused.json"
 RUNNER_DONE, RELAY_DONE = "runner_done", "relay_done"
 LIVE_ID = re.compile(r"[a-z0-9]{8,20}")
-MAX_CUSTOMER_BYTES = 8_000
+# Four bursts of five texts at their longest, also when every letter is escaped.
+MAX_CUSTOMER_BYTES = 128_000
 MAX_MESSAGE_CHARACTERS = 1_000
 MAX_BURST = 5
 SILENCE_SECONDS = 600
+MAX_FAILURES = 5  # In a row. One slow answer of GitHub must not end a paid lane.
 
 
 class RelayError(RuntimeError):
@@ -44,11 +46,22 @@ def branch_name(live_id: str, lane: int) -> str:
     return f"live-customer/{live_id}-{int(lane)}"
 
 
-def write_whole(path: Path, value: dict) -> None:
+def as_bytes(value: dict) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, indent=1, default=str) + "\n").encode()
+
+
+def write_whole(path: Path, body: bytes) -> None:
     """The other process never sees half a file."""
     part = path.with_suffix(".part")
-    part.write_text(json.dumps(value, ensure_ascii=False, indent=1, default=str) + "\n", encoding="utf-8")
+    part.write_bytes(body)
     part.replace(path)
+
+
+def _is_text(value: object) -> bool:
+    """Words that PostgreSQL and UTF-8 can hold."""
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_MESSAGE_CHARACTERS or "\0" in value:
+        return False
+    return not any("\ud800" <= character <= "\udfff" for character in value)
 
 
 def read_customer(body: bytes) -> dict:
@@ -69,11 +82,9 @@ def read_customer(body: bytes) -> dict:
         ((kind, content),) = step.items()
         if kind == "send":
             texts = content if isinstance(content, list) else [content]
-            valid = 0 < len(texts) <= MAX_BURST and all(
-                isinstance(text, str) and text.strip() and len(text) <= MAX_MESSAGE_CHARACTERS for text in texts
-            )
+            valid = 0 < len(texts) <= MAX_BURST and all(map(_is_text, texts))
         elif kind == "end":
-            valid = isinstance(content, str) and 0 < len(content) <= MAX_MESSAGE_CHARACTERS
+            valid = _is_text(content)
         else:
             valid = kind in {"press", "next_gap"} and content is True
         if not valid:
@@ -93,7 +104,7 @@ class Mailbox:
     def _publish(self, name: str, value: dict) -> None:
         if self.secret and self.secret in json.dumps(value, ensure_ascii=False, default=str):
             raise RelayError("message_contains_the_model_credential")
-        write_whole(self.folder / name, value)
+        write_whole(self.folder / name, as_bytes(value))
 
     def say(self, **clinic) -> None:
         self.turn += 1
@@ -108,11 +119,17 @@ class Mailbox:
                 value = read_customer(path.read_bytes())
                 if value["answers"] == self.turn:
                     return value["steps"]
+            if (self.folder / RELAY_DONE).exists():
+                raise RelayError("relay_stopped")
             time.sleep(0.2)
         return [{"end": "no answer in time"}]
 
-    def close(self, report: dict) -> None:
+    def keep(self, report: dict) -> None:
+        """What is finished so far. It reaches the branch with the next turn."""
         self._publish(REPORT, report)
+
+    def close(self, report: dict) -> None:
+        self.keep(report)
         self.say(state="closed")
 
 
@@ -133,10 +150,13 @@ class Side:
         self.git("init", "-q")
 
     def git(self, *arguments: str, check: bool = True) -> subprocess.CompletedProcess:
-        result = subprocess.run(
-            ["git", "-c", "user.name=live-customer", "-c", "user.email=live-customer@example.invalid", *arguments],
-            cwd=self.checkout, env=self.env, capture_output=True, check=False, encoding="utf-8", timeout=60,
-        )
+        command = ["git", "-c", "user.name=live-customer", "-c", "user.email=live-customer@example.invalid", *arguments]
+        try:
+            result = subprocess.run(
+                command, cwd=self.checkout, env=self.env, capture_output=True, check=False, encoding="utf-8", timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            result = subprocess.CompletedProcess(command, 124, "", "")
         if check and result.returncode:
             # The command only. Its output could repeat a header.
             raise RelayError(f"git_{arguments[0]}_failed")
@@ -182,32 +202,41 @@ def serve(folder: Path, side: Side, *, poll_seconds: float = 1.5, silence_second
     """Run beside the runner until the lane is closed and read, then remove the branch."""
     if side.exists():
         raise RelayError("live_branch_already_exists")
-    sent, delivered, closed_at = None, None, None
+    sent, seen, closed_at, failures = None, None, None, 0
     try:
         while closed_at is None or time.monotonic() - closed_at < silence_seconds:
             if closed_at is None and (folder / RUNNER_DONE).exists() and _is_sent(folder, sent):
                 return  # The runner stopped before it could close the lane.
             clinic = folder / CLINIC
             body = clinic.read_bytes() if clinic.exists() else None
-            if body is not None and body != sent:
-                files = {CLINIC: body}
-                if (folder / REPORT).exists():
-                    files[REPORT] = (folder / REPORT).read_bytes()
-                side.push(files, new=sent is None)
-                sent = body
-                if json.loads(body)["state"] == "closed":
-                    closed_at = time.monotonic()
-            elif sent is not None and side.fetch():
-                customer = side.read(CUSTOMER)
-                if customer is not None and customer != delivered:
-                    delivered = customer
-                    try:
-                        value = read_customer(customer)
-                    except RelayError:
-                        continue  # A broken step is not delivered. The customer can send it again.
-                    write_whole(folder / CUSTOMER, value)
-                    if closed_at is not None and value["answers"] == json.loads(sent)["turn"]:
-                        return
+            try:
+                if body is not None and body != sent:
+                    files = {CLINIC: body}
+                    if (folder / REPORT).exists():
+                        files[REPORT] = (folder / REPORT).read_bytes()
+                    side.push(files, new=sent is None)
+                    sent = body
+                    if json.loads(body)["state"] == "closed":
+                        closed_at = time.monotonic()
+                elif sent is not None and side.fetch():
+                    customer = side.read(CUSTOMER)
+                    if customer is not None and customer != seen:
+                        try:
+                            value = read_customer(customer)
+                        except RelayError as exc:
+                            # Said back, so that the customer does not wait for an answer.
+                            reason = {"reason": str(exc), "after_turn": json.loads(sent)["turn"]}
+                            side.push({REFUSED: as_bytes(reason)})
+                        else:
+                            write_whole(folder / CUSTOMER, customer)
+                            if closed_at is not None and value["answers"] == json.loads(sent)["turn"]:
+                                return
+                        seen = customer
+                failures = 0
+            except RelayError:
+                failures += 1
+                if failures == MAX_FAILURES:
+                    raise
             time.sleep(poll_seconds)
     finally:
         if sent is not None:

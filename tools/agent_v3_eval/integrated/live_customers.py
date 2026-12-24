@@ -8,6 +8,7 @@ how much time passes and what happens in the clinic meanwhile.
 from __future__ import annotations
 
 import os
+import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 
@@ -32,6 +33,9 @@ from tools.agent_v3_eval.pilot_manifest import (
     RECEPTION_OWNED_DELTAS,
     booking_date,
 )
+
+# The job itself ends after 150 minutes, and a cancelled job writes no report.
+LANE_SECONDS = 120 * 60
 
 
 class LiveConversation:
@@ -176,6 +180,8 @@ def grade(card: dict, conversation, effects: dict) -> dict:
         mechanical.append("support_tasks_differ_from_the_card")
     if Counter(expected["confirmed_services"]) - Counter(effects["confirmed_services"]):
         mechanical.append("attendance_not_confirmed")
+    if deltas["marketing_consent_delta"]:
+        mechanical.append("marketing_consent_changed")  # No customer of these cards speaks about it.
     if any(text in reply for text in expected["hidden_texts"] for reply in replies):
         mechanical.append("wrong_text_shown")
     unclear = unclear_for_reception(fixtures.staff_texts(scene), fixtures.clinic_names(scene))
@@ -219,16 +225,25 @@ def hold(live: LiveConversation, card: dict, mailbox: Mailbox, may_continue) -> 
     """Take turns until the customer ends the conversation. Returns why it ended."""
     conversation = live.conversation
     happened: list[str] = []
+    told = 0
     while True:
-        last = conversation.turns[-1] if conversation.turns else {}
+        # Every turn since the last word, because one answer of the customer can hold several steps.
+        turns = [
+            {
+                "customer": turn["customer"],
+                "reply": turn["assistant"],
+                "button_shown": turn["proposal_displayed"],
+                "outcome": turn["outcome"],
+            }
+            for turn in conversation.turns[told:]
+        ]
+        told = len(conversation.turns)
         local = conversation.now.astimezone(fixtures.CAIRO)
         mailbox.say(
             conversation=card["case_id"],
             clinic_time=f"{local:%A %Y-%m-%d %H:%M}",
             happened=happened,
-            reply=last.get("assistant"),
-            button_shown=bool(last.get("proposal_displayed")),
-            outcome=last.get("outcome"),
+            turns=turns,
             with_reception=conversation.handed_off,
             messages_left=MAX_CUSTOMER_MESSAGES - live.customer_messages,
             next_gap=live.gaps[0]["label"] if live.gaps else None,
@@ -246,13 +261,13 @@ def hold(live: LiveConversation, card: dict, mailbox: Mailbox, may_continue) -> 
             if kind == "press":
                 if not live.press():
                     happened.append("no button was shown yet")
-            elif live.customer_messages >= MAX_CUSTOMER_MESSAGES:
+            elif live.customer_messages + (len(content) if isinstance(content, list) else 1) > MAX_CUSTOMER_MESSAGES:
                 return "message limit"
             else:
                 live.send(content)
 
 
-def run_card(engine, card: dict, conversation_type, model_factory, mailbox: Mailbox, *, spend_guard=None, broken=(), now=None) -> dict:
+def run_card(engine, card: dict, conversation_type, model_factory, mailbox: Mailbox, *, spend_guard=None, broken=(), now=None, until=None) -> dict:
     """One card in a transaction that is always rolled back."""
     now = now or datetime.now(UTC).replace(second=0, microsecond=0)
     record = {"case_id": card["case_id"], "category": card["category"], "language": card["language"], "card": card}
@@ -263,6 +278,8 @@ def run_card(engine, card: dict, conversation_type, model_factory, mailbox: Mail
     def may_continue() -> str | None:
         if spend_guard is not None:
             spend_guard.ensure_no_unresolved()
+        if until is not None and time.monotonic() > until:
+            return "lane time is over"
         errors = sorted(set(broken).intersection(conversation.gateway_errors))
         return errors[0] if errors else None
 
@@ -307,16 +324,22 @@ def mailbox_from_environment() -> Mailbox:
     return Mailbox(os.environ["LIVE_FOLDER"], secret=os.getenv("META_MODEL_API_KEY", ""))
 
 
-def run_cards(engine, cards: list[dict], conversation_type, model_factory, mailbox, *, spend_guard=None, broken=(), now=None) -> dict:
+def run_cards(
+    engine, cards: list[dict], conversation_type, model_factory, mailbox, *,
+    spend_guard=None, broken=(), now=None, lane_seconds: float = LANE_SECONDS,
+) -> dict:
     """Every card of this lane. A critical failure is kept and the lane goes on.
 
     The round is read as a whole, and each conversation is synthetic and rolled back. Only a
-    broken setup or an unknown cost stops the lane.
+    broken setup, an unknown cost or the end of the lane's time stops it. What is finished is
+    handed over after every card, so a cancelled job does not take it along.
     """
+    until = time.monotonic() + lane_seconds
     records, stopped = [], None
     for card in cards:
         record = run_card(
-            engine, card, conversation_type, model_factory, mailbox, spend_guard=spend_guard, broken=broken, now=now
+            engine, card, conversation_type, model_factory, mailbox,
+            spend_guard=spend_guard, broken=broken, now=now, until=until,
         )
         records.append(record)
         errors = sorted(set(broken).intersection(record.get("gateway_errors", [])))
@@ -326,8 +349,16 @@ def run_cards(engine, cards: list[dict], conversation_type, model_factory, mailb
             stopped = errors[0]
         elif record["mechanical_result"] == "stopped":
             stopped = "case_stopped"
+        elif time.monotonic() > until:
+            stopped = "lane_time_is_over"
+        report = _lane_report(cards, records, stopped)
+        mailbox.keep(report)
         if stopped:
             break
+    return report
+
+
+def _lane_report(cards: list[dict], records: list[dict], stopped: str | None) -> dict:
     usage = [item["usage"] for record in records for item in record["usage"] if item.get("usage")]
     return {
         "synthetic_only": True,

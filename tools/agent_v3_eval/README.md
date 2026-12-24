@@ -53,13 +53,13 @@ FakeModel follows a script. The replay proves the runtime, the runner and the gr
 `live_customers` runs L01 to L12 in four lanes. Each lane is a job with its own database and a quarter of the ceiling.
 
 1. The owner approves the run, and `live_id` names its scratch branches: `live-customer/<live_id>-<lane>`. An existing branch is refused.
-2. The runner writes `clinic.json`: the reply, whether the button showed, the clinic's time and what happened. The customer answers with `customer.json`: `{"answers": <turn>, "steps": [...]}`.
-3. Steps: `{"send": "text"}` or up to five texts in a row, `{"press": true}` for the latest button, `{"next_gap": true}` for the next gap of the card, `{"end": "why"}`. Anything else is refused. A conversation ends at 25 customer messages or after ten minutes of silence.
+2. The runner writes `clinic.json`: every turn since the last word with its reply and whether the button showed, the clinic's time and what happened. The customer answers with `customer.json`: `{"answers": <turn>, "steps": [...]}`.
+3. Steps: `{"send": "text"}` or up to five texts in a row, `{"press": true}` for the latest button, `{"next_gap": true}` for the next gap of the card, `{"end": "why"}`. Anything else is refused, and `refused.json` says why. A conversation ends at 25 customer messages or after ten minutes of silence.
 4. At the end `report.json` is on the branch. The customer answers the last turn with an `end`, and the relay deletes the branch. It does so by itself after ten minutes.
 
 The repository is public, so everybody can read the branch while the run lasts, and only accounts with write access can write to it. The relay holds the repository token and never the model key. The runner holds the key and never the token. What arrives is a customer's text, never a command.
 
-A critical failure does not stop a lane, because the round is read as a whole. An unknown cost or a broken setup does. The reader who judges a conversation did not play it: the reader gets the card, the transcript, the database facts and Linka's rules.
+A critical failure does not stop a lane, because the round is read as a whole. An unknown cost, a broken setup or two hours of lane time do. The finished conversations are on the branch after every card. The limit of 480 requests is per lane. The reader who judges a conversation did not play it: the reader gets the card, the transcript, the database facts and Linka's rules.
 
 Several messages in a row are saved together and answered once. The live WhatsApp path does not exist yet, so this is an assumption about it.
 

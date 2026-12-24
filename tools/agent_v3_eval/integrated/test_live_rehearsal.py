@@ -375,7 +375,7 @@ def test_a_live_lane_talks_to_its_customer_and_leaves_no_branch(tmp_path):
     # A quarter of the approved ceiling, because the lanes cannot see each other.
     assert Decimal(report["spend"]["ceiling_usd"]) == Decimal("0.25") and report["spend"]["settled_requests"] == requests
     *turns, closed, on_the_branch = seen
-    assert turns[0]["reply"] is None and turns[1]["reply"] == "تمام." and closed["state"] == "closed"
+    assert turns[0]["turns"] == [] and turns[1]["turns"][0]["reply"] == "تمام." and closed["state"] == "closed"
     assert ["no button was shown yet"] in [turn["happened"] for turn in turns]
     assert on_the_branch == report
     # The card stays with the reader. Neither the branch before the end nor the Agent gets it.
