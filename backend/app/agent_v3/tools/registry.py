@@ -629,10 +629,42 @@ class Gate:
                 )
         return envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()))
 
+    def _named_doctor_refusal(self, doctor, branch, service, args):
+        """DR-01: a doctor who never does the service must not read as a busy one."""
+        if doctor is None or not doctor.booking_enabled or (branch is None and args["branch_ref"] is not None):
+            return None
+        does_it = [
+            row
+            for row in self.catalog["branch"].values()
+            if args["doctor_ref"] in self._common_doctor_refs(row, [service])
+        ]
+        if branch in does_it or (branch is None and does_it):
+            return None
+        if does_it:
+            names = ", ".join(row.name[:60] for row in does_it[:2])
+            more = " and other branches" if len(does_it) > 2 else ""
+            return envelope(
+                None,
+                "not_available",
+                error_code="named_doctor_only_at_other_branch",
+                summary=f"This doctor does not take this service at this branch, but does at: {names}{more}. "
+                "Say so and ask which the customer prefers, the doctor or the branch.",
+            )
+        return envelope(
+            None,
+            "not_available",
+            error_code="named_doctor_does_not_do_service",
+            summary="This doctor takes no bookings for this service on any date or time. Say so. Do not offer "
+            "another time with this doctor, and never substitute another doctor silently.",
+        )
+
     def _find_availability(self, package_device_declined=False, **args):
         objects = {kind: self.resolve(kind, args[kind + "_ref"]) for kind in self.catalog}
         if objects["service"] is None:
             return envelope(None, "not_found", error_code="service_not_found")
+        refusal = self._named_doctor_refusal(objects["doctor"], objects["branch"], objects["service"], args)
+        if refusal is not None:
+            return refusal
         preferred = None
         if objects["device"] is None and args.get("device_ref") is None:
             preferred = self._preferred_package_device(

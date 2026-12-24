@@ -628,7 +628,7 @@ def _outbound_messages(chat):
             Message.workspace_id == chat.c.workspace_id,
             Message.conversation_id == chat.c.id,
             Message.direction == "outbound",
-        )
+        ).order_by(Message.created_at)
     )
     return [row for row in rows if {"proposal_display", "booking_confirmation"} & set(row.metadata_json or {})]
 

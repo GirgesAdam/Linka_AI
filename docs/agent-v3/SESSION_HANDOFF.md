@@ -1,6 +1,17 @@
 # Linka Agent V3 — session handoff | 23 December 2026
 
-## Latest resume point — 23 Dec 2026 (full 22-conversation run)
+## Latest resume point — 23 Dec 2026 (second full run, on #421)
+
+- #421 merged at c59c719d. `first_two` (51384802488) passed. The owner approved `all_text` with a $1.00 ceiling (51386386814 at c59c719d): 22 conversations, 90 requests, estimated $0.0137, p50 1,086 ms, p95 2,054 ms, no refused reply, no gateway error.
+- Mechanical checks: 21 of 22. The one is P02, where the answer is right and the matrix wants a second read. Read by Claude, not yet by the owner: 21 of 22. No critical failure by ACCEPTANCE_PLAN section 7.
+- Fixed since the first run: P06 (one booking, 3000), P07 (the customer hears that the team will follow up), P13 (only the 1900 of the new proposal), P14 (both windows), P19 (one request). P02, P17 and P21 answered "thank you" with no second tool call. P01 and P03 do not mention a package check (BL-A16).
+- **Still wrong: P09.** Dr. Ahmed does not do HydraFacial. The reply said that he is not available "at that time" and offered another time with him. `find_availability` gave the same "not available" as for a busy hour. The first run had the same fault and it was missed then, so that run is 16 of 22, not 17.
+- Wording: feminine or masculine verbs in P01, P06, P10, P11, P19 and P22, "حضرتك سجلت الشكوى" in P19, and "حضرتك تحت أمرك" in P17. P14 shows a window that ends with the session, which can read as the last start.
+- Fix: branch `claude/second-pilot-fixes`. `find_availability` now tells apart a doctor who takes no bookings for the service (`named_doctor_does_not_do_service`), one who does it at another branch (`named_doctor_only_at_other_branch`) and one who is busy or excluded that day. One excluded weekday no longer hides the other days of a range. A window says that its end is when the session must finish, and the instructions show neutral wording. No business rule changed. How Muse reacts is **not measured**.
+- One run per conversation is not a pass rate. P06 passed twice alone and failed once in a full run.
+- Next: merge, then `all_text` again, more than once if the owner agrees.
+
+## First full 22-conversation run — 23 Dec 2026
 
 - #417 merged at 9080985. `first_two` (51359160739) passed the mechanical checks for P01 and P06. The owner then ran `all_text` (51364255185 at e194824f, ceiling $1.00): 22 conversations, 106 requests, estimated $0.0186, p50 1,496 ms, p95 3,316 ms, no gateway error.
 - Mechanical checks: 19 of 22. Read by Claude, not yet by the owner: 17 of 22. P02 is right and only the grader refused it. P07, P13 and P14 passed the grader and are not right.

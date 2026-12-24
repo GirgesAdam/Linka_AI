@@ -287,6 +287,13 @@ def _date_pages(
     return page, next_cursor
 
 
+def _incompatible_summary(exc: BookingCompatibilityError) -> str:
+    # The caller refuses a doctor who never does the service. What is left is a weekday exclusion.
+    if exc.dimension == "doctor":
+        return "This doctor is not available for this service on the requested date. Another date may be free."
+    return str(exc)
+
+
 def _calculate_day(
     db: Session,
     *,
@@ -661,7 +668,7 @@ def find_availability_v3(
                 branch_hours=hours,
                 exact_slot_available=False,
                 error_code="resource_incompatible",
-                summary=str(exc),
+                summary=_incompatible_summary(exc),
             )
         except BookingRuleError as exc:
             return _envelope(
@@ -759,22 +766,31 @@ def find_availability_v3(
     try:
         grouped: dict[str, list[dict[str, object]]] = {}
         all_slots = []
+        doctor_error = None
+        doctor_can_work = False
         for day in days:
             day_hours = _branch_hours(db, workspace.id, branch.id, day)
             if mode is not None and day not in resolved_anchors:
                 continue
-            _reported_timezone, slots = _calculate_day(
-                db,
-                workspace=workspace,
-                branch=branch,
-                service=service,
-                booking_date=day,
-                doctor_id=doctor_id,
-                laser_device_key=laser_device_key,
-                now=now,
-                exclude_appointment_id=exclude_appointment_id,
-            )
-
+            try:
+                _reported_timezone, slots = _calculate_day(
+                    db,
+                    workspace=workspace,
+                    branch=branch,
+                    service=service,
+                    booking_date=day,
+                    doctor_id=doctor_id,
+                    laser_device_key=laser_device_key,
+                    now=now,
+                    exclude_appointment_id=exclude_appointment_id,
+                )
+            except BookingCompatibilityError as exc:
+                if exc.dimension != "doctor":
+                    raise
+                # The doctor can be excluded on one weekday only. Keep the other days.
+                doctor_error = exc
+                continue
+            doctor_can_work = True
             if mode is not None:
                 anchor_time = resolved_anchors[day]
                 slots = [
@@ -786,6 +802,8 @@ def find_availability_v3(
                     )
                 ]
             all_slots.extend(slots)
+        if doctor_error is not None and not doctor_can_work:
+            raise doctor_error
         grouped = merge_slot_candidates(all_slots, timezone_name=timezone_name)
         scope = {
             "workspace_id": str(workspace.id),
@@ -813,7 +831,7 @@ def find_availability_v3(
             resolution=resolution,
             exact_slot_available=exact_slot_available,
             error_code="resource_incompatible",
-            summary=str(exc),
+            summary=_incompatible_summary(exc),
         )
     except BookingRuleError as exc:
         return _envelope(
