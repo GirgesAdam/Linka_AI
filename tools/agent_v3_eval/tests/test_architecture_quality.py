@@ -82,7 +82,9 @@ class EvidenceTests(unittest.TestCase):
         outside = matrix["outside_pass_counts"]
         self.assertEqual({name: len(ids) for name, ids in outside.items()}, {"deferred": 40, "obsolete": 1})
         # These owner amendments have no row in the register yet.
-        self.assertEqual(matrix["amendments_without_a_case"], ["BL-A01", "BL-A13", "BL-A14", "BL-A15", "BL-A16"])
+        self.assertEqual(
+            matrix["amendments_without_a_case"], ["BL-A01", *(f"BL-A{number}" for number in range(13, 22))]
+        )
         result = score_evidence([], "candidate")
         self.assertEqual(result["acceptance"], {
             "agent": {"unverified": 289, "not_counted": 23},

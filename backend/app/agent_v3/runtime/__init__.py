@@ -323,6 +323,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
             with db.begin_nested():
                 context, patient, active, expired = build(db, c, inbound, now)
                 gate = Gate(db, workspace, c, patient, now, inbound=inbound, confirmation=confirmation)
+                context["clinic_name"] = workspace.name
                 context["catalog"] = gate.catalog_names()
                 local = now.astimezone(resolve_timezone(workspace, None))
                 context["now"] = dict(

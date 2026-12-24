@@ -468,9 +468,10 @@
         "C1"
       ],
       "business_logic_refs": [
-        "OD-27"
+        "OD-27",
+        "BL-A17"
       ],
-      "description": "Search active, approved customer-visible clinic catalog and content only.",
+      "description": "Search active, approved customer-visible clinic catalog and content only. Topic branches returns the saved address and phone, and topic hours the weekly opening hours. For both, query is the exact branch name, or all for every branch.",
       "authorization": "Runtime-injected workspace; active approved knowledge only.",
       "side_effects": "None.",
       "input_schema": {
@@ -698,7 +699,7 @@
         "BL-A04",
         "BL-A16"
       ],
-      "description": "Return verified per-service standalone price and date-specific owned-package coverage. Covered items omit the standalone price; active offer availability is a boolean only. Offer prices are retrieved only after the customer asks.",
+      "description": "Return verified per-service standalone price and date-specific owned-package coverage, with the session length. Covered items omit the standalone price; active offer availability is a boolean only. Offer prices are retrieved only after the customer asks.",
       "authorization": "Verified patient/workspace; refs resolve only inside current clinic context.",
       "side_effects": "None; quote only.",
       "input_schema": {
@@ -924,6 +925,11 @@
                           "type": "string",
                           "pattern": "^[A-Z]{3}$"
                         },
+                        "duration_minutes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "description": "Session length on this device, or with the named doctor. A booking proposal shows the final length."
+                        },
                         "package_coverage": {
                           "type": "string",
                           "enum": [
@@ -948,6 +954,7 @@
                         "doctor_ref",
                         "price_minor",
                         "currency",
+                        "duration_minutes",
                         "package_coverage",
                         "customer_has_package",
                         "has_active_package_offer"

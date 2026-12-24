@@ -37,6 +37,10 @@ _PLACEHOLDERS = {
     "package_offers": "{{package_offers}}",
     "pulse_balances": "{{pulse_balances}}",
     "appointments": "{{appointments}}",
+    "packages": "{{packages}}",
+    "duration": "{{duration}}",
+    "branch_info": "{{branch_info}}",
+    "branch_hours": "{{branch_hours}}",
 }
 # A longer list is refused, never cut: a partial list would read as complete.
 MAX_LISTED_FACTS = 10
@@ -47,6 +51,11 @@ _VISIT_STATUS = {
     "cancelled": ("ملغي", "cancelled"),
     "no_show": ("لم يتم الحضور", "missed"),
     "rescheduled": ("اتنقل لموعد تاني", "moved to another time"),
+}
+_PACKAGE_STATUS = {
+    "exhausted": ("خلصت كل جلساتها", "all sessions used"),
+    "expired": ("انتهت", "ended"),
+    "cancelled": ("ملغية", "cancelled"),
 }
 
 HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
@@ -227,13 +236,59 @@ def _package_offers_text(db, workspace, offers, language: str) -> str | None:
     return _listed(lines)
 
 
-def _pulse_balances_text(db, workspace, balances, language: str) -> str | None:
-    """Pulses left per device, only while Linka itself records their use."""
+def _balances_are_local(db, workspace) -> bool:
+    """Whether Linka itself records the use of packages and Pulse."""
     from app.integrations.clinic.authority import domain_authority_owner
     from app.models.clinic_integration import ClinicIntegration
 
     integration = db.get(ClinicIntegration, workspace.id)
-    if integration is not None and domain_authority_owner(integration, "payments") != "tia":
+    return integration is None or domain_authority_owner(integration, "payments") == "tia"
+
+
+def _packages_text(db, workspace, packages, language: str) -> str | None:
+    """BL-A17: sessions left and the last day of the customer's packages. Never a payment."""
+    if not _balances_are_local(db, workspace):
+        return None
+    english = language == "en"
+    shown = [row for row in packages if row["status"] == "active"] or packages
+    if not 1 <= len(shown) <= MAX_LISTED_FACTS:
+        return None
+    lines = []
+    for row in shown:
+        name = f"{row['name']} ({row['service_name']})"
+        day = _local_date(row["expires_on"], language) if row["expires_on"] else None
+        if row["status"] == "active":
+            left = _counted(row["sessions_remaining"], language, "session", "جلسة", "جلستين", "جلسات")
+            if english:
+                line = f"{name}: {left} left" + (f", valid until {day}" if day else ", with no end date")
+            else:
+                line = f"{name}: فاضل {left}" + (f"، وصالحة لحد {day}" if day else "، ومن غير تاريخ انتهاء")
+        elif row["status"] == "expired" and day:
+            line = f"{name}: " + (f"ended on {day}" if english else f"انتهت يوم {day}")
+        elif row["status"] in _PACKAGE_STATUS:
+            line = f"{name}: {_PACKAGE_STATUS[row['status']][english]}"
+        else:
+            return None
+        lines.append(line)
+    return _listed(lines)
+
+
+def _durations_text(db, workspace, quotes, language: str) -> str | None:
+    """The session length, one line for each service or device when there are several."""
+    lengths = [_counted(quote["duration_minutes"], language, "minute", "دقيقة", "دقيقتين", "دقايق") for quote in quotes]
+    if len(quotes) == 1:
+        return lengths[0]
+    devices = _device_names(db, workspace)
+    lines = []
+    for quote, length in zip(quotes, lengths, strict=True):
+        device = devices.get(quote["device_ref"])
+        lines.append(f"- {quote['service_name']}{f' ({device})' if device else ''}: {length}")
+    return "\n".join(lines) or None
+
+
+def _pulse_balances_text(db, workspace, balances, language: str) -> str | None:
+    """Pulses left per device, only while Linka itself records their use."""
+    if not _balances_are_local(db, workspace):
         return None
     if not 1 <= len(balances) <= MAX_LISTED_FACTS:
         return None
@@ -338,7 +393,10 @@ def _with_proposal_terms(requests, terms):
         ):
             return quote
         price = None if line["coverage"] == "covered" else line["price_minor"]
-        return {**quote, "price_minor": price, "package_coverage": line["coverage"], "in_proposal": True}
+        settled = {**quote, "price_minor": price, "package_coverage": line["coverage"], "in_proposal": True}
+        if not terms.get("items"):
+            settled["duration_minutes"] = terms["duration_minutes"]
+        return settled
 
     settled = []
     for name, args, result in requests:
@@ -573,10 +631,30 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
 
     # Lists of verified facts. A price here is an offer's own price, never what is
     # left to pay on a package the customer owns.
-    if claim.kind in {"package_offers", "pulse_balances", "appointments"}:
+    if claim.kind in {"branch_info", "branch_hours"}:
+        if name != "search_clinic_knowledge" or result["outcome"] != "ok":
+            return None, None, None, False
+        wanted = "branch" if claim.kind == "branch_info" else "hours"
+        # A branch with no saved address or phone has only its name to show, which answers nothing.
+        texts = [
+            item["summary"]
+            for item in data.get("items") or []
+            if item.get("kind") == wanted and "\n" in item["summary"]
+        ]
+        return "\n\n".join(texts) or None, None, None, False
+
+    if claim.kind == "duration":
+        value = None
+        if name == "quote_services" and result["outcome"] == "ok":
+            value = _durations_text(db, workspace, data.get("quotes") or [], language)
+        return value, None, None, False
+
+    if claim.kind in {"packages", "package_offers", "pulse_balances", "appointments"}:
         value = None
         if result["outcome"] == "ok" and name == "get_package_status":
-            if claim.kind == "package_offers":
+            if claim.kind == "packages":
+                value = _packages_text(db, workspace, data.get("packages") or [], language)
+            elif claim.kind == "package_offers":
                 value = _package_offers_text(db, workspace, data.get("offers") or [], language)
             elif claim.kind == "pulse_balances":
                 value = _pulse_balances_text(db, workspace, data.get("pulse_balances") or [], language)

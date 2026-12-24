@@ -73,3 +73,40 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Unchanged:** A price without a date never confirms and never denies coverage. A covered session still shows no price (rule 1). The question about package-offer prices when an active offer exists stays for a customer with no eligible package (rule 4). The rule applies to each service separately.
 - **Implementation:** `quote_services` returns `customer_has_package` for each service. The price list uses it, and the instructions tell the model when to mention the check. Whether the customer asked is for the model to understand (CORE-02).
 - **Evidence:** `test_a_price_without_a_date_says_if_the_customer_has_a_package`, `test_a_price_list_mentions_the_package_check_only_to_its_owner`, `test_a_customer_who_asks_about_a_package_gets_no_guess` and `test_the_package_answer_can_stand_beside_a_price_list` in `tools/agent_v3_eval/integrated/test_full_pilot_findings.py`.
+
+## BL-A17 — The Agent states package sessions, address, hours and session length | 24 December 2026
+
+- **Authority:** Explicit owner decision recorded on 24 December 2026.
+- **Decision:** The Agent answers from the clinic's own tables: sessions left and the last day of the customer's packages (PK-01, BL-A04), the address, phone and weekly opening hours of a branch (KN-07, RD-14), and how long a session takes (RD-01).
+- **Unchanged:** It never states what was paid or what is left to pay on a package. A field that the clinic did not save is never invented. Weekly hours do not prove a free appointment.
+- **Limits:** Sessions left do not count a session that is reserved for a coming visit. Packages are not stated when another system owns payments. Weekly hours do not show a one-off closure. With no doctor named, the length is the service's own, and the proposal shows the final one.
+- **Implementation:** the claims `packages`, `branch_info`, `branch_hours` and `duration` in `backend/app/agent_v3/reply/__init__.py`, `backend/app/agent_v3/tools/branch_facts.py`, the topics `branches` and `hours` of `search_clinic_knowledge`, and `duration_minutes` in `quote_services`. No new tool.
+
+## BL-A18 — A complaint is recorded and the booking goes on | 24 December 2026
+
+- **Authority:** Explicit owner decision recorded on 24 December 2026: record it and complete the booking.
+- **Supersedes for V3:** The complaint handoff in HF-01, for a complaint that is not medical. It confirms ARCHITECTURE_SPECIFICATION section 3.4.
+- **Decision:** The Agent records the complaint once with `create_support_request`, says that it is recorded, and continues the booking in the same reply. A customer who asks for a person still gets a handoff. A medical concern still goes to reception at once.
+- **Priority (HF-01):** a complaint, and a medical handoff, reach reception with high priority. The code sets it. Before this, every request of the Agent was saved as normal. The contract has no category for an urgent medical case, so that one is high too.
+
+## BL-A19 — Two people at the same time get consecutive appointments | 24 December 2026
+
+- **Authority:** Explicit owner decision recorded on 24 December 2026.
+- **Decision:** When a customer books for more than one person, each person gets an appointment and the appointments follow one another.
+- **Not affected:** BL-A12. Several services for one person are still one appointment with one common doctor.
+- **How it works:** each appointment has its own proposal and its own button. The second is looked up after the first is confirmed. Both are on the record of the customer who writes, because only that customer is verified. The other person's name is in the appointment note.
+- **Limits:** the second time is not held while the first is waiting. A package of the customer who writes can show as covering the second appointment too. Reception decides that at the visit (BL-A02).
+
+## BL-A20 — What the Agent calls itself | 24 December 2026
+
+- **Authority:** Explicit owner decision recorded on 24 December 2026.
+- **Decision:** When a customer asks, the Agent says that it is the smart assistant of the clinic, by the clinic's name. It never says or suggests that it is a person.
+
+## BL-A21 — The price of a service does not depend on the doctor | 24 December 2026
+
+- **Authority:** Explicit owner decision recorded on 24 December 2026.
+- **Supersedes for V3:** BK-17 and DR-07 where they expect a doctor to change the price.
+- **Decision:** The Agent gives the price of the service, and never offers or compares a price by doctor.
+- **Still in the code:** the table that links a doctor to a service has an optional price. No setup screen fills it, but the API accepts one and the booking service charges it. While it exists, a proposal keeps showing the price that will be charged, so that the customer never confirms another one. Removing it is a separate owner decision. The synthetic clinic has such prices, for example hydrafacial with Dr Hala.
+
+**Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

@@ -260,7 +260,9 @@ def _settled(quote, **terms):
     row = {"service_ref": "service_a", "device_ref": None, "doctor_ref": None, "price_minor": 200, **quote}
     row.setdefault("package_coverage", "unknown")
     requests = [("quote_services", {}, {"outcome": "ok", "data": {"quotes": [row]}})]
-    return _with_proposal_terms(requests, {"doctor_ref": "doctor_a", **line, **terms})[0][2]["data"]["quotes"][0]
+    return _with_proposal_terms(
+        requests, {"doctor_ref": "doctor_a", "duration_minutes": 60, **line, **terms}
+    )[0][2]["data"]["quotes"][0]
 
 
 @pytest.mark.parametrize(

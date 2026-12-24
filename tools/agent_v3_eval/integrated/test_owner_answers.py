@@ -1,0 +1,299 @@
+"""Owner answers of 24 December 2026 (BL-A17 to BL-A21).
+
+FakeModel scripts the wording. These tests prove what the backend supplies, writes
+and refuses. They do not prove how Muse uses it.
+"""
+
+from datetime import date
+
+import pytest
+from app.agent_v3.context import ref
+from app.agent_v3.model_gateway import INSTRUCTIONS, Claim, Reply
+from app.models.appointment import Appointment
+from app.models.crm_task import CRMTask
+from app.models.handoff_request import HandoffRequest
+from app.models.working_hours import BranchWorkingHour
+from app.models.workspace import Workspace
+from sqlalchemy import delete, select
+
+from tools.agent_v3_eval.integrated.test_customer_wording import show, with_args
+from tools.agent_v3_eval.integrated.test_multi_service import (
+    DATE,
+    TIME,
+    _doctor,
+    _items,
+    _plan,
+    _service,
+)
+from tools.agent_v3_eval.integrated.test_stated_facts import (
+    english,
+    refused,
+    said,
+    state,
+    status_call,
+)
+from tools.agent_v3_eval.integrated.test_text03_authority import integrate
+from tools.agent_v3_eval.integrated.test_text03_branch import gate
+from tools.agent_v3_eval.integrated.test_text03_knowledge import search
+from tools.agent_v3_eval.integrated.test_w1 import (
+    _new_package,
+    availability,
+    financial_rows,
+    handoff,
+)
+from tools.agent_v3_eval.integrated.test_wp13_behavior import _other_patient, _support
+
+BRANCH = "فرع مدينة نصر"
+
+
+@pytest.fixture
+def customer(booking_chat):
+    """A new customer, so the seeded visits and packages do not mix in."""
+    h = booking_chat
+    h.patient = _other_patient(h, "Answers")
+    h.patient.preferred_language = "ar"
+    h.c.patient_id = h.patient.id
+    h.db.commit()
+    return h
+
+
+# ------------------------------------------------------------- BL-A17: packages of the customer
+
+
+def package(h, **changes):
+    row = _new_package(h)
+    for name, value in changes.items():
+        setattr(row, name, value)
+    h.db.commit()
+    return row
+
+
+@pytest.mark.parametrize(
+    "language,expected",
+    [
+        ("ar", "باقة ليزر خمس جلسات ({service}): فاضل ٥ جلسات، وصالحة لحد ٣١/١٢/٢٠٢٧"),
+        ("en", "باقة ليزر خمس جلسات ({service}): 5 sessions left, valid until 31/12/2027"),
+    ],
+)
+def test_sessions_left_and_last_day_are_stated_without_any_payment(customer, language, expected):
+    h = customer
+    if language == "en":
+        english(h)
+    package(h)
+    money = financial_rows(h.db)
+    text = said(h, status_call(), state("packages"), customer="فاضلي كام جلسة وبتخلص إمتى؟")
+    assert text == expected.format(service=_service(h, "laser-hair-removal").name)
+    assert financial_rows(h.db) == money
+
+
+def test_a_finished_package_does_not_hide_the_active_one(customer):
+    h = customer
+    package(h, name="قديمة", expires_at=date(2026, 6, 1))
+    package(h, name="الجديدة", opening_sessions_remaining=2, expires_at=None)
+    text = said(h, status_call(), state("packages"))
+    assert "قديمة" not in text
+    assert text.startswith("الجديدة") and text.endswith("فاضل جلستين، ومن غير تاريخ انتهاء")
+
+
+@pytest.mark.parametrize(
+    "changes,ending",
+    [
+        ({"expires_at": date(2026, 6, 1)}, "انتهت يوم ٠١/٠٦/٢٠٢٦"),
+        ({"opening_sessions_remaining": 0}, "خلصت كل جلساتها"),
+    ],
+    ids=["expired", "exhausted"],
+)
+def test_a_package_that_cannot_be_used_says_why(customer, changes, ending):
+    package(customer, **changes)
+    assert said(customer, status_call(), state("packages")).endswith(ending)
+
+
+def test_no_package_has_nothing_to_state(customer):
+    refused(customer, status_call(), "packages")
+
+
+def test_packages_are_not_stated_when_another_system_owns_payments(customer):
+    h = customer
+    package(h)
+    integrate(h, mode="hybrid")
+    refused(h, status_call(), "packages")
+
+
+# --------------------------------------------------- BL-A17: address, opening hours and duration
+
+
+def facts(h, query, topic, limit=10):
+    result = gate(h).execute(search(query, topic, limit))
+    return result, [row["summary"] for row in (result["data"] or {}).get("items", [])]
+
+
+def test_the_address_and_phone_are_the_saved_ones(booking_chat):
+    h = booking_chat
+    h.branch.address_line1, h.branch.address_line2, h.branch.city = "12 شارع عباس العقاد", None, "القاهرة"
+    h.branch.phone = "+200000210001"
+    h.db.commit()
+    text = said(h, search(BRANCH, "branches"), state("branch_info"), customer="العنوان فين؟")
+    assert text == f"{BRANCH}\nالعنوان: 12 شارع عباس العقاد، القاهرة\nالتليفون: +200000210001"
+
+
+def test_a_missing_address_is_never_invented(booking_chat):
+    h = booking_chat
+    h.branch.address_line1 = h.branch.address_line2 = h.branch.city = h.branch.phone = None
+    h.db.commit()
+    assert facts(h, BRANCH, "branches")[1] == [BRANCH]
+    refused(h, search(BRANCH, "branches"), "branch_info")
+
+
+@pytest.mark.parametrize(
+    "language,expected",
+    [
+        ("ar", ["السبت، الأحد، الاتنين، التلات، الأربع، الخميس: ١٠:٠٠–٢٢:٠٠", "الجمعة: مقفول"]),
+        ("en", ["Saturday, Sunday, Monday, Tuesday, Wednesday, Thursday: 10:00–22:00", "Friday: closed"]),
+    ],
+)
+def test_opening_hours_name_the_closed_day(customer, language, expected):
+    h = customer
+    if language == "en":
+        english(h)
+    h.db.execute(delete(BranchWorkingHour).filter_by(branch_id=h.branch.id, weekday=4))
+    h.db.commit()
+    text = said(h, search(BRANCH, "hours"), state("branch_hours"), customer="فاتحين الجمعة؟")
+    assert text.splitlines() == [BRANCH, *expected]
+
+
+def test_a_branch_without_saved_hours_has_none_to_state(booking_chat):
+    h = booking_chat
+    h.db.execute(delete(BranchWorkingHour).filter_by(branch_id=h.branch.id))
+    h.db.commit()
+    refused(h, search(BRANCH, "hours"), "branch_hours")
+
+
+def test_every_branch_is_listed_or_none(booking_chat):
+    h = booking_chat
+    branches = len(gate(h).catalog["branch"])
+    assert branches > 1
+    assert len(facts(h, "all", "branches")[1]) == len(facts(h, "all", "hours")[1]) == branches
+    result, texts = facts(h, "all", "hours", limit=branches - 1)
+    assert (result["outcome"], result["error"]["code"], texts) == ("needs_clarification", "branch_required", [])
+
+
+def test_hours_are_not_a_source_for_an_address(booking_chat):
+    refused(booking_chat, search(BRANCH, "hours"), "branch_info")
+
+
+def _quoted(h, *slugs, doctor=None):
+    items = [
+        {"service_ref": row["service_ref"], "device_ref": None, "doctor_ref": doctor} for row in _items(h, *slugs)
+    ]
+    return with_args(h.quote, items=items)
+
+
+def test_the_session_length_is_stated_beside_the_price(customer):
+    h = customer
+    reply = Reply(
+        "الجلسة {{duration}} وسعرها {{price}}",
+        (Claim("duration", 0, "{{duration}}"), Claim("price", 0, "{{price}}")),
+    )
+    assert said(h, _quoted(h, "hydrafacial"), reply) == "الجلسة ٦٠ دقيقة وسعرها 1800 جنيه"
+    text = said(h, _quoted(h, "hydrafacial", "deep-facial-cleansing"), state("duration"))
+    assert [line.split(":")[0] for line in text.splitlines()] == ["- هيدرافيشل", "- تنظيف بشرة عميق"]
+
+
+def test_a_named_doctor_has_the_length_the_clinic_set_for_them(customer):
+    h = customer
+    doctor = ref("doctor", _doctor(h, "هالة"))
+    assert said(h, _quoted(h, "hydrafacial", doctor=doctor), state("duration")) == "٧٥ دقيقة"
+
+
+# ---------------------------------------- BL-A18: a complaint is recorded and the booking goes on
+
+
+def test_a_complaint_during_a_booking_is_recorded_and_the_booking_goes_on(booking_chat):
+    h = booking_chat
+    items = _items(h, "hydrafacial")
+    lookup = with_args(availability(h, TIME), service_ref=items[0]["service_ref"], requested_date=DATE)
+    assert h.send("احجزيلي هيدرافيشل الأربع ١١", lookup, _plan(h, items), show) == "ok"
+
+    def answer(ctx, results):
+        shown = show(ctx, results)
+        return Reply("سجّلنا شكوى حضرتك، والفريق هيتابعها.\n{{proposal}}", proposal_ref=shown.proposal_ref)
+
+    assert h.send("الدكتورة المرة اللي فاتت عاملتني وحش", _support(h), lookup, _plan(h, items), answer) == "ok"
+    task = h.db.scalars(select(CRMTask).filter_by(conversation_id=h.c.id)).one()
+    assert (task.priority, task.execution_mode) == ("high", "human")
+    assert h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).all() == []
+    assert h.click() == "ok"
+    assert len(_booked(h)) == 1
+
+
+def test_another_request_keeps_the_normal_priority(booking_chat):
+    h = booking_chat
+    assert h.send("ممكن فاتورة؟", _support(h, "customer_request"), Reply("سجّلنا طلب حضرتك.")) == "ok"
+    assert h.db.scalars(select(CRMTask).filter_by(conversation_id=h.c.id)).one().priority == "normal"
+
+
+@pytest.mark.parametrize(
+    "category,priority",
+    [("medical", "high"), ("complaint", "high"), ("payment", "normal"), ("customer_request", "normal")],
+)
+def test_the_code_sets_the_priority_of_a_handoff(booking_chat, category, priority):
+    """HF-01. Every handoff of the Agent was saved as normal, a medical one too."""
+    h = booking_chat
+    assert h.send("محتاجة حد", with_args(handoff(), category=category)) == "handoff"
+    assert h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).one().priority == priority
+
+
+# --------------------------------------------- BL-A19: two people, two appointments in a row
+
+
+def _booked(h, slug="hydrafacial"):
+    service = _service(h, slug)
+    return h.db.scalars(
+        select(Appointment)
+        .filter_by(patient_id=h.c.patient_id, service_id=service.id)
+        .order_by(Appointment.start_at)
+    ).all()
+
+
+def test_two_people_get_two_appointments_one_after_the_other(customer):
+    h = customer
+    items = _items(h, "hydrafacial")
+    first = with_args(availability(h, TIME), service_ref=items[0]["service_ref"], requested_date=DATE)
+    noon = {"kind": "after", "anchor": {"kind": "exact", "hour": 12, "minute": 0, "period": "pm"}}
+    assert h.send("احجزيلي أنا وأختي منى الأربع ١١", first, _plan(h, items), show) == "ok"
+    assert h.click() == "ok"
+
+    def start(results):
+        return results[0]["data"]["dynamic_windows"][0]["start_local"]
+
+    assert h.send(
+        "تمام، ومنى؟",
+        with_args(first, requested_time=noon),
+        lambda ctx, results: with_args(first, requested_time=start(results)),
+        lambda ctx, results: with_args(_plan(h, items, note="الميعاد لمنى"), requested_time=start(results)),
+        show,
+    ) == "ok", h.run.calls
+    assert len(_booked(h)) == 1
+    assert h.click() == "ok"
+    one, two = _booked(h)
+    # Nothing is free between the two, and they do not overlap.
+    assert two.busy_start_at >= one.busy_end_at and (two.start_at - one.end_at).total_seconds() <= 30 * 60
+
+
+# ------------------------------------------------------- BL-A20 and BL-A21: what the model is told
+
+
+def test_the_model_knows_the_clinic_name_and_what_to_call_itself(chat):
+    name = chat.db.get(Workspace, chat.c.workspace_id).name
+
+    def answer(ctx, results):
+        assert ctx["clinic_name"] == name
+        return Reply(f"أنا المساعد الذكي لعيادة {ctx['clinic_name']}.")
+
+    assert chat.send("إنتي بوت ولا حد حقيقي؟", answer) == "ok"
+    assert "Never say or suggest that you are a person" in INSTRUCTIONS
+
+
+def test_the_model_is_not_told_to_compare_prices_by_doctor():
+    assert "by quote_services for their prices" not in INSTRUCTIONS
+    assert "does not depend on the doctor" in INSTRUCTIONS
