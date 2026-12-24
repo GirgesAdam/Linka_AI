@@ -125,6 +125,7 @@ def test_reception_moves_the_visit_and_gives_the_conversation_back(engine):  # n
         lambda a: [
             [a.appointments(), confirm_attendance, Reply("تم تأكيد حضور حضرتك.")],
             [a.handoff("العميلة عايزة تنقل ميعاد الهيدرافيشل للأسبوع الجاي", "booking_exception")],
+            [],  # The model is not called while reception has the conversation.
             visits(a),
         ],
         say("أيوه جاية"), say("معلش ينفع يوم تاني؟"), say("حد هنا؟"), [GAP, *say("ميعادي بقى إمتى؟")],
