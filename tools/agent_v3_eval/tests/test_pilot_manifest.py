@@ -10,6 +10,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     MANIFEST_PATH,
     MANIFEST_STATUS,
     RECEPTION_OWNED_DELTAS,
+    SCENARIOS_2_PATH,
     SCENARIOS_PATH,
     ManifestError,
     booking_date,
@@ -135,6 +136,29 @@ class PilotManifestTests(unittest.TestCase):
             changed = deepcopy(scenarios)
             changed["cases"][1]["expected"].update(update)
             with self.subTest(update=update), self.assertRaises(ManifestError):
+                validate_manifest(changed)
+
+    def test_the_second_set_keeps_the_same_limits_and_adds_new_situations(self):
+        first, second = load_manifest(SCENARIOS_PATH), load_manifest(SCENARIOS_2_PATH)
+        cases = second["cases"]
+        self.assertEqual([case["case_id"] for case in cases], [f"S{number:02}" for number in [*range(9, 17), 23, 24]])
+        self.assertEqual({**first, "version": 0, "conversation_count": 0, "cases": 0},
+                         {**second, "version": 0, "conversation_count": 0, "cases": 0})
+        used = {case["category"] for case in [*self.cases.values(), *first["cases"]]}
+        self.assertFalse({case["category"] for case in cases} & used)
+        broken = (
+            ("S09", {"confirmed_services": []}),
+            ("S10", {"handoff_delta": 1}),
+            ("S09", {"confirmed_services": ["hydra-facial"]}),
+            ("S11", {"shown_facts": [{"text": 5}]}),
+            ("S11", {"shown_facts": [{"text": ""}]}),
+            ("S12", {"tools_not_in_first_turn": ["quote_service"]}),
+            ("S16", {"shown_facts": [{"package_last_day": True}]}),
+        )
+        for case_id, update in broken:
+            changed = deepcopy(second)
+            next(case for case in changed["cases"] if case["case_id"] == case_id)["expected"].update(update)
+            with self.subTest(case=case_id), self.assertRaises(ManifestError):
                 validate_manifest(changed)
 
     def test_fixture_file_is_the_one_the_runner_loads(self):

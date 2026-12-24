@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from tools.agent_v3_eval.integrated import run_pilot
 from tools.agent_v3_eval.integrated.spend_guard import MAX_CEILING_USD
-from tools.agent_v3_eval.pilot_manifest import SCENARIOS_PATH, load_manifest
+from tools.agent_v3_eval.pilot_manifest import load_manifest
 
 TOOLS = sorted(run_pilot.SUPPORTED_TOOL_NAMES)
 REFUSED_APPROVALS = {
@@ -53,6 +53,9 @@ class PilotGateTests(unittest.TestCase):
             _code, output, _gateway = self.run_main()
         summary = json.loads(output)
         self.assertEqual((summary["cases"], summary["manifest_version"]), (8, "customer-scenarios-v1.0"))
+        with patch.dict("os.environ", {"PILOT_SCOPE": "customer_scenarios_2"}):
+            _code, output, _gateway = self.run_main()
+        self.assertEqual(json.loads(output)["manifest_version"], "customer-scenarios-v2.0")
         with (
             patch.dict("os.environ", {"PILOT_SCOPE": "customer_scenario"}),
             self.assertRaisesRegex(run_pilot.PilotError, "pilot_scope_required"),
@@ -75,7 +78,8 @@ class PilotGateTests(unittest.TestCase):
             self.run_main("--preflight")
 
     def test_the_committed_contract_and_manifest_are_approved(self):
-        run_pilot.require_authorization(load_manifest(SCENARIOS_PATH))
+        for path in set(run_pilot.SCOPES.values()):
+            run_pilot.require_authorization(load_manifest(path))
         document = run_pilot.require_authorization(self.manifest)
         self.assertEqual(document["pilot_authorization"]["approved_tools"], TOOLS)
 

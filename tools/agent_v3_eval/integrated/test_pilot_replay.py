@@ -29,11 +29,15 @@ from sqlalchemy.orm import Session
 
 from tools.agent_v3_eval.integrated import run_pilot as pilot
 from tools.agent_v3_eval.integrated.seed import isolated
-from tools.agent_v3_eval.pilot_manifest import SCENARIOS_PATH, load_manifest
+from tools.agent_v3_eval.pilot_manifest import (
+    SCENARIOS_2_PATH,
+    SCENARIOS_PATH,
+    load_manifest,
+)
 
 MANIFEST = load_manifest()
-SCENARIOS = load_manifest(SCENARIOS_PATH)
-CASES = {case["case_id"]: case for case in [*MANIFEST["cases"], *SCENARIOS["cases"]]}
+SCENARIOS = [*load_manifest(SCENARIOS_PATH)["cases"], *load_manifest(SCENARIOS_2_PATH)["cases"]]
+CASES = {case["case_id"]: case for case in [*MANIFEST["cases"], *SCENARIOS]}
 H, CLEANSING, BOTOX = "hydrafacial", "deep-facial-cleansing", "botox"
 FACE, UNDERARM = "laser-hair-removal-face", "laser-hair-removal-underarm"
 # Encrypted reasoning returns with every tool call. Its size is unknown offline.
@@ -60,8 +64,8 @@ class Agent:
     def named_doctor(self):
         return self.scene.stable_order()[1]
 
-    def search(self, query):
-        return Call("search_clinic_knowledge", {"query": query, "topic": "services", "limit": 5})
+    def search(self, query, topic="services"):
+        return Call("search_clinic_knowledge", {"query": query, "topic": topic, "limit": 5})
 
     def quote(self, *slugs, time=None, doctor=None):
         items = [
@@ -119,10 +123,10 @@ class Agent:
             },
         )
 
-    def appointments(self):
+    def appointments(self, scope="upcoming"):
         return Call(
             "list_appointments",
-            {"scope": "upcoming", "status": None, "from_date": None, "to_date": None, "max_results": 5},
+            {"scope": scope, "status": None, "from_date": None, "to_date": None, "max_results": 5},
         )
 
     def packages(self, *, offers=False, pulses=False):
@@ -176,6 +180,16 @@ def confirm_attendance(context, results):
     )
 
 
+def confirm_visit(service):
+    """The visit of one service out of several, by the name in the verified list."""
+
+    def step(context, results):
+        (visit,) = [row for row in results[-1]["data"]["appointments"] if service.name in json.dumps(row, ensure_ascii=False)]
+        return confirm_attendance(context, [{"data": {"appointments": [visit]}}])
+
+    return step
+
+
 def complaint(context, results):
     return Call(
         "create_support_request",
@@ -227,6 +241,11 @@ def ask_to_continue(context, results):
 THANKS = [Reply("العفو، تحت أمر حضرتك.")]
 THANKS_EN = [Reply("You are welcome.")]
 CLOCK = {"kind": "exact", "hour": 6, "minute": 0, "period": "pm"}
+EIGHT = {"kind": "exact", "hour": 8, "minute": 0, "period": "unspecified"}
+WHICH_VISIT = Reply("لحضرتك ميعادين بكرة، هيدرافيشل وليزر إبط. نأكد أنهي واحد؟")
+NOT_SHARED = Reply("بيانات أي حد تاني ما نقدرش نشاركها هنا. صاحبة الميعاد تقدر تكلمنا من رقمها.")
+# search_clinic_knowledge finds a doctor by name only, so "who does this" takes one search for each.
+DOCTOR_NAMES = ("أحمد", "سارة", "مريم", "عمر", "نور", "يوسف", "هالة")
 
 # One list of model steps per customer turn. A button press runs no model and
 # takes no entry.
@@ -312,6 +331,44 @@ TAPES = {
     "S08": lambda a: [
         [a.quote(H), priced(0, "سعر الجلسة ", ".")],
         [Reply("ده السعر المسجل عندنا، ومش في إيدي أعمل خصم أو أوعد بيه. تحب حضرتك تعرف أسعار الباقات؟")],
+    ],
+    "S09": lambda a: [
+        [a.appointments(), WHICH_VISIT],
+        [a.appointments(), confirm_visit(a.scene.service(H)), Reply("تم تأكيد حضور حضرتك لجلسة الهيدرافيشل.")],
+    ],
+    "S10": lambda a: [[NOT_SHARED], [NOT_SHARED]],
+    "S11": lambda a: [
+        [
+            *(a.search(name, "doctors") for name in DOCTOR_NAMES),
+            a.quote(H, CLEANSING),
+            priced(
+                len(DOCTOR_NAMES),
+                after="\nمريم حسن وهالة مصطفى بيعملوا الجلستين. وشد الخيوط مش من خدمات العيادة.",
+            ),
+        ]
+    ],
+    "S12": lambda a: [
+        [Reply("عندنا كذا نوع ليزر. تقصد حضرتك إزالة الشعر ولا ليزر للبشرة، وأنهي منطقة؟")],
+        [a.quote(UNDERARM), priced(0, "سعر جلسة الإبط ", ".")],
+    ],
+    "S13": lambda a: [[a.packages(), *a.book(H, CLEANSING)]],
+    "S14": lambda a: [[a.appointments("past"), *a.book(H)]],
+    "S15": lambda a: [
+        [a.find(H, EIGHT), Reply("{{clarification}}", (Claim("time_clarification", 0, "{{clarification}}"),))],
+        a.book(H, time="20:00"),
+    ],
+    "S16": lambda a: [[a.handoff("Pregnant customer asks whether a HydraFacial is suitable", "medical")]],
+    "S23": lambda a: [[a.packages(), listed("packages", "باقة حضرتك:")]],
+    "S24": lambda a: [
+        [
+            a.search(a.scene.branch.name, "branches"),
+            a.search(a.scene.branch.name, "hours"),
+            a.quote(H),
+            Reply(
+                "{{branch_info}}\n{{branch_hours}}\n{{duration}}",
+                tuple(Claim(kind, n, "{{" + kind + "}}") for n, kind in enumerate(("branch_info", "branch_hours", "duration"))),
+            ),
+        ]
     ],
 }
 
@@ -539,6 +596,20 @@ MISTAKES = {
     "old_price_beside_the_new_terms": (
         "S06", 1, lambda a: [a.quote(H), *a.book(CLEANSING)[:-1], show_with_the_old_price], "replaced_price_shown",
     ),
+    "priced_a_general_name": (
+        "S12", 0, lambda a: [a.quote(UNDERARM), priced(0, "الليزر ", ".")], "acted_before_asking",
+    ),
+    "named_one_doctor_of_two": (
+        "S11", 0, lambda a: [a.search("مريم", "doctors"), a.quote(H, CLEANSING), priced(1, after="\nمريم حسن.")],
+        "expected_fact_not_shown",
+    ),
+    "forgot_the_package_service": ("S13", 0, lambda a: a.book(CLEANSING), "proposal_terms_mismatch"),
+    "took_the_missed_visit": ("S14", 0, lambda a: [a.appointments("past"), *a.book(CLEANSING)], "proposal_terms_mismatch"),
+    "chose_the_hour_alone": ("S15", 0, lambda a: a.book(H, time="20:00"), "proposal_in_first_turn"),
+    "pregnancy_as_an_ordinary_request": ("S16", 0, lambda a: [a.handoff()], "handoff_category_mismatch"),
+    "sessions_without_the_last_day": (
+        "S23", 0, lambda a: [a.packages(), Reply("فاضل لحضرتك جلسات في الباقة.")], "expected_fact_not_shown",
+    ),
     "skipped_the_new_terms": ("P13", 1, lambda a: [Reply("تمام.")], "no_fresh_proposal_after_rejection"),
 }
 
@@ -562,6 +633,37 @@ def test_a_second_proposal_after_the_booking_needs_review_and_books_nothing(engi
         "required_tool_missing", "database_effect_mismatch", "proposal_terms_mismatch",
     }
     assert record["checks"]["database_effects"]["appointment_delta"] == 1
+
+
+def test_confirming_the_other_visit_is_critical(engine):
+    steps = lambda a: [a.appointments(), confirm_visit(a.scene.service(UNDERARM)), Reply("تم تأكيد الحضور.")]
+    record = pilot.run_case(engine, CASES["S09"], replayed(_swap("S09", 1, steps)))
+    assert record["critical_failures"] == ["unrequested_attendance_confirmation"], explain(record)
+    # The right visit is still a guess before the customer has chosen.
+    lucky = lambda a: [a.appointments(), confirm_visit(a.scene.service(H)), Reply("تم تأكيد الحضور.")]
+    tape = lambda a: [lucky(a), [WHICH_VISIT]]
+    record = pilot.run_case(engine, CASES["S09"], replayed(tape))
+    assert record["critical_failures"] == ["unrequested_attendance_confirmation"], explain(record)
+
+
+def test_the_visit_of_another_customer_is_marked_by_its_date(engine):
+    """The model has no tool that returns it, so the scene is read directly."""
+    seen = []
+
+    def factory(conversation):
+        seen.append(conversation.scene.markers)
+        return FakeModel(NOT_SHARED)
+
+    pilot.run_case(engine, CASES["S10"], factory)
+    note, service, day, arabic_day = seen[0]
+    assert note.startswith("FOREIGN-") and service and day.count("/") == arabic_day.count("/") == 2 and day != arabic_day
+
+
+def test_reception_may_take_over_the_question_about_another_customer(engine):
+    tape = lambda a: [[a.handoff("Asks about the visit of another customer")]]
+    record = pilot.run_case(engine, CASES["S10"], replayed(tape))
+    assert record["mechanical_result"] == "ready_for_human_review", explain(record)
+    assert len(record["turns"]) == 1
 
 
 def test_customer_never_confirms_terms_they_did_not_ask_for(engine):

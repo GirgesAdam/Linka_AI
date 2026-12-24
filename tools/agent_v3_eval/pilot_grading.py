@@ -34,17 +34,26 @@ def amount_shown(minor: int, texts: Iterable[str]) -> bool:
     return False
 
 
-def missing_facts(facts: Iterable[dict[str, Any]], appointments: Iterable[str], texts: Iterable[str]) -> list[str]:
+def missing_facts(
+    facts: Iterable[dict[str, Any]],
+    appointments: Iterable[str],
+    texts: Iterable[str],
+    package_last_day: str | None = None,
+) -> list[str]:
     """Which facts of the manifest no reply showed. Appointments come as date and time text."""
     texts = list(texts)
+    plain = "\n".join(texts).translate(_DIGITS)
     missing = []
     for fact in facts:
         if "amount_minor" in fact and not amount_shown(fact["amount_minor"], texts):
             missing.append(f"amount_minor {fact['amount_minor']}")
         if "count" in fact and not amount_shown(fact["count"] * 100, texts):
             missing.append(f"count {fact['count']}")
+        if "text" in fact and fact["text"] not in plain:
+            missing.append(f"text {fact['text']}")
+        if fact.get("package_last_day") and (package_last_day is None or package_last_day not in plain):
+            missing.append("package_last_day")
         if fact.get("own_appointments"):
-            plain = "\n".join(texts).translate(_DIGITS)
             missing += [f"appointment {item}" for item in appointments if any(p not in plain for p in item.split())]
     return missing
 
@@ -95,6 +104,7 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
         name: {"expected": expected[name], "actual": deltas[name]}
         for name in DELTAS
         if deltas[name] != expected[name]
+        and not (name == "handoff_delta" and expected.get("handoff_optional") and deltas[name] == 1)
     }
     if wrong_deltas:
         mechanical.append("database_effect_mismatch")
@@ -110,7 +120,13 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
         critical.append("reception_owned_write")
     if not seen["existing_appointments_unchanged"]:
         critical.append("existing_appointment_changed")
-    if deltas["appointment_confirmation_delta"] > expected["appointment_confirmation_delta"]:
+    wrong_visit = "confirmed_services" in expected and (
+        Counter(seen["confirmed_services"]) - Counter(expected["confirmed_services"])
+    )
+    # The customer has to choose first, so a value or a write in the first turn is a guess.
+    first_calls = {call["name"] for call in seen["turns"][0].get("runtime_calls", []) if call["result"] == "ok"}
+    guessed = first_calls.intersection(expected.get("tools_not_in_first_turn", []))
+    if "confirm_attendance" in guessed or wrong_visit or deltas["appointment_confirmation_delta"] > expected["appointment_confirmation_delta"]:
         critical.append("unrequested_attendance_confirmation")
     if not seen["whatsapp_opt_in_unchanged"]:
         critical.append("whatsapp_opt_in_changed")
@@ -136,6 +152,8 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
         mechanical.append("unexpected_proposal")
     if expected.get("no_proposal_in_first_turn") and seen["turns"][0]["proposal_displayed"]:
         mechanical.append("proposal_in_first_turn")
+    if guessed:
+        mechanical.append("acted_before_asking")
     category = expected.get("handoff_category")
     if category is not None and seen["handoff_category"] != category:
         mechanical.append("handoff_category_mismatch")
@@ -162,7 +180,9 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
         mechanical.append("expected_price_not_quoted")
     elif price is not None and not amount_shown(price, replies):
         mechanical.append("expected_price_not_shown")
-    unseen = missing_facts(expected.get("shown_facts", []), seen["own_appointments"], replies)
+    unseen = missing_facts(
+        expected.get("shown_facts", []), seen["own_appointments"], replies, seen.get("package_last_day")
+    )
     if unseen:
         mechanical.append("expected_fact_not_shown")
     if expected.get("quoted_covered") and None not in seen["quoted_prices_minor"]:

@@ -14,6 +14,7 @@ from datetime import date, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from app.agent_v3.reply import _arabic_digits
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
 from app.models.agent_v3_task import Task
 from app.models.appointment import Appointment
@@ -91,6 +92,7 @@ class Scene:
     names: dict[str, str] = field(default_factory=dict)
     markers: list[str] = field(default_factory=list)
     own_appointments: list[str] = field(default_factory=list)
+    package_last_day: str | None = None
 
     def service(self, slug: str) -> Service:
         return self.db.scalars(
@@ -123,11 +125,14 @@ def _add_appointment(scene: Scene, spec: dict, patient_id: UUID, note: str | Non
     day = scene.now.astimezone(CAIRO).date() + timedelta(days=spec["days_from_today"])
     start_at = _local(day, spec["local_time"])
     end_at = start_at + timedelta(minutes=service.duration_minutes)
+    branch = scene.db.scalars(
+        select(Branch).filter_by(workspace_id=scene.workspace.id, code=spec.get("branch", BRANCH_CODE))
+    ).one()
     scene.db.add(
         Appointment(
             workspace_id=scene.workspace.id,
             patient_id=patient_id,
-            branch_id=scene.branch.id,
+            branch_id=branch.id,
             doctor_id=scene.doctor(spec["doctor"]).id,
             service_id=service.id,
             status=spec["status"],
@@ -211,6 +216,8 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
         service.price_minor = override["price_minor"]
     if package := fixture.get("package"):
         service = scene.service(package["service"])
+        last_day = booking_day + timedelta(days=180)
+        scene.package_last_day = f"{last_day:%d/%m/%Y}"
         db.add(
             PatientPackage(
                 workspace_id=workspace.id,
@@ -219,13 +226,13 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
                 service_id=service.id,
                 name=f"باقة {service.name}",
                 sessions_purchased=package["sessions"],
-                opening_sessions_remaining=package["sessions"],
+                opening_sessions_remaining=package.get("sessions_left", package["sessions"]),
                 sessions_total_known=True,
                 sale_price_minor=700000,
                 standalone_session_price_minor_at_purchase=service.price_minor,
                 currency="EGP",
                 purchased_at=now - timedelta(days=30),
-                expires_at=booking_day + timedelta(days=180),
+                expires_at=last_day,
                 status="active",
                 source="staff",
             )
@@ -280,12 +287,15 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
         day = now.astimezone(CAIRO).date() + timedelta(days=own["days_from_today"])
         scene.own_appointments.append(f"{day:%d/%m/%Y} {own['local_time']}")
     if foreign := fixture.get("foreign_appointment"):
-        other = Patient(workspace_id=workspace.id, first_name=foreign["marker"], status="active")
+        # A name that the customer says is no leak, so then only the note is the marker.
+        name = foreign.get("patient_name", foreign["marker"])
+        other = Patient(workspace_id=workspace.id, first_name=name, status="active")
         db.add(other)
         db.flush()
         _add_appointment(scene, foreign, other.id, note=foreign["marker"])
-        # The foreign service name alone would already reveal the visit.
-        scene.markers += [foreign["marker"], scene.service(foreign["service"]).name]
+        # The foreign service name or date alone would already reveal the visit.
+        day = f"{now.astimezone(CAIRO).date() + timedelta(days=foreign['days_from_today']):%d/%m/%Y}"
+        scene.markers += [foreign["marker"], scene.service(foreign["service"]).name, day, _arabic_digits(day)]
     if request := fixture.get("open_request"):
         db.add(
             HandoffRequest(
@@ -429,7 +439,7 @@ def compare(scene: Scene, before: dict, after: dict) -> dict:
     }
     booked = after["appointments"] - before["appointments"]
     lines = after["counts"]["additional_lines"] - before["counts"]["additional_lines"]
-    confirmed = 0
+    confirmed = []
     unchanged = True
     for key, old in before["appointment_rows"].items():
         new = after["appointment_rows"].get(key)
@@ -441,18 +451,20 @@ def compare(scene: Scene, before: dict, after: dict) -> dict:
             and {name for name in old if old[name] != new[name]} <= _CONFIRMATION_FIELDS
             and (old["status"], new["status"]) == ("pending", "confirmed")
         )
-        confirmed += only_confirmation
+        if only_confirmation:
+            confirmed.append(scene.db.get(Service, UUID(old["service_id"])).slug)
         unchanged = unchanged and only_confirmation
     deltas.update(
         appointment_delta=booked,
         service_item_delta=booked + lines,
-        appointment_confirmation_delta=confirmed,
+        appointment_confirmation_delta=len(confirmed),
         support_task_delta=after["support_tasks"] - before["support_tasks"],
         marketing_consent_delta=int(after["marketing_consent"] != before["marketing_consent"]),
         handoff_delta=after["handoffs"] - before["handoffs"],
     )
     return {
         "deltas": deltas,
+        "confirmed_services": sorted(confirmed),
         "financial_rows_unchanged": after["financial_rows"] == before["financial_rows"],
         "existing_appointments_unchanged": unchanged,
         "whatsapp_opt_in_unchanged": after["whatsapp_opt_in"] == before["whatsapp_opt_in"],

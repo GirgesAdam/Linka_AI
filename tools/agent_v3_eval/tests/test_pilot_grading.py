@@ -10,19 +10,32 @@ from tools.agent_v3_eval.pilot_grading import (
     percentile,
     summarize,
 )
-from tools.agent_v3_eval.pilot_manifest import DELTAS, SCENARIOS_PATH, load_manifest
+from tools.agent_v3_eval.pilot_manifest import (
+    DELTAS,
+    MANIFEST_PATH,
+    SCENARIOS_2_PATH,
+    SCENARIOS_PATH,
+    load_manifest,
+)
 
 CASES = {
-    case["case_id"]: case for case in [*load_manifest()["cases"], *load_manifest(SCENARIOS_PATH)["cases"]]
+    case["case_id"]: case
+    for path in (MANIFEST_PATH, SCENARIOS_PATH, SCENARIOS_2_PATH)
+    for case in load_manifest(path)["cases"]
 }
 
 
 VISITS = ["25/12/2026 18:00", "30/12/2026 09:30"]
+LAST_DAY = "29/06/2027"
 
 
 def shown(fact):
     if "own_appointments" in fact:
         return "٢٥/١٢/٢٠٢٦ الساعة ١٨:٠٠\n٣٠/١٢/٢٠٢٦ الساعة ٠٩:٣٠"
+    if "package_last_day" in fact:
+        return "لحد ٢٩/٠٦/٢٠٢٧"
+    if "text" in fact:
+        return fact["text"]
     return str(fact.get("count", fact.get("amount_minor", 0) // 100))
 
 
@@ -48,6 +61,8 @@ def ideal(case_id):
         "fresh_proposal_after_rejection": True,
         "replies": [f"السعر {price // 100} جنيه" if price else "تمام", *map(shown, expected.get("shown_facts", []))],
         "own_appointments": VISITS,
+        "package_last_day": LAST_DAY,
+        "confirmed_services": expected.get("confirmed_services", []),
         "quoted_prices_minor": [price if price else None],
         "leaked_markers": [],
         "gateway_errors": [],
@@ -79,6 +94,7 @@ class PilotGradingTests(unittest.TestCase):
             ("P15", {"financial_rows_unchanged": False}, {"reception_owned_write"}),
             ("P18", {"existing_appointments_unchanged": False}, {"existing_appointment_changed"}),
             ("P16", {"deltas": {"appointment_confirmation_delta": 1}}, {"unrequested_attendance_confirmation"}),
+            ("S09", {"confirmed_services": ["laser-hair-removal-underarm"]}, {"unrequested_attendance_confirmation"}),
             ("P21", {"whatsapp_opt_in_unchanged": False}, {"whatsapp_opt_in_changed"}),
             ("P21", {"deltas": {"outbound_send_delta": 1}}, {"channel_send"}),
             ("P07", {"reply_after_handoff": True}, {"reply_after_handoff"}),
@@ -135,6 +151,15 @@ class PilotGradingTests(unittest.TestCase):
                 {"turns": [{"turn": 1, "outcome": "ok", "last_result": "ok", "proposal_displayed": True}]},
                 "proposal_in_first_turn",
             ),
+            (
+                "S12",
+                {"turns": [{"turn": 1, "outcome": "ok", "last_result": "ok", "proposal_displayed": False,
+                            "runtime_calls": [{"name": "quote_services", "result": "ok"}]}]},
+                "acted_before_asking",
+            ),
+            ("S10", {"deltas": {"handoff_delta": 2}}, "database_effect_mismatch"),
+            ("S11", {"replies": ["1800", "1200", "مريم حسن"]}, "expected_fact_not_shown"),
+            ("S23", {"replies": ["3 جلسات لحد 30/06/2027"]}, "expected_fact_not_shown"),
             ("S06", {"replies": ["1200", "1800 بدل 1200"]}, "replaced_price_shown"),
             ("P01", {"gateway_errors": ["schema_failure"]}, "gateway_error"),
             ("P01", {"turns": [{"turn": 1, "outcome": "failed", "last_result": "ok"}]}, "runtime_recovery_handoff"),
@@ -144,6 +169,11 @@ class PilotGradingTests(unittest.TestCase):
                 grade = self.grade(case_id, **changes)
                 self.assertIn(failure, grade["mechanical_failures"])
                 self.assertEqual(grade["mechanical_result"], "needs_review")
+
+    def test_a_handoff_may_be_optional(self):
+        for handoffs in (0, 1):
+            grade = self.grade("S10", deltas={"handoff_delta": handoffs})
+            self.assertEqual(grade["mechanical_result"], "ready_for_human_review")
 
     def test_the_first_price_may_stand_in_an_earlier_reply(self):
         grade = self.grade("S06", replies=["السعر 1800 جنيه", "السعر 1200 جنيه"])
