@@ -128,4 +128,12 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Before this:** `merge_handoff_context` kept only the fields it knew, so these were lost. Requests saved then have no summary.
 - **Evidence:** `backend/tests/test_handoff_intelligence.py` and `tools/agent_v3_eval/integrated/test_reception_text.py`.
 
+## BL-A24 — A question without a saved answer goes to reception | 24 December 2026
+
+- **Authority:** Explicit owner decision recorded on 24 December 2026: keep handing over as now.
+- **Decision:** When a customer asks something that is not medical and the clinic saved no answer to it, the whole conversation goes to reception and the Agent stops answering until staff give it back. The Agent does not guess, and does not keep the booking going beside the question.
+- **Not affected:** a question that a tool or the clinic's text answers is answered. That includes a doctor's specialization, services and branches (KN-09, never a ranking), and how a booked visit is changed later: reception does it (RS-03, BL-A07). A complaint is recorded and the booking goes on (BL-A18).
+- **An unconfirmed booking:** reception reads that nothing is booked and which booking the customer saw. The customer reads that it is not confirmed yet. The medical line keeps its own words.
+- **Evidence:** `tools/agent_v3_eval/integrated/test_unconfirmed_booking.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
+
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

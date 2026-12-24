@@ -65,6 +65,7 @@ def missing_facts(
     return missing
 
 
+CUSTOMER_WORDS = "رسالة العميل اللي ما اتردش عليها: «"
 _REFERENCE = re.compile(r"(?<![A-Za-z0-9_])[a-z]+(?:_[a-z]+)*_[0-9a-f]{16}(?![A-Za-z0-9_])")
 
 
@@ -72,12 +73,13 @@ def unclear_for_reception(texts: Iterable[str], names: Iterable[str]) -> list[st
     """The texts that reception cannot read at a glance (BL-A22).
 
     A text holds an internal reference, or more Latin words than Arabic ones after the
-    clinic's own names are taken out. Whether the Arabic is right is for the human reader.
+    clinic's own names are taken out. The customer's message, which the backend quotes, may
+    be in any script. Whether the Arabic is right is for the human reader.
     """
     ordered = sorted(filter(None, names), key=len, reverse=True)
     unclear = []
     for text in texts:
-        rest = text
+        rest = "" if text.startswith(CUSTOMER_WORDS) else text
         for name in ordered:
             rest = re.sub(re.escape(name), " ", rest, flags=re.IGNORECASE)
         latin, arabic = len(re.findall(r"[A-Za-z]+", rest)), len(re.findall(r"[\u0621-\u064a]+", rest))

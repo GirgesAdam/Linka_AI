@@ -43,6 +43,11 @@ _PLACEHOLDERS = {
     "branch_info": "{{branch_info}}",
     "branch_hours": "{{branch_hours}}",
 }
+# From Monday, as date.weekday() and BranchWorkingHour count.
+WEEKDAYS = {
+    "ar": ("الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت", "الأحد"),
+    "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+}
 # A longer list is refused, never cut: a partial list would read as complete.
 MAX_LISTED_FACTS = 10
 _VISIT_STATUS = {
@@ -78,6 +83,12 @@ MEDICAL_HANDOFF = (
 BOOKING_STANDS = (
     "أي موعد محجوز لحضرتك زي ما هو.",
     "Any appointment you already have stays as booked.",
+)
+# Added when details with a button were shown and nothing was booked. The Agent answers no
+# press after a handoff, so the customer must know now.
+NOT_BOOKED_YET = (
+    "وما اتسجّلش حجز بالتفاصيل اللي فاتت.",
+    "Nothing was booked from the details above.",
 )
 # Sent when a turn ends at reception on its own. The handoff exists by then, so it says so (HF-02).
 HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل معاك أحد أفراد فريقنا."
@@ -115,7 +126,7 @@ class RenderedReply:
     suppress: bool = False
 
 
-def handoff_text(language, category, has_upcoming_appointment):
+def handoff_text(language, category, has_upcoming_appointment, *, unconfirmed_booking=False):
     """What the customer reads when the Agent hands over. The category is the validated argument."""
     english = language == "en"
     if category == "medical":
@@ -123,7 +134,15 @@ def handoff_text(language, category, has_upcoming_appointment):
     text = HANDOFF_EN if english else HANDOFF_AR
     if category == "booking_exception" and has_upcoming_appointment():
         text = f"{text} {BOOKING_STANDS[english]}"
+    if unconfirmed_booking:
+        text = f"{text} {NOT_BOOKED_YET[english]}"
     return text
+
+
+def hold_text(language, *, unconfirmed_booking=False):
+    english = language == "en"
+    text = HOLD_EN if english else HOLD
+    return f"{text} {NOT_BOOKED_YET[english]}" if unconfirmed_booking else text
 
 
 def epoch_key(epoch):
@@ -178,6 +197,12 @@ def _local_date(value: str, language: str) -> str:
     parsed = date.fromisoformat(value)
     rendered = parsed.strftime("%d/%m/%Y")
     return _arabic_digits(rendered) if language != "en" else rendered
+
+
+def _local_day(value: str, language: str) -> str:
+    """The weekday and the date. The customer speaks in weekdays and may mean another week."""
+    weekday = WEEKDAYS["en" if language == "en" else "ar"][date.fromisoformat(value).weekday()]
+    return f"{weekday} {_local_date(value, language)}"
 
 
 def _local_time(value: str, language: str) -> str:
@@ -343,7 +368,7 @@ def _appointments_text(appointments, limit, language: str, just_confirmed=frozen
         if visit["status"] not in _VISIT_STATUS:
             return None
         services = " + ".join(item["service_name"] for item in visit["services"])
-        day = _local_date(visit["local_date"], language)
+        day = _local_day(visit["local_date"], language)
         clock = _local_time(visit["local_start"], language)
         line = (
             f"{services}: {day} at {clock}, {visit['branch_name']}"
@@ -469,7 +494,7 @@ def _multi_proposal_block(terms: dict, language: str) -> str:
     english = language == "en"
     lines = [_multi_item_line(item, language) for item in terms["items"]]
     doctor = terms.get("doctor_name") or ("To be assigned" if english else "غير محدد")
-    day = _local_date(terms["local_date"], language)
+    day = _local_day(terms["local_date"], language)
     clock = _local_time(terms["local_time"], language)
     duration = str(terms["duration_minutes"])
     due = terms["customer_due_minor"]
@@ -510,8 +535,9 @@ def _proposal_block(terms: dict, language: str) -> str:
     service = terms["service_name"]
     branch = terms["branch_name"]
     doctor = terms.get("doctor_name") or ("غير محدد" if not english else "To be assigned")
-    device = terms.get("device_name") or ("غير مطلوب" if not english else "Not required")
-    day = _local_date(terms["local_date"], language)
+    # Only a chosen device is named. "Not required" beside a laser session reads as laser without a device.
+    device = terms.get("device_name")
+    day = _local_day(terms["local_date"], language)
     clock = _local_time(terms["local_time"], language)
     duration = str(terms["duration_minutes"])
     price = _money(terms["customer_due_minor"])
@@ -529,7 +555,7 @@ def _proposal_block(terms: dict, language: str) -> str:
                 f"الخدمة: {service}",
                 f"الفرع: {branch}",
                 f"الطبيب: {doctor}",
-                f"الجهاز: {device}",
+                *([f"الجهاز: {device}"] if device else []),
                 f"الموعد: {day} الساعة {clock}",
                 f"المدة: {duration} دقيقة",
                 f"السعر: {price_text}",
@@ -548,7 +574,7 @@ def _proposal_block(terms: dict, language: str) -> str:
             f"Service: {service}",
             f"Branch: {branch}",
             f"Doctor: {doctor}",
-            f"Device: {device}",
+            *([f"Device: {device}"] if device else []),
             f"Date and time: {day} at {clock}",
             f"Duration: {duration} minutes",
             f"Price: {price_text}",
@@ -582,6 +608,46 @@ def _proposal_for_plan_result(db, workspace, conversation, patient, result):
     if proposal is None or proposal.status != "ready_for_approval":
         return None
     return proposal
+
+
+def _windows_text(claims, requests, language) -> str | None:
+    """OD-25: every free window that was found, by day. Each claim is one lookup.
+
+    Two lookups let one reply show today and the same weekday of next week. They must differ
+    only in their days, because the list names no branch, service, doctor or device.
+    """
+    days = {}
+    more = False
+    asked = set()
+    for claim in claims:
+        if type(claim.source) is not int or not 0 <= claim.source < len(requests):
+            return None
+        name, args, result = requests[claim.source]
+        asked.add(tuple(args.get(key) for key in ("service_ref", "branch_ref", "doctor_ref", "device_ref")))
+        windows = (result.get("data") or {}).get("dynamic_windows") or []
+        if name != "find_availability" or result["outcome"] != "ok" or not windows:
+            return None
+        more = more or bool(result["data"].get("next_cursor"))
+        for window in windows:
+            start = _local_time(window["start_local"], language)
+            end = _local_time(window["end_local"], language)
+            days.setdefault(window["local_date"], {})[f"{start}–{end}"] = None
+    if len(asked) != 1:
+        return None
+    comma = ", " if language == "en" else "، "
+    lines = [f"{_local_day(day, language)}: {comma.join(spans)}" for day, spans in sorted(days.items())]
+    # A window ends when its last session ends. It is not the last start.
+    lines.append(
+        "The session must finish by the end of the window."
+        if language == "en"
+        else "نهاية كل فترة هي آخر وقت تخلص فيه الجلسة."
+    )
+    if more:
+        # A page ends after three dates, and the later ones were not checked.
+        lines.append(
+            "We can check the later days too." if language == "en" else "ونقدر نشوف كمان الأيام اللي بعدها."
+        )
+    return "\n".join(lines)
 
 
 def _claim_value(claim, requests, db, workspace, conversation, patient, language, now):
@@ -725,40 +791,13 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             return _quote_device_options(db, workspace, data.get("quotes"), language), None, None, False
         return None, None, None, False
 
-    if claim.kind == "availability_window":
-        if name == "find_availability" and result["outcome"] == "ok":
-            # OD-25: every free window that was found, by day.
-            days = {}
-            for window in data.get("dynamic_windows") or []:
-                start = _local_time(window["start_local"], language)
-                end = _local_time(window["end_local"], language)
-                days.setdefault(_local_date(window["local_date"], language), {})[f"{start}–{end}"] = None
-            if days:
-                comma = ", " if language == "en" else "، "
-                lines = [f"{day}: {comma.join(spans)}" for day, spans in days.items()]
-                # A window ends when its last session ends. It is not the last start.
-                lines.append(
-                    "The session must finish by the end of the window."
-                    if language == "en"
-                    else "نهاية كل فترة هي آخر وقت تخلص فيه الجلسة."
-                )
-                if data.get("next_cursor"):
-                    # A page ends after three dates, and the later ones were not checked.
-                    lines.append(
-                        "We can check the later days too."
-                        if language == "en"
-                        else "ونقدر نشوف كمان الأيام اللي بعدها."
-                    )
-                return "\n".join(lines), None, None, False
-        return None, None, None, False
-
     if claim.kind in {"date", "time"} and name == "find_availability" and result["outcome"] == "ok":
         exact = data.get("exact_slot") or {}
         if exact:
             value = exact.get("local_date") if claim.kind == "date" else exact.get("local_start")
             if value:
                 return (
-                    _local_date(value, language)
+                    _local_day(value, language)
                     if claim.kind == "date"
                     else _local_time(value, language),
                     None,
@@ -771,7 +810,7 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             value = window.get("local_date") if claim.kind == "date" else window.get("start_local")
             if value:
                 return (
-                    _local_date(value, language)
+                    _local_day(value, language)
                     if claim.kind == "date"
                     else _local_time(value, language),
                     None,
@@ -793,7 +832,7 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             return None, None, None, False
         terms = proposal.terms
         if claim.kind == "date":
-            return _local_date(terms["local_date"], language), proposal, None, False
+            return _local_day(terms["local_date"], language), proposal, None, False
         if claim.kind == "time":
             return _local_time(terms["local_time"], language), proposal, None, False
         if claim.kind == "branch":
@@ -826,10 +865,34 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
     return None, None, None, False
 
 
-def render_reply(reply, requests, db, *, workspace, conversation, patient, inbound, now):
-    """Validate typed claims and render every value; model free text may contain no raw values."""
+def _claim_problem(claim, requests) -> str:
+    """Why a claim has no value, in words that name the claim and what its result holds."""
+    if type(claim.source) is not int or not 0 <= claim.source < len(requests):
+        return f"Claim {claim.kind} points at no tool result of this turn."
+    name, _args, result = requests[claim.source]
+    held = f"{name}, outcome {result['outcome']}"
+    if claim.kind == "availability_window":
+        held += ". Lookups shown together may differ only in their days"
+    if name == "search_clinic_knowledge":
+        kinds = sorted({item["kind"] for item in (result.get("data") or {}).get("items") or []})
+        held += f", items: {', '.join(kinds) or 'none'}"
+        if "doctor" in kinds:
+            held += ". Facts about a doctor need no claim: say them in words"
+    return f"Claim {claim.kind} has no value in result {claim.source} ({held})."
+
+
+def render_reply(reply, requests, db, *, workspace, conversation, patient, inbound, now, problems=None):
+    """Validate typed claims and render every value; model free text may contain no raw values.
+
+    None means that the reply was refused. ``problems`` then gets one line that names the cause.
+    """
+
+    def refuse(problem):
+        if problems is not None:
+            problems.append(problem)
+
     if not isinstance(reply.text, str) or not isinstance(reply.claims, tuple):
-        return None
+        return refuse("The reply has no text or no list of claims.")
     replacements = {}
     proposal_to_display = None
     confirmation_proposal = None
@@ -848,17 +911,29 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
     planned = None if plan is None else _proposal_for_plan_result(db, workspace, conversation, patient, requests[plan][2])
     facts = requests if planned is None else _with_proposal_terms(requests, planned.terms)
 
+    lookups = [claim for claim in reply.claims if isinstance(claim, Claim) and claim.kind == "availability_window"]
     for claim in reply.claims:
         if not isinstance(claim, Claim) or claim.kind not in _PLACEHOLDERS:
-            return None
+            return refuse(
+                f"There is no claim kind {getattr(claim, 'kind', None)}. The kinds are: {', '.join(_PLACEHOLDERS)}."
+            )
         placeholder = _PLACEHOLDERS[claim.kind]
-        if claim.placeholder != placeholder or placeholder in replacements:
-            return None
+        if claim.placeholder != placeholder:
+            return refuse(f"The placeholder of claim {claim.kind} is {placeholder}.")
+        if claim.kind == "availability_window":
+            if placeholder not in replacements:
+                value = _windows_text(lookups, facts, patient.preferred_language)
+                if value is None:
+                    return refuse(_claim_problem(claim, facts))
+                replacements[placeholder] = value
+            continue
+        if placeholder in replacements:
+            return refuse(f"Claim {claim.kind} was given twice.")
         value, proposal, confirmation, already_confirmed = _claim_value(
             claim, facts, db, workspace, conversation, patient, patient.preferred_language, now
         )
         if value is None:
-            return None
+            return refuse(_claim_problem(claim, facts))
         replacements[placeholder] = value
         if confirmation is not None:
             confirmation_proposal = confirmation
@@ -874,12 +949,12 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
                 for claim in reply.claims
             )
         ):
-            return None
+            return refuse("The booking ran, and the reply has no booking_confirmed claim.")
 
     proposal_placeholder = "{{proposal}}"
     if reply.proposal_ref is not None:
         if plan is None or reply.text.count(proposal_placeholder) != 1:
-            return None
+            return refuse("proposal_ref needs a plan_booking of this turn that succeeded, and {{proposal}} once in the text.")
         proposal = _proposal_for_ref(
             db, workspace.id, conversation.id, patient.id, reply.proposal_ref
         )
@@ -897,32 +972,35 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
             )
             is not None
         ):
-            return None
+            return refuse("This proposal can no longer be shown. Plan the booking again.")
         expected_fingerprint = hashlib.sha256(
             json.dumps(
                 proposal.terms, sort_keys=True, separators=(",", ":"), ensure_ascii=False
             ).encode("utf-8")
         ).hexdigest()
         if expected_fingerprint != proposal.fingerprint:
-            return None
+            return refuse("This proposal can no longer be shown. Plan the booking again.")
         replacements[proposal_placeholder] = _proposal_block(
             proposal.terms, patient.preferred_language
         )
         proposal_to_display = proposal
     elif proposal_placeholder in reply.text:
-        return None
+        return refuse("The text has {{proposal}} and proposal_ref is null.")
 
     if proposal_to_display is not None and confirmation_proposal is not None:
-        return None
+        return refuse("One reply cannot confirm a booking and show another.")
 
     found = Counter(_PLACEHOLDER.findall(reply.text))
     expected = Counter(item[2:-2] for item in replacements)
     if found != expected:
-        return None
+        wrong = sorted((found - expected) + (expected - found))
+        return refuse(f"Each placeholder stands once in the text and has its claim. Check: {', '.join(wrong)}.")
     # BL-A20: the clinic's own name may hold a number, and the Agent says it.
     free_text = _PLACEHOLDER.sub("", reply.text).replace(workspace.name, "")
-    if "{{" in free_text or "}}" in free_text or _UNGROUNDED_VALUE.search(free_text):
-        return None
+    if "{{" in free_text or "}}" in free_text:
+        return refuse("The text holds a broken placeholder.")
+    if _UNGROUNDED_VALUE.search(free_text):
+        return refuse("The text holds a digit or a currency outside a placeholder.")
 
     rendered = reply.text
     for placeholder, value in replacements.items():

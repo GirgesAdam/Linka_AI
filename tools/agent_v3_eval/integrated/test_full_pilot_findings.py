@@ -398,7 +398,7 @@ def test_every_free_window_of_the_day_is_shown(booking_chat):
     assert len({row["local_date"] for row in found["rows"]}) > 1
     for row in found["rows"]:
         year, month, day = row["local_date"].split("-")
-        (line,) = [line for line in shown.splitlines() if line.startswith(f"{day}/{month}/{year}: ")]
+        (line,) = [line for line in shown.splitlines() if f" {day}/{month}/{year}: " in line]
         assert f"{row['start_local']}–{row['end_local']}" in line
     # A window ends when the last session ends. Without this line it reads as the last start.
     assert "نهاية كل فترة هي آخر وقت تخلص فيه الجلسة." in shown.splitlines()

@@ -299,3 +299,10 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - FakeModel only. No Muse run yet. The merge deploys the backend, and Agent V3 stays off.
 - The instructions and tools now fill the default 30,000 input bytes of the gateway by themselves. The pilot passes 60,000. The default still has to change before any live use.
 - The price of a doctor is removed from every booking path in a separate PR, branch `claude/one-service-price`. The column stays unread. Whether production holds such prices was not checked.
+
+## Fixes after the 12 long conversations (24 December 2026)
+
+- Branch `claude/live-round-fixes`. Source: run 51638511456 with prompt v3.15. The prompt is now v3.16 and has not run on Muse.
+- Code: a refused press says why and shows a fresh proposal, `context.unconfirmed_booking` gives the model the booking that waits, both kinds of handoff tell reception and the customer that nothing is booked, dates carry their weekday, and a refused reply tells the model what was wrong.
+- The live cards L02, L03, L07 and L08 changed with BL-A24.
+- Open: RD-09 asks to answer the allowed part of a message even when its medical part goes to reception. Today the handoff drops that answer (seen in L01).
