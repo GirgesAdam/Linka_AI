@@ -345,7 +345,7 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
                 category="customer_request",
                 priority="normal",
                 source="ai",
-                reason="Customer asked reception about parking",
+                reason="العميل سأل الريسبشن عن مكان الركنة",
                 resolution_note=request["staff_note"],
                 context_json={"staff_note": request["staff_note"]},
             )
