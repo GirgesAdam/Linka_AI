@@ -12,6 +12,7 @@
 
 ### Found and not changed
 
+- A clinic that writes a discount in its own text will not see the Agent mention it: `clinic_info` drops such lines, because prices come from the tables only (KN-05). So the Agent says that it cannot give a discount, never that there is none.
 - Handoff summaries for reception are in English and hold internal references (S02 and S03).
 - In S07 the second reply greets again, and asks for the branch before `get_customer_context` is read. The next turn read it.
 - Open for the owner: whether the medical line may also tell a customer whose symptoms get worse to see a doctor. The line gives no advice now (HF-01, KN-12).

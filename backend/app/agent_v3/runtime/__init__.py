@@ -438,7 +438,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                         output = handoff_text(
                             context.get("language"),
                             result["data"]["category"],
-                            has_booking=gate.has_upcoming_appointment(),
+                            gate.has_upcoming_appointment,
                         )
                         break
                 else:

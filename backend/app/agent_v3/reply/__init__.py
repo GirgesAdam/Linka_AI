@@ -67,10 +67,11 @@ MEDICAL_HANDOFF = (
     "This is important and needs an answer from the clinic team itself. We have told them now, "
     "and a member of the team will contact you.",
 )
-# BL-A07: only reception changes a booking, so a handoff leaves it as it is.
-BOOKING_UNCHANGED = (
-    "الحجز الموجود حاليًا زي ما هو، وما اتغيرش فيه حاجة.",
-    "Nothing has changed in your current booking.",
+# BL-A07: only reception moves or cancels a visit. "Any", because the request can also be
+# about a new booking.
+BOOKING_STANDS = (
+    "أي موعد محجوز لحضرتك زي ما هو.",
+    "Any appointment you already have stays as booked.",
 )
 # Sent when a turn ends at reception on its own. The handoff exists by then, so it says so (HF-02).
 HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل معاك أحد أفراد فريقنا."
@@ -108,14 +109,14 @@ class RenderedReply:
     suppress: bool = False
 
 
-def handoff_text(language, category, *, has_booking):
+def handoff_text(language, category, has_upcoming_appointment):
     """What the customer reads when the Agent hands over. The category is the validated argument."""
     english = language == "en"
     if category == "medical":
         return MEDICAL_HANDOFF[english]
     text = HANDOFF_EN if english else HANDOFF_AR
-    if category == "booking_exception" and has_booking:
-        text = f"{text} {BOOKING_UNCHANGED[english]}"
+    if category == "booking_exception" and has_upcoming_appointment():
+        text = f"{text} {BOOKING_STANDS[english]}"
     return text
 
 

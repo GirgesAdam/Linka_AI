@@ -4,7 +4,7 @@ The runtime writes this text, not the model, so these tests measure it completel
 """
 
 import pytest
-from app.agent_v3.model_gateway import INSTRUCTIONS, Reply
+from app.agent_v3.model_gateway import INSTRUCTIONS
 from app.agent_v3.reply import HANDOFF_AR
 from app.models.appointment import Appointment
 from sqlalchemy import select
@@ -21,8 +21,8 @@ from tools.agent_v3_eval.integrated.test_wp13_behavior import _other_patient
 
 MEDICAL_AR = "ده موضوع مهم ومحتاج رد من فريق العيادة نفسه. بلّغناهم دلوقتي، وهيتواصل مع حضرتك أحد أفراد الفريق."
 MEDICAL_EN = "This is important and needs an answer from the clinic team itself. We have told them now, and a member of the team will contact you."
-UNCHANGED_AR = "الحجز الموجود حاليًا زي ما هو، وما اتغيرش فيه حاجة."
-UNCHANGED_EN = "Nothing has changed in your current booking."
+STANDS_AR = "أي موعد محجوز لحضرتك زي ما هو."
+STANDS_EN = "Any appointment you already have stays as booked."
 
 
 @pytest.fixture
@@ -56,7 +56,7 @@ def test_a_medical_concern_does_not_get_the_ordinary_line(customer, language, ex
     assert reception(customer, "medical") == expected
 
 
-@pytest.mark.parametrize("language,expected", [("ar", UNCHANGED_AR), ("en", UNCHANGED_EN)])
+@pytest.mark.parametrize("language,expected", [("ar", STANDS_AR), ("en", STANDS_EN)])
 def test_a_change_request_says_that_the_booking_stands(customer, language, expected):
     """BL-A07: reception makes the change, so until then the visit is as booked."""
     book(customer)
@@ -72,7 +72,7 @@ def test_no_booking_is_mentioned_to_a_customer_who_has_none(customer):
 @pytest.mark.parametrize("category", ["customer_request", "payment", "medical"])
 def test_another_request_does_not_bring_up_the_booking(customer, category):
     book(customer)
-    assert UNCHANGED_AR not in reception(customer, category)
+    assert STANDS_AR not in reception(customer, category)
 
 
 def test_a_cancelled_visit_is_not_a_current_booking(customer):
@@ -89,7 +89,9 @@ def test_a_booking_that_another_system_owns_is_not_vouched_for(customer):
     assert reception(customer, "booking_exception") == HANDOFF_AR
 
 
-def test_the_model_is_told_where_a_lower_price_can_come_from(customer):
-    """The effect on Muse is not measured here."""
-    assert "asks for a discount" in INSTRUCTIONS
-    assert customer.send("مفيش خصم؟", Reply("مفيش خصم مسجل على سعر الجلسة.")) == "ok"
+def test_the_model_is_told_how_to_answer_a_discount_question():
+    """clinic_info drops a line about a discount, so the Agent cannot know that there is none."""
+    rule = next(line for line in INSTRUCTIONS.splitlines() if "asks for a discount" in line)
+    assert "cannot give or promise a discount" in rule
+    assert "Never say that the clinic has none" in rule
+    assert "only after the customer asks" in rule
