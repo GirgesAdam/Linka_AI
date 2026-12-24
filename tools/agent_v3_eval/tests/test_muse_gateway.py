@@ -514,6 +514,12 @@ class MuseGatewayTests(unittest.TestCase):
                 "missing_information",
                 ["phone"],
             ),
+            (
+                "handoff_to_reception",
+                {"category": "medical", "reason": "r", "summary": "s", "missing_information": []},
+                "answers",
+                [{"kind": "price", "source": 0}],
+            ),
         ]
         for name, others, field, value in nested:
             with self.subTest(tool=name, field=field, value=value):
