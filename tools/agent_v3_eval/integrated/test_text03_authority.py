@@ -9,7 +9,7 @@ from datetime import timedelta
 import pytest
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import Call, Claim, Reply
-from app.agent_v3.reply import HOLD
+from app.agent_v3.reply import HOLD, NOT_BOOKED_YET
 from app.models.clinic_integration import ClinicIntegration
 from sqlalchemy import select
 
@@ -42,9 +42,9 @@ def integrate(h, *, mode, adapter="tia_database", status="active", config=None, 
     h.db.commit()
 
 
-def assert_handed_off(h):
+def assert_handed_off(h, text=HOLD):
     assert handoff_count(h) == 1
-    assert h.sink.messages[-1] == HOLD
+    assert h.sink.messages[-1] == text
     assert h.run.calls[-1]["result"] == "handoff_required"
 
 
@@ -91,7 +91,7 @@ def test_authority_change_after_display_blocks_the_confirmed_booking(booking_cha
     integrate(h, mode="hybrid", policy=EXTERNAL_APPOINTMENTS)
     before, money = _appointment_count(h), financial_rows(h.db)
     assert h.click() == "blocked"
-    assert_handed_off(h)
+    assert_handed_off(h, f"{HOLD} {NOT_BOOKED_YET[0]}")
     h.db.refresh(proposal)
     assert proposal.appointment_id is None
     assert _appointment_count(h) == before

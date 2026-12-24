@@ -262,8 +262,8 @@ def test_own_appointments_show_date_time_branch_and_doctor(customer):
     lines = text.splitlines()
     # Cairo is two hours ahead of UTC in December.
     assert len(lines) == 2
-    assert f": 17/12/2026 at 18:30, {h.branch.name}, with " in lines[0]
-    assert ": 20/12/2026 at 10:00, " in lines[1]
+    assert f": Thursday 17/12/2026 at 18:30, {h.branch.name}, with " in lines[0]
+    assert ": Sunday 20/12/2026 at 10:00, " in lines[1]
     assert "18/12/2026" not in text
     h.db.refresh(first)
     assert first.status == "confirmed"
@@ -285,7 +285,7 @@ def test_every_service_of_a_visit_is_listed_in_arabic(customer):
     )
     h.db.commit()
     text = said(h, visits(), state("appointments"))
-    assert f" + {extra.name}: ١٧/١٢/٢٠٢٦ الساعة ١٨:٠٠، {h.branch.name}" in text
+    assert f" + {extra.name}: الخميس ١٧/١٢/٢٠٢٦ الساعة ١٨:٠٠، {h.branch.name}" in text
     assert "\n" not in text
 
 

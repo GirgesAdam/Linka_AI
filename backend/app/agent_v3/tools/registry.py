@@ -9,7 +9,13 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.agent_v3.context import outbound_link, ref
-from app.agent_v3.reply import ConfirmationButton, TrustedConfirmation, eligible, epoch_key
+from app.agent_v3.reply import (
+    WEEKDAYS,
+    ConfirmationButton,
+    TrustedConfirmation,
+    eligible,
+    epoch_key,
+)
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.branch_facts import branch_contact, branch_week
 from app.agent_v3.tools.clinic_info import find_sections
@@ -218,6 +224,76 @@ def owns_turn(db, workspace_id, conversation_id, patient_id, epoch, inbound, now
         )
 
 
+def waiting_proposal(db, c, now):
+    """The booking details that the customer was shown last and has not confirmed, or None.
+
+    A change of the request replaces or retires them, and so does the end of its task.
+    """
+    from app.agent_v3.tasks import Task
+
+    proposal = db.scalars(
+        select(V3BookingProposal)
+        .join(V3BookingProposalDisplay, V3BookingProposalDisplay.proposal_id == V3BookingProposal.id)
+        .join(Task, Task.id == V3BookingProposal.task_id)
+        .where(
+            V3BookingProposal.workspace_id == c.workspace_id,
+            V3BookingProposal.conversation_id == c.id,
+            V3BookingProposal.patient_id == c.patient_id,
+            V3BookingProposal.status == "ready_for_approval",
+            Task.status == "open",
+            Task.last_activity > now - timedelta(hours=settings.agent_v3_task_ttl_hours),
+        )
+        .order_by(V3BookingProposalDisplay.displayed_at.desc(), V3BookingProposal.id.desc())
+        .limit(1)
+    ).first()
+    if (
+        proposal is None
+        or proposal.terms.get("ownership_epoch") != epoch_key(c.ownership_changed_at)
+        or datetime.fromisoformat(proposal.terms["start_at"]) <= now
+    ):
+        return None
+    return proposal
+
+
+def waiting_booking_note(proposal):
+    """For reception: a question about a booking that was only shown reads as a booking otherwise."""
+    if proposal is None:
+        return None
+    terms = proposal.terms
+    services = " + ".join(line["service_name"] for line in terms.get("items") or [terms])
+    day = date.fromisoformat(terms["local_date"])
+    note = (
+        f"في حجز لسه ما اتأكدش: {services}، {terms['branch_name']}، "
+        f"يوم {WEEKDAYS['ar'][day.weekday()]} {day:%d/%m/%Y} الساعة {terms['local_time']}"
+    )
+    return f"{note}، مع {terms['doctor_name']}." if terms.get("doctor_name") else f"{note}."
+
+
+def plan_again(terms, task):
+    """The plan_booking arguments that lead to these terms. Every term is checked again.
+
+    The task keeps the devices that the customer chose and the backend derives the others.
+    Only a visit with several services does not save the device of the task's own service.
+    The shown doctor stays, unless the backend picked one for several services.
+    """
+    keep_doctor = terms.get("doctor_named_by_customer", True)
+    own = task.entities.get("service_ref") if task is not None and terms.get("items") else None
+    return dict(
+        service_items=[
+            dict(
+                service_ref=line["service_ref"],
+                device_ref=line["device_ref"] if line["service_ref"] == own else None,
+                doctor_preference_ref=terms["doctor_ref"] if keep_doctor else None,
+            )
+            for line in terms.get("items") or [terms]
+        ],
+        branch_ref=terms["branch_ref"],
+        requested_date=terms["local_date"],
+        requested_time=terms["local_time"],
+        customer_note=terms.get("customer_note"),
+    )
+
+
 class Gate:
     def __init__(self, db, workspace, c, patient, now, inbound=None, *, confirmation=None):
         self.db, self.workspace, self.c, self.patient, self.now = db, workspace, c, patient, now
@@ -262,6 +338,7 @@ class Gate:
         self.ids = {
             kind: {o.id: key for key, o in rows.items()} for kind, rows in self.catalog.items()
         }
+        self.waiting = waiting_proposal(db, c, now)
         self.packages = {
             ref("package", package): package
             for package in db.scalars(
@@ -536,7 +613,7 @@ class Gate:
         ]
 
     def _doctor_summary(self, key, searched=()):
-        """Specialization and offered services only: no biography, contact or ranking."""
+        """Specialization, branches and offered services only: no biography, contact or ranking."""
         doctor = self.catalog["doctor"][key]
         services = self.db.scalars(
             select(Service.name)
@@ -555,6 +632,19 @@ class Gate:
             parts.append("Does the searched service: " + ", ".join(searched))
         if doctor.specialization:
             parts.append(f"Specialization: {doctor.specialization}")
+        branches = self.db.scalars(
+            select(Branch.name)
+            .join(DoctorBranch, DoctorBranch.branch_id == Branch.id)
+            .where(
+                DoctorBranch.workspace_id == self.workspace.id,
+                DoctorBranch.doctor_id == doctor.id,
+                DoctorBranch.is_active.is_(True),
+                Branch.is_active.is_(True),
+            )
+            .order_by(Branch.name)
+        ).all()
+        # Before the services, because a long list of services is cut at the end.
+        parts.append("Branches: " + (", ".join(branches) or "none"))
         if services:
             parts.append("Services: " + ", ".join(services))
         return "\n".join(parts)[:1000]
@@ -927,6 +1017,27 @@ class Gate:
             .limit(10)
         )
         return [dict(sent_at=row.created_at.isoformat(), **outbound_link(row, refs)) for row in rows]
+
+    def unconfirmed_booking(self):
+        """For the model: details that were shown and booked nothing. Its button stopped with this message."""
+        if self.waiting is None:
+            return None
+        terms = self.waiting.terms
+        return dict(
+            booked=False,
+            button="stopped",
+            services=[line["service_name"] for line in terms.get("items") or [terms]],
+            branch=terms["branch_name"],
+            doctor=terms.get("doctor_name"),
+            local_date=terms["local_date"],
+            local_time=terms["local_time"],
+            plan_booking=plan_again(terms, self._latest_task()),
+        )
+
+    def refreshed_plan(self, proposal_ref):
+        """The plan that shows a refused button's booking again, or None when it is not this customer's."""
+        proposal = self._proposal_by_ref(proposal_ref)
+        return None if proposal is None else plan_again(proposal.terms, self._latest_task())
 
     def _complete_task(self, proposal, now):
         # A finished booking must not stay open as the customer's current request.
@@ -1589,7 +1700,7 @@ class Gate:
             outbound.metadata_json.get("inbound_fingerprint") != inbound_fingerprint(m.id for m in prior)
             or any(m.id != outbound.in_reply_to_message_id and m.created_at >= display.displayed_at for m in prior)
         ):
-            return envelope(None, "conflict", error_code="approval_not_current")
+            return envelope(None, "conflict", error_code="button_retired_by_message")
         task = self._latest_task()
         if (
             task is None or task.id != proposal.task_id
@@ -2497,7 +2608,7 @@ class Gate:
             source="ai",
             commit=False,
             handoff_context=dict(
-                summaries=[self._staff_text(summary)],
+                summaries=[self._staff_text(summary), *filter(None, [waiting_booking_note(self.waiting)])],
                 missing_information=[self._staff_text(item) for item in missing_information],
                 linked_records=[self._record_name(linked_ref)] if linked_ref else [],
             ),

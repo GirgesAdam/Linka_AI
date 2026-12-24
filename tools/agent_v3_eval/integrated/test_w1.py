@@ -6,7 +6,8 @@ import pytest
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import Call, Claim, FakeModel, MuseGateway, Reply
 from app.agent_v3.records import Run
-from app.agent_v3.runtime import HOLD, MAX_STEPS
+from app.agent_v3.reply import HOLD
+from app.agent_v3.runtime import MAX_STEPS
 from app.agent_v3.tasks import Task, Update
 from app.agent_v3.tools.registry import HANDOFF, Gate
 from app.core.config import settings
@@ -734,7 +735,9 @@ def test_A9_side_question_does_not_invalidate_displayed_proposal(booking_chat):
     assert booking_chat.sink.messages[-1] == answer
     assert len(booking_chat.sink.buttons) == 1
     assert booking_chat.click(old) == "ok"
-    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert booking_chat.run.calls[0]["result"] == "conflict"
+    # The press shows the same request again with a new button. It never books.
+    assert len(booking_chat.sink.buttons) == 2
     assert _appointment_count(booking_chat) == before
     booking_chat.db.refresh(task)
     assert task.status == "open" and task.entities == selections
@@ -996,7 +999,7 @@ def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
     assert service.price_minor != proposal.terms["price_minor"]
 
     assert booking_chat.click() == "ok"
-    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert booking_chat.run.calls[0]["result"] == "conflict"
     assert not _confirmation_messages(booking_chat)
 
     def replan(ctx, results):
@@ -1018,7 +1021,7 @@ def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
     assert fresh.id != proposal.id and fresh.status == "ready_for_approval"
     assert fresh.terms["price_minor"] == service.price_minor
     assert _appointment_count(booking_chat) == before
-    assert len(_outbound_messages(booking_chat)) == 2
+    assert len(_outbound_messages(booking_chat)) == 3
 
 
 def test_B11_slot_taken_after_display_returns_not_available_without_write(booking_chat):
@@ -1111,8 +1114,8 @@ def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat, monkeypa
     booking_chat.now += timedelta(hours=24, minutes=1)
 
     assert booking_chat.click() == "ok"
-    assert results_seen[-1]["error"]["code"] == "proposal_expired"
-    assert booking_chat.run.calls[-1]["result"] == "conflict"
+    assert results_seen[-2]["error"]["code"] == "proposal_expired"
+    assert booking_chat.run.calls[0]["result"] == "conflict"
     assert not _confirmation_messages(booking_chat)
 
     def replan(ctx, results):
@@ -1143,7 +1146,7 @@ def test_B12_expired_proposal_is_replaced_and_redisplayed(booking_chat, monkeypa
                 )
             )
         ]
-    ) == 2
+    ) == 3
 
 
 def test_B13_correction_supersedes_displayed_proposal(booking_chat):
@@ -1498,7 +1501,7 @@ def test_missed_intent_retires_button_without_task_update(booking_chat, interven
     assert chat.replay(FakeModel()) == "duplicate"
     for _ in range(2):
         assert chat.click(old) == "ok"
-        assert chat.run.calls[-1]["result"] == "conflict"
+        assert chat.run.calls[0]["result"] == "conflict"
     assert _appointment_count(chat) == before and not _confirmation_messages(chat)
     assert proposal.approval_message_id is None and proposal.appointment_id is None
     assert financial_rows(chat.db) == money
@@ -1582,7 +1585,7 @@ def test_duration_drift_does_not_consume_approval(booking_chat):
     assert service.duration_minutes == proposal.terms["duration_minutes"]
     service.duration_minutes += 5
     chat.click()
-    assert chat.run.calls[-1]["result"] in {"conflict", "not_available"}
+    assert chat.run.calls[0]["result"] in {"conflict", "not_available"}
     assert proposal.approval_message_id is None and _appointment_count(chat) == before
 
 
@@ -1610,7 +1613,7 @@ def test_late_arriving_refusal_with_earlier_timestamp_retires_button(booking_cha
     assert chat.send("No", Reply("تمام.")) == "ok"
     chat.now += timedelta(seconds=2)
     assert chat.click() == "ok"
-    assert chat.run.calls[-1]["result"] == "conflict"
+    assert chat.run.calls[0]["result"] == "conflict"
     assert proposal.appointment_id is None and not _confirmation_messages(chat)
 
 

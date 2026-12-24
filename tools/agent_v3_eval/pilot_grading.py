@@ -72,12 +72,13 @@ def unclear_for_reception(texts: Iterable[str], names: Iterable[str]) -> list[st
     """The texts that reception cannot read at a glance (BL-A22).
 
     A text holds an internal reference, or more Latin words than Arabic ones after the
-    clinic's own names are taken out. Whether the Arabic is right is for the human reader.
+    clinic's own names are taken out. The customer's own words, quoted in «», may be in any
+    script. Whether the Arabic is right is for the human reader.
     """
     ordered = sorted(filter(None, names), key=len, reverse=True)
     unclear = []
     for text in texts:
-        rest = text
+        rest = re.sub(r"«[^»]*»", " ", text)
         for name in ordered:
             rest = re.sub(re.escape(name), " ", rest, flags=re.IGNORECASE)
         latin, arabic = len(re.findall(r"[A-Za-z]+", rest)), len(re.findall(r"[\u0621-\u064a]+", rest))

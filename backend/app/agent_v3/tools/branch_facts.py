@@ -1,13 +1,9 @@
 """A branch's address, phone and weekly hours, word for word from the clinic's own tables (KN-07, RD-14)."""
 
-from app.agent_v3.reply import _arabic_digits
+from app.agent_v3.reply import WEEKDAYS, _arabic_digits
 
 # BranchWorkingHour counts from Monday. The clinic week reads from Saturday.
 _WEEK = (5, 6, 0, 1, 2, 3, 4)
-_DAYS = {
-    "ar": ("الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت", "الأحد"),
-    "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
-}
 
 
 def branch_contact(branch, language):
@@ -34,7 +30,7 @@ def branch_week(branch, rows, language):
     days_by_hours = {}
     for day in _WEEK:
         hours = comma.join(by_day.get(day, [])) or ("closed" if english else "مقفول")
-        days_by_hours.setdefault(hours, []).append(_DAYS["en" if english else "ar"][day])
+        days_by_hours.setdefault(hours, []).append(WEEKDAYS["en" if english else "ar"][day])
     lines = [f"{comma.join(days)}: {hours}" for hours, days in days_by_hours.items()]
     text = "\n".join([branch.name, *lines])
     return text if english else _arabic_digits(text)

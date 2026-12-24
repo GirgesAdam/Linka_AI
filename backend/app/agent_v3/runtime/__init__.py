@@ -18,12 +18,11 @@ from app.agent_v3.model_gateway import (
 )
 from app.agent_v3.records import Run, summarize
 from app.agent_v3.reply import (
-    HOLD,
-    HOLD_EN,
     ConfirmationButton,
     TestSink,
     TrustedConfirmation,
     handoff_text,
+    hold_text,
     render_reply,
 )
 from app.agent_v3.tasks import Update, apply_update, valid_update
@@ -37,6 +36,7 @@ from app.agent_v3.tools.registry import (
     inbound_fingerprint,
     owns_turn,
     patient_inbounds,
+    waiting_booking_note,
 )
 from app.models.agent_v3_proposal import V3BookingProposalDisplay
 from app.models.conversation import Conversation
@@ -229,7 +229,47 @@ def _save_reply_update(db, c, action, active, requests, now):
     return True
 
 
-def _confirmation_action(event, inbound, requests, language):
+# Why a press booked nothing. The customer pressed and must not guess (EX-05, BK-12).
+_CHANGED = (
+    "الحجز لسه ما اتأكدش، لأن في تفاصيل اتغيّرت من ساعة ما الزر ظهر.",
+    "Nothing is booked yet, because some details changed since the button appeared.",
+)
+_TAKEN = (
+    "الحجز ما اتأكدش، لأن الميعاد ده ما بقاش فاضي.",
+    "Nothing is booked, because this time is no longer free.",
+)
+_NOT_BOOKED = {
+    "button_retired_by_message": (
+        "الحجز لسه ما اتأكدش، لأن الزر بيقف لما توصلنا رسالة بعده.",
+        "Nothing is booked yet, because a button stops when we get a message after it.",
+    ),
+    "proposal_expired": (
+        "الحجز لسه ما اتأكدش، لأن الزر ده وقته خلص.",
+        "Nothing is booked yet, because the time of this button ran out.",
+    ),
+    "proposal_task_not_current": (
+        "الحجز لسه ما اتأكدش، لأن الزر ده وقته خلص.",
+        "Nothing is booked yet, because the time of this button ran out.",
+    ),
+    "proposal_not_latest": (
+        "الحجز ما اتأكدش، لأن الزر ده لتفاصيل قديمة.",
+        "Nothing is booked, because this button belongs to older details.",
+    ),
+    "price_or_duration_changed": _CHANGED,
+    "package_coverage_changed": _CHANGED,
+    "booking_resource_changed": _CHANGED,
+    "slot_unavailable": _TAKEN,
+    "slot_taken_concurrently": _TAKEN,
+}
+_NOTHING_BOOKED = ("الحجز لسه ما اتأكدش.", "Nothing is booked yet.")
+# TEXT-02: a press is renewed intent, so the same request is checked again and shown with a
+# new button. The old one never works again. Any other refusal needs the customer's words.
+_SHOW_AGAIN = {
+    "button_retired_by_message", "proposal_expired", "price_or_duration_changed", "package_coverage_changed",
+}
+
+
+def _confirmation_action(event, inbound, requests, language, gate):
     if not requests:
         return Call("execute_proposal", {
             "proposal_ref": event.button.proposal_ref,
@@ -237,11 +277,49 @@ def _confirmation_action(event, inbound, requests, language):
         })
     if requests[0][2]["outcome"] == "ok":
         return Reply("{{booking_confirmed}}", (Claim("booking_confirmed", 0, "{{booking_confirmed}}"),))
-    return Reply(_language_text(
-        language,
-        "الزر ده ما أكّدش الحجز. ممكن نراجع مع حضرتك تفاصيل الحجز من جديد؟",
-        "This button could not confirm the booking. Would you like to review fresh details?",
-    ))
+    code = (requests[0][2].get("error") or {}).get("code")
+    if len(requests) == 1 and code in _SHOW_AGAIN:
+        plan = gate.refreshed_plan(event.button.proposal_ref)
+        if plan is not None:
+            return Call("plan_booking", plan)
+    reason = _language_text(language, *_NOT_BOOKED.get(code, _NOTHING_BOOKED))
+    if len(requests) > 1:
+        if requests[1][2]["outcome"] == "ok":
+            again = _language_text(
+                language, "دي التفاصيل من جديد، ومعاها زر جديد:", "Here are the details again, with a new button:"
+            )
+            return Reply(
+                f"{reason} {again}\n{{{{proposal}}}}", proposal_ref=requests[1][2]["data"]["proposal"]["proposal_ref"]
+            )
+        if requests[1][2]["outcome"] == "not_available":
+            reason = _language_text(language, *_TAKEN)
+    question = (
+        ("ممكن نشوف مع حضرتك ميعاد تاني؟", "Shall we look for another time?")
+        if reason in _TAKEN
+        else ("ممكن نراجع مع حضرتك تفاصيل الحجز من جديد؟", "Would you like to review fresh details?")
+    )
+    return Reply(f"{reason} {_language_text(language, *question)}")
+
+
+def _unanswered(db, c, inbound):
+    """The customer's own words since our last message, for reception."""
+    rows = db.scalars(
+        select(Message)
+        .where(
+            Message.workspace_id == c.workspace_id,
+            Message.conversation_id == c.id,
+            Message.created_at <= inbound.created_at,
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(10)
+    )
+    words = []
+    for row in rows:
+        if row.direction != "inbound":
+            break
+        words.append(" ".join((row.content or "").split()))
+    asked = " / ".join(filter(None, reversed(words)))
+    return f"رسالة العميل اللي ما اتردش عليها: «{asked[-500:]}»" if asked else None
 
 
 def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gateway, sink: TestSink,
@@ -309,6 +387,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
     handoff_reason = None
     patient = None
     context = None
+    waiting = None
 
     def authorized(*, write=False):
         return owns_turn(db, workspace_id, conversation_id, identity, epoch, inbound, now, write=write)
@@ -323,6 +402,8 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
             with db.begin_nested():
                 context, patient, active, expired = build(db, c, inbound, now)
                 gate = Gate(db, workspace, c, patient, now, inbound=inbound, confirmation=confirmation)
+                waiting = waiting_booking_note(gate.waiting)
+                context["unconfirmed_booking"] = gate.unconfirmed_booking()
                 context["clinic_name"] = workspace.name
                 context["catalog"] = gate.catalog_names()
                 local = now.astimezone(resolve_timezone(workspace, None))
@@ -334,7 +415,9 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                 for _ in range(MAX_STEPS):
                     check()
                     if confirmation is not None:
-                        action = _confirmation_action(confirmation, inbound, requests, patient.preferred_language)
+                        action = _confirmation_action(
+                            confirmation, inbound, requests, patient.preferred_language, gate
+                        )
                     else:
                         try:
                             action = model.step(deepcopy(context), deepcopy([r for _, _, r in requests]))
@@ -344,6 +427,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             raise
                     check()
                     if isinstance(action, Reply):
+                        problems = []
                         rendered = render_reply(
                             action,
                             requests,
@@ -353,6 +437,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             patient=patient,
                             inbound=inbound,
                             now=now,
+                            problems=problems,
                         )
                         if rendered is None:
                             if confirmation is not None or regenerating:
@@ -364,10 +449,10 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                                 dict(
                                     name="grounding_regeneration",
                                     result="attempted",
-                                    reason=GROUNDING_REJECTION_REASON,
+                                    reason=" ".join([GROUNDING_REJECTION_REASON, *problems]),
                                 )
                             )
-                            context["grounding_rejection_reason"] = GROUNDING_REJECTION_REASON
+                            context["grounding_rejection_reason"] = calls[-1]["reason"]
                             continue
                         check(write=True)
                         if not _save_reply_update(db, c, action, active, requests, now):
@@ -440,6 +525,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             context.get("language"),
                             result["data"]["category"],
                             gate.has_upcoming_appointment,
+                            unconfirmed_booking=waiting is not None,
                         )
                         break
                 else:
@@ -495,9 +581,13 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
             handoff_context={
                 "failure_class": outcome,
                 "inbound_message_id": str(inbound.id),
+                "summaries": [*filter(None, [_unanswered(db, c, inbound), waiting])],
             },
         )
-        output = _language_text(context.get("language") if context else patient.preferred_language, HOLD, HOLD_EN)
+        output = hold_text(
+            context.get("language") if context else patient.preferred_language,
+            unconfirmed_booking=waiting is not None,
+        )
 
     elif outcome in recovery:
         outcome = "suppressed"

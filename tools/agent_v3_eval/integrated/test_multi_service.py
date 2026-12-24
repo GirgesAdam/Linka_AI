@@ -693,7 +693,7 @@ def test_secondary_device_drift_invalidates_trusted_click(multi_chat, field, val
     setattr(row, field, value)
     chat.db.commit()
     chat.click()
-    assert chat.run.calls[-1]["result"] == "conflict"
+    assert chat.run.calls[0]["result"] == "conflict"
     chat.db.refresh(proposal)
     assert proposal.appointment_id is None and proposal.approval_message_id is None
     assert _appointment_count(chat) == before and not _confirmation_messages(chat)
@@ -835,7 +835,7 @@ def test_additional_service_price_drift_requires_a_new_proposal(multi_chat):
     _service(chat, "laser-hair-removal").price_minor = 99900
     chat.db.commit()
     chat.click()
-    assert chat.run.calls[-1]["result"] == "conflict"
+    assert chat.run.calls[0]["result"] == "conflict"
     chat.db.refresh(proposal)
     assert proposal.status == "conflict" and proposal.appointment_id is None
     assert _appointment_count(chat) == before
@@ -866,7 +866,7 @@ def test_coverage_drift_requires_a_new_proposal(multi_chat):
     )
     chat.db.commit()
     chat.click()
-    assert chat.run.calls[-1]["result"] == "conflict"
+    assert chat.run.calls[0]["result"] == "conflict"
     assert _appointment_count(chat) == before
     assert proposal.appointment_id is None
 
