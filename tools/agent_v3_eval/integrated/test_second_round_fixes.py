@@ -16,6 +16,7 @@ from app.agent_v3.reply import (
     sent_with_handoff,
 )
 from app.agent_v3.tools.registry import CONTRACTS, NOT_A_FREE_TIME, waiting_booking_note
+from app.models.staff import Staff
 from app.models.working_hours import BranchWorkingHour
 from sqlalchemy import delete
 
@@ -32,6 +33,7 @@ from tools.agent_v3_eval.integrated.test_text03_knowledge import (
     BOTOX_BEFORE,
     FILLER,
     FILLER_BEFORE,
+    doctor,
     knowing,  # noqa: F401
     search,
 )
@@ -144,6 +146,36 @@ def test_a_full_day_of_another_service_is_never_in_the_list(booking_chat):
     assert h.send("ينفع؟", day(h, "2026-12-17"), other, found, found) == "blocked"
 
 
+def refusal_reason(h, *steps):
+    """The reason that the model reads for the reply that comes last in the steps."""
+    seen = []
+
+    def corrected(ctx, results):
+        seen.append(ctx["grounding_rejection_reason"])
+        return OK
+
+    assert h.send("ينفع؟", *steps, corrected) == "ok"
+    return seen[0]
+
+
+def test_the_reason_names_the_lookup_that_could_not_be_shown(booking_chat):
+    h = booking_chat
+    closed(h, 2)
+    week = {"start_date": "2026-12-16", "end_date": "2026-12-16", "max_days": 1, "cursor": None}
+    empty = with_args(day(h, None), date_range=week)
+    found = Reply("المتاح:\n{{window}}", claims("window", 0, 1))
+    reason = refusal_reason(h, day(h, "2026-12-17"), empty, found)
+    assert "in result 1" in reason and "without this claim" in reason
+
+
+def test_a_doctor_who_never_does_it_is_not_called_busy(booking_chat):
+    """DR-01."""
+    h = booking_chat
+    hala = with_args(day(h, "2026-12-17"), doctor_ref=ref("doctor", doctor(h, "هالة")))
+    reason = refusal_reason(h, hala, Reply("المتاح:\n{{window}}", claims("window", 0)))
+    assert "nothing free" not in reason and "follow its own summary" in reason
+
+
 # ------------------------------------------------------------- a booking planned again
 
 
@@ -210,6 +242,21 @@ def test_the_known_part_stands_beside_any_other_handoff(customer):  # noqa: F811
     assert note == sent_with_handoff([("branch_hours", "")])
 
 
+def test_the_price_may_come_from_the_plan(shown):  # noqa: F811
+    facts, line, note = answered(shown, "medical", ("price", 0), before=[again])
+    assert line == MEDICAL_HANDOFF[0] and facts[0].startswith("السعر: ") and facts[0].endswith("جنيه")
+    assert note.startswith("اللي وصل للعميل مع رسالة التحويل: السعر.") and "وما اتأكدش" in note
+
+
+def test_a_price_never_contradicts_the_booking_on_the_screen(shown):  # noqa: F811
+    """A quote without a date cannot check the package, and the booking already did."""
+    h = shown
+    h.proposal.terms = {**h.proposal.terms, "coverage": "covered"}
+    h.db.commit()
+    facts, _line, _note = answered(h, "medical", ("price", 0), before=[h.quote])
+    assert "مغطاة بالباقة" in facts[0] and "جنيه" not in facts[0]
+
+
 def test_the_price_of_every_device_is_told_as_a_list(customer):  # noqa: F811
     """One service on two devices is a question in a reply. Beside a handoff nobody answers it."""
     h = customer
@@ -266,12 +313,15 @@ def test_a_system_word_never_reaches_the_customer(chat, text):
 def test_names_and_franco_are_not_system_words(customer):  # noqa: F811
     h = customer
     device(h, "Soprano_ICE")
+    h.db.get(Staff, doctor(h, "هالة").staff_id).first_name = "Hala_M"
     h.db.commit()
     for text in (
         "الجهاز Soprano_ICE متاح في الفرع.",
         "_مهم_ حضرتك توصل بدري.",
         "ahlan beek, el hydrafacial mawgood fe el far3.",
         "عندنا Candela و GentleMax Pro-U.",
+        "_ملحوظة مهمة!_ الفرع زحمة.",
+        "الدكتورة Hala_M موجودة.",
     ):
         assert h.send("تمام", Reply(text)) == "ok"
         assert h.sink.messages[-1] == text
@@ -339,6 +389,19 @@ def test_the_clinics_words_on_both_services_fit_in_one_reply(knowing):  # noqa: 
     assert knowing.send("البوتوكس ولا الفيلر؟", *looked, both) == "ok"
     text = knowing.sink.messages[-1]
     assert f"{BOTOX}:\n{BOTOX_BEFORE}" in text and f"{FILLER}:\n{FILLER_BEFORE}" in text
+
+
+def test_a_service_on_several_devices_is_compared_too(customer):  # noqa: F811
+    h = customer
+    _make_laser(h, "laser-hair-removal", [("w2-device-a", "Candela", 100000), ("w2-device-c", "GentleMax", 40000)])
+    both = Reply("الأسعار:\n{{price}}\nأنهي واحد يناسب حضرتك؟", claims("price", 0, 1))
+    assert h.send("الليزر ولا الهيدرافيشل؟", h.quote, two_quotes(h)[0], both) == "ok"
+    assert h.sink.messages[-1].count("جنيه") == 3 and "(Candela)" in h.sink.messages[-1]
+
+
+def test_italics_around_a_value_are_fine(booking_chat):
+    h = booking_chat
+    assert h.send("بكام؟", h.quote, Reply("السعر _{{price}}_.", claims("price", 0))) == "ok"
 
 
 def test_the_same_price_is_never_listed_twice(booking_chat):

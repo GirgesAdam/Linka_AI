@@ -528,6 +528,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             patient=patient,
                             now=now,
                             category=action.arguments.get("category"),
+                            shown=gate.waiting.terms if gate.waiting is not None else None,
                         )
                         gate.sent_with_handoff = sent_with_handoff(facts)
                     result = gate.execute(action)

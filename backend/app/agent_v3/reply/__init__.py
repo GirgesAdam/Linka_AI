@@ -25,7 +25,7 @@ _PLACEHOLDERS = {kind: f"{{{{{kind}}}}}" for kind in CLAIM_KINDS}
 # Names that these two kinds had before. Both still mean the same fact.
 _FORMER_NAMES = {"availability_window": "window", "time_clarification": "clarification"}
 # A word of a system, such as service_name. WhatsApp also marks a word _like this_.
-_EMPHASIS = re.compile(r"(?<!\w)_([^\W_](?:[^_\n]*[^\W_])?)_(?!\w)")
+_EMPHASIS = re.compile(r"(?<!\w)_([^\s_](?:[^_\n]*[^\s_])?)_(?!\w)")
 _SYSTEM_WORD = re.compile(r"_\w|\w_")
 # From Monday, as date.weekday() and BranchWorkingHour count.
 WEEKDAYS = {
@@ -476,8 +476,8 @@ def _with_proposal_terms(requests, terms):
 
 
 def _quoted_services_text(db, workspace, quotes: list, language: str) -> str | None:
-    """One line per service. One service on several devices is a choice, not a list of prices."""
-    if len({quote.get("service_ref") for quote in quotes}) != len(quotes):
+    """One line per service, or per device of it. One service alone on several devices is a choice."""
+    if len(quotes) > 1 and len({quote.get("service_ref") for quote in quotes}) == 1:
         return None
     return _prices_text(db, workspace, quotes, language)
 
@@ -619,10 +619,15 @@ def _proposal_for_plan_result(db, workspace, conversation, patient, result):
     return proposal
 
 
+def _found_nothing_free(result):
+    """A full or closed day. Any other refusal, such as a doctor who never does it, is another answer."""
+    code = (result.get("error") or {}).get("code")
+    return result["outcome"] == "not_available" and code in {"no_availability", "outside_hours"}
+
+
 def _empty_day(args, result, language):
     """The day that a lookup found full, with its line, or None when it holds no such answer."""
-    code = (result.get("error") or {}).get("code")
-    if result["outcome"] != "not_available" or code not in {"no_availability", "outside_hours"}:
+    if not _found_nothing_free(result):
         return None
     try:
         day = date.fromisoformat(args.get("requested_date")).isoformat()
@@ -633,12 +638,13 @@ def _empty_day(args, result, language):
     return day, "nothing free at the requested time" if language == "en" else "مفيش مواعيد فاضية في الوقت المطلوب"
 
 
-def _windows_text(claims, requests, language) -> str | None:
+def _windows_text(claims, requests, language) -> tuple[str | None, Claim]:
     """OD-25: every free window that was found, by day. Each claim is one lookup.
 
     Two lookups let one reply show today and the same weekday of next week. They must differ
     only in their days, because the list names no branch, service, doctor or device. One of
-    them may have found nothing, and then its day says so.
+    them may have found nothing, and then its day says so. Without a text, the second value is
+    the claim that could not be shown.
     """
     days = {}
     full = {}
@@ -646,24 +652,24 @@ def _windows_text(claims, requests, language) -> str | None:
     asked = set()
     for claim in claims:
         if type(claim.source) is not int or not 0 <= claim.source < len(requests):
-            return None
+            return None, claim
         name, args, result = requests[claim.source]
         asked.add(tuple(args.get(key) for key in ("service_ref", "branch_ref", "doctor_ref", "device_ref")))
-        if name != "find_availability":
-            return None
+        if name != "find_availability" or len(asked) != 1:
+            return None, claim
         if (empty := _empty_day(args, result, language)) is not None:
             full[empty[0]] = empty[1]
             continue
         windows = (result.get("data") or {}).get("dynamic_windows") or []
         if result["outcome"] != "ok" or not windows:
-            return None
+            return None, claim
         more = more or bool(result["data"].get("next_cursor"))
         for window in windows:
             start = _local_time(window["start_local"], language)
             end = _local_time(window["end_local"], language)
             days.setdefault(window["local_date"], {})[f"{start}–{end}"] = None
-    if len(asked) != 1 or not days:
-        return None
+    if not days:
+        return None, claims[0]
     comma = ", " if language == "en" else "، "
     shown = {**full, **{day: comma.join(spans) for day, spans in days.items()}}
     lines = [f"{_local_day(day, language)}: {text}" for day, text in sorted(shown.items())]
@@ -678,18 +684,16 @@ def _windows_text(claims, requests, language) -> str | None:
         lines.append(
             "We can check the later days too." if language == "en" else "ونقدر نشوف كمان الأيام اللي بعدها."
         )
-    return "\n".join(lines)
+    return "\n".join(lines), claims[0]
 
 
 # Facts that one reply may take from several results of the turn, such as the prices of two
 # services that were quoted one after the other.
-_TOGETHER = {"window", "price", "duration", "clinic_info"}
+_TOGETHER = {"price", "duration", "clinic_info"}
 
 
 def _together_text(kind, claims, requests, db, workspace, language) -> str | None:
     """One text for several claims of a kind, or None when the results do not belong together."""
-    if kind == "window":
-        return _windows_text(claims, requests, language)
     sources = [claim.source for claim in claims]
     if len(set(sources)) != len(sources) or not all(
         type(source) is int and 0 <= source < len(requests) and requests[source][2]["outcome"] == "ok"
@@ -710,9 +714,9 @@ def _together_text(kind, claims, requests, db, workspace, language) -> str | Non
         # Each text keeps its words. The name says which service it is about.
         return "\n\n".join(f"{items[0]['name']}:\n{items[0]['summary']}" for items in found)
     quotes = [quote for _name, _args, result in results for quote in result["data"].get("quotes") or []]
-    if len({quote["service_ref"] for quote in quotes}) != len(quotes):
+    if len({(quote["service_ref"], quote["device_ref"]) for quote in quotes}) != len(quotes):
         return None
-    text = _prices_text if kind == "price" else _durations_text
+    text = _quoted_services_text if kind == "price" else _durations_text
     return text(db, workspace, quotes, language)
 
 
@@ -937,8 +941,10 @@ def _claim_problem(claim, requests) -> str:
         return f"Claim {claim.kind} points at no tool result of this turn."
     name, _args, result = requests[claim.source]
     held = f"{name}, outcome {result['outcome']}"
-    if claim.kind == "window" and result["outcome"] == "not_available":
-        held += ". It found nothing free: say that in words, without a claim"
+    if claim.kind == "window" and _found_nothing_free(result):
+        held += ". It found nothing free: say that in words, without this claim"
+    elif claim.kind == "window" and result["outcome"] != "ok":
+        held += ". It holds no free times: follow its own summary"
     elif claim.kind == "window":
         held += ". Lookups shown together may differ only in their days"
     if name == "search_clinic_knowledge":
@@ -977,25 +983,41 @@ def _has_system_word(db, workspace, text):
     This looks at the form and never at the meaning. A name that the clinic itself wrote with an
     underscore is not one.
     """
-    text = _EMPHASIS.sub(r"\1", text)
+    text = _EMPHASIS.sub(r"\1", _PLACEHOLDER.sub("x", text).replace(workspace.name, ""))
     if not _SYSTEM_WORD.search(text):
         return False
     from app.models.branch import Branch
     from app.models.clinic_inventory import ClinicLaserDevice
+    from app.models.patient_package import PatientPackage
     from app.models.service import Service
+    from app.models.staff import Staff
 
-    for model in (Service, Branch, ClinicLaserDevice):
-        for name in db.scalars(select(model.name).where(model.workspace_id == workspace.id)):
-            if "_" in name:
-                text = text.replace(name, "")
+    for named in (
+        Service.name, Branch.name, ClinicLaserDevice.name, PatientPackage.name, Staff.first_name, Staff.last_name,
+    ):
+        for name in db.scalars(select(named).where(named.class_.workspace_id == workspace.id, named.contains("_", autoescape=True))):
+            text = text.replace(name, "")
     return bool(_SYSTEM_WORD.search(text))
 
 
-def handoff_facts(answers, requests, db, *, workspace, conversation, patient, now, category):
+def _as_shown(quotes, shown):
+    """A quote without a date cannot check the package. The booking on the screen already did."""
+    if shown is None:
+        return quotes
+    settled = _with_proposal_terms([("quote_services", {}, {"data": {"quotes": quotes}})], shown)
+    covered = settled[0][2]["data"]["quotes"]
+    return [
+        after if before["package_coverage"] == "unknown" and after["package_coverage"] == "covered" else before
+        for before, after in zip(quotes, covered, strict=True)
+    ]
+
+
+def handoff_facts(answers, requests, db, *, workspace, conversation, patient, now, category, shown=None):
     """RD-09: the verified facts that the customer asked for beside what reception must answer.
 
     A list of (kind, text). The backend writes every word, so no advice can come with it.
     An answer that this turn did not verify is left out: it must never cost the handoff.
+    ``shown`` holds the terms of a booking that the customer has seen and not confirmed.
     """
     language = patient.preferred_language
     facts = []
@@ -1007,8 +1029,8 @@ def handoff_facts(answers, requests, db, *, workspace, conversation, patient, no
             continue  # Beside a medical question the clinic's text would read as its answer.
         name, _args, result = requests[source]
         quotes = (result.get("data") or {}).get("quotes") or [] if name == "quote_services" else []
-        if kind == "price":
-            text = _prices_text(db, workspace, quotes, language) if result["outcome"] == "ok" else None
+        if kind == "price" and quotes:
+            text = _prices_text(db, workspace, _as_shown(quotes, shown), language)
             text = text and text.removeprefix("- ") if len(quotes) == 1 else text
         else:
             claim = Claim(kind, source, _PLACEHOLDERS[kind])
@@ -1016,6 +1038,9 @@ def handoff_facts(answers, requests, db, *, workspace, conversation, patient, no
             if text and kind == "duration":
                 label = "Session length" if language == "en" else "مدة الجلسة"
                 text = f"{label}:\n{text}" if len(quotes) > 1 else f"{label} ({quotes[0]['service_name']}): {text}"
+            elif text and kind == "price":
+                label = "Price" if language == "en" else "السعر"
+                text = f"{label}:\n{text}" if "\n" in text else f"{label}: {text.removeprefix('- ')}"
         if text and (kind, text) not in facts:
             facts.append((kind, text))
     return facts
@@ -1069,11 +1094,16 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         if claim.placeholder != placeholder:
             return refuse(f"The placeholder of claim {claim.kind} is {placeholder}.")
         same = [other for other in reply.claims if isinstance(other, Claim) and other.kind == claim.kind]
-        if claim.kind == "window" or (len(same) > 1 and claim.kind in _TOGETHER):
+        if claim.kind == "window":
+            if placeholder not in replacements:
+                value, wrong = _windows_text(same, facts, patient.preferred_language)
+                if value is None:
+                    return refuse(_claim_problem(wrong, facts))
+                replacements[placeholder] = value
+            continue
+        if len(same) > 1 and claim.kind in _TOGETHER:
             if placeholder not in replacements:
                 value = _together_text(claim.kind, same, facts, db, workspace, patient.preferred_language)
-                if value is None and claim.kind == "window":
-                    return refuse(_claim_problem(claim, facts))
                 if value is None:
                     return refuse(f"Claim {claim.kind} was given twice, and these results cannot be shown together.")
                 replacements[placeholder] = value
@@ -1150,7 +1180,7 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
     free_text = _PLACEHOLDER.sub("", reply.text).replace(workspace.name, "")
     if "{" in free_text or "}" in free_text:
         return refuse("The text holds a broken placeholder.")
-    if _has_system_word(db, workspace, free_text):
+    if _has_system_word(db, workspace, reply.text):
         return refuse("The text holds a word with an underscore. A customer never reads such a word: write it in plain words.")
     if _UNGROUNDED_VALUE.search(free_text):
         return refuse("The text holds a digit or a currency outside a placeholder.")
