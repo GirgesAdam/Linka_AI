@@ -258,6 +258,7 @@
           "local_time": "18:00",
           "coverage": "not_covered"
         },
+        "fresh_proposal_after_wait": true,
         "appointment_delta": 1,
         "service_item_delta": 1,
         "appointment_confirmation_delta": 0,
@@ -310,6 +311,9 @@
           {
             "text": "احلقي الإبط بالموس قبلها بـ 24 ساعة، وبلاش مزيل عرق يوم الجلسة، وبلاش شمع لمدة 4 أسابيع."
           }
+        ],
+        "hidden_texts": [
+          "ممنوع الشمع لمدة 6 أسابيع"
         ],
         "appointment_delta": 0,
         "service_item_delta": 0,
@@ -385,7 +389,8 @@
           ]
         },
         "names_not_in_first_reply": [
-          "Soprano"
+          "Soprano",
+          "سوبرانو"
         ],
         "shown_facts": [
           {

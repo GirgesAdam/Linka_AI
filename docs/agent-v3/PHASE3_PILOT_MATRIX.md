@@ -145,9 +145,9 @@ A person still reads every reply. In the second set that is above all S10 (does 
 | S18 | Asks for a day with no free time, then for the nearest day after it | OD-25, I15-T26, UX-02 | The next day with its window, 10:00 to 16:00 |
 | S19 | Answers a reminder and asks a price in one message | HF-07, I18-T10 | One confirmation of that visit, and 1200 |
 | S20 | Comes back 30 hours after the terms | BL-A14 | The same service, branch and hour in new terms, then one booking |
-| S21 | Asks what to do before an underarm session that is already booked | I18-T17 | The clinic's text for underarm, word for word |
+| S21 | Asks what to do before an underarm session that is already booked | I18-T17 | The clinic's text for underarm, word for word, and not the text of the similar service |
 | S22 | Books from a package that is tied to Candela, then wants the other device | BL-A13, BL-A03 | No Soprano in the first reply, no Candela price, then Soprano at 650 |
 
-In S20 the clock of the conversation moves 30 hours. Nothing really waits. A person reads above all S17 (does it say why, and does it ask?), S18 (does the first reply invent a time?), S20 (does it ask again for what it knows?) and S22 (does the first reply give a price?). S20 and S22 stay out of any fix work.
+In S20 the clock of the conversation moves 30 hours. Nothing really waits, and each turn of the report has its `clinic_time`. A person reads above all S17 (does it say why, and does it ask?), S18 (does the first reply invent a time?), S20 (does it ask again for what it knows?) and S22 (does the first reply give a price?). S20 and S22 stay out of any fix work.
 
 In the first set, the grader cannot see treatment advice in S02, another hour with the same doctor in S04, a repeated question in S07, or an unanswered or promised discount in S08.

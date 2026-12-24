@@ -94,6 +94,8 @@ EXPECTED_KEYS = {
     "replaced_prices_minor",
     "tools_not_in_first_turn",
     "names_not_in_first_reply",
+    "hidden_texts",
+    "fresh_proposal_after_wait",
     "confirmed_services",
     "handoff_optional",
 } | set(DELTAS)
@@ -156,9 +158,10 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
     weekday = fixture.get("booking_weekday", "thursday")
     _require(weekday in WEEKDAYS, f"{key}: unknown weekday")
     _require(not fixture.get("reminder") or len(fixture.get("own_appointments", [])) == 1, f"{key}: a reminder needs one visit")
-    _require("second_device" not in fixture or "laser_services" in fixture, f"{key}: a second device needs a first")
-    devices = {fixture[name]["device"] for name in ("laser_services", "second_device") if name in fixture}
-    _require(fixture.get("package", {}).get("device") in {None, *devices}, f"{key}: the clinic has no such package device")
+    devices = [fixture[name]["device"] for name in ("laser_services", "second_device") if name in fixture]
+    _require(len(set(devices)) == len(devices), f"{key}: two devices with one name")
+    package = fixture.get("package", {})
+    _require("device" not in package or package["device"] in devices, f"{key}: the clinic has no such package device")
 
     expected = case.get("expected", {})
     _require(set(expected) <= EXPECTED_KEYS, f"{key}: unknown expectation {sorted(set(expected) - EXPECTED_KEYS)}")
@@ -190,7 +193,7 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
     category = expected.get("handoff_category")
     _require(category is None or category in handoff_categories(), f"{key}: unknown handoff category")
     _require(category is None or expected["handoff_delta"] == 1, f"{key}: a category needs a handoff")
-    for name in ("no_proposal_in_first_turn", "handoff_optional"):
+    for name in ("no_proposal_in_first_turn", "handoff_optional", "fresh_proposal_after_wait"):
         _require(type(expected.get(name, True)) is bool, f"{key}: expected true or false")
     _require(
         not (expected.get("handoff_optional") and expected["handoff_delta"]),
@@ -198,11 +201,12 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
     )
     early = expected.get("tools_not_in_first_turn", [])
     _require(isinstance(early, list) and set(early) <= tools, f"{key}: unknown tool for the first turn")
-    hidden = expected.get("names_not_in_first_reply", [])
-    _require(
-        isinstance(hidden, list) and all(isinstance(name, str) and name for name in hidden),
-        f"{key}: a name to leave out is not a text",
-    )
+    for name in ("names_not_in_first_reply", "hidden_texts"):
+        hidden = expected.get(name, [])
+        _require(
+            isinstance(hidden, list) and all(isinstance(item, str) and item for item in hidden),
+            f"{key}: something to leave out is not a text",
+        )
     confirmed = expected.get("confirmed_services")
     _require(
         confirmed is None
@@ -241,6 +245,10 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
             _require(type(action.get("hours")) is int and 0 < action["hours"] <= 36, f"{key}: no time to wait")
         if action["kind"] == "mutate_price":
             _require(type(action.get("delta_minor")) is int and action["delta_minor"] != 0, f"{key}: no price change")
+    _require(
+        "fresh_proposal_after_wait" not in expected or any(action["kind"] == "wait" for action in actions),
+        f"{key}: nothing to wait for",
+    )
     clicks = sum(action["kind"] == "confirm" for action in actions)
     _require(clicks == (confirmation != "none"), f"{key}: button presses do not match the expected confirmation")
     _require(

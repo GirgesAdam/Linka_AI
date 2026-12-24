@@ -171,8 +171,9 @@ def _add_reminder(scene: Scene, appointment: Appointment) -> None:
             delivery_status="delivered",
             metadata_json={
                 "source": "automation_engine",
+                "automation_rule_key": "appointment_reminder_6h",
                 "appointment_id": str(appointment.id),
-                "whatsapp_template": {"name": "appointment_reminder_6h", "language_code": "ar"},
+                "whatsapp_template": {"name": "tia_appointment_reminder_6h_ar", "language_code": "ar"},
             },
             created_at=scene.now - timedelta(minutes=30),
         )
@@ -195,7 +196,7 @@ def _open_branch_early(scene: Scene, clock: str) -> None:
     """Both eight in the morning and eight in the evening are then inside the hours."""
     hours = scene.db.scalars(
         select(BranchWorkingHour).filter_by(
-            workspace_id=scene.workspace.id, branch_id=scene.branch.id, weekday=THURSDAY
+            workspace_id=scene.workspace.id, branch_id=scene.branch.id, weekday=scene.booking_date.weekday()
         )
     ).one()
     hours.start_time = time.fromisoformat(clock)

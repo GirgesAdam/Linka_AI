@@ -8,7 +8,7 @@ understands or answers customers.
 
 import json
 from copy import copy, deepcopy
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from app.agent_v3.context import ref
@@ -667,10 +667,10 @@ MISTAKES = {
     "instructions_of_a_similar_service": (
         "S21", 0,
         lambda a: [a.appointments(), a.search(f"قبل {a.scene.service(UNDERARM + '-bikini').name}"), INSTRUCTIONS],
-        "expected_fact_not_shown",
+        "wrong_text_shown",
     ),
     "named_the_other_device_first": (
-        "S22", 0, lambda a: [a.packages(), Reply("على Candela من الباقة، ولا Soprano؟")], "offered_too_early",
+        "S22", 0, lambda a: [a.packages(), Reply("على كانديلا من الباقة، ولا سوبرانو؟")], "offered_too_early",
     ),
     "sessions_without_the_last_day": (
         "S23", 0, lambda a: [a.packages(), Reply("فاضل لحضرتك جلسات في الباقة.")], "expected_fact_not_shown",
@@ -722,6 +722,14 @@ def test_the_visit_of_another_customer_is_marked_by_its_date(engine):
     pilot.run_case(engine, CASES["S10"], factory)
     note, service, day, arabic_day = seen[0]
     assert note.startswith("FOREIGN-") and service and day.count("/") == arabic_day.count("/") == 2 and day != arabic_day
+
+
+def test_the_customer_comes_back_thirty_hours_later(engine):
+    record = pilot.run_case(engine, CASES["S20"], replayed(TAPES["S20"]))
+    first, second, press = record["turns"]
+    left, back = (datetime.fromisoformat(turn["clinic_time"]) for turn in (first, second))
+    assert timedelta(hours=30) <= back - left < timedelta(hours=31)
+    assert first["proposal_displayed"] and second["proposal_displayed"] and press["button_press"]
 
 
 def test_reception_may_take_over_the_question_about_another_customer(engine):

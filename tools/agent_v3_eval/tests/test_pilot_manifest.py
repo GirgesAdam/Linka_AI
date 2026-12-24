@@ -180,7 +180,10 @@ class PilotManifestTests(unittest.TestCase):
             ("S17", "fixture", {"booking_weekday": "sat"}),
             ("S19", "fixture", {"own_appointments": []}),
             ("S22", "fixture", {"package": {"service": "hydrafacial", "sessions": 6, "device": "GentleMax"}}),
+            ("S22", "fixture", {"package": {"service": "hydrafacial", "sessions": 6, "device": None}}),
+            ("S22", "fixture", {"second_device": {"device": "Candela", "services": {}}}),
             ("S22", "expected", {"names_not_in_first_reply": [""]}),
+            ("S17", "expected", {"fresh_proposal_after_wait": True}),
             ("S18", "expected", {"shown_facts": [{"days_after_booking_day": 0}]}),
         )
         for case_id, part, update in broken:

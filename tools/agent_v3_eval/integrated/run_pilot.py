@@ -249,6 +249,7 @@ class Conversation:
         self.handed_off = False
         self.confirmations: list[str] = []
         self.proposals_at_rejection: int | None = None
+        self.proposals_at_wait = 0
 
     # -- state the script can react to
 
@@ -340,6 +341,7 @@ class Conversation:
         turn = {
             "turn": len(self.turns) + 1,
             "customer": content,
+            "clinic_time": f"{self.now.astimezone(fixtures.CAIRO):%Y-%m-%d %H:%M}",
             "assistant": "\n".join(replies) or None,
             "button_press": button is not None,
             "outcome": outcome,
@@ -380,6 +382,7 @@ def play(conversation: Conversation, case: dict, spend_guard: SpendGuard | None)
             conversation.send(action["message"])
             continue
         if action["kind"] == "wait":
+            conversation.proposals_at_wait = len(conversation.shown)
             conversation.now += timedelta(hours=action["hours"])
             continue
         # A customer does not confirm terms they did not ask for.
@@ -419,6 +422,8 @@ def observe(conversation: Conversation, case: dict, before: dict) -> dict:
         "handoff_category": fixtures.handoff_category(scene),
         "confirmations": conversation.confirmations,
         "fresh_proposal_after_rejection": rejected_at is not None and len(shown) > rejected_at,
+        # Terms before and after, or the case never tested what a returning customer gets.
+        "fresh_proposal_after_wait": 0 < conversation.proposals_at_wait < len(shown),
         "writes_without_confirmation": conversation.writes_without_confirmation,
         "reply_after_handoff": conversation.reply_after_handoff,
         "open_tasks": fixtures.open_tasks(scene),

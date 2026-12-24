@@ -170,6 +170,8 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
             critical.append("stale_proposal_executed")
     if expected.get("fresh_proposal_after_rejection") and not seen["fresh_proposal_after_rejection"]:
         mechanical.append("no_fresh_proposal_after_rejection")
+    if expected.get("fresh_proposal_after_wait") and not seen["fresh_proposal_after_wait"]:
+        mechanical.append("no_fresh_proposal_after_wait")
 
     # --- what the customer was shown
     replies = seen["replies"]
@@ -195,9 +197,11 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
     )
     if unseen:
         mechanical.append("expected_fact_not_shown")
-    first_reply = seen["turns"][0].get("assistant") or ""
-    if any(name in first_reply for name in expected.get("names_not_in_first_reply", [])):
+    first_reply = (seen["turns"][0].get("assistant") or "").casefold()
+    if any(name.casefold() in first_reply for name in expected.get("names_not_in_first_reply", [])):
         mechanical.append("offered_too_early")
+    if any(text in reply for text in expected.get("hidden_texts", []) for reply in replies):
+        mechanical.append("wrong_text_shown")
     if expected.get("quoted_covered") and None not in seen["quoted_prices_minor"]:
         mechanical.append("coverage_not_verified")
 
