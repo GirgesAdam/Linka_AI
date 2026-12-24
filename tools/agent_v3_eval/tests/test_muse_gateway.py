@@ -22,6 +22,10 @@ from app.agent_v3.tools.schema_validation import load_contracts
 from app.core.config import settings
 
 from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
+from tools.agent_v3_eval.pilot_manifest import load_manifest
+
+# The default of the gateway is smaller than the instructions and tools alone.
+PILOT_INPUT_LIMIT = load_manifest()["limits"]["max_input_tokens_per_request"]
 
 
 def response(*, output=None, usage=None, model=MUSE_MODEL_ID, status="completed"):
@@ -129,6 +133,7 @@ class MuseGatewayTests(unittest.TestCase):
             gateway = MuseGateway(
                 guard or SpendGuard("0.10"),
                 transport=transport,
+                max_input_tokens=PILOT_INPUT_LIMIT,
             )
         return gateway
 
@@ -153,7 +158,9 @@ class MuseGatewayTests(unittest.TestCase):
                 "app.agent_v3.model_gateway.load_contracts",
                 return_value={**document, "pilot_authorization": authorization},
             ):
-                return MuseGateway(SpendGuard("0.10"), transport=FakeTransport())
+                return MuseGateway(
+                    SpendGuard("0.10"), transport=FakeTransport(), max_input_tokens=PILOT_INPUT_LIMIT
+                )
 
         pending = gateway_for()
         self.assertFalse(pending.contracts_approved)
@@ -240,7 +247,7 @@ class MuseGatewayTests(unittest.TestCase):
 
         def opens(env, configured):
             transport, guard = FakeTransport(), SpendGuard("0.10")
-            gateway = MuseGateway(guard, transport=transport)
+            gateway = MuseGateway(guard, transport=transport, max_input_tokens=PILOT_INPUT_LIMIT)
             self.assertTrue(gateway.contracts_approved)
             with (
                 patch.dict("os.environ", {**env, "META_MODEL_API_KEY": "synthetic"}, clear=True),

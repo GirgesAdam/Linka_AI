@@ -191,4 +191,5 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - PR #424, branch `claude/clinic-answers`. The Agent states sessions left, address, hours and session length, records a complaint without stopping the booking, books two people in a row, says that it is the smart assistant of the clinic, and gives one price for a service whoever the doctor is.
 - It also fixes the HF-01 priority: a medical handoff and a complaint now have high priority. Every request of the Agent was saved as normal before.
 - FakeModel only. No Muse run yet. The merge deploys the backend, and Agent V3 stays off.
+- The instructions and tools now fill the default 30,000 input bytes of the gateway by themselves. The pilot passes 60,000. The default still has to change before any live use.
 - Open for the owner: a doctor can still have an own price in the database. The API accepts it and the booking service charges it. BL-A21 did not remove it.

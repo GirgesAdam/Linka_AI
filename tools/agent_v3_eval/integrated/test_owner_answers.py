@@ -222,8 +222,8 @@ def test_the_length_is_the_one_that_booking_uses(customer):
 # ---------------------------------------- BL-A18: a complaint is recorded and the booking goes on
 
 
-def test_a_complaint_during_a_booking_is_recorded_and_the_booking_goes_on(booking_chat):
-    h = booking_chat
+def test_a_complaint_during_a_booking_is_recorded_and_the_booking_goes_on(customer):
+    h = customer
     items = _items(h, "hydrafacial")
     lookup = with_args(availability(h, TIME), service_ref=items[0]["service_ref"], requested_date=DATE)
     assert h.send("احجزيلي هيدرافيشل الأربع ١١", lookup, _plan(h, items), show) == "ok"

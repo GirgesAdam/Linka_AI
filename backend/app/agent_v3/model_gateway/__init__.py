@@ -26,8 +26,7 @@ from app.core.config import settings
 PROMPT_VERSION = "v3.10-clinic-answers"
 MUSE_MODEL_ID = "muse-ember-1.1"
 MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
-# The bound counts UTF-8 bytes. Instructions and tools alone take about 30,000.
-MAX_INPUT_TOKENS = 60_000
+MAX_INPUT_TOKENS = 30_000
 MAX_OUTPUT_TOKENS = 256
 SUPPORTED_TOOL_NAMES = EXPECTED_TOOL_NAMES
 
