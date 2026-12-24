@@ -21,9 +21,11 @@ from app.agent_v3.reply import (
     ConfirmationButton,
     TestSink,
     TrustedConfirmation,
+    handoff_facts,
     handoff_text,
     hold_text,
     render_reply,
+    sent_with_handoff,
 )
 from app.agent_v3.tasks import Update, apply_update, valid_update
 from app.agent_v3.tools.registry import (
@@ -515,6 +517,19 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             active[ref("task", task)] = task
                             saved_lookup = index
                     check()
+                    facts = []
+                    if action.name == HANDOFF:
+                        facts = handoff_facts(
+                            action.arguments.get("answers"),
+                            requests,
+                            db,
+                            workspace=workspace,
+                            conversation=c,
+                            patient=patient,
+                            now=now,
+                            category=action.arguments.get("category"),
+                        )
+                        gate.sent_with_handoff = sent_with_handoff(facts)
                     result = gate.execute(action)
                     # A successful self-handoff deliberately changes ownership under our lock.
                     if action.name != HANDOFF or result["outcome"] != "ok":
@@ -541,6 +556,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             result["data"]["category"],
                             gate.has_upcoming_appointment,
                             unconfirmed_booking=waiting is not None,
+                            facts=[text for _kind, text in facts],
                         )
                         break
                 else:

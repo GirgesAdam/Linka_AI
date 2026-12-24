@@ -179,6 +179,7 @@ class ScriptedBackend:
                 "summary": "تم تحويل المحادثة بسبب تعذر استجابة مزود الاختبار.",
                 "missing_information": [],
                 "linked_ref": None,
+                "answers": None,
             }
         )
         validate_instance(result, self.tools["handoff_to_reception"]["result_schema"])
@@ -387,6 +388,7 @@ class ScriptedBackend:
                     "upcoming_appointments": appointments,
                     "packages": list(self.state.packages.values()),
                     "last_attended_branch": {"branch_ref": "branch_main", "name": "الفرع الرئيسي"},
+                    "last_requested_branch": None,
                     "open_requests": self._request_summaries(),
                     "recent_outbound_messages": deepcopy(self.state.outbound),
                 },

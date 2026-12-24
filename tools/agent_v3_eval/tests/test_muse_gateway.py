@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 import httpx
 from app.agent_v3.model_gateway import (
+    _REPLY_SCHEMA,
+    CLAIM_KINDS,
     INSTRUCTIONS,
     MUSE_MODEL_ID,
     SUPPORTED_TOOL_NAMES,
@@ -705,6 +707,66 @@ class MuseGatewayTests(unittest.TestCase):
                     gateway.step({"language": "ar"}, [])
                 self.assertEqual(guard.unresolved_count, 0)
                 self.assertEqual(guard.snapshot()["settled_requests"], 1)
+
+    def _cut(self, output_tokens=256, **details):
+        usage = {"input_tokens": 100, "output_tokens": output_tokens, "total_tokens": 100 + output_tokens}
+        return {**response(status="incomplete", usage=usage), **details}
+
+    def _ask(self, *answers, guard=None):
+        """The outcome of one step, and what was sent for it."""
+        waiting, sent = list(answers), []
+
+        def transport(payload):
+            sent.append(deepcopy(payload))
+            return waiting.pop(0)
+
+        gateway = self.make_gateway(transport, guard)
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            try:
+                outcome = gateway.step({"language": "ar"}, [])
+            except MuseGatewayError as exc:
+                outcome = exc.code
+        return outcome, sent, gateway
+
+    def test_an_answer_cut_at_the_limit_is_asked_for_once_more(self):
+        for cut in (self._cut(), self._cut(output_tokens=90, incomplete_details={"reason": "max_output_tokens"})):
+            guard = SpendGuard("0.10")
+            action, sent, gateway = self._ask(cut, response(), guard=guard)
+            self.assertEqual(action.name, "get_customer_context")
+            # The same question, and nothing of the cut answer.
+            self.assertEqual(sent[0], sent[1])
+            self.assertEqual((guard.snapshot()["settled_requests"], guard.unresolved_count), (2, 0))
+            self.assertEqual([row["cut_off"] for row in gateway.drain_usage_records()], [True, False])
+
+    def test_a_second_cut_answer_ends_the_turn(self):
+        outcome, sent, _gateway = self._ask(self._cut(), self._cut(), response())
+        self.assertEqual((outcome, len(sent)), ("provider_incomplete", 2))
+
+    def test_the_second_request_is_used_once_in_a_turn(self):
+        again = [self._cut(), response(), self._cut(), response()]
+        gateway = self.make_gateway(lambda _payload: again.pop(0))
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            gateway.step({"language": "ar"}, [])
+            with self.assertRaisesRegex(MuseGatewayError, "provider_incomplete"):
+                gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+
+    def test_an_answer_stopped_for_another_reason_is_not_repeated(self):
+        filtered = self._cut(incomplete_details={"reason": "content_filter"})
+        for stopped in (filtered, response(status="incomplete"), response(status="failed")):
+            outcome, sent, _gateway = self._ask(stopped, response())
+            self.assertEqual((outcome, len(sent)), ("provider_incomplete", 1))
+
+    def test_the_second_request_never_passes_the_ceiling(self):
+        # Room for one worst case. What the first request really cost leaves too little for another.
+        worst = SpendGuard("4.50")._worst_case_cost(PILOT_INPUT_LIMIT, 256)
+        guard = SpendGuard(worst)
+        outcome, sent, _gateway = self._ask(self._cut(), response(), guard=guard)
+        self.assertEqual((outcome, len(sent)), ("budget_guard", 1))
+        self.assertLessEqual(guard.actual_cost_usd, guard.ceiling_usd)
+
+    def test_the_model_can_only_name_a_real_claim(self):
+        kinds = _REPLY_SCHEMA["properties"]["claims"]["items"]["properties"]["kind"]["enum"]
+        self.assertEqual(set(CLAIM_KINDS) - set(kinds), {"booking_confirmed"})
 
     def test_reply_claim_source_must_reference_current_turn_results(self):
         invalid = {

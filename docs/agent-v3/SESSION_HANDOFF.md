@@ -305,4 +305,15 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - Branch `claude/live-round-fixes`. Source: run 51638511456 with prompt v3.15. The prompt is now v3.16 and has not run on Muse.
 - Code: a refused press says why and shows a fresh proposal, `context.unconfirmed_booking` gives the model the booking that waits, both kinds of handoff tell reception and the customer that nothing is booked, dates carry their weekday, and a refused reply tells the model what was wrong.
 - The live cards L02, L03, L07 and L08 changed with BL-A24.
-- Open: RD-09 asks to answer the allowed part of a message even when its medical part goes to reception. Today the handoff drops that answer (seen in L01).
+
+## Fixes after the second round (24 December 2026)
+
+- Branch `claude/round-two-fixes`. Source: run 51670568018 with prompt v3.16. The prompt is now v3.17 and has not run on Muse.
+- The kind of a claim is now the name inside its placeholder: `window` and `clarification`. The former names still work. A day that has nothing free no longer refuses the list of free times. It says so on its own line.
+- An answer that was cut at the output limit is asked for once more in a turn, with its own reservation. The live customers now have 2,048 output tokens. The gateway's default is still 256, and 85 of 209 answers of that run were longer. It has to change before any live use, like the default input limit.
+- `handoff_to_reception` takes `answers` (RD-09). The code tells reception what the customer has read, because the model's summary once said that a question was answered when it was not.
+- A booking that was planned again without being shown still counts as the one that waits.
+- `get_customer_context` returns `last_requested_branch`. A quote and a list of doctors say that they show no free time.
+- A word with an underscore is refused in a reply. Names of the clinic and WhatsApp emphasis are allowed. A broken word without an underscore is not caught.
+- BL-A25 is new. The live card L07 follows it.
+- Never reached on Muse so far: a press on a button that a message stopped, two same weekdays that are both free, and a non-medical handoff with a booking that waits. All three have offline tests.
