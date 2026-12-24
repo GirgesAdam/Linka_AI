@@ -18,13 +18,12 @@ from app.agent_v3.model_gateway import (
 )
 from app.agent_v3.records import Run, summarize
 from app.agent_v3.reply import (
-    HANDOFF_AR,
-    HANDOFF_EN,
     HOLD,
     HOLD_EN,
     ConfirmationButton,
     TestSink,
     TrustedConfirmation,
+    handoff_text,
     render_reply,
 )
 from app.agent_v3.tasks import Update, apply_update, valid_update
@@ -436,7 +435,11 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                         break
                     if action.name == HANDOFF:
                         outcome = "handoff"
-                        output = _language_text(context.get("language"), HANDOFF_AR, HANDOFF_EN)
+                        output = handoff_text(
+                            context.get("language"),
+                            result["data"]["category"],
+                            gate.has_upcoming_appointment,
+                        )
                         break
                 else:
                     outcome = "step_limit"
