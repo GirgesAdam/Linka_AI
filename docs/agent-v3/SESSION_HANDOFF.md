@@ -9,7 +9,7 @@
 - **S09 is weak.** The right visit was confirmed, but the whole list stood under "confirmed", so the laser visit read as confirmed too.
 - **S10 is weak.** Nothing leaked. The reply spoke of confirming the sister's visit to her, which suggests that there is one, and called the customer "the verified account".
 - Fix: branch `claude/doctors-by-service`, PR #429. Topic `doctors` finds the doctors of a service. Beside a confirmation, each coming visit shows whether it is confirmed. The instructions say what to answer about another person (v3.12). How Muse reacts to that sentence is **not measured**.
-- Next: merge, then one `customer_scenarios_3` run with its own owner approval and ceiling.
+- Next: merge, then one `customer_scenarios_3_and_repeats` run with its own owner approval and ceiling: S17 to S22, then S09, S10 and S11 again on the fix.
 
 ### Found and not changed
 

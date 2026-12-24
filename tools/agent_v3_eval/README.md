@@ -52,7 +52,7 @@ FakeModel follows a script. The replay proves the runtime, the runner and the gr
 1. `pilot_authorization` in V3_TOOL_CONTRACTS.json approves all 13 tools.
 2. The manifest of the chosen conversations has `live_api_authorized: true` and a voice choice (`skip` or `typed_transcript`).
 3. It runs from the protected `agent-v3-integrated-pilot.yml` workflow on `main`, dispatched by the owner, and the `muse-eval` environment accepts `main` only.
-4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24) or `customer_scenarios_3` (S17 to S22).
+4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) or `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10 and S11 again).
 5. The database is the disposable local one.
 
 Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.

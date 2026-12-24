@@ -79,8 +79,8 @@ class PilotGateTests(unittest.TestCase):
             self.run_main("--preflight")
 
     def test_the_committed_contract_and_manifest_are_approved(self):
-        for path in set(run_pilot.SCOPES.values()):
-            run_pilot.require_authorization(load_manifest(path))
+        for scope in run_pilot.SCOPES:
+            run_pilot.require_authorization(run_pilot.load_scope(scope))
         document = run_pilot.require_authorization(self.manifest)
         self.assertEqual(document["pilot_authorization"]["approved_tools"], TOOLS)
 
