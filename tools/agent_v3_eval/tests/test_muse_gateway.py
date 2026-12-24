@@ -376,7 +376,7 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual([item.get("type") for item in replay[1:]], ["function_call", "function_call_output"])
 
     def test_the_instructions_name_what_the_runtime_sends(self):
-        for name in ("context.catalog", "catalog.search_only", "context.now", "context.earlier_messages_left_out", "grounding_rejection_reason", "Reply.update"):
+        for name in ("context.catalog", "catalog.search_only", "context.now", "context.unconfirmed_booking", "context.earlier_messages_left_out", "grounding_rejection_reason", "Reply.update"):
             self.assertIn(name, INSTRUCTIONS)
         self.assertNotIn("grounding_regeneration", INSTRUCTIONS)
 
