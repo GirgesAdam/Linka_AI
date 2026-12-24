@@ -1,3 +1,4 @@
+import json
 from hashlib import sha256
 
 from sqlalchemy import and_, or_, select
@@ -7,6 +8,8 @@ from app.agent_v3.tasks import load_tasks
 from app.models.appointment import Appointment
 from app.models.message import Message
 from app.models.patient import Patient
+from app.models.workspace import Workspace
+from app.services.booking import resolve_timezone
 
 
 def ref(kind, row):
@@ -54,10 +57,24 @@ def _reply_to(db, c, inbound):
     )
 
 
-# The whole message list, our own replies included. One displayed proposal in Arabic
-# takes about 1,000 bytes. A second context after a refused reply must still fit a request.
-MESSAGE_BYTES = 4096
-_MESSAGE_KEYS_BYTES = 160  # Direction, reference, timestamp and JSON around the text.
+# The whole message list, our own replies included, as it is sent: JSON text inside a JSON
+# request. A conversation of about 20 answered messages fits. Older ones are left out
+# whole, and the model is told.
+MESSAGE_BYTES = 12_288
+MESSAGE_LIMIT = 64
+
+
+def sent_bytes(item):
+    # UTF-8 bytes bound byte-level tokens conservatively, including Arabic text.
+    return len(json.dumps(json.dumps(item, ensure_ascii=False), ensure_ascii=False).encode())
+
+
+def _start_of(item, budget):
+    """The start of a message that is too long by itself. Line breaks and quotes take more room."""
+    keys = sent_bytes({**item, "text": "…"})
+    text = item["text"].encode()
+    room = len(text) * (budget - keys) // (sent_bytes(item) - keys) - len("…".encode())
+    return text[:room].decode(errors="ignore") + "…"
 
 
 def build(db, c, inbound, now, budget=MESSAGE_BYTES):
@@ -75,7 +92,6 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
     goals.extend(
         [dict(goal=t.goal, status="expired") for t in tasks if t not in active.values()][:3]
     )
-    # UTF-8 bytes bound byte-level tokens conservatively, including Arabic text.
     scope = (
         Message.workspace_id == c.workspace_id,
         Message.conversation_id == c.id,
@@ -106,16 +122,25 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
         )
         # Newest first. With equal timestamps a reply is newer than the message it answers.
         .order_by(Message.created_at.desc(), Message.direction.desc(), Message.id.desc())
-        .limit(32)
-    )
+        .limit(MESSAGE_LIMIT + 1)
+    ).all()
+    zone = resolve_timezone(db.get(Workspace, c.workspace_id), None)
     messages = []
     awaiting = []
-    for m in [inbound, *rows]:
-        content = (m.content or "").encode()[: max(0, budget - _MESSAGE_KEYS_BYTES)]
-        if budget <= _MESSAGE_KEYS_BYTES:
-            break
-        budget -= len(content) + _MESSAGE_KEYS_BYTES
-        item = dict(direction=m.direction, text=content.decode(errors="ignore"), message_ref=ref("message", m), created_at=m.created_at.isoformat())
+    left_out = len(rows) > MESSAGE_LIMIT
+    for m in [inbound, *rows[:MESSAGE_LIMIT]]:
+        # The clinic's own clock, as in context.now. Some conversations last for months.
+        sent_at = m.created_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M")
+        item = dict(direction=m.direction, text=m.content or "", sent_at=sent_at)
+        if m is inbound:
+            # A tool call may name this message as the request, and no older one.
+            item["message_ref"] = ref("message", m)
+        if sent_bytes(item) > budget:
+            left_out = True
+            if messages:
+                break
+            item["text"] = _start_of(item, budget)
+        budget -= sent_bytes(item)
         messages.append(item)
         if (
             m.direction == "outbound"
@@ -138,6 +163,7 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
             customer=ref("patient", patient),
             language=patient.preferred_language,
             messages=messages[::-1],
+            earlier_messages_left_out=left_out,
             tasks=goals,
             awaiting=awaiting,
             reply_to=_reply_to(db, c, inbound),

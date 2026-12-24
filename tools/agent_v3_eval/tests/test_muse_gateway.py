@@ -376,7 +376,7 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual([item.get("type") for item in replay[1:]], ["function_call", "function_call_output"])
 
     def test_the_instructions_name_what_the_runtime_sends(self):
-        for name in ("context.catalog", "catalog.search_only", "context.now", "grounding_rejection_reason", "Reply.update"):
+        for name in ("context.catalog", "catalog.search_only", "context.now", "context.earlier_messages_left_out", "grounding_rejection_reason", "Reply.update"):
             self.assertIn(name, INSTRUCTIONS)
         self.assertNotIn("grounding_regeneration", INSTRUCTIONS)
 
@@ -809,6 +809,9 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertIn("grounding_rejection_reason", retry_text)
         self.assertIn("unsupported_claim", retry_text)
         self.assertEqual(retry["input"][0], first["input"][0])
+        # The conversation is already in the first item. Only the change follows it.
+        self.assertNotIn("customer request", retry_text)
+        self.assertEqual(len(gateway._build_payload(retry_context, [])["input"]), 2)
 
     def test_spend_guard_requires_an_explicit_ceiling(self):
         with self.assertRaises(TypeError):
