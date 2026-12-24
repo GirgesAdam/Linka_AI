@@ -41,6 +41,8 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 - Offer prices, Pulse balances and appointment dates reach the customer through three claims: `package_offers`, `pulse_balances` and `appointments`. Each one renders the whole list that the tool returned. More than ten items are refused, never cut. A number typed by the model is refused, as before.
 - Pulse balances are not stated when another system owns payments. `list_appointments` hands off when another system owns appointments, because the reply can now state its dates.
 - BL-A17 adds four claims. `packages` states the sessions left and the last day of the customer's packages, and never a payment. `duration` states the session length from `quote_services`. `branch_info` and `branch_hours` state the saved address, phone and weekly hours from `search_clinic_knowledge` with topic `branches` or `hours`. The query is then the exact branch name, or `all`. More branches than the limit return `branch_required`, never a cut list.
+- `search_clinic_knowledge` with topic `doctors` finds a doctor by name, or every active doctor who is linked to the named service (KN-09). The exact service name wins over a longer one. A list that the limit cut says so. It says nothing about free time.
+- When `confirm_attendance` succeeds in the same turn, the `appointments` claim shows for each coming visit whether it is confirmed.
 - What is left to pay on a package is still never stated. It goes to reception.
 
 - The model context carries `catalog`: active names with their references, for this clinic only. It shows no name when another system owns the catalog. An unknown reference in a read or a plan returns `not_found` with `reference_not_found`.
