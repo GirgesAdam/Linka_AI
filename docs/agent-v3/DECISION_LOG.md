@@ -143,6 +143,12 @@ After the 22-conversation run, every price without a date told the customer that
 - Of 24 proposed conversations, the owner asked to write the first eight and try them offline in a PR. They are S01 to S08 in `customer_scenarios_v1.json`. Each expected result comes from an existing rule. No business rule changed.
 - The file carries the same live approval as the 24-case manifest. It takes effect when the owner merges it, and only through the same protected workflow. Each dispatch and its spend still need their own approval.
 
+## 2026-12-24 — The second set of customer conversations
+
+- After the first eight, the owner declined several wordings of the three fixed cases and asked to continue the original plan. That is the rest of the 24 proposed conversations.
+- S09 to S16 are written as proposed. S23 and S24 joined, because BL-A17 gave the Agent those facts. S24 names the service and the branch, so that it has one right answer. No business rule changed.
+- The file carries the same live approval as the other two. It takes effect when the owner merges it. Each dispatch and its spend still need their own approval.
+
 ## 2026-12-24 — No price by doctor anywhere
 
 Owner approved one PR that removes the price of a doctor from the system, after BL-A21. It covers every booking path, not only the Agent. It has no migration and deletes no saved value. Merge keeps its own gate.

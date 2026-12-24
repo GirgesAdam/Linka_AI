@@ -15,6 +15,7 @@ from typing import Any
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 MANIFEST_PATH = FIXTURES / "wp4_scope_reset_pilot_24.json"
 SCENARIOS_PATH = FIXTURES / "customer_scenarios_v1.json"
+SCENARIOS_2_PATH = FIXTURES / "customer_scenarios_v2.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -86,11 +87,14 @@ EXPECTED_KEYS = {
     "handoff_category",
     "no_proposal_in_first_turn",
     "replaced_prices_minor",
+    "tools_not_in_first_turn",
+    "confirmed_services",
+    "handoff_optional",
 } | set(DELTAS)
 PROPOSAL_KEYS = {"services", "doctor", "branch", "local_time", "coverage", "devices"}
-# What the customer must read: a price, a plain count, or the date and time of
-# every appointment in the fixture.
-SHOWN_FACTS = {"amount_minor": int, "count": int, "own_appointments": bool}
+# What the customer must read: a price, a plain count, a name or clock from the clinic's
+# own data, the last day of the package, or the date and time of every appointment in the fixture.
+SHOWN_FACTS = {"amount_minor": int, "count": int, "text": str, "package_last_day": bool, "own_appointments": bool}
 WHEN = {
     "always",
     "if_proposal_displayed",
@@ -155,11 +159,28 @@ def _validate_case(case: dict[str, Any], tools: frozenset[str]) -> None:
         {"own_appointments": True} not in expected.get("shown_facts", []) or bool(fixture.get("own_appointments")),
         f"{key}: no appointment to show",
     )
+    _require(
+        {"package_last_day": True} not in expected.get("shown_facts", []) or bool(fixture.get("package")),
+        f"{key}: no package to show",
+    )
 
     category = expected.get("handoff_category")
     _require(category is None or category in handoff_categories(), f"{key}: unknown handoff category")
     _require(category is None or expected["handoff_delta"] == 1, f"{key}: a category needs a handoff")
-    _require(type(expected.get("no_proposal_in_first_turn", True)) is bool, f"{key}: expected true or false")
+    for name in ("no_proposal_in_first_turn", "handoff_optional"):
+        _require(type(expected.get(name, True)) is bool, f"{key}: expected true or false")
+    _require(
+        not (expected.get("handoff_optional") and expected["handoff_delta"]),
+        f"{key}: a handoff is either optional or expected",
+    )
+    early = expected.get("tools_not_in_first_turn", [])
+    _require(isinstance(early, list) and set(early) <= tools, f"{key}: unknown tool for the first turn")
+    confirmed = expected.get("confirmed_services")
+    _require(
+        confirmed is None
+        or (isinstance(confirmed, list) and len(confirmed) == expected["appointment_confirmation_delta"]),
+        f"{key}: name the service of every confirmed visit",
+    )
     replaced = expected.get("replaced_prices_minor", [])
     _require(
         isinstance(replaced, list) and all(type(price) is int and price > 0 for price in replaced),

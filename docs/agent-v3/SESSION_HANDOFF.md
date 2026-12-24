@@ -1,6 +1,17 @@
 # Linka Agent V3 — session handoff | 24 December 2026
 
-## Latest resume point — 24 Dec 2026 (first Muse run of S01 to S08)
+## Latest resume point — 24 Dec 2026 (second set of customer scenarios)
+
+- #426 is merged (ec02b41f). CI passed on main, and tia-api and tia-whatsapp deployed.
+- Branch `claude/customer-scenarios-2`: S09 to S16, S23 and S24 in `fixtures/customer_scenarios_v2.json`, with the workflow choice `customer_scenarios_2`. PHASE3_PILOT_MATRIX.md section 7 lists them. No Muse run yet.
+- New checks: a call that acts before the customer chose, the service of a confirmed visit, a name or an hour that the reply must show, the last day of a package, and an optional handoff.
+- FakeModel plays all ten. That proves that they can be completed and graded. It says nothing about Muse.
+- The change is in tools, docs and one workflow, so its merge deploys nothing.
+- Still to write: S17 to S22, which need more fixture data. The proposed answer of S17 used a doctor's own price of 2000. BL-A21 makes it 1800.
+- Known before the run: `search_clinic_knowledge` finds a doctor by name, not by service. S11 can be answered in 9 of the 12 allowed steps, with one search for each of the seven doctors.
+- Next: merge, then one `customer_scenarios_2` run with its own owner approval and ceiling.
+
+## Earlier — 24 Dec 2026 (first Muse run of S01 to S08)
 
 - #423, #424 and #425 are merged (2f1308d2). CI passed on main, and tia-api and tia-whatsapp deployed.
 - The owner approved one `customer_scenarios` run with a $1.00 ceiling: 51591461563 at 54350248, prompt v3.10. Eight conversations, 50 requests, estimated $0.0091, p50 1,264 ms, p95 2,681 ms, no refused reply, no gateway error.

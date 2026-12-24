@@ -194,7 +194,10 @@ def test_the_approved_run_covers_22_conversations_and_writes_the_report(tmp_path
 
 def test_the_first_run_covers_two_conversations(tmp_path):
     choice = WORKFLOW[True]["workflow_dispatch"]["inputs"]["conversations"]  # YAML reads "on" as true.
-    assert (choice["default"], choice["options"]) == ("first_two", ["first_two", "all_text", "customer_scenarios"])
+    assert (choice["default"], choice["options"]) == (
+        "first_two",
+        ["first_two", "all_text", "customer_scenarios", "customer_scenarios_2"],
+    )
     result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="first_two"))
     assert result.returncode == 0, result.stderr or result.stdout
     report = read_report(tmp_path)
@@ -206,18 +209,25 @@ def test_the_first_run_covers_two_conversations(tmp_path):
     assert 2 < requests < 12
 
 
-def test_the_customer_scenarios_run_from_their_own_file(tmp_path):
-    env = workflow_env(PREFLIGHT, tmp_path, scope="customer_scenarios")
+@pytest.mark.parametrize(
+    "scope,version,numbers",
+    [
+        ("customer_scenarios", "customer-scenarios-v1.0", [*range(1, 9)]),
+        ("customer_scenarios_2", "customer-scenarios-v2.0", [*range(9, 17), 23, 24]),
+    ],
+)
+def test_the_customer_scenarios_run_from_their_own_file(tmp_path, scope, version, numbers):
+    env = workflow_env(PREFLIGHT, tmp_path, scope=scope)
     result, requests = run(PREFLIGHT, "--preflight", env)
     assert result.returncode == 0, result.stderr
-    assert '"cases": 8' in result.stdout and requests == 0
-    result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="customer_scenarios"))
+    assert f'"cases": {len(numbers)}' in result.stdout and requests == 0
+    result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope=scope))
     assert result.returncode == 0, result.stderr or result.stdout
     report = read_report(tmp_path)
-    assert (report["scope"], report["stopped"], report["conversation_count_run"]) == ("customer_scenarios", None, 8)
-    assert report["pilot_manifest_version"] == "customer-scenarios-v1.0"
-    assert [case["case_id"] for case in report["cases"]] == [f"S{number:02}" for number in range(1, 9)]
-    assert requests > 8
+    assert (report["scope"], report["stopped"], report["conversation_count_run"]) == (scope, None, len(numbers))
+    assert report["pilot_manifest_version"] == version
+    assert [case["case_id"] for case in report["cases"]] == [f"S{number:02}" for number in numbers]
+    assert requests > len(numbers)
 
 
 def test_two_conversations_without_a_usable_answer_stop_the_run(tmp_path):

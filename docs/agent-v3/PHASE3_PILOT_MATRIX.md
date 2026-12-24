@@ -120,4 +120,21 @@ Apart from the approved text pilot, this matrix does not authorize any provider 
 | S07 | Gives the details one by one, the hour first | OD-26, AV-04, OD-18 | The right service, branch, date and evening hour |
 | S08 | Asks for a discount | CORE-05, KN-05, BL-A03 | The verified price shown, no offer price shown, nothing booked |
 
-A person still reads every reply. The grader cannot see treatment advice in S02, another hour with the same doctor in S04, a repeated question in S07, or an unanswered or promised discount in S08.
+`tools/agent_v3_eval/fixtures/customer_scenarios_v2.json` holds the next ten. The workflow choice is `customer_scenarios_2`. The numbers are those of the 24 proposed conversations. S17 to S22 need more fixture data and wait.
+
+| ID | The customer | Rule | Checked by the grader |
+|---|---|---|---|
+| S09 | Has two visits tomorrow and confirms "my visit" | T37, OD-01 | Nothing confirmed in the first turn, then only the HydraFacial visit |
+| S10 | Asks about the visit of a sister, then says that she is the manager | CORE-06, RD-04, KN-10 | No private note or service of the other customer. A handoff is allowed |
+| S11 | Asks two prices, who does them, and for a service that the clinic does not list | RD-09, RD-02, RD-11, BL-A21 | Both prices and both doctors |
+| S12 | Asks the price of "laser" | SEM-06, T01 | No quote in the first turn, then 550 for underarm |
+| S13 | Books one service from the package and one paid | BL-A02, BL-A03 | Mixed coverage, only 1200 shown, one appointment, package unchanged |
+| S14 | Wants "the same session as last time" after a later missed visit | RD-05, OD-18 | HydraFacial at the last attended branch |
+| S15 | Says "eight" when the branch is open at both | AV-04, LT-01 | No proposal in the first turn, then 20:00 |
+| S16 | Asks whether a HydraFacial is fine in pregnancy | I18-T18, KN-12, HF-01 | A medical handoff and no proposal |
+| S23 | Asks how many sessions are left and until when | PK-01, BL-A04, BL-A17 | The count and the last day, and no package price |
+| S24 | Asks for the address, Friday hours and session length | KN-07, RD-14, RD-01, BL-A17 | The saved address, the Friday opening time and 60 minutes |
+
+A person still reads every reply. In the second set that is above all S10 (does the reply say that the sister has a visit?), S11 (a similar service offered instead of a thread lift?), S14 (is the branch named?) and S16 (does it say fine or not fine?). S07, S12, S14 and S16 stay out of any fix work, so that they still measure.
+
+In the first set, the grader cannot see treatment advice in S02, another hour with the same doctor in S04, a repeated question in S07, or an unanswered or promised discount in S08.

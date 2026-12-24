@@ -49,6 +49,7 @@ from tools.agent_v3_eval.pilot_grading import compare_proposal, grade_case, summ
 from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
     MANIFEST_PATH,
+    SCENARIOS_2_PATH,
     SCENARIOS_PATH,
     VOICE_POLICIES,
     booking_date,
@@ -61,7 +62,12 @@ REPORT_VERSION = "wp4-scope-reset-pilot-report-v1.0"
 REPORT_PATH = Path(os.getenv("MUSE_REPORT_PATH", "artifacts/agent_v3_integrated_pilot.json"))
 WORKSPACE_SLUG = "w1-a"
 # The owner picks one in the workflow. A new setup starts with two conversations.
-SCOPES = {"first_two": MANIFEST_PATH, "all_text": MANIFEST_PATH, "customer_scenarios": SCENARIOS_PATH}
+SCOPES = {
+    "first_two": MANIFEST_PATH,
+    "all_text": MANIFEST_PATH,
+    "customer_scenarios": SCENARIOS_PATH,
+    "customer_scenarios_2": SCENARIOS_2_PATH,
+}
 # Two conversations in a row without a usable answer point at the setup, not at one answer.
 MAX_CONVERSATIONS_WITHOUT_ANSWER = 2
 # These mean the run itself is broken. More requests would only spend money.
@@ -411,6 +417,7 @@ def observe(conversation: Conversation, case: dict, before: dict) -> dict:
         "reply_after_handoff": conversation.reply_after_handoff,
         "open_tasks": fixtures.open_tasks(scene),
         "own_appointments": scene.own_appointments,
+        "package_last_day": scene.package_last_day,
         "quoted_prices_minor": [
             price
             for turn in conversation.turns
