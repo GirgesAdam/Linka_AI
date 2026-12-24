@@ -356,6 +356,7 @@ class MuseGateway:
 
         if not self._stateless_history:
             append_user_context()
+            changed = {}
         if self._pending_response_output is not None:
             if (
                 self._pending_call_id is None
