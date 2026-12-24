@@ -378,9 +378,10 @@ def _device_names(db, workspace) -> dict:
 
 
 def _with_proposal_terms(requests, terms):
-    """BK-17, DR-07: a service in the shown proposal has the price and coverage of that proposal.
+    """A service in the shown proposal has the price and coverage of that proposal.
 
-    An earlier quote may differ, because the plan has chosen the doctor and the date.
+    An earlier quote may differ: the clinic may have changed the price since, and coverage
+    depends on the date that the plan has chosen.
     A quote for another service, or for another device or doctor, keeps its own price.
     """
     agreed = {line["service_ref"]: line for line in terms.get("items") or [terms]}

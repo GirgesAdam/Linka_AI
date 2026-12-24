@@ -401,9 +401,6 @@ DOCTORS = [
         "branches": ["nasr-city"],
         "primary_branch": "nasr-city",
         "services": HAIR_LASER_KEYS + ["carbon-peel", "laser-rejuvenation"],
-        "custom_services": {
-            "laser-hair-removal": {"price": 140000},
-        },
         "hours": {
             "nasr-city": {
                 1: [("16:00", "19:00"), ("20:00", "22:00")],
@@ -435,7 +432,6 @@ DOCTORS = [
             "chemical-peel",
             "acne-review",
         ],
-        "custom_services": {},
         "hours": {
             "new-cairo": {
                 0: [("14:00", "20:00")],
@@ -469,7 +465,6 @@ DOCTORS = [
             "microneedling",
             "chemical-peel",
         ],
-        "custom_services": {},
         "hours": {
             "nasr-city": {
                 0: [("10:00", "16:00")],
@@ -501,7 +496,6 @@ DOCTORS = [
             "vascular-laser",
             "acne-review",
         ],
-        "custom_services": {},
         "hours": {
             "sheikh-zayed": {
                 1: [("15:00", "21:00")],
@@ -529,9 +523,6 @@ DOCTORS = [
             "skin-booster",
             "prp-skin",
         ],
-        "custom_services": {
-            "botox": {"duration": 40, "price": 380000},
-        },
         "hours": {
             "nasr-city": {
                 0: [("17:00", "22:00")],
@@ -559,9 +550,6 @@ DOCTORS = [
             "tattoo-removal",
             "carbon-peel",
         ],
-        "custom_services": {
-            "laser-hair-back-chest-men": {"duration": 50, "price": 280000},
-        },
         "hours": {
             "new-cairo": {
                 1: [("16:00", "22:00")],
@@ -596,9 +584,6 @@ DOCTORS = [
             "prp-hair",
             "hair-mesotherapy",
         ],
-        "custom_services": {
-            "hydrafacial": {"duration": 75, "price": 200000},
-        },
         "hours": {
             "new-cairo": {
                 2: [("10:00", "16:00")],
@@ -1163,7 +1148,6 @@ def replace_doctor_assignments(
 
         for service_key in spec["services"]:
             service = services[service_key]
-            custom = spec["custom_services"].get(service_key, {})
             assignment = db.scalar(
                 select(DoctorService).where(
                     DoctorService.workspace_id == workspace.id,
@@ -1172,10 +1156,10 @@ def replace_doctor_assignments(
                 )
             )
             values = {
-                # Duration is service-owned for every doctor. Re-seeding also
-                # clears any legacy doctor-specific duration overrides.
+                # Duration and price are service-owned for every doctor. Re-seeding
+                # also clears any legacy doctor-specific overrides.
                 "custom_duration_minutes": None,
-                "custom_price_minor": custom.get("price"),
+                "custom_price_minor": None,
                 "is_active": True,
             }
             if assignment is None:
@@ -1301,28 +1285,6 @@ def create_scenario_patients(
     return result
 
 
-def effective_service_values(
-    db: Session,
-    workspace: Workspace,
-    doctor: Doctor,
-    service: Service,
-) -> tuple[int, int]:
-    assignment = db.scalar(
-        select(DoctorService).where(
-            DoctorService.workspace_id == workspace.id,
-            DoctorService.doctor_id == doctor.id,
-            DoctorService.service_id == service.id,
-            DoctorService.is_active.is_(True),
-        )
-    )
-    duration = service.duration_minutes
-    price = service.price_minor
-    if assignment is not None:
-        if assignment.custom_price_minor is not None:
-            price = assignment.custom_price_minor
-    return duration, price
-
-
 def make_appointment(
     *,
     db: Session,
@@ -1347,7 +1309,7 @@ def make_appointment(
             f"allowed={APPOINTMENT_SOURCES!r}"
         )
 
-    duration, price = effective_service_values(db, workspace, doctor, service)
+    duration, price = service.duration_minutes, service.price_minor
     start_at = start_local.astimezone(timezone.utc)
     end_at = start_at + timedelta(minutes=duration)
     row = Appointment(

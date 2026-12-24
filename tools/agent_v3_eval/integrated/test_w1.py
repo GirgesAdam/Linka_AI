@@ -15,7 +15,6 @@ from app.models.appointment import Appointment
 from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice, ServiceDevicePrice
 from app.models.conversation import Conversation
-from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
@@ -992,15 +991,9 @@ def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
     before = _appointment_count(booking_chat)
     _booking_task(booking_chat)
     proposal = _display_booking_proposal(booking_chat)
-    doctor_service = booking_chat.db.scalars(
-        select(DoctorService).filter_by(
-            workspace_id=booking_chat.c.workspace_id,
-            doctor_id=UUID(proposal.terms["doctor_id"]),
-            service_id=UUID(proposal.terms["service_id"]),
-        )
-    ).one()
-    doctor_service.custom_price_minor = proposal.terms["price_minor"] + 10000
-    assert doctor_service.custom_price_minor != proposal.terms["price_minor"]
+    service = booking_chat.db.get(Service, UUID(proposal.terms["service_id"]))
+    service.price_minor = proposal.terms["price_minor"] + 10000
+    assert service.price_minor != proposal.terms["price_minor"]
 
     assert booking_chat.click() == "ok"
     assert booking_chat.run.calls[-1]["result"] == "conflict"
@@ -1023,7 +1016,7 @@ def test_B10_price_change_after_display_requires_new_proposal(booking_chat):
     fresh = _latest_booking_proposal(booking_chat)
     assert proposal.status == "conflict"
     assert fresh.id != proposal.id and fresh.status == "ready_for_approval"
-    assert fresh.terms["price_minor"] == doctor_service.custom_price_minor
+    assert fresh.terms["price_minor"] == service.price_minor
     assert _appointment_count(booking_chat) == before
     assert len(_outbound_messages(booking_chat)) == 2
 

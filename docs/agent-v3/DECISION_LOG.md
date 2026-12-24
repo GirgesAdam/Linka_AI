@@ -142,3 +142,7 @@ After the 22-conversation run, every price without a date told the customer that
 - The owner does not repeat the 22 conversations now. New ones are written and tried first.
 - Of 24 proposed conversations, the owner asked to write the first eight and try them offline in a PR. They are S01 to S08 in `customer_scenarios_v1.json`. Each expected result comes from an existing rule. No business rule changed.
 - The file carries the same live approval as the 24-case manifest. It takes effect when the owner merges it, and only through the same protected workflow. Each dispatch and its spend still need their own approval.
+
+## 2026-12-24 — No price by doctor anywhere
+
+Owner approved one PR that removes the price of a doctor from the system, after BL-A21. It covers every booking path, not only the Agent. It has no migration and deletes no saved value. Merge keeps its own gate.

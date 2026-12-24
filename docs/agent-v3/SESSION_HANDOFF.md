@@ -52,7 +52,7 @@
 ### Owner decisions, not changed
 
 - P02: the matrix requires a package or context read beside `quote_services`. The quote already verifies the owned package for that date.
-- A price question without a doctor gets the service price, although a doctor may have another one. The proposal shows the right price before approval.
+- A price question without a doctor gets the service price. Since BL-A21 no doctor has another one.
 - P17: Muse wrote one stray word, "helpers". Seen once in 40 replies. Recorded and left.
 
 ## Second two-conversation run — 23 Dec 2026
@@ -207,4 +207,4 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - It also fixes the HF-01 priority: a medical handoff and a complaint now have high priority. Every request of the Agent was saved as normal before.
 - FakeModel only. No Muse run yet. The merge deploys the backend, and Agent V3 stays off.
 - The instructions and tools now fill the default 30,000 input bytes of the gateway by themselves. The pilot passes 60,000. The default still has to change before any live use.
-- Open for the owner: a doctor can still have an own price in the database. The API accepts it and the booking service charges it. BL-A21 did not remove it.
+- The price of a doctor is removed from every booking path in a separate PR, branch `claude/one-service-price`. The column stays unread. Whether production holds such prices was not checked.

@@ -252,11 +252,11 @@ def ensure_clinic(
             is_active=True,
         )
 
-    for doctor, service, custom_duration, custom_price in (
-        (doctor_main, laser, None, None),
-        (doctor_main, facial, None, None),
-        (doctor_second, laser, 60, 160000),
-        (doctor_second, botox, None, None),
+    for doctor, service in (
+        (doctor_main, laser),
+        (doctor_main, facial),
+        (doctor_second, laser),
+        (doctor_second, botox),
     ):
         upsert_by_id(
             db,
@@ -265,8 +265,8 @@ def ensure_clinic(
             workspace_id=workspace.id,
             doctor_id=doctor.id,
             service_id=service.id,
-            custom_duration_minutes=custom_duration,
-            custom_price_minor=custom_price,
+            custom_duration_minutes=None,
+            custom_price_minor=None,
             is_active=True,
         )
 

@@ -13,7 +13,6 @@ from app.agent_v3.context import MESSAGE_BYTES, build, ref
 from app.agent_v3.model_gateway import Claim, Reply
 from app.agent_v3.reply import _with_proposal_terms
 from app.models.clinic_inventory import ClinicLaserDevice
-from app.models.doctor_service import DoctorService
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
@@ -198,27 +197,24 @@ def test_a_choice_of_devices_is_not_a_list_of_prices(booking_chat):
     assert outcome == "blocked"
 
 
-def _raise_doctor_prices(h, slug, price_minor):
-    service = _service(h, slug)
-    for row in h.db.scalars(select(DoctorService).filter_by(workspace_id=h.c.workspace_id, service_id=service.id)):
-        row.custom_price_minor = price_minor
-    h.db.commit()
-
-
 @pytest.mark.parametrize("slugs", [("hydrafacial",), ("hydrafacial", "deep-facial-cleansing")], ids=["one", "two"])
 def test_a_reply_with_a_proposal_shows_the_price_of_that_proposal_only(booking_chat, slugs):
-    """BK-17 and DR-07. P13 showed 1800 above a proposal of 1900: the doctor has another price."""
+    """P13 showed 1800 above a proposal of 1900. Here the clinic changes the price between the two reads."""
     h = booking_chat
-    _raise_doctor_prices(h, "hydrafacial", 190000)
     items = _items(h, *slugs)
     lookup = with_args(availability(h, TIME), service_ref=items[0]["service_ref"], requested_date=DATE)
+
+    def plan_after_a_price_change(ctx, results):
+        _service(h, "hydrafacial").price_minor = 190000
+        h.db.flush()
+        return _plan(h, items)
 
     def both(ctx, results):
         assert results[1]["data"]["quotes"][0]["price_minor"] == 180000
         shown = show(ctx, results)
         return Reply("السعر:\n{{price}}\n{{proposal}}", (Claim("price", 1, "{{price}}"),), proposal_ref=shown.proposal_ref)
 
-    assert h.send("احجزيلي", lookup, _quote(h, *slugs), _plan(h, items), both) == "ok", h.run.calls
+    assert h.send("احجزيلي", lookup, _quote(h, *slugs), plan_after_a_price_change, both) == "ok", h.run.calls
     (text,) = h.sink.messages
     assert "1800" not in text and "١٨٠٠" not in text
     assert "1900" in text or text.count("١٩٠٠") >= 2

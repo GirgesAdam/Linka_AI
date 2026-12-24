@@ -655,9 +655,6 @@ class Gate:
                 selected_device = self.resolve("device", device_ref_value)
                 coverage = self._package_coverage(service, selected_device, quote_start)
                 price_minor = getattr(price, "price_minor", None)
-                if doctor is not None and not service.requires_laser_device:
-                    # The same doctor price that plan_booking puts in the proposal.
-                    price_minor, _currency = self._line_price(service, branch, None, doctor)
                 if price_minor is None and coverage != "covered":
                     return envelope(
                         None,
@@ -1758,23 +1755,13 @@ class Gate:
             return int(price.duration_minutes) if price is not None else 0
         return int(service.duration_minutes)
 
-    def _line_price(self, service, branch, device, doctor):
+    def _line_price(self, service, branch, device):
         """Verified price of an additional line, as the canonical line write prices it."""
         if service.requires_laser_device:
             price = self._device_price(service, branch, device)
             if price is None or price.price_minor is None:
                 return None, None
             return int(price.price_minor), price.currency
-        doctor_service = self.db.scalar(
-            select(DoctorService).where(
-                DoctorService.workspace_id == self.workspace.id,
-                DoctorService.doctor_id == doctor.id,
-                DoctorService.service_id == service.id,
-                DoctorService.is_active.is_(True),
-            )
-        )
-        if doctor_service is not None and doctor_service.custom_price_minor is not None:
-            return int(doctor_service.custom_price_minor), service.currency
         if service.price_minor is None:
             return None, None
         return int(service.price_minor), service.currency
@@ -1966,7 +1953,7 @@ class Gate:
             if index == primary_index:
                 price_minor, currency = int(exact["price_minor"]), exact["currency"]
             else:
-                price_minor, currency = self._line_price(service, branch, item_device, doctor)
+                price_minor, currency = self._line_price(service, branch, item_device)
             coverage = self._package_coverage(service, item_device, appointment_start)
             if price_minor is None:
                 return envelope(
@@ -2170,7 +2157,7 @@ class Gate:
         for index, (service, item) in enumerate(zip(services, items, strict=True)):
             item_device = devices[index]
             if index != primary_index:
-                price_minor, currency = self._line_price(service, branch, item_device, doctor)
+                price_minor, currency = self._line_price(service, branch, item_device)
                 if price_minor != item["price_minor"] or currency != item["currency"]:
                     return conflict(
                         "price_or_duration_changed",
