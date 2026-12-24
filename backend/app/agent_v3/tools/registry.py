@@ -846,6 +846,12 @@ class Gate:
             return None
         return dict(branch_ref=key, name=self.catalog["branch"][key].name[:120])
 
+    def has_upcoming_appointment(self):
+        """False when another system owns the appointments, because Linka cannot vouch for them."""
+        if self._source_refusal("list_appointments") is not None:
+            return False
+        return bool(self.list_appointments("upcoming")["data"]["appointments"])
+
     def _recent_outbound_messages(self):
         """Templates already sent in this conversation, newest first."""
         refs = {str(row.id): key for key, row in self.appointments.items()}

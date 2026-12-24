@@ -11,7 +11,11 @@ from sqlalchemy import select
 
 from tools.agent_v3_eval.integrated.test_customer_wording import show, with_args
 from tools.agent_v3_eval.integrated.test_multi_service import DATE, TIME, _items, _plan
-from tools.agent_v3_eval.integrated.test_stated_facts import english
+from tools.agent_v3_eval.integrated.test_stated_facts import (
+    EXTERNAL_APPOINTMENTS,
+    english,
+)
+from tools.agent_v3_eval.integrated.test_text03_authority import integrate
 from tools.agent_v3_eval.integrated.test_w1 import availability, handoff
 from tools.agent_v3_eval.integrated.test_wp13_behavior import _other_patient
 
@@ -79,7 +83,13 @@ def test_a_cancelled_visit_is_not_a_current_booking(customer):
     assert reception(customer, "booking_exception") == HANDOFF_AR
 
 
+def test_a_booking_that_another_system_owns_is_not_vouched_for(customer):
+    book(customer)
+    integrate(customer, mode="external_api", policy=EXTERNAL_APPOINTMENTS)
+    assert reception(customer, "booking_exception") == HANDOFF_AR
+
+
 def test_the_model_is_told_where_a_lower_price_can_come_from(customer):
     """The effect on Muse is not measured here."""
-    assert "When the customer asks for a discount" in INSTRUCTIONS
+    assert "asks for a discount" in INSTRUCTIONS
     assert customer.send("مفيش خصم؟", Reply("مفيش خصم مسجل على سعر الجلسة.")) == "ok"

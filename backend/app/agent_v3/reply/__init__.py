@@ -61,6 +61,17 @@ _PACKAGE_STATUS = {
 
 HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
 HANDOFF_EN = "A member of our team will follow up with you shortly."
+# HF-01, HF-02: says what was done. No advice and no promised time.
+MEDICAL_HANDOFF = (
+    "ده موضوع مهم ومحتاج رد من فريق العيادة نفسه. بلّغناهم دلوقتي، وهيتواصل مع حضرتك أحد أفراد الفريق.",
+    "This is important and needs an answer from the clinic team itself. We have told them now, "
+    "and a member of the team will contact you.",
+)
+# BL-A07: only reception changes a booking, so a handoff leaves it as it is.
+BOOKING_UNCHANGED = (
+    "الحجز الموجود حاليًا زي ما هو، وما اتغيرش فيه حاجة.",
+    "Nothing has changed in your current booking.",
+)
 # Sent when a turn ends at reception on its own. The handoff exists by then, so it says so (HF-02).
 HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل معاك أحد أفراد فريقنا."
 HOLD_EN = "We need to review your request. A member of our team will follow up with you shortly."
@@ -95,6 +106,17 @@ class RenderedReply:
     proposal_to_display: V3BookingProposal | None = None
     confirmation_proposal: V3BookingProposal | None = None
     suppress: bool = False
+
+
+def handoff_text(language, category, *, has_booking):
+    """What the customer reads when the Agent hands over. The category is the validated argument."""
+    english = language == "en"
+    if category == "medical":
+        return MEDICAL_HANDOFF[english]
+    text = HANDOFF_EN if english else HANDOFF_AR
+    if category == "booking_exception" and has_booking:
+        text = f"{text} {BOOKING_UNCHANGED[english]}"
+    return text
 
 
 def epoch_key(epoch):
