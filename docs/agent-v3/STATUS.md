@@ -1,4 +1,8 @@
-# Linka Agent V3 — status | 23 December 2026
+# Linka Agent V3 — status | 24 December 2026
+
+## Customer scenarios — 24 Dec 2026
+
+Eight new conversations, S01 to S08, replay offline with a scripted model. No Muse run yet. No scenario changed status. SESSION_HANDOFF.md has the details.
 
 ## Second full 22-conversation run — 23 Dec 2026
 

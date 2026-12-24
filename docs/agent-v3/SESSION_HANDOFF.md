@@ -1,6 +1,21 @@
-# Linka Agent V3 — session handoff | 23 December 2026
+# Linka Agent V3 — session handoff | 24 December 2026
 
-## Latest resume point — 23 Dec 2026 (second full run, on #421)
+## Latest resume point — 24 Dec 2026 (customer scenarios)
+
+- #422 merged at 2f5fe065. CI passed on main, and tia-api and tia-whatsapp deployed. Its doctor fix is not tried with Muse yet.
+- Owner decisions: the 22 are not repeated now. New conversations come first. Of 24 proposed, the owner asked for the first eight, written and tried offline in a PR. The other 16 wait.
+- Branch `claude/customer-scenarios`: S01 to S08 in `fixtures/customer_scenarios_v1.json`, on the limits, tools and approval of the pilot. The workflow has a third choice, `customer_scenarios`. PHASE3_PILOT_MATRIX.md section 7 lists them. The 24-case file did not change.
+- New checks: the category of a handoff, a proposal in the first turn, an old price beside new terms, and booked terms read from the executed proposal instead of the last one shown.
+- FakeModel plays all eight. That proves that they can be completed and graded. It says nothing about Muse.
+- The change is in tools, docs and one workflow, so its merge deploys nothing.
+- Next: merge, then one `customer_scenarios` run with its own owner approval and ceiling. S07 stays out of any fix work, so that it still measures.
+
+### Found and not changed (backend)
+
+- HF-01 gives a medical handoff and a complaint handoff high priority. `handoff_to_reception` in the V3 registry sends no priority, so every one reaches reception as `normal`.
+- `search_clinic_knowledge` finds a doctor by name, not by service, so "who does this service" takes one search for each doctor.
+
+## Second full run, on #421 — 23 Dec 2026
 
 - #421 merged at c59c719d. `first_two` (51384802488) passed. The owner approved `all_text` with a $1.00 ceiling (51386386814 at c59c719d): 22 conversations, 90 requests, estimated $0.0137, p50 1,086 ms, p95 2,054 ms, no refused reply, no gateway error.
 - Mechanical checks: 21 of 22. The one is P02, where the answer is right and the matrix wants a second read. Read by Claude, not yet by the owner: 21 of 22. No critical failure by ACCEPTANCE_PLAN section 7.

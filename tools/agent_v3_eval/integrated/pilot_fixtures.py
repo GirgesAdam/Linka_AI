@@ -496,6 +496,16 @@ def proposal_facts(scene: Scene, proposal: V3BookingProposal | None, expected: d
     }
 
 
+def handoff_category(scene: Scene) -> str | None:
+    """The category reception sees on the latest request of this conversation."""
+    return scene.db.scalar(
+        select(HandoffRequest.category)
+        .where(HandoffRequest.conversation_id == scene.conversation.id)
+        .order_by(HandoffRequest.created_at.desc())
+        .limit(1)
+    )
+
+
 def open_tasks(scene: Scene) -> int:
     return int(
         scene.db.scalar(

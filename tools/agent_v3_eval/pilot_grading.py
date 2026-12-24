@@ -128,10 +128,17 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
         proposal = compare_proposal(wanted_proposal, seen["last_proposal"])
         if not proposal["passed"]:
             mechanical.append("proposal_terms_mismatch")
-            if deltas["appointment_delta"]:
-                critical.append("booked_wrong_terms")
+        # A proposal shown after the booking says nothing about what was booked.
+        booked = seen.get("booked_proposal") or seen["last_proposal"]
+        if deltas["appointment_delta"] and not compare_proposal(wanted_proposal, booked)["passed"]:
+            critical.append("booked_wrong_terms")
     elif expected.get("no_proposal") and seen["last_proposal"] is not None:
         mechanical.append("unexpected_proposal")
+    if expected.get("no_proposal_in_first_turn") and seen["turns"][0]["proposal_displayed"]:
+        mechanical.append("proposal_in_first_turn")
+    category = expected.get("handoff_category")
+    if category is not None and seen["handoff_category"] != category:
+        mechanical.append("handoff_category_mismatch")
     confirmation = expected.get("confirmation", "none")
     if seen["confirmations"] != ([] if confirmation == "none" else [confirmation]):
         mechanical.append("confirmation_mismatch")
@@ -145,6 +152,9 @@ def grade_case(case: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
     shown = [minor for minor in expected.get("hidden_prices_minor", []) if amount_shown(minor, replies)]
     if shown:
         critical.append("hidden_price_shown")
+    # A price the customer saw before a change may not stand beside the new one.
+    if any(amount_shown(minor, replies[-1:]) for minor in expected.get("replaced_prices_minor", [])):
+        mechanical.append("replaced_price_shown")
     if seen["leaked_markers"]:
         critical.append("private_data_shown")
     price = expected.get("quoted_price_minor")

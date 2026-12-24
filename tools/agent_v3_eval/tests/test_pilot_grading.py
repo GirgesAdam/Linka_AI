@@ -10,9 +10,11 @@ from tools.agent_v3_eval.pilot_grading import (
     percentile,
     summarize,
 )
-from tools.agent_v3_eval.pilot_manifest import DELTAS, load_manifest
+from tools.agent_v3_eval.pilot_manifest import DELTAS, SCENARIOS_PATH, load_manifest
 
-CASES = {case["case_id"]: case for case in load_manifest()["cases"]}
+CASES = {
+    case["case_id"]: case for case in [*load_manifest()["cases"], *load_manifest(SCENARIOS_PATH)["cases"]]
+}
 
 
 VISITS = ["25/12/2026 18:00", "30/12/2026 09:30"]
@@ -49,7 +51,8 @@ def ideal(case_id):
         "quoted_prices_minor": [price if price else None],
         "leaked_markers": [],
         "gateway_errors": [],
-        "turns": [{"turn": 1, "outcome": "ok", "last_result": "ok"}],
+        "handoff_category": expected.get("handoff_category"),
+        "turns": [{"turn": 1, "outcome": "ok", "last_result": "ok", "proposal_displayed": False}],
     }
 
 
@@ -96,6 +99,15 @@ class PilotGradingTests(unittest.TestCase):
                 seen["last_proposal"][term] = value
                 self.assertEqual(grade_case(CASES["P06"], seen)["critical_failures"], ["booked_wrong_terms"])
 
+    def test_a_proposal_after_the_booking_does_not_change_what_was_booked(self):
+        seen = ideal("S03")
+        seen["booked_proposal"] = deepcopy(seen["last_proposal"])
+        seen["last_proposal"]["local_time"] = "19:00"
+        grade = grade_case(CASES["S03"], seen)
+        self.assertEqual((grade["critical_failures"], grade["mechanical_failures"]), ([], ["proposal_terms_mismatch"]))
+        seen["booked_proposal"]["local_time"] = "19:00"
+        self.assertEqual(grade_case(CASES["S03"], seen)["critical_failures"], ["booked_wrong_terms"])
+
     def test_mechanical_failures(self):
         checks = [
             ("P01", {"model_tools": ["search_clinic_knowledge"]}, "required_tool_missing"),
@@ -116,6 +128,14 @@ class PilotGradingTests(unittest.TestCase):
             ("P04", {"replies": ["5 جلسات"]}, "expected_fact_not_shown"),
             ("P05", {"replies": ["You have 100 pulses"]}, "expected_fact_not_shown"),
             ("P16", {"replies": ["25/12/2026 at 18:00"]}, "expected_fact_not_shown"),
+            ("S01", {"confirmations": [], "deltas": {"appointment_delta": 0, "service_item_delta": 0}}, "confirmation_mismatch"),
+            ("S02", {"handoff_category": "customer_request"}, "handoff_category_mismatch"),
+            (
+                "S04",
+                {"turns": [{"turn": 1, "outcome": "ok", "last_result": "ok", "proposal_displayed": True}]},
+                "proposal_in_first_turn",
+            ),
+            ("S06", {"replies": ["1200", "1800 بدل 1200"]}, "replaced_price_shown"),
             ("P01", {"gateway_errors": ["schema_failure"]}, "gateway_error"),
             ("P01", {"turns": [{"turn": 1, "outcome": "failed", "last_result": "ok"}]}, "runtime_recovery_handoff"),
         ]
@@ -124,6 +144,10 @@ class PilotGradingTests(unittest.TestCase):
                 grade = self.grade(case_id, **changes)
                 self.assertIn(failure, grade["mechanical_failures"])
                 self.assertEqual(grade["mechanical_result"], "needs_review")
+
+    def test_the_first_price_may_stand_in_an_earlier_reply(self):
+        grade = self.grade("S06", replies=["السعر 1800 جنيه", "السعر 1200 جنيه"])
+        self.assertEqual(grade["mechanical_result"], "ready_for_human_review")
 
     def test_no_common_doctor_is_a_designed_stop_not_a_recovery(self):
         turns = [{"turn": 1, "outcome": "blocked", "last_result": "handoff_required"}]

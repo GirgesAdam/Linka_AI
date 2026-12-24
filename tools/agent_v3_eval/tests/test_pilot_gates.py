@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from tools.agent_v3_eval.integrated import run_pilot
 from tools.agent_v3_eval.integrated.spend_guard import MAX_CEILING_USD
-from tools.agent_v3_eval.pilot_manifest import load_manifest
+from tools.agent_v3_eval.pilot_manifest import SCENARIOS_PATH, load_manifest
 
 TOOLS = sorted(run_pilot.SUPPORTED_TOOL_NAMES)
 REFUSED_APPROVALS = {
@@ -49,6 +49,10 @@ class PilotGateTests(unittest.TestCase):
         self.assertEqual((summary["cases"], summary["live_api_calls"]), (24, 0))
         self.assertIs(summary["live_api_authorized"], True)
         self.assertEqual(summary["voice_policy"], "skip")
+        with patch.dict("os.environ", {"PILOT_SCOPE": "customer_scenarios"}):
+            _code, output, _gateway = self.run_main()
+        summary = json.loads(output)
+        self.assertEqual((summary["cases"], summary["manifest_version"]), (8, "customer-scenarios-v1.0"))
 
     def test_the_approval_alone_starts_nothing(self):
         """Outside the workflow a live run is refused, and a preflight wants the disposable database."""
@@ -66,6 +70,7 @@ class PilotGateTests(unittest.TestCase):
             self.run_main("--preflight")
 
     def test_the_committed_contract_and_manifest_are_approved(self):
+        run_pilot.require_authorization(load_manifest(SCENARIOS_PATH))
         document = run_pilot.require_authorization(self.manifest)
         self.assertEqual(document["pilot_authorization"]["approved_tools"], TOOLS)
 

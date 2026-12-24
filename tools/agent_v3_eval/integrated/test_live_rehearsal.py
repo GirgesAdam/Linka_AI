@@ -194,7 +194,7 @@ def test_the_approved_run_covers_22_conversations_and_writes_the_report(tmp_path
 
 def test_the_first_run_covers_two_conversations(tmp_path):
     choice = WORKFLOW[True]["workflow_dispatch"]["inputs"]["conversations"]  # YAML reads "on" as true.
-    assert (choice["default"], choice["options"]) == ("first_two", ["first_two", "all_text"])
+    assert (choice["default"], choice["options"]) == ("first_two", ["first_two", "all_text", "customer_scenarios"])
     result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="first_two"))
     assert result.returncode == 0, result.stderr or result.stdout
     report = read_report(tmp_path)
@@ -204,6 +204,20 @@ def test_the_first_run_covers_two_conversations(tmp_path):
     reasons = [case["not_run_reason"] for case in report["cases"] if case["mechanical_result"] == "not_run"]
     assert (reasons.count("not_in_this_run"), reasons.count("voice_deferred")) == (20, 2)
     assert 2 < requests < 12
+
+
+def test_the_customer_scenarios_run_from_their_own_file(tmp_path):
+    env = workflow_env(PREFLIGHT, tmp_path, scope="customer_scenarios")
+    result, requests = run(PREFLIGHT, "--preflight", env)
+    assert result.returncode == 0, result.stderr
+    assert '"cases": 8' in result.stdout and requests == 0
+    result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="customer_scenarios"))
+    assert result.returncode == 0, result.stderr or result.stdout
+    report = read_report(tmp_path)
+    assert (report["scope"], report["stopped"], report["conversation_count_run"]) == ("customer_scenarios", None, 8)
+    assert report["pilot_manifest_version"] == "customer-scenarios-v1.0"
+    assert [case["case_id"] for case in report["cases"]] == [f"S{number:02}" for number in range(1, 9)]
+    assert requests > 8
 
 
 def test_two_conversations_without_a_usable_answer_stop_the_run(tmp_path):

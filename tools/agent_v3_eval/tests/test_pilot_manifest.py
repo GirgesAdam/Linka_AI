@@ -1,4 +1,4 @@
-"""The 24-case manifest and its loader. No application import, database or model."""
+"""The 24-case manifest, the customer scenarios and their loader. No application import, database or model."""
 
 import json
 import unittest
@@ -10,6 +10,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     MANIFEST_PATH,
     MANIFEST_STATUS,
     RECEPTION_OWNED_DELTAS,
+    SCENARIOS_PATH,
     ManifestError,
     booking_date,
     contract_tool_names,
@@ -110,6 +111,21 @@ class PilotManifestTests(unittest.TestCase):
         for name, manifest in broken.items():
             with self.subTest(problem=name), self.assertRaises(ManifestError):
                 validate_manifest(manifest)
+
+    def test_customer_scenarios_keep_the_limits_and_approval_of_the_pilot(self):
+        scenarios = load_manifest(SCENARIOS_PATH)
+        cases = scenarios["cases"]
+        self.assertEqual([case["case_id"] for case in cases], [f"S{number:02}" for number in range(1, 9)])
+        for name in ("target_tools", "limits", "spend", "status", "live_api_authorized", "language_policy"):
+            self.assertEqual(scenarios[name], self.manifest[name], name)
+        self.assertEqual(select_cases(scenarios, None), (cases, []))
+        # New situations, not the first 22 in other words.
+        self.assertFalse({case["category"] for case in cases} & {case["category"] for case in self.cases.values()})
+        for update in ({"handoff_category": "medicine"}, {"handoff_delta": 0}):
+            changed = deepcopy(scenarios)
+            changed["cases"][1]["expected"].update(update)
+            with self.subTest(update=update), self.assertRaises(ManifestError):
+                validate_manifest(changed)
 
     def test_fixture_file_is_the_one_the_runner_loads(self):
         self.assertEqual(json.loads(MANIFEST_PATH.read_text(encoding="utf-8")), self.manifest)

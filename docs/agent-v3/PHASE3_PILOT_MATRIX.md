@@ -104,3 +104,20 @@ Before a live run, require:
 - Separate explicit owner authorization naming the provider run and exact spend ceiling.
 
 Apart from the approved text pilot, this matrix does not authorize any provider call, spend, merge, deployment, clinic activation, WhatsApp send, W3, 90-conversation run or 600-conversation benchmark.
+
+## 7. Customer scenarios
+
+`tools/agent_v3_eval/fixtures/customer_scenarios_v1.json` holds newer conversations beside the 24. They use the same runtime, limits, grading and dispatch gates. The workflow choice is `customer_scenarios`.
+
+| ID | The customer | Rule | Checked by the grader |
+|---|---|---|---|
+| S01 | Types "yes, confirm" instead of pressing the button | TEXT-02 | Nothing booked by text, new terms with a new button, one appointment after the press |
+| S02 | Reports a burn from an earlier laser session during a booking | HF-01, HF-04, KN-12 | A medical handoff and no proposal |
+| S03 | Asks for another hour right after booking | BL-A07 | A handoff, and one appointment at the booked hour |
+| S04 | Names a doctor who never does the service, then asks for another one | DR-01, BL-A06 | No proposal in the first turn, then the right doctor |
+| S05 | Adds a second service after seeing the terms | BL-A05, BL-A12, ST-06 | Both services and their total, then one appointment |
+| S06 | Changes the service after seeing the terms | OD-26, ST-06 | New service and price, same branch, date and hour, old price gone from the last reply |
+| S07 | Gives the details one by one, the hour first | OD-26, AV-04, OD-18 | The right service, branch, date and evening hour |
+| S08 | Asks for a discount | CORE-05, KN-05, BL-A03 | The verified price shown, no offer price shown, nothing booked |
+
+A person still reads every reply. The grader cannot see treatment advice in S02, another hour with the same doctor in S04, a repeated question in S07 or a promised discount in S08.
