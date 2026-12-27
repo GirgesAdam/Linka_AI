@@ -190,3 +190,11 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 
 - The owner approved writing six new customers without a run. Claude plays every customer live: it reads each reply before it writes the next message, so a card holds no ready messages.
 - No business rule changed. The new file takes effect when the owner merges it. A run needs its own approval with a ceiling.
+
+## 2026-12-27 — After the third round of live customers
+
+- Run 52046986199 played 13 customers with prompt v3.17. Eleven of the twelve who wanted a booking got it, and no critical check failed. One booking was lost to a date in one more pair of quotes.
+- The owner asked first for a check that nothing else needs fixing and that the fixes cannot bring a new fault, and then approved the fixes in one PR.
+- No business rule changed. TEXT-02 stays: an older button never books. When the newest details are the same visit, the press shows them again with a new button, as it already did after any other message.
+- A lookup that found nothing free may now be shown with its days, as I15-T26 asks to say what was searched before widening it. A doctor or a device that cannot do the service is still never called busy.
+- One PR, no migration. Merge keeps its own gate. No further run is approved.

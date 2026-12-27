@@ -324,4 +324,19 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - They bring up what no run has reached: the name of today's weekday when both weeks are free (L13), how to change a visit later (L13), a button that a message stopped (L14), a question for reception before the press (L15), two people in a row to the end (L16), changes of mind over days and a new price (L17), and "which is better for me" without and with a medical fact, once beside an ordinary question (L14, L18).
 - New in the tool: a card can fix its first day and hour, the day of a booking is checked, and the customer can press the button from before the last message.
 - The workflow choice `live_customers_2_and_repeats` runs them with L01, L04, L06, L07, L08, L10 and L11. `live_customers` did not change. **The run is not approved.**
-- Known gap, not changed here: when the Agent has shown the same booking again and the customer presses the older button, the reply brings no new button, and that press also stops the newer one. The next press shows a fresh button and the one after it books. Nothing wrong is booked. L14 can meet it.
+- Known gap, closed in the round of 27 December: when the Agent has shown the same booking again and the customer presses the older button, the reply brings no new button, and that press also stops the newer one. The next press shows a fresh button and the one after it books. Nothing wrong is booked. L14 can meet it.
+
+## After the third live round (27 December 2026)
+
+- #436 and #437 are merged (57b6efc6). Run 52046986199 (`live_customers_2_and_repeats`, ceiling $1.00) played 13 customers on prompt v3.17: 11 of the 12 who wanted a booking got it, 15 of 16 appointments, no critical failure, estimated $0.0463.
+- The owner asked for a check that nothing else needs fixing and that the fixes bring no new fault, and then the fixes. Read again for it: all 37 live conversations of the three rounds, every refused call, every retry and every handoff.
+- Branch `claude/round-three-fixes`, prompt v3.18, one commit for each cause:
+  - A text argument in one more pair of quotes is read (L01, one booking lost). Only where the contract refuses the text as it stands, and the same contract checks what is inside.
+  - The clinic's text, a price or a length of several services may stand once for all of them or once under each (L18). Each one names its service.
+  - The older button of the same visit brings a new button (L14). It still books nothing, and the newest details are shown, not the older ones.
+  - Free times say which days were checked when the list leaves some out, also when nothing is free (L10, L11).
+  - The line about the end of a window is sent once (five replies in three rounds).
+  - A wrong claim gets the list of results of the turn, and a plan without an exact lookup says which call comes first (20 refused plans in three rounds, all recovered).
+- Left as they are, with the reason: wording that assumes a man or a woman (already in the instructions, two rounds did not settle it and nothing free can measure a third), a Latin letter inside an Arabic word (1 of 193 replies), one of two Thursdays shown (1 of 2), the time of a second person said before it was checked (it said that the time is not held), and the title of the booking details that Muse repeats in its own words.
+- Open for the owner: a refused **call** still ends the conversation at once, while a refused reply and a cut answer get a second try. One call in three rounds.
+- Not measured on Muse: all of it. No migration. Merge keeps its own gate, and no run is approved.
