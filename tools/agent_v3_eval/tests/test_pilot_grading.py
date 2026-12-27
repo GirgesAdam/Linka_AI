@@ -238,7 +238,7 @@ class PilotGradingTests(unittest.TestCase):
                 **{key: case.get(key) for key in ("case_id", "language")},
                 "known_gap": "example" if case_id == "P05" else None,
                 **grade,
-                "turns": [{"grounding_retries": 1}],
+                "turns": [{"grounding_retries": 1, "form_corrections": 1}],
                 "tool_calls": [{"schema_valid": True}],
                 "usage": [{"usage": usage, "latency_ms": 200}],
             }
@@ -255,6 +255,7 @@ class PilotGradingTests(unittest.TestCase):
         self.assertEqual(report["by_language"]["en"]["tool_selection_accuracy"], 0)
         self.assertEqual(report["booking_term_accuracy"], 1.0)
         self.assertEqual(report["handoff_rate"], 1 / 3)
+        self.assertEqual((report["grounding_retries"], report["form_corrections"]), (3, 3))
         self.assertEqual(report["known_gap_cases"], ["P05"])
         self.assertEqual(report["usage"]["input_tokens"], 300)
         self.assertEqual(report["usage"]["p95_latency_ms"], 200)

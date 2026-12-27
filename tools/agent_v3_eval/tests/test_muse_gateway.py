@@ -396,7 +396,7 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual([item.get("type") for item in replay[1:]], ["function_call", "function_call_output"])
 
     def test_the_instructions_name_what_the_runtime_sends(self):
-        for name in ("context.catalog", "catalog.search_only", "context.now", "context.unconfirmed_booking", "context.earlier_messages_left_out", "grounding_rejection_reason", "Reply.update"):
+        for name in ("context.catalog", "catalog.search_only", "context.now", "context.unconfirmed_booking", "context.earlier_messages_left_out", "grounding_rejection_reason", "form_rejection_reason", "Reply.update"):
             self.assertIn(name, INSTRUCTIONS)
         self.assertNotIn("grounding_regeneration", INSTRUCTIONS)
 
@@ -724,8 +724,9 @@ class MuseGatewayTests(unittest.TestCase):
         ):
             gateway.step({"language": "ar"}, [])
 
+        # Asked for once more, refused again, and both are paid for.
         self.assertEqual(guard.unresolved_count, 0)
-        self.assertEqual(guard.snapshot()["settled_requests"], 1)
+        self.assertEqual(guard.snapshot()["settled_requests"], 2)
 
     def test_usage_missing_or_inconsistent_leaves_unresolved_reservation(self):
         bad_usage = {
@@ -837,6 +838,141 @@ class MuseGatewayTests(unittest.TestCase):
         outcome, sent, _gateway = self._ask(self._cut(), response(), guard=guard)
         self.assertEqual((outcome, len(sent)), ("budget_guard", 1))
         self.assertLessEqual(guard.actual_cost_usd, guard.ceiling_usd)
+
+    def _wrong(self, name="find_availability", **arguments):
+        """A call whose form the contract refuses."""
+        sent = arguments or {"service_ref": "service_a", "requested_date": "بكرة يا نورا"}
+        reasoning, call = response()["output"]
+        return response(output=[reasoning, {**call, "name": name, "arguments": json.dumps(sent)}])
+
+    @staticmethod
+    def _correction(sent):
+        """What the second request adds to the first."""
+        first, second = (payload["input"] for payload in sent)
+        assert second[:-1] == first
+        assert {**sent[0], "input": None} == {**sent[1], "input": None}
+        (part,) = second[-1]["content"]
+        return json.loads(part["text"])["context"]["form_rejection_reason"]
+
+    def test_an_answer_with_a_wrong_form_is_asked_for_once_more(self):
+        """BL-A27. Muse reads the field and the rule, and nothing of the refused answer."""
+        guard = SpendGuard("0.10")
+        action, sent, gateway = self._ask(self._wrong(), response(), guard=guard)
+        self.assertEqual(action.name, "get_customer_context")
+        said = self._correction(sent)
+        for part in ("find_availability", "requested_date", "YYYY-MM-DD"):
+            self.assertIn(part, said)
+        for private in ("بكرة", "نورا", "service_a"):
+            self.assertNotIn(private, json.dumps(sent[1]["input"], ensure_ascii=False))
+        self.assertEqual((guard.snapshot()["settled_requests"], guard.unresolved_count), (2, 0))
+        self.assertEqual([row["form_correction"] for row in gateway.drain_usage_records()], [False, True])
+        self.assertEqual([call["name"] for call in gateway.drain_tool_call_records()], ["get_customer_context"])
+
+    def test_a_field_name_that_the_model_made_up_is_not_repeated(self):
+        for arguments in ({"01001234567": 1}, {"items": [{"service_ref": "service_a", "سارة": 1}]}):
+            name = "quote_services" if "items" in arguments else "get_customer_context"
+            _action, sent, _gateway = self._ask(self._wrong(name, **arguments), response())
+            said = self._correction(sent)
+            self.assertIn(name, said)
+            self.assertFalse("0100" in said or "سارة" in said, said)
+        reasoning, call = response()["output"]
+        made_up = response(output=[reasoning, {**call, "name": "book_for_sara"}])
+        self.assertNotIn("sara", self._correction(self._ask(made_up, response())[1]))
+
+    def test_a_second_wrong_form_ends_the_turn(self):
+        outcome, sent, gateway = self._ask(self._wrong(), self._wrong(), response())
+        self.assertEqual((outcome, len(sent)), ("schema_failure", 2))
+        self.assertEqual(gateway.drain_tool_call_records(), [])
+
+    def test_only_what_the_model_wrote_is_asked_for_again(self):
+        reasoning, call = response()["output"]
+        text = [{"type": "message", "content": [{"type": "output_text", "text": "Hi"}]}]
+        for output, requests in (
+            ([reasoning, call, {**call, "call_id": "call_2"}], 2),
+            ([reasoning], 2),
+            (text, 2),
+            (text * 2, 2),
+            ([{"type": "message", "content": []}], 2),
+            ([reasoning, {**call, "arguments": "{"}], 2),
+            # The provider writes these, so asking Muse again says nothing to it.
+            (None, 1),
+            ([reasoning, {**call, "call_id": ""}], 1),
+            ([{**reasoning, "encrypted_content": None}, call], 1),
+            ([{"type": "message", "content": "Hi"}], 1),
+        ):
+            with self.subTest(output=str(output)[:60]):
+                bad = {**response(), "output": output}
+                self.assertEqual(len(self._ask(bad, bad, response())[1]), requests)
+
+    def test_a_correction_never_comes_beside_another_second_try(self):
+        """BL-A27. A cut answer and a refused reply keep the try that each of them had."""
+        for first, second, code in (
+            (self._cut(), self._wrong(), "schema_failure"),
+            (self._wrong(), self._cut(), "provider_incomplete"),
+        ):
+            outcome, sent, gateway = self._ask(first, second, response())
+            self.assertEqual((outcome, len(sent)), (code, 2))
+            self.assertEqual(gateway.form_corrected, code == "provider_incomplete")
+        for bad, requests in ((self._wrong(), 1), (self._cut(), 2)):
+            transport = FakeTransport(bad)
+            gateway = self.make_gateway(transport)
+            with patch.object(gateway, "assert_isolated_eval_environment"), self.assertRaises(MuseGatewayError):
+                gateway.step({"language": "ar", "grounding_rejection_reason": "why"}, [])
+            self.assertEqual((len(transport.payloads), gateway.form_corrected), (requests, False))
+
+    def test_a_correction_names_every_problem_and_the_exact_rule(self):
+        item = {"service_ref": "service_a"}
+        said = self._correction(self._ask(self._wrong("quote_services", item=[item]), response())[1])
+        self.assertIn("missing required properties ['items']", said)
+        self.assertIn("only the properties", said)
+        said = self._correction(self._ask(self._wrong(service_ref="ليزر", requested_date="بكرة"), response())[1])
+        self.assertIn("arguments.service_ref: value does not match the pattern ^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$", said)
+        self.assertIn("arguments.requested_date", said)
+        items = [{"service_ref": "ليزر"}, {"service_ref": "تنظيف"}]
+        said = self._correction(self._ask(self._wrong("quote_services", items=items), response())[1])
+        self.assertTrue("items[0].service_ref" in said and "items[1].service_ref" in said, said)
+
+    def test_a_second_try_that_is_lost_is_marked_in_the_usage(self):
+        def transport(_payload, sent=[]):  # noqa: B006
+            sent.append(1)
+            if len(sent) > 1:
+                raise RuntimeError("lost")
+            return self._wrong()
+
+        gateway = self.make_gateway(transport)
+        with patch.object(gateway, "assert_isolated_eval_environment"), self.assertRaises(MuseGatewayError):
+            gateway.step({"language": "ar"}, [])
+        rows = gateway.drain_usage_records()
+        self.assertEqual([(row["status"], row["form_correction"]) for row in rows], [("settled", False), ("unresolved", True)])
+
+    def test_the_second_try_is_used_once_in_a_turn(self):
+        answers = [self._wrong(), response(), self._wrong(), response()]
+        gateway = self.make_gateway(lambda _payload: answers.pop(0))
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            gateway.step({"language": "ar"}, [])
+            self.assertTrue(gateway.form_corrected)
+            # The rule was for one request. The newest answer is now a good one.
+            later = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}])["input"]
+            self.assertNotIn("form_rejection_reason", json.dumps(later))
+            with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
+                gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+
+    def test_a_correction_keeps_to_the_ceiling_and_to_the_input_limit(self):
+        worst = SpendGuard("4.50")._worst_case_cost(PILOT_INPUT_LIMIT, 256)
+        outcome, sent, _gateway = self._ask(self._wrong(), response(), guard=SpendGuard(worst))
+        self.assertEqual((outcome, len(sent)), ("budget_guard", 1))
+        sent = []
+        gateway = self.make_gateway(lambda payload: sent.append(payload) or self._wrong())
+        payload = gateway._build_payload({"language": "ar"}, [])
+        size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
+        gateway = self.make_gateway(lambda payload: sent.append(payload) or self._wrong())
+        gateway.max_input_tokens = size + 10
+        with (
+            patch.object(gateway, "assert_isolated_eval_environment"),
+            self.assertRaisesRegex(MuseGatewayError, "schema_failure"),
+        ):
+            gateway.step({"language": "ar"}, [])
+        self.assertEqual(len(sent), 1)
 
     def test_the_model_can_only_name_a_real_claim(self):
         kinds = _REPLY_SCHEMA["properties"]["claims"]["items"]["properties"]["kind"]["enum"]

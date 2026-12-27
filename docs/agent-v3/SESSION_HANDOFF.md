@@ -155,7 +155,7 @@
 - Found by reading ahead on the P06 path: `quote_services.requested_time` took HH:MM only, while the lookup before it and the plan after it take the typed clock. Repeating the clock would have stopped the booking at the quote. It now takes the typed clock too, and with an unstated period it quotes nothing and asks for the exact time.
 - Replayed for free from the saved reports: 12 accepted calls and 2 refused answers. The old code repeats the refusal of P06, and the new code reads it. The other 13 give the same result on both. The first report kept no answer, so nothing of its 22 can be replayed.
 - The report names the arguments that arrived as text in `read_from_text`.
-- Any other contract mismatch still goes straight to reception, with no correction attempt. `reference_not_found` from #415 stays the only tool error that the model may correct. Not changed.
+- Any other contract mismatch still goes straight to reception, with no correction attempt (replaced on 27 December by BL-A27: one second try). `reference_not_found` from #415 stays the only tool error that the model may correct. Not changed.
 - All 24 replay tapes also pass with every nested value sent as text through the real gateway, and P06 continues from the refused call to the booked appointment. FakeModel scripts the later steps, so this does not show what Muse will choose there.
 - The merge deploys tia-api and tia-whatsapp. Agent replies stay disabled. No migration. Next: merge, run `first_two` again, read every answer, and only then run `all_text`.
 
@@ -338,7 +338,7 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - The line about the end of a window is sent once (five replies in three rounds).
   - A wrong claim gets the list of results of the turn, and a plan without an exact lookup says which call comes first (20 refused plans in three rounds, all recovered).
 - Left as they are, with the reason: wording that assumes a man or a woman (already in the instructions, two rounds did not settle it and nothing free can measure a third), a Latin letter inside an Arabic word (1 of 193 replies), one of two Thursdays shown (1 of 2), the time of a second person said before it was checked (it said that the time is not held), and the title of the booking details that Muse repeats in its own words.
-- Open for the owner: a refused **call** still ends the conversation at once, while a refused reply and a cut answer get a second try. One call in three rounds.
+- Decided on 27 December (BL-A27, below). Open for the owner then: a refused **call** still ends the conversation at once, while a refused reply and a cut answer get a second try. One call in three rounds.
 - Not measured on Muse: all of it. No migration. Merge keeps its own gate, and no run is approved.
 
 ## Form of address (27 December 2026)
@@ -349,3 +349,12 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - Not changed: `get_customer_context` still returns the whole first-name field as `display_name`, a phone number included when no name is saved. To settle before real customer data.
 - Before it, under the neutral rule, a word search over the three live rounds found 18 replies to women in the form for a man, and 30 in the form for a woman. That is a floor, and it is what the next run can be compared with.
 - Not measured on Muse. No run is approved.
+
+## Second try for a wrong form (27 December 2026)
+
+- Owner decision BL-A27. Branch `claude/second-try`, on top of `claude/feminine-by-default`, prompt v3.20.
+- The gateway asks once more and sends the rule that the answer broke as `context.form_rejection_reason`. `_FORM_RULES` lists the refusals that get it.
+- A correction never comes beside another second try: the gateway gives none after a cut answer or while a refused reply is written again, and `MuseGateway.form_corrected` stops the runtime from asking for a refused reply again after it. A cut answer and a refused reply keep one try each, as before.
+- The report counts `form_corrections` for each turn and in its summary, beside `grounding_retries`.
+- In 480 saved calls, one had a wrong form (L01), and #438 reads that one. So this is a safety net, and the next run may not show it at all.
+- Not measured on Muse. No run is approved. The code still has no deadline for a whole turn, only one for each request.

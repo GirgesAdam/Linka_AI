@@ -457,9 +457,9 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             problems=problems,
                         )
                         if rendered is None:
-                            if confirmation is not None or regenerating:
+                            if confirmation is not None or regenerating or model.form_corrected:
                                 raise GroundingRejected
-                            # One more try in this turn: a corrected reply, or the call
+                            # One more try in this turn, unless the gateway used it (BL-A27): a corrected reply, or the call
                             # that supplies the missing evidence or the handoff.
                             regenerating = True
                             calls.append(
