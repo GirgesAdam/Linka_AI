@@ -16,6 +16,7 @@ from sqlalchemy import select
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import CLAIM_KINDS, Claim
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
+from app.services.requested_time import resolve_requested_date
 
 _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 _UNGROUNDED_VALUE = re.compile(
@@ -632,20 +633,17 @@ def _found_nothing_free(result):
 
 
 def _days_checked(args, result, now):
-    """The first and the last day that a lookup covered, or None when only the backend knows them."""
-    asked = args.get("date_range")
-    try:
-        # A time outside the working hours of the asked day ends the lookup before the other days.
-        outside = (result.get("error") or {}).get("code") == "outside_hours"
-        if asked is None or (outside and args.get("requested_date") is not None):
-            day = date.fromisoformat(args.get("requested_date"))
-            return day, day
-        if asked.get("kind") == "from_today":
-            today = now.astimezone(ZoneInfo(result["data"]["timezone"])).date()
-            return today, today + timedelta(days=asked["days"] - 1)
-        return date.fromisoformat(asked["start_date"]), date.fromisoformat(asked["end_date"])
-    except (KeyError, TypeError, ValueError):
-        return None
+    """The first and the last day that a lookup covered, resolved as the lookup resolved them."""
+    asked, zone = args.get("date_range"), result["data"]["timezone"]
+    # A time outside the working hours of the asked day ends the lookup before the other days.
+    outside = (result.get("error") or {}).get("code") == "outside_hours"
+    if asked is None or (outside and args.get("requested_date") is not None):
+        day = resolve_requested_date(args["requested_date"], now=now, timezone_name=zone)
+        return day, day
+    if asked.get("kind") == "from_today":
+        today = now.astimezone(ZoneInfo(zone)).date()
+        return today, today + timedelta(days=asked["days"] - 1)
+    return date.fromisoformat(asked["start_date"]), date.fromisoformat(asked["end_date"])
 
 
 def _span(first, last, language):
@@ -675,8 +673,8 @@ def _windows_text(claims, requests, language, now) -> tuple[str | None, Claim]:
         asked.add(tuple(args.get(key) for key in ("service_ref", "branch_ref", "doctor_ref", "device_ref")))
         if name != "find_availability" or len(asked) != 1:
             return None, claim
-        checked = _days_checked(args, result, now)
-        if _found_nothing_free(result) and checked is not None:
+        if _found_nothing_free(result):
+            checked = _days_checked(args, result, now)
             text = "nothing free" if english else "مفيش مواعيد فاضية"
             if args.get("requested_time") is not None:
                 text += " at the requested time" if english else " في الوقت المطلوب"
@@ -692,9 +690,12 @@ def _windows_text(claims, requests, language, now) -> tuple[str | None, Claim]:
             days.setdefault(window["local_date"], {})[f"{start}–{end}"] = None
         if result["data"].get("next_cursor"):
             more = True  # A page ends after three dates, and the later ones are not shown.
-        elif checked is not None and len({window["local_date"] for window in windows}) <= (checked[1] - checked[0]).days:
-            looked.add(checked)
-            more = True
+        elif not (args.get("date_range") or {}).get("cursor"):
+            # A later page lists only its own dates, and those of the page before it are free too.
+            first, last = _days_checked(args, result, now)
+            if len({window["local_date"] for window in windows}) <= (last - first).days:
+                looked.add((first, last))
+                more = True
     comma = ", " if english else "، "
     shown = {day: f"{_local_day(day, language)}: {comma.join(spans)}" for day, spans in days.items()}
     for (first, last), text in empty.items():
@@ -972,10 +973,10 @@ def _claim_problem(claim, requests) -> str:
         return f"Claim {claim.kind} points at no tool result of this turn."
     name, _args, result = requests[claim.source]
     held = f"{name}, outcome {result['outcome']}"
-    if claim.kind == "window" and _found_nothing_free(result):
-        held += ". It found nothing free: say that in words, without this claim"
-    elif claim.kind == "window" and name == "find_availability" and result["outcome"] != "ok":
+    if claim.kind == "window" and name == "find_availability" and result["outcome"] != "ok":
         held += ". It holds no free times: follow its own summary"
+    elif claim.kind == "window" and name == "find_availability" and (result.get("data") or {}).get("exact_slot"):
+        held += ". It holds one exact time: use {{date}} and {{time}}"
     elif claim.kind == "window" and name == "find_availability":
         held += ". Lookups shown together may differ only in their days"
     if name == "search_clinic_knowledge":
@@ -1091,10 +1092,13 @@ def sent_with_handoff(facts):
 
 def _once(text, sentence):
     """The model's text without a sentence that the backend writes itself in the same reply."""
-    found = re.escape(sentence)
-    text = re.sub(rf"^[ \t]*{found}[ \t]*(?:\n|\Z)", "", text, flags=re.MULTILINE)
-    text = re.sub(rf"^[ \t]*{found}[ \t]*", "", text, flags=re.MULTILINE)
-    return re.sub(rf"[ \t]*{found}", "", text).rstrip()
+    kept = []
+    for line in text.split("\n"):
+        before, found, after = line.partition(sentence)
+        if found and not after.strip() and (not before.strip(" \t-•*") or before.rstrip().endswith(":")):
+            continue  # Nothing else stood on the line, or only a label for this sentence.
+        kept.append(f"{before.rstrip()} {after.strip()}".strip() if found else line)
+    return "\n".join(kept).rstrip()
 
 
 def _filled(text, replacements, apart):
@@ -1105,10 +1109,16 @@ def _filled(text, replacements, apart):
         if match[1] not in waiting:
             return replacements[match[0]]
         fact = next(waiting[match[1]])
+        # The model may have written the clinic's name for it already, above it or beside it.
         heading, _, rest = fact.partition("\n")
-        before = text[: match.start()].rstrip().rsplit("\n", 1)[-1].strip()
-        # The model may have written the clinic's name for it as a heading already.
-        return rest if rest and before == heading else fact
+        if rest and text[: match.start()].rstrip().rsplit("\n", 1)[-1].strip() == heading:
+            return rest
+        beside = text[: match.start()].rsplit("\n", 1)[-1].strip(" \t-•*")
+        if beside and not rest:
+            fact = fact.removeprefix("- ")
+            name, _, amount = fact.rpartition(": ")
+            return amount if name and beside == f"{name}:" else fact
+        return fact
 
     return _PLACEHOLDER.sub(value, text)
 

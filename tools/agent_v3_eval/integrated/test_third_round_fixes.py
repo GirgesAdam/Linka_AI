@@ -88,6 +88,20 @@ def test_a_price_or_a_length_beside_its_service_names_it_too(booking_chat, kind,
     assert unit in one and unit in two
 
 
+def test_a_price_inside_a_line_reads_as_words(booking_chat):
+    h = booking_chat
+    names = []
+
+    def answer(ctx, results):
+        names.extend(quote["service_name"] for result in results for quote in result["data"]["quotes"])
+        return Reply(f"- {names[0]}: {{{{price}}}}\nوالتانية {{{{price}}}}.", claims("price", 0, 1))
+
+    assert h.send("كل واحدة بكام؟", *two_quotes(h), answer) == "ok"
+    one, two = h.sink.messages[-1].splitlines()
+    assert one.startswith(f"- {names[0]}: ") and one.count(names[0]) == 1 and one.endswith("جنيه")
+    assert two.startswith(f"والتانية {names[1]}: ") and two.endswith("جنيه.")
+
+
 @pytest.mark.parametrize("times,sources", [(3, (0, 1)), (2, (0,)), (2, (0, 0))])
 def test_any_other_number_of_places_is_still_refused(knowing, times, sources):  # noqa: F811
     h = knowing
@@ -201,6 +215,28 @@ def test_one_full_day_needs_no_word_about_other_days(booking_chat):
     assert h.sink.messages[-1] == "المواعيد:\nالأربع ١٦/١٢/٢٠٢٦: مفيش مواعيد فاضية"
 
 
+def test_a_full_day_named_by_its_distance_says_its_date(booking_chat):
+    h = booking_chat
+    closed(h, 2)
+    in_two_days = day(h, {"kind": "relative", "offset_days": 2})
+    assert h.send("ينفع بعد بكرة؟", in_two_days, WINDOW) == "ok"
+    assert h.sink.messages[-1] == "المواعيد:\nالأربع ١٦/١٢/٢٠٢٦: مفيش مواعيد فاضية"
+
+
+def test_a_later_page_never_calls_the_earlier_days_full(booking_chat):
+    h = booking_chat
+    week = days(h, "2026-12-14", "2026-12-20")
+    cursor = []
+
+    def next_page(ctx, results):
+        cursor.append(results[0]["data"]["next_cursor"])
+        return with_args(week, date_range={**week.arguments["date_range"], "cursor": cursor[0]})
+
+    second = Reply("الأيام اللي بعدها:\n{{window}}", claims("window", 1))
+    assert h.send("وبعد كده؟", week, next_page, second) == "ok"
+    assert cursor[0] and "شفنا" not in h.sink.messages[-1]
+
+
 def test_a_short_list_says_how_far_it_looked(booking_chat):
     h = booking_chat
     closed(h, 1)
@@ -242,6 +278,9 @@ def test_the_model_reads_which_weekdays_were_checked(booking_chat):
         (f"المتاح:\n{{{{window}}}}\n{SESSION_END} أنهي ميعاد؟", "\nأنهي ميعاد؟"),
         (f"المتاح:\n{{{{window}}}}\n{SESSION_END}", ""),
         ("المتاح:\n{{window}}\nأنهي ميعاد؟", "\nأنهي ميعاد؟"),
+        (f"المتاح:\n{{{{window}}}}\nملحوظة: {SESSION_END}\nأنهي ميعاد؟", "\nأنهي ميعاد؟"),
+        (f"المتاح:\n{{{{window}}}}\n- {SESSION_END}\nأنهي ميعاد؟", "\nأنهي ميعاد؟"),
+        (f"{SESSION_END} المتاح:\n{{{{window}}}}", ""),
     ],
 )
 def test_the_end_of_a_window_is_explained_once(booking_chat, text, sent):
@@ -260,6 +299,13 @@ def test_the_reason_lists_the_results_of_the_turn(booking_chat):
     reason = refusal_reason(h, CONTEXT, day(h, "2026-12-17"), wrong)
     assert "The results of this turn: 0 get_customer_context, 1 find_availability." in reason
     assert "may differ only in their days" not in reason
+
+
+def test_the_reason_says_how_to_write_one_exact_time(booking_chat):
+    h = booking_chat
+    wrong = Reply("المتاح:\n{{window}}", claims("window", 0))
+    reason = refusal_reason(h, availability(h, "20:00"), wrong)
+    assert "It holds one exact time: use {{date}} and {{time}}" in reason and "Lookups" not in reason
 
 
 def test_a_refused_plan_says_what_to_call_first(booking_chat):

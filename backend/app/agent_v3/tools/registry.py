@@ -231,8 +231,8 @@ def owns_turn(db, workspace_id, conversation_id, patient_id, epoch, inbound, now
 
 # What the model reads when it plans a time that no lookup of an exact time has confirmed.
 _LOOK_UP_FIRST = (
-    "Call find_availability first for one of these services, with the same branch, date and doctor and with this "
-    "exact time as requested_time. Free windows are not enough. Then call plan_booking again."
+    "Call find_availability first for one of these services, with the same branch, device, doctor and date and "
+    "with this exact time as requested_time. Free windows are not enough. Then call plan_booking again."
 )
 
 
