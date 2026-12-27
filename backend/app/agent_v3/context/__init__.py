@@ -12,7 +12,7 @@ from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.services.booking import resolve_timezone
-from app.services.handoffs import reason_for_agent
+from app.services.handoffs import reason_for_agent, task_after_return
 
 
 def ref(kind, row):
@@ -101,7 +101,7 @@ def _reply_to(db, c, inbound):
 
 
 def _closed_request(db, c, inbound, zone):
-    """The last request that reception closed before this message (HF-13), or None.
+    """The last request that was closed before this message (HF-13, BL-A30), or None.
 
     Without it the model reads its own old handoff line as open and hands the same thing over
     again. It gets the words of the Agent's own handoff. What staff wrote is private: the
@@ -120,13 +120,17 @@ def _closed_request(db, c, inbound, zone):
     ).first()
     if closed is None:
         return None
+    returned = (closed.context_json or {}).get("returned_after_silence", False)
     reason = reason_for_agent(db, closed)
-    if reason is None:
+    if reason is None and not returned:
         return None  # Without what it was about, "finished" could be read as any request.
+    task = task_after_return(db, closed)
     return dict(
         category=closed.category,
-        reason=reason[:500],
+        reason=reason[:500] if reason else None,
         closed_at=closed.resolved_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
+        # BL-A30: nobody closed it. The conversation came back by itself after a long silence.
+        finished=not returned or (task is not None and task.status == "completed"),
     )
 
 

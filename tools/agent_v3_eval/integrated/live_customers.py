@@ -17,6 +17,7 @@ from app.models.crm_task import CRMTask
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.workspace import Workspace
+from app.services.handoffs import return_after_silence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -61,6 +62,7 @@ class LiveConversation:
         that arrives during a turn is refused as busy, and nothing answers it later.
         """
         texts = [texts] if isinstance(texts, str) else texts
+        self._arrive()
         self.old_button = next(reversed(self.conversation.sink.buttons), None)
         *earlier, last = texts
         for text in earlier:
@@ -87,9 +89,20 @@ class LiveConversation:
         button = self.old_button if old else next(reversed(self.conversation.sink.buttons), None)
         if button is None:
             return False
+        self._arrive()
         self.conversation.confirm(button)
         self._stamp()
         return True
+
+    def _arrive(self) -> None:
+        """What accepting a message does before it is saved (BL-A30). It is not the Agent's work."""
+        db, conversation = self.scene.db, self.scene.conversation
+        if return_after_silence(db, conversation=conversation, now=self.conversation.now):
+            db.commit()
+            self.before = fixtures.snapshot(self.scene)
+            self.conversation.handed_off = False
+            happened = ["the conversation came back to the Agent after 48 hours without contact"]
+            self.events.append({"after_turn": len(self.conversation.turns), "happened": happened})
 
     def next_gap(self) -> list[str]:
         """What changes in the gap is the clinic's work, so it never counts as the Agent's."""

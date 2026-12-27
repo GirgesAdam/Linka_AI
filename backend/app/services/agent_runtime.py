@@ -37,6 +37,19 @@ def agent_runtime_enabled() -> bool:
     return False  # W1 never enables live replies or legacy dispatch.
 
 
+def _v3_serves(workspace_id: UUID | str | None) -> bool:
+    return (
+        settings.agent_runtime_mode == "v3"
+        and workspace_id is not None
+        and str(workspace_id) in settings.agent_v3_clinics
+    )
+
+
+def agent_answers(workspace_id: UUID | str) -> bool:
+    """Whether a customer of this clinic gets an answer from the Agent. False everywhere today."""
+    return agent_runtime_enabled() and _v3_serves(workspace_id)
+
+
 def run_agent_chat(
     *,
     db: Session,
@@ -160,12 +173,7 @@ def legacy_agent_dispatch_blocked(
         return False
 
     has_v3_provenance = metadata.get("agent_runtime_version") == "v3"
-    v3_is_enabled_for_workspace = (
-        settings.agent_runtime_mode == "v3"
-        and workspace_id is not None
-        and str(workspace_id) in settings.agent_v3_clinics
-    )
-    return not (has_v3_provenance and v3_is_enabled_for_workspace)
+    return not (has_v3_provenance and _v3_serves(workspace_id))
 
 
 def run_v3_test_turn(db, *, workspace_id, **turn):

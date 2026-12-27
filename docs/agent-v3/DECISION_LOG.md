@@ -225,3 +225,11 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - The total of several services may be said before the details are shown. It is the same sum, and a covered service still shows no price (BL-A03). BL-A12 stays: when no doctor does every service, the customer now reads why, and is offered no split.
 - The return of a conversation from reception after 48 hours is a rule of its own and has its own PR.
 - One PR, no migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-27 — A silent conversation comes back to the Agent
+
+- The owner's rule: 48 hours after the last contact, a conversation that reception has comes back to the Agent (BL-A30). In L28 a customer wrote two weeks after a request that nobody had answered, and got no answer at all.
+- It happens when the customer writes, and never by a timer. So reception keeps every open request until then, and no job has to be watched.
+- Nothing in production changes: the only live caller is behind `agent_runtime_enabled()`, a constant `False`. A test plays an old conversation through the live inbound path and compares the request, the owner and the epoch.
+- The amendment marks which parts are the owner's words and which are safety choices.
+- One PR, on top of the fixes after the fourth live round. No migration. Merge keeps its own gate. No run is approved.

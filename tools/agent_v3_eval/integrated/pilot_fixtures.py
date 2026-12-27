@@ -703,7 +703,10 @@ def staff_texts(scene: Scene) -> list[str]:
             row.reason, *row.context_json.get("summaries", []), *row.context_json.get("missing_information", [])
         )
     ]
-    tasks = scene.db.scalars(select(CRMTask).where(CRMTask.conversation_id == scene.conversation.id))
+    # A task of the system quotes the customer (BL-A30), in whatever letters they write.
+    tasks = scene.db.scalars(
+        select(CRMTask).where(CRMTask.conversation_id == scene.conversation.id, CRMTask.source != "system")
+    )
     return [*written, *(text for task in tasks for text in (task.title, task.description) if text)]
 
 

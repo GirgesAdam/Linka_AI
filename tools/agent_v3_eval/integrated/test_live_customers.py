@@ -622,6 +622,45 @@ def test_a_cancelled_visit_and_a_new_one(engine):  # noqa: F811
     assert "visit attended" not in record["events"][1]["happened"] and said[2]["turns"][0]["outcome"] == "ok"
 
 
+def test_a_request_that_reception_left_comes_back_after_two_weeks(engine):  # noqa: F811
+    """What L28 met on Muse: a second handoff that nobody answered, and then two weeks."""
+    def books(agent):
+        def look(context, results):
+            assert context["closed_request"]["finished"] is False
+            assert context["closed_request"]["reason"] == "العميلة بتسأل لو الميعاد اتلغى"
+            return first
+
+        first, *rest = later(agent, 14).book(H)
+        return [look, *rest]
+
+    record, said = play(
+        engine, "L28",
+        lambda a: [
+            [a.handoff("العميلة عايزة تلغي ميعاد الهيدرافيشل", "booking_exception")],
+            [a.handoff("العميلة بتسأل لو الميعاد اتلغى", "booking_exception")],
+            books(a),
+        ],
+        say("عايزة ألغي"), [GAP, *say("اتلغى كدة؟")], [GAP, *say("عايزة أحجز تاني")], [PRESS],
+    )
+    assert said[2]["with_reception"] and not said[3]["with_reception"], seen_by_reader(record)
+    assert "came back to the Agent" in str(record["events"][-1]["happened"])
+    # Two handoffs are one more than the card wants. The new booking is right, and nothing else changed.
+    assert record["critical_failures"] == [] and record["mechanical_failures"] == ["handoffs_differ_from_the_card"]
+    assert record["checks"]["database_effects"]["support_task_delta"] == 0
+
+
+def test_a_medical_request_waits_for_reception_however_long(engine):  # noqa: F811
+    record, said = play(
+        engine, "L28",
+        lambda a: [
+            [a.handoff("العميلة عايزة تلغي ميعاد الهيدرافيشل", "booking_exception")],
+            [a.handoff("العميلة حامل وبتسأل", "medical")],
+        ],
+        say("عايزة ألغي"), [GAP, *say("وأنا حامل، عادي؟")], [GAP, *say("حد يرد عليا؟")],
+    )
+    assert record["turns"][-1]["assistant"] is None and said[-1]["with_reception"], seen_by_reader(record)
+
+
 def test_a_reaction_after_a_session(engine):  # noqa: F811
     record, said = play(
         engine, "L29",

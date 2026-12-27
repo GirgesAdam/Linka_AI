@@ -30,6 +30,7 @@ from app.schemas.agent import AgentChatResponse
 from app.schemas.channel import DispatchClaimItem, NormalizedInboundMessage
 from app.schemas.crm import normalize_phone
 from app.services.agent_runtime import (
+    agent_answers,
     legacy_agent_dispatch_blocked,
     run_agent_for_existing_inbound,
 )
@@ -46,6 +47,7 @@ from app.services.crm_campaigns import (
     reconcile_campaign_dispatch,
 )
 from app.services.crm_tasks import reconcile_ai_followup_dispatch
+from app.services.handoffs import return_after_silence
 from app.services.whatsapp_interactions import process_whatsapp_booking_action
 from app.services.workspace_runtime_policy import (
     demo_whatsapp_reply_test_enabled,
@@ -414,6 +416,10 @@ def accept_normalized_inbound(
         patient=patient,
         payload=payload,
     )
+    if agent_answers(connection.workspace_id):
+        # Only where the Agent would answer (BL-A30). A picture or a file goes to reception anyway,
+        # and its path does not come here.
+        return_after_silence(db, conversation=conversation, now=datetime.now(UTC))
 
     now = _next_conversation_activity_at(conversation)
     inbound = Message(
