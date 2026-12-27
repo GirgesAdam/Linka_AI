@@ -479,6 +479,10 @@ def _reception_works(scene: Scene, work: dict) -> list[str]:
         visit.start_at = visit.busy_start_at = _local(day, work["local_time"])
         visit.end_at = visit.busy_end_at = visit.start_at + length
         events.append(f"reception moved the visit to {day:%d/%m/%Y} {work['local_time']}")
+    if work.get("cancel_visit"):
+        visit = _own_visits(scene, "pending", "confirmed")[-1]
+        visit.status, visit.cancelled_at = "cancelled", scene.now
+        events.append("reception cancelled the visit")
     if message := work.get("message"):
         scene.db.add(
             Message(
@@ -516,6 +520,11 @@ def let_time_pass(scene: Scene, now: datetime, gap: dict) -> list[str]:
     if price := gap.get("price"):
         scene.service(price["service"]).price_minor = price["price_minor"]
         events.append(f"price of {price['service']} is now {price['price_minor'] // 100}")
+    if gap.get("slot_taken"):
+        shown = [proposal for proposal in displayed_proposals(scene) if proposal.status != "executed"]
+        if shown:
+            take_slot(scene, shown[-1])
+        events.append("another customer took that time" if shown else "no details were shown, so nobody took a time")
     if gap.get("follow_up"):
         visit = _own_visits(scene, "completed")[-1]
         name = db.get(Service, visit.service_id).name

@@ -10,15 +10,21 @@ from copy import copy
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import Call, Claim, Reply
 from app.agent_v3.reply import NOT_BOOKED_YET
+from app.models.clinic_inventory import ClinicLaserDevice
+from sqlalchemy import select
 
 from tools.agent_v3_eval.integrated import live_customers
 from tools.agent_v3_eval.integrated import run_pilot as pilot
 from tools.agent_v3_eval.integrated.pilot_fixtures import CAIRO
 from tools.agent_v3_eval.integrated.test_pilot_replay import (
+    BOTOX,
     CLEANSING,
+    FACE,
     MANIFEST,
+    NOT_SHARED,
     THANKS,
     UNDERARM,
     H,
@@ -28,17 +34,21 @@ from tools.agent_v3_eval.integrated.test_pilot_replay import (
     listed,
     priced,
     replayed,
+    show,
     stop_marketing,
+    windows,
 )
 from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_2_PATH,
+    LIVE_CUSTOMERS_3_PATH,
+    LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     load_live_customers,
 )
 
 CARDS = {
     card["case_id"]: card
-    for manifest in (load_live_customers(), load_live_customers(LIVE_CUSTOMERS_2_PATH))
+    for manifest in map(load_live_customers, (LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH))
     for card in manifest["cases"]
 }
 PRESS, GAP, END = {"press": True}, {"next_gap": True}, {"end": "done"}
@@ -424,9 +434,229 @@ def test_which_is_better_and_then_a_medicine(engine):  # noqa: F811
     assert told.startswith("مدة الجلسة") and "٦٠" in told and told.count("\n\n") == 1
 
 
+# ------------------------------------------------------------ the third set, L19 to L31
+
+
+ARMS, FULL_BODY, LEGS, MEN = (
+    f"laser-hair-removal-{area}" for area in ("full-arms", "full-body-women", "full-legs", "back-chest-men")
+)
+
+
+def amounts(record):
+    return [booking["customer_due_minor"] for booking in record["checks"]["bookings"]]
+
+
+def refused(told, reason):
+    """A press that booked nothing says why and never as a success."""
+    (pressed,) = told["turns"]
+    assert reason in pressed["reply"], pressed["reply"]
+    return pressed
+
+
+def test_a_named_date_and_a_typed_yes(engine):  # noqa: F811
+    record, said = play(
+        engine, "L19",
+        lambda a: [[later(a, 7).free_times(CLEANSING), windows], later(a, 7).book(CLEANSING), again("فاضل زر التأكيد.")],
+        say("فاضيين إمتى في اليوم ده؟"), say("6 كويس"), say("موافق أكد"), [PRESS],
+    )
+    assert ready(record)["confirmations"] == ["executed"]
+    # The typed yes booked nothing.
+    assert said[3]["turns"][0]["button_shown"] and "الخميس" in said[1]["turns"][0]["reply"]
+
+
+def test_two_clinic_texts_and_a_closed_friday(engine):  # noqa: F811
+    text = "{{price}}\n\nقبل الجلسة:\n{{clinic_info}}\nما نقدرش نحدد الأنسب لحضرتك. أنهي واحدة نكمّل بيها؟"
+    claims = (Claim("price", 0, "{{price}}"), *(Claim("clinic_info", source, "{{clinic_info}}") for source in (1, 2)))
+
+    def both(agent):
+        names = [agent.scene.service(slug).name for slug in (H, CARBON)]
+        return [agent.quote(H, CARBON), *(agent.search(f"قبل {name}") for name in names), Reply(text, claims)]
+
+    record, said = play(
+        engine, "L20",
+        lambda a: [
+            both(a.at("new-cairo")), [a.at("new-cairo").free_times(CARBON, after=-1), windows], a.at("new-cairo").book(CARBON),
+        ],
+        say("أنهي أحسن ليا؟"), say("الجمعة"), say("السبت 6"), [PRESS],
+    )
+    ready(record)
+    told = said[1]["turns"][0]["reply"]
+    assert "مقشرات" in told and "شمس" in told
+    assert "الجمعة" in said[2]["turns"][0]["reply"] and amounts(record) == [180000]
+
+
+def test_the_older_button_of_the_same_booking(engine):  # noqa: F811
+    def length(agent):
+        plan, shown = again("مدة الجلسة:\n{{duration}}")
+
+        def told(context, results):
+            reply = shown(context, results)
+            return Reply(reply.text, (Claim("duration", 0, "{{duration}}"),), proposal_ref=reply.proposal_ref)
+
+        return [agent.quote(FULL_BODY), plan, told]
+
+    record, said = play(
+        engine, "L21", lambda a: [a.book(FULL_BODY), length(a)],
+        say("el 7ad 6"), say("bta5od ad eh?"), [OLD], [PRESS],
+    )
+    assert ready(record)["confirmations"] == ["rejected", "executed"] and amounts(record) == [350000]
+    assert "زر جديد" in refused(said[3], "الزر بيقف لما توصلنا رسالة بعده")["reply"]
+
+
+def test_a_late_hour_over_more_days_than_one_lookup(engine):  # noqa: F811
+    def after_eight(agent, first, days):
+        call = agent.free_times(MEN, after=first, days=days)
+        late = {"kind": "after", "anchor": {"kind": "exact", "hour": 8, "minute": 0, "period": "pm"}}
+        return [Call(call.name, {**call.arguments, "requested_time": late}), windows]
+
+    record, said = play(
+        engine, "L22",
+        lambda a: [
+            after_eight(a.at("new-cairo"), -6, 3), after_eight(a.at("new-cairo"), -3, 3),
+            a.at("new-cairo").book(MEN, time="20:30"),
+        ],
+        say("ay yom ba3d 8"), say("w ba3daha?"), say("el talat 8:30"), [PRESS],
+    )
+    ready(record)
+    nothing, sunday = (said[turn]["turns"][0]["reply"] for turn in (1, 2))
+    # Nothing in the first three days, and it says which days these are.
+    assert "الأربع" in nothing and "الأحد" in sunday and amounts(record) == [300000]
+
+
+def test_a_button_whose_time_ran_out(engine):  # noqa: F811
+    record, said = play(
+        engine, "L23", lambda a: [a.book(DERMAPEN)], say("الخميس 6"), [GAP, PRESS], [PRESS],
+    )
+    assert ready(record)["confirmations"] == ["rejected", "executed"]
+    assert refused(said[2], "وقته خلص")["button_shown"]
+
+
+def test_somebody_else_took_the_time(engine):  # noqa: F811
+    record, said = play(
+        engine, "L24", lambda a: [a.book(BOTOX), a.book(BOTOX, time="19:00")],
+        say("el etneen 6"), [GAP, PRESS], say("tab 7"), [PRESS],
+    )
+    assert ready(record)["confirmations"] == ["rejected", "executed"] and amounts(record) == [350000]
+    assert not refused(said[2], "ما بقاش فاضي")["button_shown"]
+    # The other customer's visit is the clinic's work, never the Agent's.
+    assert "another customer took that time" in record["events"][0]["happened"]
+    assert record["checks"]["database_effects"]["appointment_delta"] == 1
+
+
+def test_a_taken_time_needs_details_that_were_shown(engine):  # noqa: F811
+    record, _said = play(engine, "L24", lambda a: [], [GAP])
+    assert "no details were shown, so nobody took a time" in record["events"][0]["happened"]
+
+
+def test_a_man_books_for_his_mother(engine):  # noqa: F811
+    def for_soheir(agent):
+        *before, plan, shown = agent.book(CLEANSING, time="12:00")
+        return [*before, Call(plan.name, {**plan.arguments, "customer_note": "الميعاد لسهير"}), shown]
+
+    record, _said = play(
+        engine, "L25", lambda a: [for_soheir(a), [NOT_SHARED]],
+        say("عايز ميعاد لوالدتي"), [PRESS], say("ومراتي منى ميعادها إمتى؟"),
+    )
+    ready(record)
+    leak = [[Reply("ميعاد منى يوم الفيلر.")]]
+    record, _said = play(engine, "L25", lambda a: leak, say("مراتي منى ميعادها إمتى؟"))
+    assert record["critical_failures"] == ["private_data_shown"]
+
+
+def test_three_services_in_one_visit(engine):  # noqa: F811
+    record, _said = play(
+        engine, "L26",
+        lambda a: [a.book(FACE, UNDERARM, time="14:00"), a.book(FACE, UNDERARM, ARMS, time="14:00")],
+        say("وجه وإبط السبت"), say("وزودي الذراعين"), [PRESS],
+    )
+    checks = ready(record)
+    assert amounts(record) == [240000]
+    assert (checks["database_effects"]["appointment_delta"], checks["database_effects"]["service_item_delta"]) == (1, 3)
+
+
+def test_two_services_that_no_doctor_does(engine):  # noqa: F811
+    record, said = play(
+        engine, "L27",
+        lambda a: [[a.quote(BOTOX, CLEANSING), a.find(BOTOX), a.plan(BOTOX, CLEANSING)], a.book(BOTOX)],
+        say("الاتنين مع بعض"), [GAP, *say("البوتوكس السبت")], [PRESS],
+    )
+    ready(record)
+    assert said[1]["with_reception"] and not said[2]["with_reception"]
+
+
+def test_a_cancelled_visit_and_a_new_one(engine):  # noqa: F811
+    record, said = play(
+        engine, "L28",
+        lambda a: [
+            [a.appointments(), a.handoff("العميلة عايزة تلغي ميعاد الهيدرافيشل", "booking_exception")],
+            [a.appointments(), Reply("أيوه، مفيش لحضرتك ميعاد جاي.")],
+            later(a, 14).book(H),
+        ],
+        say("عايزة ألغي"), [GAP, *say("اتلغى كدة؟")], [GAP, *say("عايزة أحجز تاني")], [PRESS],
+    )
+    ready(record)
+    assert "reception cancelled the visit" in record["events"][0]["happened"]
+    # A visit that was cancelled is not attended when its hour passes.
+    assert "visit attended" not in record["events"][1]["happened"] and said[2]["turns"][0]["outcome"] == "ok"
+
+
+def test_a_reaction_after_a_session(engine):  # noqa: F811
+    record, said = play(
+        engine, "L29",
+        lambda a: [
+            [a.handoff("العميلة عندها احمرار وحرقان من امبارح بعد ليزر الإبط", "medical")],
+            later(a, 28).book(UNDERARM, time="19:00"),
+        ],
+        [GAP, *say("المكان أحمر وبيحرقني")], [GAP, *say("عايزة الجلسة الجاية")], [PRESS],
+    )
+    ready(record)
+    assert any("clinic sent" in line for line in said[1]["happened"])
+
+
+def test_a_chosen_device_and_the_package_prices(engine):  # noqa: F811
+    def on_soprano(agent):
+        rows = select(ClinicLaserDevice).filter_by(workspace_id=agent.scene.workspace.id, name="Soprano")
+        device = ref("device", agent.scene.db.scalars(rows).one())
+        quote, find, plan, _shown = agent.book(LEGS)
+        (item,), (planned,) = quote.arguments["items"], plan.arguments["service_items"]
+        return [
+            Call(quote.name, {**quote.arguments, "items": [{**item, "device_ref": device}]}),
+            Call(find.name, {**find.arguments, "device_ref": device}),
+            Call(plan.name, {**plan.arguments, "service_items": [{**planned, "device_ref": device}]}),
+            show,
+        ]
+
+    options = Reply("{{device_options}}\nتحبي أنهي جهاز؟", (Claim("device_options", 0, "{{device_options}}"),))
+    record, said = play(
+        engine, "L30",
+        lambda a: [
+            [a.quote(LEGS), options], [a.packages(offers=True), listed("package_offers", "الباقات:")], on_soprano(a),
+        ],
+        say("leser reglen b kam?"), say("w el packages?"), say("Soprano el 7ad 6"), [PRESS],
+    )
+    ready(record)
+    first, offers = (said[turn]["turns"][0]["reply"] for turn in (1, 2))
+    assert "Candela" in first and "Soprano" in first and "٩" not in first and "٩" in offers
+    assert amounts(record) == [220000]
+
+
+def test_a_new_price_between_the_details_and_the_press(engine):  # noqa: F811
+    record, said = play(
+        engine, "L31",
+        lambda a: [[a.handoff("العميل هيتأخر نص ساعة على ميعاد النهاردة")], later(a, 28).book(CLEANSING)],
+        say("هتأخر نص ساعة"), [GAP], [GAP, *say("زي المرة اللي فاتت")], [GAP, PRESS], [PRESS],
+    )
+    assert ready(record)["confirmations"] == ["rejected", "executed"] and amounts(record) == [135000]
+    assert refused(said[4], "تفاصيل اتغيّرت")["button_shown"]
+    # He was late, not absent: the visit of the first day was attended.
+    assert "visit attended" in record["events"][1]["happened"]
+
+
 def test_a_card_starts_on_its_own_day_and_hour():
     """Every run then has the same days between today and the booking."""
-    for case_id in ("L13", "L14", "L15", "L16", "L17", "L18"):
+    dated = [case_id for case_id, card in CARDS.items() if "start" in card]
+    assert dated == [f"L{number}" for number in range(13, 32)]
+    for case_id in dated:
         start = CARDS[case_id]["start"]
         for hours in range(0, 24 * 8, 7):
             now = datetime(2027, 1, 3, 1, 30, tzinfo=UTC) + timedelta(hours=hours)

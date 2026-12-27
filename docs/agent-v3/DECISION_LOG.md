@@ -211,3 +211,8 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - The owner approved it (BL-A27). A wrong form used to end the turn at once, while a refused reply and a cut answer each had one more try.
 - A wrong form now has one too, and never beside one of the others. A second bad answer goes to reception.
 - No contract change, no migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-27 — Thirteen other live customers
+
+- The owner preferred thirteen other customers over the same thirteen again: «لية نفس ال ١٣ ما نشغل ١٣ تانيين». L19 to L31 are written without a run. Claude plays every customer live, as before.
+- No business rule changed. A run needs its own approval with a ceiling.

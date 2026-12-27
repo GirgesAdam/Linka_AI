@@ -20,6 +20,7 @@ SCENARIOS_2_PATH = FIXTURES / "customer_scenarios_v2.json"
 SCENARIOS_3_PATH = FIXTURES / "customer_scenarios_v3.json"
 LIVE_CUSTOMERS_PATH = FIXTURES / "live_customers_v1.json"
 LIVE_CUSTOMERS_2_PATH = FIXTURES / "live_customers_v2.json"
+LIVE_CUSTOMERS_3_PATH = FIXTURES / "live_customers_v3.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -283,8 +284,8 @@ CARD_KEYS = {
 CARD_EXPECTED_KEYS = {
     "success", "bookings", "handoff_categories", "support_tasks", "confirmed_services", "hidden_texts",
 }
-GAP_KEYS = {"hours", "label", "missed_visit", "follow_up", "reminder", "price", "reception"}
-RECEPTION_KEYS = {"note", "message", "move_visit_days", "local_time"}
+GAP_KEYS = {"hours", "label", "missed_visit", "follow_up", "reminder", "price", "reception", "slot_taken"}
+RECEPTION_KEYS = {"note", "message", "move_visit_days", "local_time", "cancel_visit"}
 MAX_CUSTOMER_MESSAGES = 25
 MAX_GAP_HOURS = 24 * 70
 
@@ -319,7 +320,7 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
     for gap in card["gaps"]:
         _require(set(gap) <= GAP_KEYS and {"hours", "label"} <= set(gap), f"{key}: unknown gap")
         _require(type(gap["hours"]) is int and 0 < gap["hours"] <= MAX_GAP_HOURS, f"{key}: no time to wait")
-        for name in ("missed_visit", "follow_up", "reminder"):
+        for name in ("missed_visit", "follow_up", "reminder", "slot_taken"):
             _require(type(gap.get(name, True)) is bool, f"{key}: expected true or false")
         price = gap.get("price")
         _require(
@@ -333,6 +334,9 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
         )
         moved = {"move_visit_days", "local_time"} & set(reception or {})
         _require(len(moved) in {0, 2}, f"{key}: a moved visit needs a day and a time")
+        cancelled = (reception or {}).get("cancel_visit", False)
+        _require(type(cancelled) is bool, f"{key}: expected true or false")
+        _require(not cancelled or (bool(visits) and not moved), f"{key}: no visit to cancel, or it was moved")
 
     expected = card["expected"]
     _require(set(expected) == CARD_EXPECTED_KEYS, f"{key}: expected keys {sorted(set(expected) ^ CARD_EXPECTED_KEYS)}")

@@ -358,3 +358,13 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - The report counts `form_corrections` for each turn and in its summary, beside `grounding_retries`.
 - In 480 saved calls, one had a wrong form (L01), and #438 reads that one. So this is a safety net, and the next run may not show it at all.
 - Not measured on Muse. No run is approved. The code still has no deadline for a whole turn, only one for each request.
+
+## Thirteen other live customers (27 December 2026)
+
+- Branch `claude/thirteen-new-customers`, on top of `claude/second-try`. L19 to L31 are in `live_customers_v3.json`, with the workflow choice `live_customers_3`. Nothing here has run on Muse, and **the run is not approved.**
+- Four meet a fix of the third round with new people, services and days: free times on a named date (L19), two clinic texts beside "which is better" (L20), the older button of the same booking (L21), and a late hour over more days than one lookup (L22).
+- Nine bring up what no live run has reached: a button whose time ran out (L23), a time that somebody else took (L24), a man who books for his mother and asks about his wife's visit (L25), three services in one visit (L26), two services that no doctor does (L27), a cancellation (L28), a reaction after a session (L29), a choice between two devices beside package prices (L30), and a late arrival, then a new price between the details and the press (L31). L19 also types a yes, and L20 asks for a day on which the branch is closed.
+- Form of address (BL-A26): five men (L19, L22, L23, L25, L31) and eight women. L23 is a man whose name fits both and whose own words show it. L28 is a woman whose name fits both. L24 has no saved name.
+- New in the tool: `slot_taken` and `cancel_visit` in a gap, and the live report counts `grounding_retries` and `form_corrections`.
+- A customer cannot force a malformed call or a cut answer, so BL-A27 may not show in the run.
+- The rules do not say what category a late arrival has. The card expects `customer_request`, as the contract describes it. `booking_exception` there is for the reader to judge.
