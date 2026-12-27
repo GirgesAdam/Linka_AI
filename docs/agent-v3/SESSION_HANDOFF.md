@@ -368,3 +368,4 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - New in the tool: `slot_taken` and `cancel_visit` in a gap, and the live report counts `grounding_retries` and `form_corrections`.
 - A customer cannot force a malformed call or a cut answer, so BL-A27 may not show in the run.
 - The rules do not say what category a late arrival has. The card expects `customer_request`, as the contract describes it. `booking_exception` there is for the reader to judge.
+- BL-A19 covers a booking for more than one person. No written rule says what a booking for one other person needs, such as the name in the note. L25 shows what Muse does, and the owner decides if it needs a rule.

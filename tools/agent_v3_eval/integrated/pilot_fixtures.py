@@ -482,6 +482,8 @@ def _reception_works(scene: Scene, work: dict) -> list[str]:
     if work.get("cancel_visit"):
         if coming := _own_visits(scene, "pending", "confirmed"):
             coming[-1].status, coming[-1].cancelled_at = "cancelled", scene.now
+        else:
+            work = {**work, "message": None}
         events.append("reception cancelled the visit" if coming else "there was no visit left to cancel")
     if message := work.get("message"):
         scene.db.add(
