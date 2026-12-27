@@ -13,7 +13,10 @@ from app.models.patient import Patient
 
 from tools.agent_v3_eval.integrated.test_long_history import seen_after
 from tools.agent_v3_eval.integrated.test_multi_service import _display, _items, _task
-from tools.agent_v3_eval.integrated.test_unconfirmed_booking import rule, shown  # noqa: F401
+from tools.agent_v3_eval.integrated.test_unconfirmed_booking import (  # noqa: F401
+    rule,
+    shown,
+)
 
 
 def named(h, name, **fields):
@@ -32,6 +35,7 @@ def named(h, name, **fields):
         ("  نور  ", "نور"),
         ("🌸 Sara 🌸", "Sara"),
         ("د. أحمد", "أحمد"),
+        ("Abdo2", "Abdo2"),
         ("+20 100 123 4567", None),
         ("201001234567", None),
         ("عميل whatsapp", None),
@@ -60,7 +64,7 @@ def test_the_saved_gender_never_reaches_the_model(booking_chat):
 def test_the_instructions_follow_the_owners_rule():
     line = rule("Address the customer as")
     for part in (
-        "as a woman", "«تحبي", "context.first_name", "only men have", "own words", "win over the name",
+        "as to a woman", "«تحبي", "context.first_name", "only men have", "own words", "win over the name",
         "missing", "the one who writes", "through the whole conversation",
     ):
         assert part in line, part

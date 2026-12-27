@@ -340,3 +340,11 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - Left as they are, with the reason: wording that assumes a man or a woman (already in the instructions, two rounds did not settle it and nothing free can measure a third), a Latin letter inside an Arabic word (1 of 193 replies), one of two Thursdays shown (1 of 2), the time of a second person said before it was checked (it said that the time is not held), and the title of the booking details that Muse repeats in its own words.
 - Open for the owner: a refused **call** still ends the conversation at once, while a refused reply and a cut answer get a second try. One call in three rounds.
 - Not measured on Muse: all of it. No migration. Merge keeps its own gate, and no run is approved.
+
+## Form of address (27 December 2026)
+
+- Owner decision BL-A26: Linka speaks to a woman unless the customer is a man. Branch `claude/feminine-by-default`, on top of `claude/round-three-fixes`, prompt v3.19.
+- `context.first_name` is new: one word, from the first message. The saved gender is not used.
+- Two fixed sentences changed so that they fit both: the line about the confirmation button and the question about the hour.
+- Before it, under the neutral rule, a word search over the three live rounds found 18 replies to women in the form for a man, and 30 in the form for a woman. That is a floor, and it is what the next run can be compared with.
+- Not measured on Muse. No run is approved.

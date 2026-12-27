@@ -32,6 +32,24 @@ def outbound_link(message, appointment_refs):
     )
 
 
+# What a new contact is called when the channel sends no name (services/channels.py).
+_NO_NAME = "عميل"
+
+
+def first_name(patient):
+    """The first name alone, for the form of address (BL-A26). None when none is saved.
+
+    A contact that came without a name holds a phone number or a label in this field. Only
+    the form is checked here. Whose name it is belongs to the model (CORE-02).
+    """
+    for word in (patient.first_name or "").split():
+        if word == _NO_NAME:
+            return None
+        if sum(sign.isalpha() for sign in word) > 1:
+            return word[:40]
+    return None
+
+
 def _zone(db, c):
     return resolve_timezone(db.get(Workspace, c.workspace_id), None)
 
@@ -171,6 +189,7 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
     return (
         dict(
             customer=ref("patient", patient),
+            first_name=first_name(patient),
             language=patient.preferred_language,
             messages=messages[::-1],
             earlier_messages_left_out=left_out,

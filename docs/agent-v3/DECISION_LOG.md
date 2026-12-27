@@ -15,7 +15,7 @@
 
 ## 2026-12-14 — Neutral AM/PM clarification
 
-**Status:** Owner-delegated wording decision.
+**Status:** Owner-delegated wording decision. **The form of address is replaced by BL-A26 (27 December 2026).** The question itself now reads `حضرتك قصدك الساعة ٨ الصبح ولا ٨ بالليل؟`, which fits a woman and a man.
 
 **Decision:** Use the neutral `حضرتك` form, with no feminine default. The eight o'clock clarification is exactly `حضرتك تقصد الساعة ٨ الصبح ولا ٨ بالليل؟`.
 
@@ -198,3 +198,10 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - No business rule changed. TEXT-02 stays: an older button never books. When the newest details are the same visit, the press shows them again with a new button, as it already did after any other message.
 - A lookup that found nothing free may now be shown with its days, as I15-T26 asks to say what was searched before widening it. A doctor or a device that cannot do the service is still never called busy.
 - One PR, no migration. Merge keeps its own gate. No further run is approved.
+
+## 2026-12-27 — Linka speaks to a woman unless the customer is a man
+
+- The owner replaced the neutral form of 14 December (BL-A26). Most customers are addressed as women, and a man as a man when his name or his own words show it.
+- The model decides from the first name and the customer's words. The code keeps no list of names (CORE-02) and does not use the saved gender, because the historical import writes the same value for everybody.
+- Fixed sentences of the backend stay right for both. Reception is not told a sex that nobody stated.
+- One PR, no migration. Merge keeps its own gate. No run is approved.

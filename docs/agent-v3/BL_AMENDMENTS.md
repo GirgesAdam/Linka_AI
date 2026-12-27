@@ -146,4 +146,16 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **How it works:** the model understands which of the two it is (CORE-02). The code lets one reply hold the price, length or clinic text of several services, also when they were read one after the other.
 - **Evidence:** `tools/agent_v3_eval/integrated/test_second_round_fixes.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
 
+## BL-A26 — Linka speaks to a woman unless the customer is a man | 27 December 2026
+
+- **Authority:** Explicit owner decision recorded on 27 December 2026, in these words: «خليه يخاطب بصيغة ست ويبقى دة الغالب الا لو اسم الي بيكلمه راجل او واثق انه بيكلم راجل.»
+- **Replaces:** the neutral form of address in the decision log, 14 December 2026.
+- **Decision:** In Arabic the Agent addresses the customer as a woman. It addresses a man as a man when the first name is a man's name, or when the customer's own words make it certain.
+- **How the cases fall:** a missing name, a phone number or a name that both have means a woman. The customer's own words win over the name. The one who writes counts, not the person they book for. The form stays the same through the conversation unless the customer's words change it.
+- **How it works:** the model decides (CORE-02). The code shows it the first name from the first message, one word and nothing else of the name. It keeps no list of names, and it does not use the saved gender: the historical import writes "female" for every new customer, and nobody checks the other sources.
+- **Fixed sentences:** the line about the confirmation button and the question about the hour now fit both. No other sentence that the backend writes to a customer takes a side.
+- **Reception:** this is a form of address and not a fact. In what the Agent writes for reception, «العميلة» still needs the customer's own words, and otherwise it is «العميل» (BL-A22).
+- **Not affected:** English replies, the clinic's own text, and message templates.
+- **Evidence:** `tools/agent_v3_eval/integrated/test_form_of_address.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
+
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
