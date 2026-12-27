@@ -209,5 +209,5 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 ## 2026-12-27 — One second try for an answer refused because of its form
 
 - The owner approved it (BL-A27). A wrong form used to end the turn at once, while a refused reply and a cut answer each had one more try.
-- The three now share one second try for a customer's message. A second bad answer goes to reception.
+- A wrong form now has one too, and never beside one of the others. A second bad answer goes to reception.
 - No contract change, no migration. Merge keeps its own gate. No run is approved.

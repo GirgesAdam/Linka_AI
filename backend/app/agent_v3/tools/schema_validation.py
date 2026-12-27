@@ -137,19 +137,26 @@ def validate_instance(value: Any, schema: dict[str, Any], path: str = "$") -> No
         raise SchemaValidationError(f"{path}: value is not in enum {schema['enum']}")
 
     if isinstance(value, dict):
+        # Every problem of an object is named, since Muse gets one try to correct them (BL-A27).
+        problems: list[str] = []
         required = schema.get("required", [])
         missing = sorted(set(required) - set(value))
         if missing:
-            raise SchemaValidationError(f"{path}: missing required properties {missing}")
+            problems.append(f"{path}: missing required properties {missing}")
         properties = schema.get("properties", {})
         if schema.get("additionalProperties") is False:
             unexpected = sorted(set(value) - set(properties))
             if unexpected:
                 # Muse reads this, so it names what is allowed and not the names that came.
-                raise SchemaValidationError(f"{path}: only the properties {sorted(properties)} are allowed")
+                problems.append(f"{path}: only the properties {sorted(properties)} are allowed")
         for key, child in properties.items():
             if key in value:
-                validate_instance(value[key], child, f"{path}.{key}")
+                try:
+                    validate_instance(value[key], child, f"{path}.{key}")
+                except SchemaValidationError as exc:
+                    problems.append(str(exc))
+        if problems:
+            raise SchemaValidationError("; ".join(problems))
 
     if isinstance(value, list):
         if len(value) < schema.get("minItems", 0):

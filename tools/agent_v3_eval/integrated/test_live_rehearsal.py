@@ -250,11 +250,12 @@ def test_two_conversations_without_a_usable_answer_stop_the_run(tmp_path):
     assert result.returncode == 1, result.stderr or result.stdout
     report = read_report(tmp_path)
     assert (report["status"], report["stopped"]) == ("stopped_for_review", "repeated_gateway_errors")
-    assert (report["conversation_count_run"], requests) == (2, 2)
+    # Each customer's message has its one correction (BL-A27), and both answers stay in the report.
+    assert (report["conversation_count_run"], requests) == (2, 4)
+    kinds = ["reasoning", "message", "function_call", "function_call"]
     for case in report["cases"][:2]:
-        (answer,) = case["model_answers"]
-        assert answer["refused"] == "several_function_calls"
-        assert [item["type"] for item in answer["output"]] == ["reasoning", "message", "function_call", "function_call"]
+        assert [answer["refused"] for answer in case["model_answers"]] == ["several_function_calls"] * 2
+        assert [[item["type"] for item in answer["output"]] for answer in case["model_answers"]] == [kinds] * 2
     assert "opaque-reasoning" not in json.dumps(report)
 
 

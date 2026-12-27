@@ -892,6 +892,7 @@ class MuseGatewayTests(unittest.TestCase):
             ([reasoning], 2),
             (text, 2),
             (text * 2, 2),
+            ([{"type": "message", "content": []}], 2),
             ([reasoning, {**call, "arguments": "{"}], 2),
             # The provider writes these, so asking Muse again says nothing to it.
             (None, 1),
@@ -903,27 +904,50 @@ class MuseGatewayTests(unittest.TestCase):
                 bad = {**response(), "output": output}
                 self.assertEqual(len(self._ask(bad, bad, response())[1]), requests)
 
-    def test_the_three_kinds_of_second_try_share_one(self):
-        """BL-A27: one for a customer's message in total, whichever comes first."""
+    def test_a_correction_never_comes_beside_another_second_try(self):
+        """BL-A27. A cut answer and a refused reply keep the try that each of them had."""
         for first, second, code in (
             (self._cut(), self._wrong(), "schema_failure"),
             (self._wrong(), self._cut(), "provider_incomplete"),
         ):
-            outcome, sent, _gateway = self._ask(first, second, response())
+            outcome, sent, gateway = self._ask(first, second, response())
             self.assertEqual((outcome, len(sent)), (code, 2))
-        for bad in (self._wrong(), self._cut()):
+            self.assertEqual(gateway.form_corrected, code == "provider_incomplete")
+        for bad, requests in ((self._wrong(), 1), (self._cut(), 2)):
             transport = FakeTransport(bad)
             gateway = self.make_gateway(transport)
             with patch.object(gateway, "assert_isolated_eval_environment"), self.assertRaises(MuseGatewayError):
                 gateway.step({"language": "ar", "grounding_rejection_reason": "why"}, [])
-            self.assertEqual(len(transport.payloads), 1)
+            self.assertEqual((len(transport.payloads), gateway.form_corrected), (requests, False))
+
+    def test_a_correction_names_every_problem_and_the_exact_rule(self):
+        item = {"service_ref": "service_a"}
+        said = self._correction(self._ask(self._wrong("quote_services", item=[item]), response())[1])
+        self.assertIn("missing required properties ['items']", said)
+        self.assertIn("only the properties", said)
+        said = self._correction(self._ask(self._wrong(service_ref="ليزر", requested_date="بكرة"), response())[1])
+        self.assertIn("arguments.service_ref: value does not match the pattern ^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$", said)
+        self.assertIn("arguments.requested_date", said)
+
+    def test_a_second_try_that_is_lost_is_marked_in_the_usage(self):
+        def transport(_payload, sent=[]):  # noqa: B006
+            sent.append(1)
+            if len(sent) > 1:
+                raise RuntimeError("lost")
+            return self._wrong()
+
+        gateway = self.make_gateway(transport)
+        with patch.object(gateway, "assert_isolated_eval_environment"), self.assertRaises(MuseGatewayError):
+            gateway.step({"language": "ar"}, [])
+        rows = gateway.drain_usage_records()
+        self.assertEqual([(row["status"], row["form_correction"]) for row in rows], [("settled", False), ("unresolved", True)])
 
     def test_the_second_try_is_used_once_in_a_turn(self):
         answers = [self._wrong(), response(), self._wrong(), response()]
         gateway = self.make_gateway(lambda _payload: answers.pop(0))
         with patch.object(gateway, "assert_isolated_eval_environment"):
             gateway.step({"language": "ar"}, [])
-            self.assertTrue(gateway.asked_again)
+            self.assertTrue(gateway.form_corrected)
             with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
                 gateway.step({"language": "ar"}, [{"outcome": "ok"}])
 
