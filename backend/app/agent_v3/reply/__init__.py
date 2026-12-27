@@ -95,7 +95,7 @@ _ANSWERS_BESIDE_A_HANDOFF = {
     "branch_hours": "مواعيد عمل الفرع",
 }
 # Sent when a turn ends at reception on its own. The handoff exists by then, so it says so (HF-02).
-HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل معاك أحد أفراد فريقنا."
+HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل مع حضرتك أحد أفراد فريقنا."
 HOLD_EN = "We need to review your request. A member of our team will follow up with you shortly."
 
 
@@ -506,7 +506,7 @@ def _prices_text(db, workspace, quotes: list, language: str) -> str | None:
 
 
 # BL-A26: a fixed sentence cannot know who reads it, so it fits a woman and a man.
-_HOW_TO_CONFIRM = "الحجز بيتأكد من زر «تأكيد الحجز»."
+_HOW_TO_CONFIRM = "الحجز بيتأكد بس بالضغط على زر «تأكيد الحجز»."
 
 
 def _multi_proposal_block(terms: dict, language: str) -> str:

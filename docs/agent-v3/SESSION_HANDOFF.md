@@ -344,7 +344,8 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 ## Form of address (27 December 2026)
 
 - Owner decision BL-A26: Linka speaks to a woman unless the customer is a man. Branch `claude/feminine-by-default`, on top of `claude/round-three-fixes`, prompt v3.19.
-- `context.first_name` is new: one word, from the first message. The saved gender is not used.
-- Two fixed sentences changed so that they fit both: the line about the confirmation button and the question about the hour.
+- `context.customer_name` is new: at most the first two words of the saved name, from the first message. The saved gender is not used.
+- Three fixed sentences changed so that they fit both: the line about the confirmation button, the question about the hour, and `HOLD`.
+- Not changed: `get_customer_context` still returns the whole first-name field as `display_name`, a phone number included when no name is saved. To settle before real customer data.
 - Before it, under the neutral rule, a word search over the three live rounds found 18 replies to women in the form for a man, and 30 in the form for a woman. That is a floor, and it is what the next run can be compared with.
 - Not measured on Muse. No run is approved.

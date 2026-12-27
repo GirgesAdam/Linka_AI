@@ -6,9 +6,9 @@ told a sex that nobody stated. They do not prove how Muse uses it.
 """
 
 import pytest
-from app.agent_v3.context import first_name
+from app.agent_v3.context import customer_name
 from app.agent_v3.model_gateway import INSTRUCTIONS
-from app.agent_v3.reply import _clarification_prompt
+from app.agent_v3.reply import HANDOFF_AR, HOLD, MEDICAL_HANDOFF, _clarification_prompt
 from app.models.patient import Patient
 
 from tools.agent_v3_eval.integrated.test_long_history import seen_after
@@ -28,44 +28,50 @@ def named(h, name, **fields):
 
 
 @pytest.mark.parametrize(
-    "saved,shown_name",
+    "first,last,shown_name",
     [
-        ("كريم", "كريم"),
-        ("Karim Fouad", "Karim"),
-        ("  نور  ", "نور"),
-        ("🌸 Sara 🌸", "Sara"),
-        ("د. أحمد", "أحمد"),
-        ("Abdo2", "Abdo2"),
-        ("+20 100 123 4567", None),
-        ("201001234567", None),
-        ("عميل whatsapp", None),
-        ("💛", None),
-        ("", None),
-        ("x" * 200, "x" * 40),
+        ("كريم", None, "كريم"),
+        ("كريم", "فؤاد", "كريم"),
+        ("Karim Fouad Hassan", None, "Karim Fouad"),
+        ("نور الدين محمد", None, "نور الدين"),
+        ("المهندس كريم", None, "المهندس كريم"),
+        ("Dr. Ahmed", None, "Dr. Ahmed"),
+        ("د.", "أحمد محمود", "د. أحمد"),
+        ("El", "Sayed Ali", "El Sayed"),
+        ("7assan", None, "7assan"),
+        ("🌸 Sara 🌸", None, "Sara"),
+        ("Sara 01001234567", None, "Sara"),
+        ("+20 100 123 4567", None, None),
+        ("201001234567", None, None),
+        ("عميل whatsapp", None, None),
+        ("عميل", "مستورد", None),
+        ("💛", None, None),
+        ("", None, None),
+        ("x" * 200, None, "x" * 40),
     ],
 )
-def test_only_a_name_is_shown_as_the_first_name(saved, shown_name):
-    assert first_name(Patient(first_name=saved)) == shown_name
+def test_the_start_of_a_name_and_nothing_else_is_shown(first, last, shown_name):
+    assert customer_name(Patient(first_name=first, last_name=last)) == shown_name
 
 
-def test_the_first_message_already_carries_the_first_name(booking_chat):
+def test_the_first_message_already_carries_the_name(booking_chat):
     named(booking_chat, "مصطفى", last_name="نبيل")
     seen = seen_after(booking_chat, "السلام عليكم")
-    assert seen["first_name"] == "مصطفى" and "نبيل" not in str(seen)
+    assert seen["customer_name"] == "مصطفى" and "نبيل" not in str(seen)
 
 
 def test_the_saved_gender_never_reaches_the_model(booking_chat):
     """The historical import writes one value for everybody, so it proves nothing."""
     named(booking_chat, "نور", gender="female")
     seen = seen_after(booking_chat, "أهلا")
-    assert seen["first_name"] == "نور" and "gender" not in str(seen) and "female" not in str(seen)
+    assert seen["customer_name"] == "نور" and "gender" not in str(seen) and "female" not in str(seen)
 
 
 def test_the_instructions_follow_the_owners_rule():
     line = rule("Address the customer as")
     for part in (
-        "as to a woman", "«تحبي", "context.first_name", "only men have", "own words", "win over the name",
-        "missing", "the one who writes", "through the whole conversation",
+        "as to a woman", "«تحبي", "context.customer_name", "only men have", "own words", "win over the name",
+        "missing", "the one who writes", "through the whole conversation", "context.earlier_messages_left_out",
     ):
         assert part in line, part
     assert "without forms that assume" not in INSTRUCTIONS
@@ -82,7 +88,7 @@ FOR_A_WOMAN = ("اضغطي", "تقصدي", "اختاري", "ابعتي", "اكت
 
 def test_the_button_line_fits_everyone(shown):  # noqa: F811
     text = shown.sink.messages[-1]
-    assert text.endswith("الحجز بيتأكد من زر «تأكيد الحجز».")
+    assert text.endswith("الحجز بيتأكد بس بالضغط على زر «تأكيد الحجز».")
     assert not any(word in text for word in FOR_A_MAN + FOR_A_WOMAN)
 
 
@@ -90,10 +96,16 @@ def test_the_button_line_of_several_services_fits_everyone(booking_chat):
     h = booking_chat
     _task(h)
     _display(h, _items(h, "laser-hair-removal", "laser-hair-removal-underarm"))
-    assert h.sink.messages[-1].endswith("الحجز بيتأكد من زر «تأكيد الحجز».")
+    assert h.sink.messages[-1].endswith("الحجز بيتأكد بس بالضغط على زر «تأكيد الحجز».")
 
 
 @pytest.mark.parametrize("times", [("08:00", "20:00"), ()])
 def test_the_question_about_the_hour_fits_everyone(times):
     text = _clarification_prompt(times)
     assert text.startswith("حضرتك قصدك ") and not any(word in text for word in FOR_A_MAN + FOR_A_WOMAN)
+
+
+@pytest.mark.parametrize("text", [HOLD, HANDOFF_AR, MEDICAL_HANDOFF])
+def test_the_reception_messages_fit_everyone(text):
+    """«معاك» is written «معاكي» to a woman, so these say حضرتك."""
+    assert "معاك" not in text and "حضرتك" in text

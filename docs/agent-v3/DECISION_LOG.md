@@ -202,6 +202,6 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 ## 2026-12-27 — Linka speaks to a woman unless the customer is a man
 
 - The owner replaced the neutral form of 14 December (BL-A26). Most customers are addressed as women, and a man as a man when his name or his own words show it.
-- The model decides from the first name and the customer's words. The code keeps no list of names (CORE-02) and does not use the saved gender, because the historical import writes the same value for everybody.
+- The model decides from the start of the saved name and the customer's words. The code keeps no list of names (CORE-02) and does not use the saved gender, because the historical import writes the same value for everybody.
 - Fixed sentences of the backend stay right for both. Reception is not told a sex that nobody stated.
 - One PR, no migration. Merge keeps its own gate. No run is approved.
