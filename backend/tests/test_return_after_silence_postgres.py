@@ -281,6 +281,13 @@ def test_a_holding_line_does_not_lose_the_request(clinic):
     assert returned(state) and len(state.tasks) == 1
 
 
+def test_the_message_that_opened_the_request_is_in_its_task(clinic):
+    clinic.reception_has_it(hours=100, wrote=False)
+    clinic.add_message("patient", hours=100.01)
+    (task,) = clinic.writes().tasks
+    assert task.description.endswith("كلام العميل اللي ما اتردش عليه: رسالة")
+
+
 def test_a_picture_that_nobody_answered_waits_for_a_person(clinic):
     """The Agent cannot look at it, and it can show a reaction."""
     clinic.reception_has_it(hours=100, category="other")
@@ -291,6 +298,7 @@ def test_a_picture_that_nobody_answered_waits_for_a_person(clinic):
 
 def test_a_request_that_staff_opened_is_no_request_of_the_customer(clinic):
     clinic.reception_has_it(hours=100, source="staff", wrote=False)
+    clinic.add_message("patient", hours=300)  # An older visit, answered by the Agent at the time.
     clinic.add_message("staff", hours=100, kind="template", source="staff_whatsapp_followup")
     state = clinic.writes()
     assert returned(state) and state.tasks == []

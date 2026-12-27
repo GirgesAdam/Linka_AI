@@ -705,10 +705,12 @@ def return_after_silence(db: Session, *, conversation: Conversation, now: dateti
 
 def _unanswered_by_staff(db: Session, contacts, handoff: HandoffRequest) -> list[Message]:
     """The customer's messages since the last reply of a person, with the one that opened the request."""
-    opened_by = db.scalars(
-        contacts.where(Message.sender_type == "patient", Message.created_at <= handoff.created_at).limit(1)
-    ).first()
-    start = opened_by.created_at if opened_by is not None else handoff.created_at
+    start = handoff.created_at
+    if handoff.source != "staff":
+        opened_by = db.scalars(
+            contacts.where(Message.sender_type == "patient", Message.created_at <= start).limit(1)
+        ).first()
+        start = opened_by.created_at if opened_by is not None else start
     waiting = []
     for message in db.scalars(contacts.where(Message.created_at >= start)):
         if _is_an_answer(message):
