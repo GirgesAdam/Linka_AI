@@ -355,5 +355,6 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - Owner decision BL-A27. Branch `claude/second-try`, on top of `claude/feminine-by-default`, prompt v3.20.
 - The gateway asks once more and sends the rule that the answer broke as `context.form_rejection_reason`. `_FORM_RULES` lists the refusals that get it.
 - A correction never comes beside another second try: the gateway gives none after a cut answer or while a refused reply is written again, and `MuseGateway.form_corrected` stops the runtime from asking for a refused reply again after it. A cut answer and a refused reply keep one try each, as before.
+- The report counts `form_corrections` for each turn and in its summary, beside `grounding_retries`.
 - In 480 saved calls, one had a wrong form (L01), and #438 reads that one. So this is a safety net, and the next run may not show it at all.
 - Not measured on Muse. No run is approved. The code still has no deadline for a whole turn, only one for each request.

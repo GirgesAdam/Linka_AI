@@ -385,6 +385,7 @@ class Conversation:
             ),
             "proposal_displayed": len(self.sink.buttons) > buttons,
             "grounding_retries": sum(call["name"] == "grounding_regeneration" for call in calls),
+            "form_corrections": int(model.form_corrected),
             "runtime_calls": calls,
             "runtime_latency_ms": elapsed_ms,
             "model": model.name,

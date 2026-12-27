@@ -324,6 +324,7 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
         "grounding_retry_rate_per_turn": _rate(
             sum(turn.get("grounding_retries", 0) for turn in turns), len(turns)
         ),
+        "form_corrections": sum(turn.get("form_corrections", 0) for turn in turns),
         "known_gap_cases": [record["case_id"] for record in records if record.get("known_gap")],
         "usage": {
             "requests": len(usage),

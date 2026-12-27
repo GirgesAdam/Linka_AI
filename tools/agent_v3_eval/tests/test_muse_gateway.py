@@ -928,6 +928,9 @@ class MuseGatewayTests(unittest.TestCase):
         said = self._correction(self._ask(self._wrong(service_ref="ليزر", requested_date="بكرة"), response())[1])
         self.assertIn("arguments.service_ref: value does not match the pattern ^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,48}$", said)
         self.assertIn("arguments.requested_date", said)
+        items = [{"service_ref": "ليزر"}, {"service_ref": "تنظيف"}]
+        said = self._correction(self._ask(self._wrong("quote_services", items=items), response())[1])
+        self.assertTrue("items[0].service_ref" in said and "items[1].service_ref" in said, said)
 
     def test_a_second_try_that_is_lost_is_marked_in_the_usage(self):
         def transport(_payload, sent=[]):  # noqa: B006
@@ -948,6 +951,9 @@ class MuseGatewayTests(unittest.TestCase):
         with patch.object(gateway, "assert_isolated_eval_environment"):
             gateway.step({"language": "ar"}, [])
             self.assertTrue(gateway.form_corrected)
+            # The rule was for one request. The newest answer is now a good one.
+            later = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}])["input"]
+            self.assertNotIn("form_rejection_reason", json.dumps(later))
             with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
                 gateway.step({"language": "ar"}, [{"outcome": "ok"}])
 

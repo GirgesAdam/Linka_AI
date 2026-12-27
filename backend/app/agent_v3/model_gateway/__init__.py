@@ -636,7 +636,7 @@ class MuseGateway:
         except SchemaValidationError as exc:
             # The validator names the field and the rule, never the value.
             raise _refused(
-                "arguments_do_not_match_the_contract", f"{name}: {str(exc)[:800]}"
+                "arguments_do_not_match_the_contract", f"{name}: {str(exc)[:2000]}"
             ) from exc
         self.tool_call_records.append(
             {
@@ -754,14 +754,14 @@ class MuseGateway:
         return self._parse_action(data, results)
 
     def _corrected(self, payload: dict[str, Any], correction: str) -> dict[str, Any] | None:
-        """The same request with the rule that the answer broke, or None when it does not fit."""
+        """The same request with the rule that the answer broke, or None when it does not fit.
+
+        The rule is not kept for the requests after it, where the newest answer is a good one.
+        """
         text = json.dumps({"context": {"form_rejection_reason": correction}}, ensure_ascii=False)
         said = {"role": "user", "content": [{"type": "input_text", "text": text}]}
         corrected = {**payload, "input": [*payload["input"], said]}
-        if self._size(corrected) > self.max_input_tokens:
-            return None
-        self._stateless_history.append(said)
-        return corrected
+        return corrected if self._size(corrected) <= self.max_input_tokens else None
 
     @staticmethod
     def _size(payload: dict[str, Any]) -> int:

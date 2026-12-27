@@ -137,7 +137,7 @@ def validate_instance(value: Any, schema: dict[str, Any], path: str = "$") -> No
         raise SchemaValidationError(f"{path}: value is not in enum {schema['enum']}")
 
     if isinstance(value, dict):
-        # Every problem of an object is named, since Muse gets one try to correct them (BL-A27).
+        # Every problem is named, since Muse gets one try to correct them (BL-A27).
         problems: list[str] = []
         required = schema.get("required", [])
         missing = sorted(set(required) - set(value))
@@ -165,8 +165,14 @@ def validate_instance(value: Any, schema: dict[str, Any], path: str = "$") -> No
             raise SchemaValidationError(f"{path}: more than {schema['maxItems']} items")
         item_schema = schema.get("items")
         if item_schema is not None:
+            problems = []
             for index, item in enumerate(value):
-                validate_instance(item, item_schema, f"{path}[{index}]")
+                try:
+                    validate_instance(item, item_schema, f"{path}[{index}]")
+                except SchemaValidationError as exc:
+                    problems.append(str(exc))
+            if problems:
+                raise SchemaValidationError("; ".join(problems))
 
     if isinstance(value, str):
         if len(value) < schema.get("minLength", 0):
