@@ -1098,7 +1098,9 @@ class Gate:
             or self.now - task.last_activity >= timedelta(hours=settings.agent_v3_task_ttl_hours)
         ):
             return None
-        return plan_again(proposal.terms, task)
+        # A newer plan of the same visit may hold a note that the customer has changed since.
+        newest = self._newest_proposal(task.id)
+        return plan_again(newest.terms if newest is not None else proposal.terms, task)
 
     def _complete_task(self, proposal, now):
         # A finished booking must not stay open as the customer's current request.
@@ -1461,6 +1463,20 @@ class Gate:
         ).all()
         return next((row for row in rows if ref("proposal", row) == proposal_ref), None)
 
+    def _newest_proposal(self, task_id):
+        """The booking details that count now. Planning the same request again supersedes the older ones."""
+        return self.db.scalars(
+            select(V3BookingProposal)
+            .where(
+                V3BookingProposal.workspace_id == self.workspace.id,
+                V3BookingProposal.conversation_id == self.c.id,
+                V3BookingProposal.task_id == task_id,
+                V3BookingProposal.status != "superseded",
+            )
+            .order_by(V3BookingProposal.created_at.desc(), V3BookingProposal.id.desc())
+            .limit(1)
+        ).first()
+
     def _latest_task(self):
         from app.agent_v3.tasks import Task
 
@@ -1723,19 +1739,14 @@ class Gate:
             return envelope(None, "conflict", error_code="confirmation_not_displayed")
 
         if proposal.task_id is not None:
-            latest = self.db.scalars(
-                select(V3BookingProposal)
-                .where(
-                    V3BookingProposal.workspace_id == self.workspace.id,
-                    V3BookingProposal.conversation_id == self.c.id,
-                    V3BookingProposal.task_id == proposal.task_id,
-                    V3BookingProposal.status != "superseded",
-                )
-                .order_by(V3BookingProposal.created_at.desc(), V3BookingProposal.id.desc())
-                .limit(1)
-            ).first()
+            latest = self._newest_proposal(proposal.task_id)
             if latest is None or latest.id != proposal.id:
-                return envelope(None, "conflict", error_code="proposal_not_latest")
+                # The same visit was shown again after a message, so the details are not old.
+                same = latest is not None and _same_booking(proposal.terms, latest.terms)
+                open_again = same and latest.status == "ready_for_approval"
+                return envelope(
+                    None, "conflict", error_code="button_retired_by_message" if open_again else "proposal_not_latest"
+                )
         if proposal.status == "executed":
             appointment = self.db.scalar(
                 select(Appointment).where(
