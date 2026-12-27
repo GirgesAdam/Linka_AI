@@ -393,3 +393,14 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - The live rehearsal calls the same function before each customer message, and its work never counts as the Agent's. L28 is played both ways: a right answer after the handback, and a return after two weeks.
 - For the owner to see before the Agent goes live: how many old open requests reception has. Each one that nobody answered becomes a task on the day its customer writes again.
 - Not measured on Muse. No run is approved.
+
+## Thirteen everyday customers (27 December 2026)
+
+- Branch `claude/everyday-customers`, on main after #443. L32 to L44 are in `live_customers_v4.json`, with the workflow choice `live_customers_4`. Nothing here has run on Muse, and **the run is not approved.**
+- The owner asked for the common situations of a clinic, and not only for what was fixed: «مش بس تختبر الحاجات الي اتعدلت انا عايز سيناريوهات شائعة بتحصل في العيادة من العملاء».
+- **What "common" rests on.** No source in the repository counts what customers ask, and no count for Egyptian clinics was found. Two articles for clinics name the questions that repeat, without numbers: services, prices, place, opening hours and cancelling (respond.io, on beauty clinics); booking, consultation, price, preparation, photos before and after, and place (Picky Assist, on skin clinics). Liine counted 145,000 leads of American practices in 2023: of those that did not book, 41.7% put it off, 6.9% asked for something that the clinic does not offer and 2.9% objected to the price. The rest is a judgement, and it is marked so here.
+- From these sources: only asking and leaving (L32), a total and bargaining (L33), a consultation (L38), a service that the clinic does not have (L43) and photos (L44). The move (L34) and the preparation and place beside a reminder (L36) are there in part.
+- A judgement: a complaint (L35), a visit missed the same day (L37), the last session of a package (L39), a wish for a person (L40), short mixed messages (L41) and a wife who books for her husband (L42). The business logic has a rule for each.
+- Where the newest rules can come up: reception answered (L34, L35, L40, L44), more than 48 hours without an answer (L34, L40), a medical question that was written while nobody answered (L40), one other person (L42), a total before the details (L33), "after" an hour (L37, L41, L42), and Arabizi with English words (L41, L44).
+- Left out: English, voice notes and pictures, two people at once, a choice between devices, Pulse, money that a customer owes, and a button that ran out or was taken. Earlier sets have some of these. BL-A27 cannot be forced.
+- For the reader of a run: L35 may be handed over as `customer_request`, and a recorded complaint beside it is not wrong.

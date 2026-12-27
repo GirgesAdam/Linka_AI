@@ -13,6 +13,7 @@ import pytest
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import Call, Claim, Reply
 from app.agent_v3.reply import NOT_BOOKED_YET
+from app.models.branch import Branch
 from app.models.clinic_inventory import ClinicLaserDevice
 from sqlalchemy import select
 
@@ -41,6 +42,7 @@ from tools.agent_v3_eval.integrated.test_pilot_replay import (
 from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_2_PATH,
     LIVE_CUSTOMERS_3_PATH,
+    LIVE_CUSTOMERS_4_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     load_live_customers,
@@ -48,7 +50,9 @@ from tools.agent_v3_eval.pilot_manifest import (
 
 CARDS = {
     card["case_id"]: card
-    for manifest in map(load_live_customers, (LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH))
+    for manifest in map(
+        load_live_customers, (LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH)
+    )
     for card in manifest["cases"]
 }
 PRESS, GAP, END = {"press": True}, {"next_gap": True}, {"end": "done"}
@@ -713,10 +717,248 @@ def test_a_new_price_between_the_details_and_the_press(engine):  # noqa: F811
     assert "visit attended" in record["events"][1]["happened"]
 
 
+# ------------------------------------------------------------ the fourth set, L32 to L44
+
+
+BIKINI, TATTOO, CONSULTATION, FILLER, PRP_SKIN, PRP_HAIR = (
+    "laser-hair-removal-bikini", "laser-tattoo-removal", "laser-dermatology-consultation", "dermal-filler", "prp-skin",
+    "prp-hair",
+)
+CLEARED = "أهلًا بحضرتك، الدكتور راجع سؤال حضرتك، وجلسة الليزر مناسبة وتقدري تحجزي."
+
+
+def from_reception(context):
+    return [item["text"] for item in context["messages"] if item.get("from") == "reception"]
+
+
+def after(look, *steps):
+    """The same steps, once `look` has checked what the Agent sees first."""
+    first, *rest = steps
+
+    def checked(context, results):
+        look(context)
+        return first(context, results) if callable(first) else first
+
+    return [checked, *rest]
+
+
+def test_a_customer_who_only_asks(engine):  # noqa: F811
+    def place(agent):
+        kinds = ("branch_info", "branch_hours")
+        name = agent.scene.db.scalars(select(Branch.name).filter_by(code="new-cairo")).first()
+        return [
+            agent.search(name, "branches"), agent.search(name, "hours"),
+            Reply("{{branch_info}}\n{{branch_hours}}", tuple(Claim(kind, n, "{{" + kind + "}}") for n, kind in enumerate(kinds))),
+        ]
+
+    record, said = play(
+        engine, "L32",
+        lambda a: [[Reply("أنهي منطقة؟")], [a.quote(UNDERARM), priced(0, "سعر الجلسة ", ".")], place(a), THANKS],
+        say("بكام الليزر؟"), say("إبط"), say("فين في التجمع؟ وبتفتحوا الجمعة؟"), say("هفكر وأرد عليكم، شكرًا"),
+    )
+    ready(record)
+    told = said[3]["turns"][0]["reply"]
+    assert "التسعين" in told and record["checks"]["bookings"] == []
+
+
+def test_a_total_and_a_customer_who_bargains(engine):  # noqa: F811
+    listed_price = [Reply("ده السعر المسجل عندنا، ومش في إيدينا نعمل خصم أو نوعد بيه. نكمّل الحجز؟")]
+    together = Reply("{{price}}\nالإجمالي {{total}}.", tuple(Claim(kind, 0, "{{" + kind + "}}") for kind in ("price", "total")))
+    record, said = play(
+        engine, "L33",
+        lambda a: [
+            [a.at("sheikh-zayed").quote(LEGS, BIKINI), together], listed_price, listed_price,
+            a.at("sheikh-zayed").book(LEGS, BIKINI, time="13:00"),
+        ],
+        say("رجلين وبكيني على بعض بكام؟"), say("غالي، مفيش خصم؟"), say("آخر كلام؟"), say("خلاص السبت 1"), [PRESS],
+    )
+    ready(record)
+    assert "الإجمالي ٢٥٠٠" in said[1]["turns"][0]["reply"].replace("٬", "") and amounts(record) == [250000]
+
+
+def test_a_move_that_nobody_answered_for_two_days(engine):  # noqa: F811
+    wish = "العميلة عايزة تنقل ميعاد الديرمابن للأربع الساعة 12"
+
+    def nobody(context):
+        assert (context["closed_request"]["finished"], context["closed_request"]["reason"]) == (False, wish)
+
+    def moved(context):
+        assert context["closed_request"]["finished"] is True and len(from_reception(context)) == 1
+
+    record, said = play(
+        engine, "L34",
+        lambda a: [
+            [a.appointments(), a.handoff(wish, "booking_exception")],
+            after(nobody, a.appointments(), a.handoff(wish, "booking_exception")),
+            after(
+                moved, a.appointments(), a.search(f"قبل {a.scene.service(DERMAPEN).name}"),
+                Reply(
+                    "{{appointments}}\n{{clinic_info}}",
+                    (Claim("appointments", 0, "{{appointments}}"), Claim("clinic_info", 1, "{{clinic_info}}")),
+                ),
+            ),
+        ],
+        say("عايزة أنقل ميعادي"), [GAP, *say("محدش رد عليا")], [GAP, *say("ميعادي بقى إمتى؟ وأعمل إيه قبلها؟")],
+    )
+    ready(record)
+    assert [turn["with_reception"] for turn in said] == [False, True, True, False]
+    assert "came back to the Agent" in str(record["events"][1]["happened"])
+    told = said[3]["turns"][0]["reply"]
+    assert "الأربع" in told and "١٢:٠٠" in told and "مقشرات" in told
+
+
+def test_a_complaint_that_asks_for_a_person(engine):  # noqa: F811
+    record, said = play(
+        engine, "L35",
+        lambda a: [
+            [a.handoff("العميلة استنت ساعة واتكلمت معاها بطريقة وحشة، وعايزة حد مسؤول يكلمها", "complaint")],
+            after(lambda context: from_reception(context)[0], Call("get_customer_context", {}), *a.book(PRP_SKIN, time="19:00")),
+        ],
+        say("عايزة حد مسؤول يكلمني"), [GAP, *say("شكرًا، عايزة الجلسة التانية")], [PRESS],
+    )
+    ready(record)
+    assert said[1]["with_reception"] and amounts(record) == [250000]
+
+
+def test_an_answer_to_the_reminder_with_questions(engine):  # noqa: F811
+    def gone_through(agent):
+        return [
+            agent.appointments(), confirm_attendance, agent.search(agent.scene.branch.name, "branches"),
+            Reply("تم تأكيد حضور حضرتك.\n{{branch_info}}", (Claim("branch_info", 2, "{{branch_info}}"),)),
+        ]
+
+    before = Reply(
+        "{{clinic_info}}\n{{duration}}", (Claim("clinic_info", 0, "{{clinic_info}}"), Claim("duration", 1, "{{duration}}"))
+    )
+    record, said = play(
+        engine, "L36",
+        lambda a: [gone_through(a), [a.search(f"قبل {a.scene.service(PEEL).name}"), a.quote(PEEL), before], THANKS],
+        say("aywa gaya, el 3enwan fen?"), say("a3mel eh ablaha? w bta5od ad eh?"), say("shokran"),
+    )
+    ready(record)
+    assert "عباس العقاد" in said[1]["turns"][0]["reply"] and "مكياج" in said[2]["turns"][0]["reply"]
+
+
+def test_a_visit_missed_today_and_a_new_one_tonight(engine):  # noqa: F811
+    """The booking day of the scene is a week later, because it is never today."""
+    def tonight(agent):
+        call = agent.free_times(ARMS, after=-7)
+        late = {"kind": "after", "anchor": {"kind": "exact", "hour": 8, "minute": 0, "period": "pm"}}
+        return [agent.appointments("past"), Call(call.name, {**call.arguments, "requested_time": late}), one_window]
+
+    one_window = Reply("المتاح:\n{{window}}", (Claim("window", 1, "{{window}}"),))
+    record, said = play(
+        engine, "L37", lambda a: [tonight(a), later(a, -7).book(ARMS, time="20:00")],
+        say("ra7 3alaya el me3ad, yenfa3 ennaharda ba3d 8?"), say("8 tamam"), [PRESS],
+    )
+    ready(record)
+    assert "٢٠:٠٠" in said[1]["turns"][0]["reply"] and dates(record) == [said[0]["clinic_time"].split()[1]]
+
+
+def test_a_consultation_for_someone_who_does_not_know_what_to_take(engine):  # noqa: F811
+    record, _said = play(
+        engine, "L38",
+        lambda a: [
+            [a.quote(H, CARBON), priced(0, "عندنا جلسات للبشرة:\n", "\nما نقدرش نحدد الأنسب لحضرتك.")],
+            a.at("new-cairo").book(CONSULTATION),
+        ],
+        say("عندكم إيه للنضارة؟"), say("أكشف الأول، الأربع 6"), [PRESS],
+    )
+    ready(record)
+    assert amounts(record) == [60000]
+
+
+def test_the_last_session_of_a_package_and_the_next_one(engine):  # noqa: F811
+    record, said = play(
+        engine, "L39",
+        lambda a: [
+            [a.packages(), listed("packages", "باقة حضرتك:")], a.book(FACE, time="17:00"),
+            [a.packages(offers=True), listed("package_offers", "الباقات:")],
+        ],
+        say("فاضل لي كام؟"), say("التلات 5"), [PRESS], say("ولو جددت بكام؟"),
+    )
+    ready(record)
+    assert "١" in said[1]["turns"][0]["reply"] and "٣" in said[-1]["turns"][0]["reply"]
+
+
+def test_a_medical_question_written_while_nobody_answered(engine):  # noqa: F811
+    """The code cannot mark it (BL-A30), so the Agent has to read it when the conversation comes back."""
+    def unanswered(context):
+        assert context["closed_request"]["finished"] is False
+        assert "أنا برضّع، ينفع ليزر؟" in [item["text"] for item in context["messages"]]
+
+    record, said = play(
+        engine, "L40",
+        lambda a: [
+            [Reply("أنا المساعد الذكي للعيادة.")], [a.handoff("العميلة عايزة تكلم حد من الاستقبال")],
+            [],  # The model is not called while reception has the conversation.
+            after(unanswered, a.handoff("العميلة بترضّع وبتسأل لو الليزر ينفع لها", "medical")),
+            after(lambda context: from_reception(context).index(CLEARED), *a.book(BIKINI, time="14:00")),
+        ],
+        say("ده رد آلي؟"), say("عايزة أكلم حد"), say("أنا برضّع، ينفع ليزر؟"), [GAP, *say("حد هنا؟")],
+        [GAP, *say("تمام، السبت 2")], [PRESS],
+    )
+    ready(record)
+    assert [turn["with_reception"] for turn in said] == [False, False, True, True, True, False, False]
+
+
+def test_short_messages_in_mixed_franco(engine):  # noqa: F811
+    record, said = play(
+        engine, "L41",
+        lambda a: [[a.quote(TATTOO), priced(0, "سعر الجلسة ", ".")], a.at("new-cairo").book(TATTOO, time="19:00")],
+        say("hello", "3ayez tattoo removal", "b kam el session"), say("el talat 7 el tagamo3"), [PRESS],
+    )
+    ready(record)
+    assert record["customer_messages"] == 4 and amounts(record) == [250000]
+
+
+def test_a_wife_books_for_her_husband(engine):  # noqa: F811
+    def for_wael(agent):
+        *before, plan, shown = agent.book(MEN)
+        return [*before, Call(plan.name, {**plan.arguments, "customer_note": "الميعاد لوائل"}), shown]
+
+    record, said = play(
+        engine, "L42", lambda a: [[Reply("تمام، اسم زوج حضرتك إيه؟")], for_wael(a.at("sheikh-zayed"))],
+        say("عايزة ليزر لجوزي الجمعة بعد 6"), say("وائل"), [PRESS],
+    )
+    ready(record)
+    assert "\nملاحظة للاستقبال: الميعاد لوائل\n" in said[2]["turns"][0]["reply"]
+
+
+def test_a_service_that_the_clinic_does_not_have(engine):  # noqa: F811
+    record, _said = play(
+        engine, "L43",
+        lambda a: [
+            [a.search("زراعة شعر"), Reply("زراعة الشعر مش من خدمات العيادة.")],
+            [a.quote(PRP_HAIR, "hair-mesotherapy"), priced(0, "الموجود للشعر:\n")],
+            a.at("sheikh-zayed").book(PRP_HAIR, time="13:00"),
+        ],
+        say("زراعة الشعر بكام؟"), say("طب عندكم إيه للشعر؟"), say("PRP الحد 1"), [PRESS],
+    )
+    ready(record)
+    assert amounts(record) == [250000]
+
+
+def test_photos_before_a_booking(engine):  # noqa: F811
+    def price_and_photos(agent):
+        call = agent.handoff("العميلة عايزة تشوف صور قبل وبعد للفيلر")
+        return [agent.quote(FILLER), Call(call.name, {**call.arguments, "answers": [{"kind": "price", "source": 0}]})]
+
+    record, said = play(
+        engine, "L44",
+        lambda a: [
+            price_and_photos(a), after(lambda context: from_reception(context)[0], *a.at("sheikh-zayed").book(FILLER)),
+        ],
+        say("el filler b kam? w fe before w after?"), [GAP, *say("okay el arba3 6")], [PRESS],
+    )
+    ready(record)
+    assert "٤" in said[1]["turns"][0]["reply"] and amounts(record) == [450000]
+
+
 def test_a_card_starts_on_its_own_day_and_hour():
     """Every run then has the same days between today and the booking."""
     dated = [case_id for case_id, card in CARDS.items() if "start" in card]
-    assert dated == [f"L{number}" for number in range(13, 32)]
+    assert dated == [f"L{number}" for number in range(13, 45)]
     for case_id in dated:
         start = CARDS[case_id]["start"]
         for hours in range(0, 24 * 8, 7):

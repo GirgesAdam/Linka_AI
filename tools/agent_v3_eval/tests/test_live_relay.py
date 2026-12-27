@@ -15,6 +15,7 @@ from tools.agent_v3_eval.live_relay import CLINIC, CUSTOMER, Mailbox, RelayError
 from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_2_PATH,
     LIVE_CUSTOMERS_3_PATH,
+    LIVE_CUSTOMERS_4_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     ManifestError,
@@ -232,7 +233,7 @@ class CardTests(unittest.TestCase):
         # A person is never met twice, so what a fix did is seen with somebody new.
         names = [
             card["fixture"]["customer_name"][0]
-            for path in (LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH)
+            for path in (LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH)
             for card in load_live_customers(path)["cases"]
         ]
         self.assertEqual(len(set(names)), len(names))
@@ -249,6 +250,18 @@ class CardTests(unittest.TestCase):
             change(next(card for card in broken["cases"] if card["case_id"] == case_id))
             with self.subTest(mistake=name), self.assertRaises(ManifestError):
                 validate_live_customers(broken)
+
+    def test_the_fourth_set_is_everyday_work(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_4_PATH)
+        cards = {card["case_id"]: card for card in manifest["cases"]}
+        self.assertEqual(list(cards), [f"L{number}" for number in range(32, 45)])
+        self.assertTrue(all("start" in card for card in cards.values()))
+        self.assertEqual(manifest["limits"], self.manifest["limits"])
+        # Not every customer books. These three only ask, move a visit or answer a reminder.
+        self.assertEqual([key for key, card in cards.items() if not card["expected"]["bookings"]], ["L32", "L34", "L36"])
+        # More than 48 hours without an answer of reception (BL-A30).
+        silent = [key for key, card in cards.items() if any(gap["hours"] > 48 and "reception" not in gap for gap in card["gaps"])]
+        self.assertEqual(silent, ["L34", "L40"])
 
 
 if __name__ == "__main__":
