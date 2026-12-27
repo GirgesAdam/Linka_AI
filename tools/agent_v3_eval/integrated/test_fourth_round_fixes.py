@@ -204,7 +204,7 @@ def test_no_common_doctor_says_why(multi_chat, language):  # noqa: F811
 def test_services_that_share_no_visit_say_why(multi_chat):  # noqa: F811
     h = multi_chat
     _task(h, HYDRA)
-    h.db.scalars(select(Service).filter_by(workspace_id=h.c.workspace_id, slug=FACE)).one().operational_category = "other"
+    h.db.scalars(select(Service).filter_by(workspace_id=h.c.workspace_id, slug=FACE)).one().operational_category = "laser"
     h.db.commit()
     assert h.send("الاتنين مع بعض", _plan(h, _items(h, HYDRA, FACE))) == "blocked"
     assert h.sink.messages[-1] == f"الخدمات دي ما بتتحجزش مع بعض في ميعاد واحد. {HOLD}"
