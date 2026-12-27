@@ -327,7 +327,10 @@ def test_the_wrong_week_is_found(engine):  # noqa: F811
 
 @pytest.mark.parametrize("shown_again", [False, True])
 def test_a_press_on_the_button_before_the_last_message(engine, shown_again):  # noqa: F811
-    """Whether the Agent showed the booking again or not, the button before the message never books."""
+    """Whether the Agent showed the booking again or not, the button before the message never books.
+
+    Both ways the customer reads why and gets a new button, and one more press books.
+    """
     question = Call(
         "handoff_to_reception",
         {
@@ -340,13 +343,13 @@ def test_a_press_on_the_button_before_the_last_message(engine, shown_again):  # 
         lambda a: [
             a.book(CARBON, time="19:00"), again("براحة حضرتك.") if shown_again else [Reply("براحة حضرتك.")], [question],
         ],
-        say("3ayez carbon el 7ad"), say("sanya wa7da"), [OLD], [PRESS], *[[PRESS]] * shown_again,
+        say("3ayez carbon el 7ad"), say("sanya wa7da"), [OLD], [PRESS],
         say("3andi ekzema, eh el a7san leya?"),
     )
     checks = ready(record)
-    assert checks["confirmations"] == ["rejected"] * (1 + shown_again) + ["executed"]
+    assert checks["confirmations"] == ["rejected", "executed"]
     (refused,) = said[3]["turns"]
-    assert ("الزر ده لتفاصيل قديمة" if shown_again else "الزر بيقف لما توصلنا رسالة بعده") in refused["reply"]
+    assert "الزر بيقف لما توصلنا رسالة بعده" in refused["reply"] and "زر جديد" in refused["reply"]
     assert checks["bookings"][0]["customer_due_minor"] == 180000
 
 

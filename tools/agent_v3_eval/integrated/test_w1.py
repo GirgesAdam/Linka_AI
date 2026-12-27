@@ -1541,7 +1541,10 @@ def test_wrong_button_and_replaced_display_are_rejected(booking_chat):
     fresh = _display_booking_proposal(chat)
     assert fresh.id != first.id
     assert chat.click(old) == "ok"
-    assert chat.run.calls[-1]["result"] == "conflict"
+    # The same visit is on the screen again, so it comes back with a new button. Nothing is booked.
+    assert [(call["name"], call["result"]) for call in chat.run.calls] == [
+        ("execute_proposal", "conflict"), ("plan_booking", "ok"),
+    ]
     assert _appointment_count(chat) == before and not _confirmation_messages(chat)
 
 

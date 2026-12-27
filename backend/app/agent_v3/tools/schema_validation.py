@@ -63,9 +63,15 @@ def _allows_null(schema: dict[str, Any]) -> bool:
 
 
 def _decoded(value: Any, schema: dict[str, Any]) -> Any:
-    """Read an object or a list that arrived as JSON text where the schema allows no text."""
+    """Read a value that arrived as JSON text where the schema does not accept that text.
+
+    An object or a list may come as text, and a text may come in one more pair of quotes. A
+    text that the schema accepts stays as it is, quotes included: it may be the customer's.
+    """
     kind = schema.get("type")
-    if not isinstance(value, str) or kind not in ("object", "array"):
+    if not isinstance(value, str) or kind not in ("object", "array", "string"):
+        return value
+    if kind == "string" and _satisfies(value, schema):
         return value
     try:
         decoded = json.loads(value)
@@ -74,20 +80,25 @@ def _decoded(value: Any, schema: dict[str, Any]) -> Any:
     return decoded if _matches_type(decoded, kind) else value
 
 
+def _satisfies(value: Any, schema: dict[str, Any]) -> bool:
+    try:
+        validate_instance(value, schema)
+    except SchemaValidationError:
+        return False
+    return True
+
+
 def normalize_arguments(value: Any, schema: dict[str, Any]) -> Any:
     """Repair the two forms a model gives a value that is otherwise right.
 
-    An omitted property that may be null becomes null. An object or a list written as
-    JSON text is read. A property that needs a value stays missing, and a field that
-    accepts the text keeps it. The caller still validates the whole result.
+    An omitted property that may be null becomes null. A value written as JSON text is
+    read. A property that needs a value stays missing, and a field that accepts the
+    text keeps it. The caller still validates the whole result.
     """
     for branch in schema.get("anyOf", []):
         normalized = normalize_arguments(value, branch)
-        try:
-            validate_instance(normalized, branch)
-        except SchemaValidationError:
-            continue
-        return normalized
+        if _satisfies(normalized, branch):
+            return normalized
     value = _decoded(value, schema)
     if isinstance(value, dict):
         normalized = dict(value)
