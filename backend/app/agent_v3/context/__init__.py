@@ -93,7 +93,7 @@ def _reply_to(db, c, inbound):
 
 
 def _closed_request(db, c, inbound, zone):
-    """The last request that reception closed before this message (HF-13), or None.
+    """The last request that was closed before this message (HF-13, BL-A30), or None.
 
     Without it the model reads its own old handoff line as open and hands the same thing over
     again. The note that staff wrote when they closed it is private and is never given, and
@@ -116,6 +116,8 @@ def _closed_request(db, c, inbound, zone):
         category=closed.category,
         reason=closed.reason[:500] if closed.source == "ai" else None,
         closed_at=closed.resolved_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
+        # BL-A30: nobody closed it. The conversation came back by itself after a long silence.
+        finished=not (closed.context_json or {}).get("returned_after_silence", False),
     )
 
 

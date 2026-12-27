@@ -186,4 +186,20 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Where:** `backend/app/services/availability_windows.py` and `filter_time_starts` in `backend/app/services/requested_time.py`. Only Agent V3 reads them. Reception's own calendar and the older agent code do not use this comparison.
 - **Evidence:** `backend/tests/test_agent_v3_time_resolution.py` and `tools/agent_v3_eval/integrated/test_fourth_round_fixes.py`.
 
+## BL-A30 — A silent conversation comes back to the Agent after 48 hours | 27 December 2026
+
+- **Authority:** Explicit owner decision recorded on 27 December 2026, in these words: «مش المفروض لما المحادثة تتحول لخدمة العملاء ترجع تاني لل agent بعد ٤٨ ساعة من بعد ارخ تواصل».
+- **Extends:** HF-13, where only a person gives a conversation back.
+- **Decision:** When a customer writes and the last contact in a conversation that reception has was more than 48 hours ago, the conversation comes back to the Agent and the Agent answers.
+- **When:** only when a customer message arrives. Before that nothing moves, and reception sees the open request as today.
+- **Safety choices, not the owner's words.** The first two were told to the owner on 27 December 2026. The others are the reading of "contact" and what keeps a request from being lost:
+  - A medical request or a complaint, and any request with a high priority, stays with reception until a person's reply has reached the customer and nothing came after it. A template or a campaign is no reply.
+  - While Agent replies are off nothing comes back, because nobody would answer.
+  - Contact is a message from the customer or from a person of the clinic, or a person taking or being assigned the conversation. A reminder, an automatic follow-up and a campaign are no contact.
+  - A staff reply that is still waiting to be sent goes first (HF-13).
+  - The request is closed by the system, with a note that says so. When nobody had answered it, it becomes a task for reception with the same reason.
+- **The Agent afterwards:** it reads that the request was not finished, never says that it was, and hands it over again only when the customer still needs it. Prices and times are read again, an old button books nothing, and an unfinished booking is over by then (HF-15, BL-A14).
+- **Not covered:** a picture or a file does not bring a conversation back, because reception answers those (BL-A09). A voice note comes with the voice path.
+- **Evidence:** `backend/tests/test_return_after_silence_postgres.py`, `tools/agent_v3_eval/integrated/test_return_after_silence.py`, and L28 in `test_live_customers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
+
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

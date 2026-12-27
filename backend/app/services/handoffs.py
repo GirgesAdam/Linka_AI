@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation
@@ -21,6 +21,7 @@ from app.models.workspace_member import WorkspaceMember
 from app.services.activity import record_activity_event
 from app.services.conversation_ownership import (
     OWNER_AI,
+    OWNER_HUMAN,
     OwnershipTransitionBlockedError,
     ensure_staff_outbox_drained_before_ai,
     lock_conversation_ownership,
@@ -29,6 +30,7 @@ from app.services.conversation_ownership import (
     return_to_ai,
     transfer_to_human,
 )
+from app.services.crm_tasks import create_crm_task
 from app.services.handoff_intelligence import merge_handoff_context
 from app.services.whatsapp_customer_service import freeform_reply_window_open
 
@@ -562,3 +564,110 @@ def resolve_handoff(
     db.commit()
     db.refresh(handoff)
     return handoff
+
+
+# BL-A30. The owner's rule: 48 hours after the last contact a conversation comes back to the Agent.
+RETURN_AFTER_SILENCE = timedelta(hours=48)
+# What reception must answer itself, however long it takes.
+_STAYS_UNTIL_ANSWERED = {"medical", "complaint"}
+_RETURN_NOTE = "المحادثة رجعت للمساعد الذكي لوحدها، بعد 48 ساعة من غير أي تواصل."
+
+
+def return_after_silence(db: Session, *, conversation: Conversation, now: datetime) -> bool:
+    """Give a silent conversation back to the Agent when the customer writes again (BL-A30).
+
+    Call it before the new message is saved, and only where a customer agent answers: without one
+    the message would reach nobody. It takes the conversation lock and does not commit. The caller
+    saves the message after ``conversation.last_message_at``, so it is always newer than the
+    return (HF-14). False means that nothing changed.
+    """
+    conversation = lock_conversation_ownership(
+        db, workspace_id=conversation.workspace_id, conversation_id=conversation.id
+    )
+    if conversation is None or conversation.owner_type != OWNER_HUMAN:
+        return False
+    # The customer and the people of the clinic. A reminder, a follow-up or a campaign that the
+    # system sends is no contact, and the Agent itself writes nothing while staff own it.
+    last = db.scalars(
+        select(Message)
+        .where(
+            Message.workspace_id == conversation.workspace_id,
+            Message.conversation_id == conversation.id,
+            or_(
+                and_(Message.sender_type == "patient", Message.direction == "inbound"),
+                and_(
+                    Message.sender_type == "staff",
+                    Message.direction == "outbound",
+                    Message.metadata_json["source"].astext.is_distinct_from("crm_cohort_campaign"),
+                ),
+            ),
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+    ).first()
+    # Taking or assigning a conversation moves this time too: somebody is on it.
+    contact = conversation.ownership_changed_at
+    if last is not None:
+        contact = max(contact, last.created_at)
+    if now - contact <= RETURN_AFTER_SILENCE:
+        return False
+    try:
+        ensure_staff_outbox_drained_before_ai(db, conversation=conversation)
+    except OwnershipTransitionBlockedError:
+        return False
+
+    handoff = get_active_handoff(
+        db, workspace_id=conversation.workspace_id, conversation_id=conversation.id, for_update=True
+    )
+    if handoff is not None:
+        answered = (
+            last is not None
+            and last.sender_type == "staff"
+            and last.message_type != "template"
+            and last.delivery_status in {"sent", "delivered", "read"}
+            and last.created_at >= handoff.created_at
+        )
+        # A later medical question in an open request raises its priority and not its category.
+        must_be_answered = handoff.category in _STAYS_UNTIL_ANSWERED or handoff.priority in {"high", "urgent"}
+        if must_be_answered and not answered:
+            return False
+        handoff.status = "resolved"
+        handoff.resolved_at = now
+        handoff.resolution_note = _RETURN_NOTE
+        handoff.context_json = {**(handoff.context_json or {}), "returned_after_silence": True}
+        if not answered:
+            # Nobody finished it, and closing it takes it out of the queue. So it stays as a task.
+            create_crm_task(
+                db,
+                workspace_id=conversation.workspace_id,
+                patient_id=conversation.patient_id,
+                title="طلب ما اتردش عليه، والمحادثة رجعت للمساعد الذكي",
+                description=handoff.reason[:5000],
+                due_at=now,
+                task_type="general",
+                conversation_id=conversation.id,
+                source="system",
+                dedupe_key=f"handoff-returned:{handoff.id}",
+                commit=False,
+            )
+        add_handoff_event(
+            db,
+            handoff=handoff,
+            event_type="resolved",
+            actor_type="system",
+            metadata={"resolution_note": _RETURN_NOTE, "answered": answered, "conversation_status_after": "open"},
+        )
+        record_activity_event(
+            db,
+            workspace_id=conversation.workspace_id,
+            actor_type="system",
+            action="handoff.resolved",
+            entity_type="handoff",
+            entity_id=handoff.id,
+            summary="Conversation returned to the agent after silence",
+            metadata={"conversation_id": conversation.id, "answered": answered},
+        )
+    return_to_ai(conversation, now=now)
+    conversation.last_message_at = max(now, conversation.last_message_at or now)
+    db.flush()
+    return True

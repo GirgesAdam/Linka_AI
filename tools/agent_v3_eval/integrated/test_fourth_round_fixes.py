@@ -90,6 +90,7 @@ def test_the_model_knows_who_wrote_and_what_is_finished(returned):
         "category": "booking_exception",
         "reason": "العميلة عايزة تنقل ميعاد البوتوكس",
         "closed_at": "2026-12-14T13:00",
+        "finished": True,
     }
     # The staff note is private, and nothing else of the request is given.
     assert "ملاحظة خاصة" not in str(context)
@@ -115,7 +116,7 @@ def test_a_reason_that_staff_wrote_stays_with_staff(returned):
 
 
 def test_the_model_is_told_not_to_hand_a_finished_request_over_again():
-    line = rule("context.closed_request is what reception finished last")
+    line = rule("context.closed_request is the last request that left reception")
     assert "do not hand the same thing over again" in line and "when the tool shows that it was not done" in line
     assert "from=reception" in rule("context.messages is the conversation so far")
 
