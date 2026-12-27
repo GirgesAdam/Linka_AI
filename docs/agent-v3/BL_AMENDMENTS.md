@@ -159,4 +159,14 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Evidence:** `tools/agent_v3_eval/integrated/test_form_of_address.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
 - **Known gap:** the import saves the first word of a name apart from the rest. When that word is whole but not enough («نور» and «الدين», «المهندس» and «كريم»), only that word is shown, and the customer is addressed as a woman until their own words show a man. The family name of every customer is not sent to the provider to close this.
 
+## BL-A27 — One second try for an answer refused because of its form | 27 December 2026
+
+- **Authority:** Explicit owner decision recorded on 27 December 2026, in these words: «ضيف المحاولة التانية».
+- **Decision:** When the backend refuses Muse's answer because of its form, Muse is told which rule it broke and may answer once more. A second bad answer goes to reception, as before.
+- **Which answers:** only what Muse writes and can write again: a value or a field that the contract does not accept, a missing field, an unknown tool, arguments that are not one JSON object, several calls at once, no answer or several, and a reply with a wrong form. Not a budget or spend stop, a timeout, a provider error, the input limit, contracts that are not approved, or a provider envelope that Muse does not write.
+- **One in total:** the second try is one for a customer's message. A refused reply, an answer cut at the output limit and a wrong form share it, so they cannot add up or loop. Before this, a refused reply and a cut answer had one each.
+- **What does not change:** nothing of a refused answer runs, is kept as a call or is sent. A call that ran in the turn does not run again. The contracts and what is read from an answer are the same. The second request has its own reservation, so the ceiling holds and the refused request is paid for and counted.
+- **What Muse reads:** the tool, the field and the rule of the contract. Never the value, and never a field or tool name that it made up.
+- **Evidence:** `tools/agent_v3_eval/integrated/test_second_try.py` and `tools/agent_v3_eval/tests/test_muse_gateway.py`. Provider answers are scripted, so whether Muse corrects itself is not measured.
+
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

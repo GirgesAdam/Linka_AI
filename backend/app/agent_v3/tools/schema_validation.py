@@ -145,16 +145,17 @@ def validate_instance(value: Any, schema: dict[str, Any], path: str = "$") -> No
         if schema.get("additionalProperties") is False:
             unexpected = sorted(set(value) - set(properties))
             if unexpected:
-                raise SchemaValidationError(f"{path}: unexpected properties {unexpected}")
+                # Muse reads this, so it names what is allowed and not the names that came.
+                raise SchemaValidationError(f"{path}: only the properties {sorted(properties)} are allowed")
         for key, child in properties.items():
             if key in value:
                 validate_instance(value[key], child, f"{path}.{key}")
 
     if isinstance(value, list):
         if len(value) < schema.get("minItems", 0):
-            raise SchemaValidationError(f"{path}: fewer than minItems")
+            raise SchemaValidationError(f"{path}: fewer than {schema['minItems']} items")
         if len(value) > schema.get("maxItems", float("inf")):
-            raise SchemaValidationError(f"{path}: more than maxItems")
+            raise SchemaValidationError(f"{path}: more than {schema['maxItems']} items")
         item_schema = schema.get("items")
         if item_schema is not None:
             for index, item in enumerate(value):
@@ -162,18 +163,18 @@ def validate_instance(value: Any, schema: dict[str, Any], path: str = "$") -> No
 
     if isinstance(value, str):
         if len(value) < schema.get("minLength", 0):
-            raise SchemaValidationError(f"{path}: shorter than minLength")
+            raise SchemaValidationError(f"{path}: shorter than {schema['minLength']} characters")
         if len(value) > schema.get("maxLength", float("inf")):
-            raise SchemaValidationError(f"{path}: longer than maxLength")
+            raise SchemaValidationError(f"{path}: longer than {schema['maxLength']} characters")
         pattern = schema.get("pattern")
         if pattern and re.fullmatch(pattern, value) is None:
-            raise SchemaValidationError(f"{path}: value does not match pattern")
+            raise SchemaValidationError(f"{path}: value does not match the pattern {pattern}")
         value_format = schema.get("format")
         if value_format == "date":
             try:
                 parsed = date.fromisoformat(value)
             except ValueError as exc:
-                raise SchemaValidationError(f"{path}: invalid ISO date") from exc
+                raise SchemaValidationError(f"{path}: date must use YYYY-MM-DD") from exc
             if parsed.isoformat() != value:
                 raise SchemaValidationError(f"{path}: date must use YYYY-MM-DD")
         elif value_format == "date-time":
@@ -188,6 +189,6 @@ def validate_instance(value: Any, schema: dict[str, Any], path: str = "$") -> No
 
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         if "minimum" in schema and value < schema["minimum"]:
-            raise SchemaValidationError(f"{path}: below minimum")
+            raise SchemaValidationError(f"{path}: below {schema['minimum']}")
         if "maximum" in schema and value > schema["maximum"]:
-            raise SchemaValidationError(f"{path}: above maximum")
+            raise SchemaValidationError(f"{path}: above {schema['maximum']}")
