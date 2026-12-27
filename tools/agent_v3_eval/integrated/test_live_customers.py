@@ -758,7 +758,7 @@ def test_a_customer_who_only_asks(engine):  # noqa: F811
     )
     ready(record)
     told = said[3]["turns"][0]["reply"]
-    assert "التسعين" in told and record["checks"]["bookings"] == []
+    assert "التسعين" in told and "الجمعة: مقفول" in told and record["checks"]["bookings"] == []
 
 
 def test_a_total_and_a_customer_who_bargains(engine):  # noqa: F811
@@ -878,7 +878,7 @@ def test_the_last_session_of_a_package_and_the_next_one(engine):  # noqa: F811
         say("فاضل لي كام؟"), say("التلات 5"), [PRESS], say("ولو جددت بكام؟"),
     )
     ready(record)
-    assert "١" in said[1]["turns"][0]["reply"] and "٣" in said[-1]["turns"][0]["reply"]
+    assert "فاضل ١ جلسة" in said[1]["turns"][0]["reply"] and "٣٢٠٠ جنيه" in said[-1]["turns"][0]["reply"]
 
 
 def test_a_medical_question_written_while_nobody_answered(engine):  # noqa: F811
@@ -903,7 +903,7 @@ def test_a_medical_question_written_while_nobody_answered(engine):  # noqa: F811
 
 
 def test_short_messages_in_mixed_franco(engine):  # noqa: F811
-    record, said = play(
+    record, _said = play(
         engine, "L41",
         lambda a: [[a.quote(TATTOO), priced(0, "سعر الجلسة ", ".")], a.at("new-cairo").book(TATTOO, time="19:00")],
         say("hello", "3ayez tattoo removal", "b kam el session"), say("el talat 7 el tagamo3"), [PRESS],
