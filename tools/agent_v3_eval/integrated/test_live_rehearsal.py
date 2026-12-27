@@ -204,7 +204,7 @@ def test_the_first_run_covers_two_conversations(tmp_path):
     assert (choice["default"], choice["options"]) == (
         "first_two",
         ["first_two", "all_text", "customer_scenarios", "customer_scenarios_2", "customer_scenarios_3",
-         "customer_scenarios_3_and_repeats", "live_customers", "live_customers_2_and_repeats"],
+         "customer_scenarios_3_and_repeats", "live_customers", "live_customers_2_and_repeats", "live_customers_3"],
     )
     result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="first_two"))
     assert result.returncode == 0, result.stderr or result.stdout
@@ -343,7 +343,11 @@ def play_the_customer(remote, tmp_path, seen, first_steps):
 
 @pytest.mark.parametrize(
     "scope,cases",
-    [("live_customers", ["L01", "L05", "L09"]), ("live_customers_2_and_repeats", ["L13", "L17", "L06", "L11"])],
+    [
+        ("live_customers", ["L01", "L05", "L09"]),
+        ("live_customers_2_and_repeats", ["L13", "L17", "L06", "L11"]),
+        ("live_customers_3", ["L19", "L23", "L27", "L31"]),
+    ],
 )
 def test_a_live_lane_talks_to_its_customer_and_leaves_no_branch(tmp_path, scope, cases):
     """The whole path without Muse: workflow command, relay, git branch, customer, report."""

@@ -49,6 +49,7 @@ from tools.agent_v3_eval.pilot_grading import compare_proposal, grade_case, summ
 from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
     LIVE_CUSTOMERS_2_PATH,
+    LIVE_CUSTOMERS_3_PATH,
     LIVE_CUSTOMERS_PATH,
     MANIFEST_PATH,
     SCENARIOS_2_PATH,
@@ -82,7 +83,11 @@ REPEATS = {
     "live_customers_2_and_repeats": (LIVE_CUSTOMERS_PATH, ("L01", "L04", "L06", "L07", "L08", "L10", "L11")),
 }
 # Claude plays these customers live. The run has several lanes, each with its own database.
-LIVE_SCOPES = {"live_customers": LIVE_CUSTOMERS_PATH, "live_customers_2_and_repeats": LIVE_CUSTOMERS_2_PATH}
+LIVE_SCOPES = {
+    "live_customers": LIVE_CUSTOMERS_PATH,
+    "live_customers_2_and_repeats": LIVE_CUSTOMERS_2_PATH,
+    "live_customers_3": LIVE_CUSTOMERS_3_PATH,
+}
 LIVE_LANES = 4
 # Two conversations in a row without a usable answer point at the setup, not at one answer.
 MAX_CONVERSATIONS_WITHOUT_ANSWER = 2

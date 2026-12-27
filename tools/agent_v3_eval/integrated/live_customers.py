@@ -1,6 +1,6 @@
 """Hold one long conversation at a time with a customer who answers live.
 
-A person plays the customer from a card in live_customers_v1.json or live_customers_v2.json. The Agent gets the
+A person plays the customer from a card in one of the live_customers files. The Agent gets the
 messages and the clinic data, and never the card. The card also fixes, before the run,
 how much time passes and what happens in the clinic meanwhile.
 """
@@ -394,6 +394,11 @@ def _lane_report(cards: list[dict], records: list[dict], stopped: str | None) ->
             "results": dict(Counter(record["mechanical_result"] for record in records)),
             "critical_failures": dict(Counter(name for record in records for name in record["critical_failures"])),
             "mechanical_failures": dict(Counter(name for record in records for name in record["mechanical_failures"])),
+            # A cut answer shows in the usage rows. These two show that an answer was asked for again.
+            **{
+                name: sum(turn.get(name, 0) for record in records for turn in record["turns"])
+                for name in ("grounding_retries", "form_corrections")
+            },
             "requests": len(usage),
             "largest_input_tokens": max((item["input_tokens"] for item in usage), default=0),
         },

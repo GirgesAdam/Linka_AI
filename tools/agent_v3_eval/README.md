@@ -12,6 +12,7 @@ Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the 
 | fixtures/customer_scenarios_v3.json | The last six, S17 to S22. |
 | fixtures/live_customers_v1.json | Twelve customers, L01 to L12, whom Claude plays live: goal, facts, gaps in time and what must be true at the end. |
 | fixtures/live_customers_v2.json | Six more, L13 to L18, in situations that no run has reached. Each starts on a fixed weekday and hour. |
+| fixtures/live_customers_v3.json | Thirteen more, L19 to L31. Four meet a fix of the third round with new people, services and days, and nine bring up what no live run has reached. |
 | live_relay.py | Carries one live conversation between the workflow and the customer over a scratch branch. |
 | integrated/live_customers.py | Holds the live conversations, moves the clinic with the clock and checks the facts. |
 | pilot_manifest.py | Validates a manifest and picks the cases to run. |
@@ -51,7 +52,7 @@ FakeModel follows a script. The replay proves the runtime, the runner and the gr
 
 ## Live customers
 
-`live_customers` runs L01 to L12 in four lanes. `live_customers_2_and_repeats` runs L13 to L18, then L01, L04, L06, L07, L08, L10 and L11 again. Each lane is a job with its own database and a quarter of the ceiling.
+`live_customers` runs L01 to L12 in four lanes. `live_customers_2_and_repeats` runs L13 to L18, then L01, L04, L06, L07, L08, L10 and L11 again. `live_customers_3` runs L19 to L31, and nobody from before. Each lane is a job with its own database and a quarter of the ceiling.
 
 1. The owner approves the run, and `live_id` names its scratch branches: `live-customer/<live_id>-<lane>`. An existing branch is refused.
 2. The runner writes `clinic.json`: every turn since the last word with its reply and whether the button showed, the clinic's time and what happened. The customer answers with `customer.json`: `{"answers": <turn>, "steps": [...]}`.
@@ -66,6 +67,8 @@ A card says who the customer is, what they want, what they know and which situat
 
 A card may fix its first day and hour with `start`, on the next such weekday. Then `days_from_start` in an expected booking is checked too.
 
+What the clinic does in a gap is fixed in the card too. Another customer can take the time that was shown (`slot_taken`), and reception can cancel the visit (`cancel_visit`).
+
 Several messages in a row are saved together and answered once. The live WhatsApp path does not exist yet, so this is an assumption about it.
 
 ## What blocks a live run
@@ -75,7 +78,7 @@ Several messages in a row are saved together and answered once. The live WhatsAp
 1. `pilot_authorization` in V3_TOOL_CONTRACTS.json approves all 13 tools.
 2. The manifest of the chosen conversations has `live_api_authorized: true` and a voice choice (`skip` or `typed_transcript`).
 3. It runs from the protected `agent-v3-integrated-pilot.yml` workflow on `main`, dispatched by the owner, and the `muse-eval` environment accepts `main` only.
-4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) `live_customers` (L01 to L12, see above) or `live_customers_2_and_repeats` (13, see above).
+4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) `live_customers` (L01 to L12, see above), `live_customers_2_and_repeats` (13, see above) or `live_customers_3` (L19 to L31, see above).
 5. The database is the disposable local one.
 
 Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.

@@ -14,6 +14,8 @@ from tools.agent_v3_eval import live_relay
 from tools.agent_v3_eval.live_relay import CLINIC, CUSTOMER, Mailbox, RelayError, Side
 from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_2_PATH,
+    LIVE_CUSTOMERS_3_PATH,
+    LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     ManifestError,
     load_live_customers,
@@ -218,6 +220,33 @@ class CardTests(unittest.TestCase):
         for name, change in mistakes.items():
             broken = deepcopy(manifest)
             change(broken["cases"][0])
+            with self.subTest(mistake=name), self.assertRaises(ManifestError):
+                validate_live_customers(broken)
+
+    def test_the_third_set_and_what_the_clinic_does_in_its_gaps(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_3_PATH)
+        cards = {card["case_id"]: card for card in manifest["cases"]}
+        self.assertEqual(list(cards), [f"L{number}" for number in range(19, 32)])
+        self.assertTrue(all("start" in card for card in cards.values()))
+        self.assertEqual(manifest["limits"], self.manifest["limits"])
+        # A person is never met twice, so what a fix did is seen with somebody new.
+        names = [
+            card["fixture"]["customer_name"][0]
+            for path in (LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH)
+            for card in load_live_customers(path)["cases"]
+        ]
+        self.assertEqual(len(set(names)), len(names))
+        mistakes = {
+            "a taken time that is a number": ("L24", lambda card: card["gaps"][0].update(slot_taken=1)),
+            "cancelled without a visit": ("L28", lambda card: card["fixture"].pop("own_appointments")),
+            "cancelled in words": ("L28", lambda card: card["gaps"][0]["reception"].update(cancel_visit="yes")),
+            "cancelled and moved": (
+                "L28", lambda card: card["gaps"][0]["reception"].update(move_visit_days=7, local_time="19:00"),
+            ),
+        }
+        for name, (case_id, change) in mistakes.items():
+            broken = deepcopy(manifest)
+            change(next(card for card in broken["cases"] if card["case_id"] == case_id))
             with self.subTest(mistake=name), self.assertRaises(ManifestError):
                 validate_live_customers(broken)
 
