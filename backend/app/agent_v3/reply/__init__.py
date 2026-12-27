@@ -974,16 +974,20 @@ def _claim_problem(claim, requests) -> str:
     held = f"{name}, outcome {result['outcome']}"
     if claim.kind == "window" and _found_nothing_free(result):
         held += ". It found nothing free: say that in words, without this claim"
-    elif claim.kind == "window" and result["outcome"] != "ok":
+    elif claim.kind == "window" and name == "find_availability" and result["outcome"] != "ok":
         held += ". It holds no free times: follow its own summary"
-    elif claim.kind == "window":
+    elif claim.kind == "window" and name == "find_availability":
         held += ". Lookups shown together may differ only in their days"
     if name == "search_clinic_knowledge":
         kinds = sorted({item["kind"] for item in (result.get("data") or {}).get("items") or []})
         held += f", items: {', '.join(kinds) or 'none'}"
         if "doctor" in kinds:
             held += ". Facts about a doctor need no claim: say them in words"
-    return f"Claim {claim.kind} has no value in result {claim.source} ({held})."
+    problem = f"Claim {claim.kind} has no value in result {claim.source} ({held})."
+    if len(requests) > 1:
+        listed = ", ".join(f"{index} {request[0]}" for index, request in enumerate(requests))
+        problem += f" The results of this turn: {listed}."
+    return problem
 
 
 def _one_name(reply):
