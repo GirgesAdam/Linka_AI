@@ -105,7 +105,7 @@ def test_the_question_about_the_hour_fits_everyone(times):
     assert text.startswith("حضرتك قصدك ") and not any(word in text for word in FOR_A_MAN + FOR_A_WOMAN)
 
 
-@pytest.mark.parametrize("text", [HOLD, HANDOFF_AR, MEDICAL_HANDOFF])
+@pytest.mark.parametrize("text", [HOLD, HANDOFF_AR, MEDICAL_HANDOFF[0]])
 def test_the_reception_messages_fit_everyone(text):
     """«معاك» is written «معاكي» to a woman, so these say حضرتك."""
     assert "معاك" not in text and "حضرتك" in text
