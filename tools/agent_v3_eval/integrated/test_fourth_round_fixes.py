@@ -65,6 +65,7 @@ def closes(h, *, wrote=None, minutes=60, source=None):
                 delivery_status="delivered", content=wrote, created_at=h.now - timedelta(minutes=5),
             )
         )
+    h.c.ownership_changed_at = h.now - timedelta(seconds=1)  # The handoff itself took the real clock.
     return_to_ai(h.c, now=h.now)
     h.db.commit()
     return request
