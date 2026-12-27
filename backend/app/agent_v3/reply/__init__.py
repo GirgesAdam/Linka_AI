@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, timedelta
 from decimal import Decimal
+from itertools import islice
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -692,8 +693,11 @@ def _windows_text(claims, requests, language) -> tuple[str | None, Claim]:
 _TOGETHER = {"price", "duration", "clinic_info"}
 
 
-def _together_text(kind, claims, requests, db, workspace, language) -> str | None:
-    """One text for several claims of a kind, or None when the results do not belong together."""
+def _together_texts(kind, claims, requests, db, workspace, language) -> list[str] | None:
+    """One text for each of several claims, or None when the results do not belong together.
+
+    Every text names its service, so it stays right wherever the reply puts it.
+    """
     sources = [claim.source for claim in claims]
     if len(set(sources)) != len(sources) or not all(
         type(source) is int and 0 <= source < len(requests) and requests[source][2]["outcome"] == "ok"
@@ -712,12 +716,14 @@ def _together_text(kind, claims, requests, db, workspace, language) -> str | Non
         if any(len(items) != 1 for items in found) or len({items[0]["ref"] for items in found}) != len(found):
             return None
         # Each text keeps its words. The name says which service it is about.
-        return "\n\n".join(f"{items[0]['name']}:\n{items[0]['summary']}" for items in found)
-    quotes = [quote for _name, _args, result in results for quote in result["data"].get("quotes") or []]
+        return [f"{items[0]['name']}:\n{items[0]['summary']}" for items in found]
+    listed = [result["data"].get("quotes") or [] for _name, _args, result in results]
+    quotes = [quote for of_one in listed for quote in of_one]
     if len({(quote["service_ref"], quote["device_ref"]) for quote in quotes}) != len(quotes):
         return None
-    text = _quoted_services_text if kind == "price" else _durations_text
-    return text(db, workspace, quotes, language)
+    text = (_quoted_services_text if kind == "price" else _durations_text)(db, workspace, quotes, language)
+    lines = iter(text.split("\n") if text else ())  # One line for each quote, in the same order.
+    return ["\n".join(islice(lines, len(of_one))) for of_one in listed] if text else None
 
 
 def _claim_value(claim, requests, db, workspace, conversation, patient, language, now):
@@ -1054,6 +1060,22 @@ def sent_with_handoff(facts):
     return f"اللي وصل للعميل مع رسالة التحويل: {'، '.join(names)}."
 
 
+def _filled(text, replacements, apart):
+    """The text with every value in its place. A value is never searched for placeholders."""
+    waiting = {kind: iter(texts) for kind, texts in apart.items()}
+
+    def value(match):
+        if match[1] not in waiting:
+            return replacements[match[0]]
+        fact = next(waiting[match[1]])
+        heading, _, rest = fact.partition("\n")
+        before = text[: match.start()].rstrip().rsplit("\n", 1)[-1].strip()
+        # The model may have written the clinic's name for it as a heading already.
+        return rest if rest and before == heading else fact
+
+    return _PLACEHOLDER.sub(value, text)
+
+
 def render_reply(reply, requests, db, *, workspace, conversation, patient, inbound, now, problems=None):
     """Validate typed claims and render every value; model free text may contain no raw values.
 
@@ -1068,6 +1090,7 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         return refuse("The reply has no text or no list of claims.")
     reply = _one_name(reply)
     replacements = {}
+    apart = {}  # The facts that stand once for each of their claims, in the same order.
     proposal_to_display = None
     confirmation_proposal = None
     suppress = False
@@ -1103,10 +1126,12 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
             continue
         if len(same) > 1 and claim.kind in _TOGETHER:
             if placeholder not in replacements:
-                value = _together_text(claim.kind, same, facts, db, workspace, patient.preferred_language)
-                if value is None:
+                texts = _together_texts(claim.kind, same, facts, db, workspace, patient.preferred_language)
+                if texts is None:
                     return refuse(f"Claim {claim.kind} was given twice, and these results cannot be shown together.")
-                replacements[placeholder] = value
+                if reply.text.count(placeholder) == len(texts):
+                    apart[claim.kind] = texts
+                replacements[placeholder] = ("\n\n" if claim.kind == "clinic_info" else "\n").join(texts)
             continue
         if placeholder in replacements:
             return refuse(f"Claim {claim.kind} was given twice.")
@@ -1173,9 +1198,13 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
 
     found = Counter(_PLACEHOLDER.findall(reply.text))
     expected = Counter(item[2:-2] for item in replacements)
+    expected.update({kind: len(texts) - 1 for kind, texts in apart.items()})
     if found != expected:
-        wrong = sorted((found - expected) + (expected - found))
-        return refuse(f"Each placeholder stands once in the text and has its claim. Check: {', '.join(wrong)}.")
+        wrong = sorted(set((found - expected) + (expected - found)))
+        problem = f"Each placeholder stands once in the text and has its claim. Check: {', '.join(wrong)}."
+        for kind in sorted(_TOGETHER.intersection(wrong)):
+            problem += f" Write {{{{{kind}}}}} once for all of its claims, or once for each in the same order."
+        return refuse(problem)
     # BL-A20: the clinic's own name may hold a number, and the Agent says it.
     free_text = _PLACEHOLDER.sub("", reply.text).replace(workspace.name, "")
     if "{" in free_text or "}" in free_text:
@@ -1185,11 +1214,8 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
     if _UNGROUNDED_VALUE.search(free_text):
         return refuse("The text holds a digit or a currency outside a placeholder.")
 
-    rendered = reply.text
-    for placeholder, value in replacements.items():
-        rendered = rendered.replace(placeholder, value)
     return RenderedReply(
-        text=rendered,
+        text=_filled(reply.text, replacements, apart),
         proposal_to_display=proposal_to_display,
         confirmation_proposal=confirmation_proposal,
         suppress=suppress,
