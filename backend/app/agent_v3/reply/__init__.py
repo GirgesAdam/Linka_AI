@@ -1085,6 +1085,14 @@ def sent_with_handoff(facts):
     return f"اللي وصل للعميل مع رسالة التحويل: {'، '.join(names)}."
 
 
+def _once(text, sentence):
+    """The model's text without a sentence that the backend writes itself in the same reply."""
+    found = re.escape(sentence)
+    text = re.sub(rf"^[ \t]*{found}[ \t]*(?:\n|\Z)", "", text, flags=re.MULTILINE)
+    text = re.sub(rf"^[ \t]*{found}[ \t]*", "", text, flags=re.MULTILINE)
+    return re.sub(rf"[ \t]*{found}", "", text).rstrip()
+
+
 def _filled(text, replacements, apart):
     """The text with every value in its place. A value is never searched for placeholders."""
     waiting = {kind: iter(texts) for kind, texts in apart.items()}
@@ -1239,8 +1247,12 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
     if _UNGROUNDED_VALUE.search(free_text):
         return refuse("The text holds a digit or a currency outside a placeholder.")
 
+    text = reply.text
+    for sentence in _SESSION_END.values():
+        if sentence in replacements.get(_PLACEHOLDERS["window"], ""):
+            text = _once(text, sentence)
     return RenderedReply(
-        text=_filled(reply.text, replacements, apart),
+        text=_filled(text, replacements, apart),
         proposal_to_display=proposal_to_display,
         confirmation_proposal=confirmation_proposal,
         suppress=suppress,
