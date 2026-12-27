@@ -7,6 +7,7 @@ from sqlalchemy.orm import aliased
 
 from app.agent_v3.tasks import load_tasks
 from app.models.appointment import Appointment
+from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
@@ -91,6 +92,33 @@ def _reply_to(db, c, inbound):
     )
 
 
+def _closed_request(db, c, inbound, zone):
+    """The last request that reception closed before this message (HF-13), or None.
+
+    Without it the model reads its own old handoff line as open and hands the same thing over
+    again. The note that staff wrote when they closed it is private and is never given, and
+    neither is a reason that staff wrote themselves.
+    """
+    closed = db.scalars(
+        select(HandoffRequest)
+        .where(
+            HandoffRequest.workspace_id == c.workspace_id,
+            HandoffRequest.conversation_id == c.id,
+            HandoffRequest.status == "resolved",
+            HandoffRequest.resolved_at <= inbound.created_at,
+        )
+        .order_by(HandoffRequest.resolved_at.desc(), HandoffRequest.id.desc())
+        .limit(1)
+    ).first()
+    if closed is None:
+        return None
+    return dict(
+        category=closed.category,
+        reason=closed.reason[:500] if closed.source == "ai" else None,
+        closed_at=closed.resolved_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
+    )
+
+
 # The whole message list, our own replies included, as it is sent: JSON text inside a JSON
 # request. A conversation of about 20 answered messages fits. Older ones are left out
 # whole, and the model is told.
@@ -169,6 +197,8 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
         if m is inbound:
             # A tool call may name this message as the request, and no older one.
             item["message_ref"] = ref("message", m)
+        if m.sender_type == "staff":
+            item["from"] = "reception"
         if sent_bytes(item) > budget:
             # The message being answered, and what it answers, are never lost whole.
             if len(messages) > 1 or budget < _SMALLEST_CUT:
@@ -203,6 +233,7 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
             tasks=goals,
             awaiting=awaiting,
             reply_to=_reply_to(db, c, inbound),
+            closed_request=_closed_request(db, c, inbound, zone),
         ),
         patient,
         active,

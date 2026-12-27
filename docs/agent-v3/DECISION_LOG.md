@@ -216,3 +216,12 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 
 - The owner preferred thirteen other customers over the same thirteen again: «لية نفس ال ١٣ ما نشغل ١٣ تانيين». L19 to L31 are written without a run. Claude plays every customer live, as before.
 - No business rule changed. A run needs its own approval with a ceiling.
+
+## 2026-12-27 — Fixes after the fourth live round
+
+- Run 52125930070 played L19 to L31 with prompt v3.20. Twelve of the thirteen booked right and no critical check failed. One booking was lost: L28 asked if her visit was cancelled, and the Agent handed the finished request over again.
+- The owner asked to check of every point first if it needs a fix and if the fix can bring a new fault, and then to start. The written answer for each point was given before any code.
+- Two rules: BL-A28 (a visit for somebody else) and BL-A29 («بعد ٦» includes 6). BL-A28 was proposed and told to the owner, and is not in the owner's own words.
+- The total of several services may be said before the details are shown. It is the same sum, and a covered service still shows no price (BL-A03). BL-A12 stays: when no doctor does every service, the customer now reads why, and is offered no split.
+- The return of a conversation from reception after 48 hours is a rule of its own and has its own PR.
+- One PR, no migration. Merge keeps its own gate. No run is approved.

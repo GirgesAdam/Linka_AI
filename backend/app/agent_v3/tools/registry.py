@@ -1507,6 +1507,8 @@ class Gate:
         customer_note,
     ):
         requested_time = clock_text(requested_time)
+        # Reception reads the note, and the proposal shows it to the customer (BL-A22, BL-A28).
+        customer_note = (customer_note and self._staff_text(customer_note)) or None
         if len(service_items) > 1:
             return self._plan_multi_booking(
                 service_items, branch_ref, requested_date, requested_time, customer_note

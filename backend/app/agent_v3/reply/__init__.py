@@ -61,7 +61,7 @@ _PACKAGE_STATUS = {
     "cancelled": ("ملغية", "cancelled"),
 }
 
-HANDOFF_AR = "تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
+HANDOFF_AR = "هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."
 HANDOFF_EN = "A member of our team will follow up with you shortly."
 # HF-01, HF-02: says what was done. No advice and no promised time.
 MEDICAL_HANDOFF = (
@@ -97,6 +97,18 @@ _ANSWERS_BESIDE_A_HANDOFF = {
 # Sent when a turn ends at reception on its own. The handoff exists by then, so it says so (HF-02).
 HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل مع حضرتك أحد أفراد فريقنا."
 HOLD_EN = "We need to review your request. A member of our team will follow up with you shortly."
+# Stands above the holding line when the backend itself knows why (BL-A12). It offers no other
+# way to book, because reception gets the whole request.
+CANNOT_SHARE_A_VISIT = {
+    "no_common_doctor": (
+        "مفيش في الفرع ده دكتور واحد بيعمل الخدمات دي كلها في زيارة واحدة.",
+        "No single doctor at this branch does all of these services in one visit.",
+    ),
+    "multi_service_cross_category": (
+        "الخدمات دي ما بتتحجزش مع بعض في ميعاد واحد.",
+        "These services cannot be booked together in one appointment.",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -151,9 +163,11 @@ def _handoff_line(language, category, has_upcoming_appointment, *, unconfirmed_b
     return text
 
 
-def hold_text(language, *, unconfirmed_booking=False):
+def hold_text(language, *, unconfirmed_booking=False, code=None):
     english = language == "en"
     text = HOLD_EN if english else HOLD
+    if code in CANNOT_SHARE_A_VISIT:
+        text = f"{CANNOT_SHARE_A_VISIT[code][english]} {text}"
     return f"{text} {NOT_BOOKED_YET[english]}" if unconfirmed_booking else text
 
 
@@ -442,6 +456,26 @@ def _multi_item_line(item: dict, language: str) -> str:
     return f"- {item['service_name']}{device}: {value}"
 
 
+def _total_text(quotes: list, language: str) -> str | None:
+    """What several services of one quote cost together, counted as the proposal counts it.
+
+    Only when each service stands there once: a service on two devices is a choice, not a sum.
+    """
+    if len(quotes) < 2 or len({quote.get("service_ref") for quote in quotes}) != len(quotes):
+        return None
+    priced = [quote for quote in quotes if quote.get("package_coverage") != "covered"]
+    if not priced or any(quote.get("currency") != "EGP" or quote.get("price_minor") is None for quote in priced):
+        return None
+    english = language == "en"
+    amount = _money(sum(quote["price_minor"] for quote in priced))
+    text = f"{amount} EGP" if english else f"{_arabic_digits(amount)} جنيه"
+    if len(priced) < len(quotes):
+        text += " for the services not covered by a package" if english else " للخدمات غير المغطاة بباقة"
+    if any(quote["package_coverage"] == "unknown" and quote.get("customer_has_package", True) for quote in priced):
+        text += " (reception needs to verify package eligibility)" if english else " (تغطية الباقة تحتاج تأكيد الريسبشن)"
+    return text
+
+
 def _device_names(db, workspace) -> dict:
     from app.models.clinic_inventory import ClinicLaserDevice
 
@@ -509,6 +543,17 @@ def _prices_text(db, workspace, quotes: list, language: str) -> str | None:
 _HOW_TO_CONFIRM = "الحجز بيتأكد بس بالضغط على زر «تأكيد الحجز»."
 
 
+def _note_line(terms: dict, language: str) -> list[str]:
+    """BL-A28: the customer sees the note that reception will read, such as whose visit it is.
+
+    The model wrote it, so it passes the test of the model's other words or is not shown.
+    """
+    note = " ".join((terms.get("customer_note") or "").split())
+    if not note or _UNGROUNDED_VALUE.search(note) or _SYSTEM_WORD.search(note) or "{" in note or "}" in note:
+        return []
+    return [f"Note for reception: {note}" if language == "en" else f"ملاحظة للاستقبال: {note}"]
+
+
 def _multi_proposal_block(terms: dict, language: str) -> str:
     """One appointment, every service listed equally (MS-01), coverage per service."""
     english = language == "en"
@@ -531,6 +576,7 @@ def _multi_proposal_block(terms: dict, language: str) -> str:
         ]
         if has_due:
             body.append(f"Total for services not covered by a package: {_money(due)} {terms.get('currency', 'EGP')}")
+        body.extend(_note_line(terms, language))
         body.append("Select “Confirm booking” to book this appointment.")
         return "\n".join(body)
     body = [
@@ -544,6 +590,7 @@ def _multi_proposal_block(terms: dict, language: str) -> str:
     ]
     if has_due:
         body.append(f"إجمالي الخدمات غير المغطاة بباقة: {_arabic_digits(_money(due))} جنيه")
+    body.extend(_note_line(terms, language))
     body.append(_HOW_TO_CONFIRM)
     return "\n".join(body)
 
@@ -580,6 +627,7 @@ def _proposal_block(terms: dict, language: str) -> str:
                 f"المدة: {duration} دقيقة",
                 f"السعر: {price_text}",
                 f"التغطية: {_coverage_label(terms, language)}",
+                *_note_line(terms, language),
                 _HOW_TO_CONFIRM,
             ]
         )
@@ -599,6 +647,7 @@ def _proposal_block(terms: dict, language: str) -> str:
             f"Duration: {duration} minutes",
             f"Price: {price_text}",
             f"Coverage: {_coverage_label(terms, language)}",
+            *_note_line(terms, language),
             "Select “Confirm booking” to book this appointment.",
         ]
     )
@@ -799,6 +848,10 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             return value, proposal, None, False
         return None, None, None, False
 
+    if claim.kind == "total":
+        priced = name == "quote_services" and result["outcome"] == "ok"
+        return (_total_text(data.get("quotes") or [], language) if priced else None), None, None, False
+
     if claim.kind == "coverage" and name == "quote_services" and result["outcome"] == "ok":
         quotes = data.get("quotes") or []
         if len(quotes) != 1:
@@ -987,6 +1040,12 @@ def _claim_problem(claim, requests) -> str:
         held += ". It holds one exact time: use {{date}} and {{time}}"
     elif claim.kind == "window" and name == "find_availability":
         held += ". Lookups shown together may differ only in their days"
+    elif claim.kind in {"price", "total"} and name == "quote_services" and result["outcome"] == "ok":
+        services = [quote["service_ref"] for quote in (result.get("data") or {}).get("quotes") or []]
+        if len(services) > 1 and len(set(services)) == 1:
+            held += ". It holds one service on several devices: use {{device_options}}"
+        elif claim.kind == "total":
+            held += ". A total needs one quote with every service once, and at least one that no package covers"
     if name == "search_clinic_knowledge":
         kinds = sorted({item["kind"] for item in (result.get("data") or {}).get("items") or []})
         held += f", items: {', '.join(kinds) or 'none'}"

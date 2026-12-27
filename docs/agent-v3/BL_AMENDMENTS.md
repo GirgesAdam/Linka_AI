@@ -169,4 +169,21 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **What Muse reads:** the tool, the field and the rule of the contract. Never the value, and never a field or tool name that it made up.
 - **Evidence:** `tools/agent_v3_eval/integrated/test_second_try.py` and `tools/agent_v3_eval/tests/test_muse_gateway.py`. Provider answers are scripted, so whether Muse corrects itself is not measured.
 
+## BL-A28 — A visit booked for somebody else | 27 December 2026
+
+- **Authority:** Proposed to the owner on 27 December 2026 with the findings of run 52125930070. The owner answered the list with «شوف النقط دي هل فعلا محتاجة تتصلح ... وابدا», was then told that this rule goes in, and did not object. It is not a decision in the owner's own words.
+- **Extends:** BL-A19, which is about more than one person, to one other person.
+- **Decision:** When the visit is not for the customer who writes, the Agent asks for that person's name, puts it in the note of the visit and says that the visit is saved on the record of the customer who writes, because only that customer is verified.
+- **The note is shown:** the booking details show it under «ملاحظة للاستقبال», so the customer sees before the press what reception will read. This holds for every note that the Agent writes. A note with a number, a currency or a system word is saved and not shown, because the Agent may not write those to a customer. A reference is taken out of it (BL-A22).
+- **Not affected:** the other person's own file and visits stay private (CORE-06). A package of the customer who writes can show as covering the visit, and reception decides that at the visit (BL-A02).
+- **Evidence:** `tools/agent_v3_eval/integrated/test_fourth_round_fixes.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
+
+## BL-A29 — "After six" includes six | 27 December 2026
+
+- **Authority:** Explicit owner decision recorded on 27 December 2026, in these words: «بعد ٦ سيبها تشمل ٦ عادي».
+- **Decision:** A search for free times after an hour starts at that hour. Before this it started at the next free start, 18:15.
+- **Not changed:** "before six" still leaves 18:00 out. The owner spoke only of "after".
+- **Where:** `backend/app/services/availability_windows.py` and `filter_time_starts` in `backend/app/services/requested_time.py`. Only Agent V3 reads them. Reception's own calendar and the older agent code do not use this comparison.
+- **Evidence:** `backend/tests/test_agent_v3_time_resolution.py` and `tools/agent_v3_eval/integrated/test_fourth_round_fixes.py`.
+
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

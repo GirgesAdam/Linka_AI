@@ -402,6 +402,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
     output = None
     outcome = "suppressed"
     handoff_reason = None
+    handoff_code = None
     patient = None
     context = None
     waiting = None
@@ -545,8 +546,9 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                     if result["outcome"] in {"failed", "blocked", "handoff_required"}:
                         outcome = "failed" if result["outcome"] == "failed" else "blocked"
                         if result["outcome"] == "handoff_required":
+                            handoff_code = (result.get("error") or {}).get("code")
                             handoff_reason = _HANDOFF_REASONS.get(
-                                (result.get("error") or {}).get("code"),
+                                handoff_code,
                                 ("agent_uncertain", "الإجابة موجودة في سيستم العيادة نفسه، ولينكا ما بتقدرش تقراه."),
                             )
                         break
@@ -619,6 +621,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         output = hold_text(
             context.get("language") if context else patient.preferred_language,
             unconfirmed_booking=waiting is not None,
+            code=handoff_code,
         )
 
     elif outcome in recovery:

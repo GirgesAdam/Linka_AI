@@ -792,13 +792,14 @@ def find_availability_v3(
                 continue
             doctor_can_work = True
             if mode is not None:
+                # «بعد ٦» includes 6:00, and «قبل ٦» does not (BL-A29).
                 anchor_time = resolved_anchors[day]
                 slots = [
                     slot for slot in slots
                     if (
                         slot.start_at.astimezone(timezone_value).strftime("%H:%M") < anchor_time
                         if mode == "before"
-                        else slot.start_at.astimezone(timezone_value).strftime("%H:%M") > anchor_time
+                        else slot.start_at.astimezone(timezone_value).strftime("%H:%M") >= anchor_time
                     )
                 ]
             all_slots.extend(slots)
