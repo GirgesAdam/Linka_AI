@@ -206,9 +206,9 @@ def test_a_short_list_says_how_far_it_looked(booking_chat):
     closed(h, 1)
     closed(h, 2)
     assert h.send("في إيه قريب؟", days(h, "2026-12-15", "2026-12-17"), WINDOW) == "ok"
-    _title, free, end, looked = h.sink.messages[-1].splitlines()
-    assert free.startswith("الخميس ١٧/١٢/٢٠٢٦: ") and end == SESSION_END
-    assert looked == f"شفنا من التلات ١٥/١٢/٢٠٢٦ لحد الخميس ١٧/١٢/٢٠٢٦، {LATER.removeprefix('و')}"
+    _title, free, *rest = h.sink.messages[-1].splitlines()
+    assert free.startswith("الخميس ١٧/١٢/٢٠٢٦: ")
+    assert rest == [SESSION_END, "شفنا من التلات ١٥/١٢/٢٠٢٦ لحد الخميس ١٧/١٢/٢٠٢٦.", LATER]
 
 
 def test_a_day_that_was_asked_for_says_no_more_than_before(booking_chat):

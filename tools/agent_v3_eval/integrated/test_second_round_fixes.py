@@ -128,7 +128,7 @@ def test_a_full_day_beside_a_free_one_says_so_in_the_customers_language(customer
     assert lines[1] == "Wednesday 16/12/2026: nothing free" and lines[2].startswith("Thursday 17/12/2026: ")
 
 
-def test_when_nothing_is_free_the_model_is_told_to_say_it(booking_chat):
+def test_when_only_the_backend_knows_the_day_the_model_is_told_to_say_it(booking_chat):
     h = booking_chat
     closed(h, 2)
 
@@ -137,7 +137,8 @@ def test_when_nothing_is_free_the_model_is_told_to_say_it(booking_chat):
         return Reply("مفيش مواعيد فاضية اليوم ده. ممكن نشوف يوم تاني؟")
 
     empty = Reply("المتاح:\n{{window}}", claims("window", 0))
-    assert h.send("ينفع الأربع؟", day(h, "2026-12-16"), empty, corrected) == "ok"
+    in_two_days = day(h, {"kind": "relative", "offset_days": 2})
+    assert h.send("ينفع بعد بكرة؟", in_two_days, empty, corrected) == "ok"
 
 
 def test_a_full_day_of_another_service_is_never_in_the_list(booking_chat):
@@ -163,8 +164,7 @@ def refusal_reason(h, *steps):
 def test_the_reason_names_the_lookup_that_could_not_be_shown(booking_chat):
     h = booking_chat
     closed(h, 2)
-    week = {"start_date": "2026-12-16", "end_date": "2026-12-16", "max_days": 1, "cursor": None}
-    empty = with_args(day(h, None), date_range=week)
+    empty = day(h, {"kind": "relative", "offset_days": 2})
     found = Reply("المتاح:\n{{window}}", claims("window", 0, 1))
     reason = refusal_reason(h, day(h, "2026-12-17"), empty, found)
     assert "in result 1" in reason and "without this claim" in reason

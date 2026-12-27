@@ -35,6 +35,11 @@ WEEKDAYS = {
 }
 # A longer list is refused, never cut: a partial list would read as complete.
 MAX_LISTED_FACTS = 10
+# A window ends when its last session ends. It is not the last start.
+_SESSION_END = {
+    "ar": "نهاية كل فترة هي آخر وقت تخلص فيه الجلسة.",
+    "en": "The session must finish by the end of the window.",
+}
 _VISIT_STATUS = {
     "pending": None,
     "confirmed": None,
@@ -626,29 +631,41 @@ def _found_nothing_free(result):
     return result["outcome"] == "not_available" and code in {"no_availability", "outside_hours"}
 
 
-def _empty_day(args, result, language):
-    """The day that a lookup found full, with its line, or None when it holds no such answer."""
-    if not _found_nothing_free(result):
-        return None
+def _days_checked(args, result, now):
+    """The first and the last day that a lookup covered, or None when only the backend knows them."""
+    asked = args.get("date_range")
     try:
-        day = date.fromisoformat(args.get("requested_date")).isoformat()
-    except (TypeError, ValueError):
-        return None  # Several days, or one that only the backend resolved.
-    if args.get("requested_time") is None:
-        return day, "nothing free" if language == "en" else "مفيش مواعيد فاضية"
-    return day, "nothing free at the requested time" if language == "en" else "مفيش مواعيد فاضية في الوقت المطلوب"
+        # A time outside the working hours of the asked day ends the lookup before the other days.
+        outside = (result.get("error") or {}).get("code") == "outside_hours"
+        if asked is None or (outside and args.get("requested_date") is not None):
+            day = date.fromisoformat(args.get("requested_date"))
+            return day, day
+        if asked.get("kind") == "from_today":
+            today = now.astimezone(ZoneInfo(result["data"]["timezone"])).date()
+            return today, today + timedelta(days=asked["days"] - 1)
+        return date.fromisoformat(asked["start_date"]), date.fromisoformat(asked["end_date"])
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
-def _windows_text(claims, requests, language) -> tuple[str | None, Claim]:
+def _span(first, last, language):
+    first, last = (_local_day(day.isoformat(), language) for day in (first, last))
+    return f"{first} to {last}" if language == "en" else f"من {first} لحد {last}"
+
+
+def _windows_text(claims, requests, language, now) -> tuple[str | None, Claim]:
     """OD-25: every free window that was found, by day. Each claim is one lookup.
 
     Two lookups let one reply show today and the same weekday of next week. They must differ
-    only in their days, because the list names no branch, service, doctor or device. One of
-    them may have found nothing, and then its day says so. Without a text, the second value is
-    the claim that could not be shown.
+    only in their days, because the list names no branch, service, doctor or device. A lookup
+    that found nothing says so for its days, and a list that leaves out some of the checked days
+    says which days were checked. Without a text, the second value is the claim that could not
+    be shown.
     """
+    english = language == "en"
     days = {}
-    full = {}
+    empty = {}
+    looked = set()
     more = False
     asked = set()
     for claim in claims:
@@ -658,33 +675,41 @@ def _windows_text(claims, requests, language) -> tuple[str | None, Claim]:
         asked.add(tuple(args.get(key) for key in ("service_ref", "branch_ref", "doctor_ref", "device_ref")))
         if name != "find_availability" or len(asked) != 1:
             return None, claim
-        if (empty := _empty_day(args, result, language)) is not None:
-            full[empty[0]] = empty[1]
+        checked = _days_checked(args, result, now)
+        if _found_nothing_free(result) and checked is not None:
+            text = "nothing free" if english else "مفيش مواعيد فاضية"
+            if args.get("requested_time") is not None:
+                text += " at the requested time" if english else " في الوقت المطلوب"
+            empty[checked] = text
+            more = more or checked[0] != checked[1]
             continue
         windows = (result.get("data") or {}).get("dynamic_windows") or []
         if result["outcome"] != "ok" or not windows:
             return None, claim
-        more = more or bool(result["data"].get("next_cursor"))
         for window in windows:
             start = _local_time(window["start_local"], language)
             end = _local_time(window["end_local"], language)
             days.setdefault(window["local_date"], {})[f"{start}–{end}"] = None
-    if not days:
-        return None, claims[0]
-    comma = ", " if language == "en" else "، "
-    shown = {**full, **{day: comma.join(spans) for day, spans in days.items()}}
-    lines = [f"{_local_day(day, language)}: {text}" for day, text in sorted(shown.items())]
-    # A window ends when its last session ends. It is not the last start.
-    lines.append(
-        "The session must finish by the end of the window."
-        if language == "en"
-        else "نهاية كل فترة هي آخر وقت تخلص فيه الجلسة."
-    )
+        if result["data"].get("next_cursor"):
+            more = True  # A page ends after three dates, and the later ones are not shown.
+        elif checked is not None and len({window["local_date"] for window in windows}) <= (checked[1] - checked[0]).days:
+            looked.add(checked)
+            more = True
+    comma = ", " if english else "، "
+    shown = {day: f"{_local_day(day, language)}: {comma.join(spans)}" for day, spans in days.items()}
+    for (first, last), text in empty.items():
+        day = first.isoformat()
+        if first != last:
+            shown[f"{day} {last}"] = f"{_span(first, last, language)}: {text}"
+        elif day not in days:
+            shown[day] = f"{_local_day(day, language)}: {text}"
+    lines = [line for _day, line in sorted(shown.items())]
+    if days:
+        lines.append(_SESSION_END["en" if english else "ar"])
+    for first, last in sorted(looked):
+        lines.append(f"We looked at {_span(first, last, language)}." if english else f"شفنا {_span(first, last, language)}.")
     if more:
-        # A page ends after three dates, and the later ones were not checked.
-        lines.append(
-            "We can check the later days too." if language == "en" else "ونقدر نشوف كمان الأيام اللي بعدها."
-        )
+        lines.append("We can check the later days too." if english else "ونقدر نشوف كمان الأيام اللي بعدها.")
     return "\n".join(lines), claims[0]
 
 
@@ -1119,7 +1144,7 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         same = [other for other in reply.claims if isinstance(other, Claim) and other.kind == claim.kind]
         if claim.kind == "window":
             if placeholder not in replacements:
-                value, wrong = _windows_text(same, facts, patient.preferred_language)
+                value, wrong = _windows_text(same, facts, patient.preferred_language, now)
                 if value is None:
                     return refuse(_claim_problem(wrong, facts))
                 replacements[placeholder] = value

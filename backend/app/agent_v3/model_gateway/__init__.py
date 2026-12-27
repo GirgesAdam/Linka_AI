@@ -23,7 +23,7 @@ from app.agent_v3.tools.schema_validation import (
 )
 from app.core.config import settings
 
-PROMPT_VERSION = "v3.17-round-two"
+PROMPT_VERSION = "v3.18-round-three"
 MUSE_MODEL_ID = "muse-ember-1.1"
 MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
 # Only a gateway built without limits uses these two, and the pilot passes its own. Neither is
@@ -46,7 +46,7 @@ For factual values, use typed claims grounded in the current tool-results array;
 Claims. Write the placeholder once in text and add one claim with the source index. The kind of a claim is always the name inside its placeholder. The backend fills in the value.
 - price {{price}}: a quote_services or plan_booking result. One service gives its price. Several services give one line each, so put the placeholder on its own line and use it once for all of them. Services quoted in separate calls: write it once and add one claim for each call. A single covered quote has no price.
 - coverage {{coverage}}: a quote_services result with exactly one quote, or a plan_booking result for one service. It is a full sentence, so do not say the same around it.
-- date {{date}} and time {{time}}: find_availability or plan_booking. The date already says its weekday. window {{window}}: the free windows of find_availability, one line for each day with its weekday, when a session must end, and whether later days are left to check. To show two lookups together that differ only in their days, write {{window}} once and add one claim for each lookup. A day that has nothing free then says so on its own line. When no lookup found anything there is no claim: say it in words.
+- date {{date}} and time {{time}}: find_availability or plan_booking. The date already says its weekday. window {{window}}: the free windows of find_availability, one line for each day with its weekday, when a session must end, and whether later days are left to check. To show two lookups together that differ only in their days, write {{window}} once and add one claim for each lookup. A lookup that found nothing free has this claim too: it says which days were checked.
 - clarification {{clarification}}: find_availability that asks for morning or evening.
 - device_options {{device_options}}: find_availability with outcome needs_choice, or quote_services for one service on several devices.
 - branch {{branch}}, doctor {{doctor}} and device {{device}}: plan_booking.

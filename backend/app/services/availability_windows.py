@@ -850,7 +850,11 @@ def find_availability_v3(
             resolution=resolution,
             exact_slot_available=exact_slot_available,
             error_code="no_availability",
-            summary="No verified availability was found in the requested date range. Nothing was reserved.",
+            summary=(
+                "No verified availability was found in the requested date range. "
+                + (f"Only {days[0]:%A} to {days[-1]:%A} were checked, so say which days these are. " if len(days) > 1 else "")
+                + "Nothing was reserved."
+            ),
             next_question="Would you like me to widen the date range?",
         )
     return _envelope(
