@@ -7,6 +7,7 @@ from sqlalchemy.orm import aliased
 
 from app.agent_v3.tasks import load_tasks
 from app.models.appointment import Appointment
+from app.models.handoff_event import HandoffEvent
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
@@ -66,6 +67,12 @@ def _local(message, zone):
     return message.created_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M")
 
 
+def _author(message):
+    """Reception's own message says so. A campaign is saved under a staff member and is not one."""
+    written = message.sender_type == "staff" and (message.metadata_json or {}).get("source") != "crm_cohort_campaign"
+    return {"from": "reception"} if written else {}
+
+
 def _reply_to(db, c, inbound):
     """The outbound message this customer message quotes, when the channel says so."""
     if inbound.in_reply_to_message_id is None:
@@ -88,6 +95,7 @@ def _reply_to(db, c, inbound):
     return dict(
         sent_at=_local(quoted, _zone(db, c)),
         text=(quoted.content or "").encode()[:512].decode(errors="ignore"),
+        **_author(quoted),
         **outbound_link(quoted, {str(row.id): ref("appointment", row) for row in owned}),
     )
 
@@ -96,8 +104,8 @@ def _closed_request(db, c, inbound, zone):
     """The last request that reception closed before this message (HF-13), or None.
 
     Without it the model reads its own old handoff line as open and hands the same thing over
-    again. The note that staff wrote when they closed it is private and is never given, and
-    neither is a reason that staff wrote themselves.
+    again. It gets the words of the Agent's own handoff. What staff wrote is private: the
+    note when they closed it, a request of their own, and a reason that they added to this one.
     """
     closed = db.scalars(
         select(HandoffRequest)
@@ -112,9 +120,19 @@ def _closed_request(db, c, inbound, zone):
     ).first()
     if closed is None:
         return None
+    opened = db.scalar(
+        select(HandoffEvent.metadata_json).where(
+            HandoffEvent.workspace_id == c.workspace_id,
+            HandoffEvent.handoff_request_id == closed.id,
+            HandoffEvent.event_type == "created",
+            HandoffEvent.actor_type == "ai",
+        )
+    )
+    if not opened or not opened.get("reason"):
+        return None  # Without what it was about, "finished" could be read as any request.
     return dict(
         category=closed.category,
-        reason=closed.reason[:500] if closed.source == "ai" else None,
+        reason=opened["reason"][:500],
         closed_at=closed.resolved_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
     )
 
@@ -197,8 +215,7 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
         if m is inbound:
             # A tool call may name this message as the request, and no older one.
             item["message_ref"] = ref("message", m)
-        if m.sender_type == "staff":
-            item["from"] = "reception"
+        item.update(_author(m))
         if sent_bytes(item) > budget:
             # The message being answered, and what it answers, are never lost whole.
             if len(messages) > 1 or budget < _SMALLEST_CUT:

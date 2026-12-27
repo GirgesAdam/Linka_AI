@@ -374,7 +374,7 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 
 - #438 to #441 are merged (1e3a4667). Run 52125930070 (`live_customers_3`, ceiling $1.00) played L19 to L31 on prompt v3.20: 12 of 13 booked right, no critical failure, about $0.03. BL-A27 never came up, and one refused reply got its second try.
 - Branch `claude/round-four-fixes`, prompt v3.21:
-  - A message that reception wrote says `from: reception`, and `context.closed_request` holds the last request that reception closed: category, reason and time. Before it the model read reception's message as its own words and its own handoff line as open (L28). The private staff note is not given, and neither is a reason that staff wrote.
+  - A message that reception wrote says `from: reception`, and `context.closed_request` holds the last request that reception closed: category, reason and time. Before it the model read reception's message as its own words and its own handoff line as open (L28). What staff wrote is not given: the note when they close it, a request of their own, or a reason that they added.
   - BL-A28: a visit for somebody else (L25). The details show the note.
   - The fixed handoff line no longer starts with «تمام», which answered a question that nobody had answered (L28, L31).
   - The holding line says why when no doctor at the branch does every service, or when the services share no visit (L27).

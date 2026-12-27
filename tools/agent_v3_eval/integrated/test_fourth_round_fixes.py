@@ -7,15 +7,17 @@ gives the model, and not how Muse will use it.
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from app.agent_v3.model_gateway import INSTRUCTIONS, Reply
+from app.agent_v3.model_gateway import INSTRUCTIONS, FakeModel, Reply
 from app.agent_v3.reply import HANDOFF_AR, HOLD, HOLD_EN
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.service import Service
 from app.services.conversation_ownership import return_to_ai
+from app.services.handoffs import create_handoff
 from sqlalchemy import select
 
+from tools.agent_v3_eval.integrated import persist_inbound
 from tools.agent_v3_eval.integrated.test_customer_wording import with_args
 from tools.agent_v3_eval.integrated.test_full_pilot_findings import _quote as together
 from tools.agent_v3_eval.integrated.test_long_history import seen_after
@@ -52,23 +54,36 @@ def english(h):
 # ------------------------------------------------------------- after reception gives it back
 
 
-def closes(h, *, wrote=None, minutes=60, source=None):
+def closes(h, *, wrote=None, minutes=60):
     """Reception finishes the open request and gives the conversation back."""
     h.now += timedelta(minutes=minutes)
     (request,) = h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id, status="pending"))
     request.status, request.resolved_at, request.resolution_note = "resolved", h.now, "ملاحظة خاصة بالفريق"
-    request.source = source or request.source
     if wrote:
-        h.db.add(
-            Message(
-                workspace_id=h.c.workspace_id, conversation_id=h.c.id, sender_type="staff", direction="outbound",
-                delivery_status="delivered", content=wrote, created_at=h.now - timedelta(minutes=5),
-            )
-        )
+        staff_message(h, wrote)
     h.c.ownership_changed_at = h.now - timedelta(seconds=1)  # The handoff itself took the real clock.
     return_to_ai(h.c, now=h.now)
     h.db.commit()
     return request
+
+
+def staff_message(h, text, source="team_inbox"):
+    message = Message(
+        workspace_id=h.c.workspace_id, conversation_id=h.c.id, sender_type="staff", direction="outbound",
+        delivery_status="delivered", content=text, created_at=h.now - timedelta(minutes=5),
+        metadata_json={"source": source},
+    )
+    h.db.add(message)
+    h.db.commit()
+    return message
+
+
+def staff_asks(h, reason):
+    """What the takeover button does: a request of its own, or a line added to the open one."""
+    create_handoff(
+        h.db, workspace_id=h.c.workspace_id, conversation=h.c, patient=h.db.get(Patient, h.c.patient_id),
+        reason=reason, source="staff",
+    )
 
 
 @pytest.fixture
@@ -108,15 +123,57 @@ def test_only_the_newest_finished_request_counts(returned):
     assert seen_after(h, "شكرًا")["closed_request"]["category"] == "payment"
 
 
-def test_a_reason_that_staff_wrote_stays_with_staff(returned):
-    closes(returned, source="staff")
-    closed = seen_after(returned, "أهلًا")["closed_request"]
-    assert closed["reason"] is None and closed["category"] == "booking_exception"
+def test_a_reason_that_staff_added_stays_with_staff(returned):
+    h = returned
+    staff_asks(h, "كلام داخلي عن العميلة")
+    closes(h)
+    context = seen_after(h, "أهلًا")
+    assert context["closed_request"]["reason"] == "العميلة عايزة تنقل ميعاد البوتوكس"
+    assert "كلام داخلي" not in str(context)
+
+
+def test_a_request_that_staff_opened_is_not_given(booking_chat):
+    h = booking_chat
+    staff_asks(h, "كلام داخلي عن العميلة")
+    closes(h)
+    assert seen_after(h, "أهلًا")["closed_request"] is None
+
+
+def test_a_campaign_is_not_a_message_of_reception(booking_chat):
+    h = booking_chat
+    h.now += timedelta(minutes=30)
+    staff_message(h, "عرض الشتا", source="crm_cohort_campaign")
+    (campaign,) = [item for item in seen_after(h, "العرض ده لسه شغال؟")["messages"] if item["direction"] == "outbound"]
+    assert "from" not in campaign
+
+
+def test_a_quoted_message_of_reception_says_whose_it_is(returned):
+    h = returned
+    closes(h, wrote="اتنقل ليوم الحد يا فندم.")
+    seen = {}
+
+    def look(ctx, results):
+        seen.update(ctx["reply_to"])
+        return OK
+
+    quoted = h.db.scalars(select(Message).filter_by(conversation_id=h.c.id, sender_type="staff")).one()
+    h.now += timedelta(seconds=1)
+    h.inbound = persist_inbound(
+        h.db,
+        Message(
+            workspace_id=h.c.workspace_id, conversation_id=h.c.id, sender_type="patient", direction="inbound",
+            delivery_status="received", content="يعني خلاص؟", in_reply_to_message_id=quoted.id, created_at=h.now,
+        ),
+    )
+    assert h.replay(FakeModel(look)) == "ok"
+    assert (seen["from"], seen["text"]) == ("reception", "اتنقل ليوم الحد يا فندم.")
 
 
 def test_the_model_is_told_not_to_hand_a_finished_request_over_again():
     line = rule("context.closed_request is what reception finished last")
     assert "do not hand the same thing over again" in line and "when the tool shows that it was not done" in line
+    # A medical question or one without a saved answer has no tool, so it still goes to reception.
+    assert "a medical question and a question without a saved answer go to reception as always" in line
     assert "from=reception" in rule("context.messages is the conversation so far")
 
 
@@ -164,6 +221,26 @@ def test_a_note_never_carries_what_the_reply_itself_may_not(booking_chat, note):
     _booking_task(h)
     assert h.send("ده لماما", with_args(_booking_plan_call(h), customer_note=note), shows) == "ok"
     assert "ملاحظة" not in h.sink.messages[-1] and "500" not in h.sink.messages[-1]
+
+
+def test_a_note_may_name_what_the_clinic_calls_with_a_number(booking_chat):
+    h = booking_chat
+    _booking_task(h)
+    h.db.scalars(select(Service).filter_by(workspace_id=h.c.workspace_id, slug="laser-hair-removal")).one().name = "CO2 Laser"
+    h.db.commit()
+    note = "الميعاد لنادية، CO2 Laser"
+    assert h.send("ده لماما", with_args(_booking_plan_call(h), customer_note=note), shows) == "ok"
+    assert f"ملاحظة للاستقبال: {note}\n" in h.sink.messages[-1]
+
+
+def test_a_long_note_is_shown_short_and_saved_whole(booking_chat):
+    h = booking_chat
+    _booking_task(h)
+    note = "الميعاد لنادية " + "وهي بتفضل دكتورة " * 25
+    assert h.send("ده لماما", with_args(_booking_plan_call(h), customer_note=note[:480]), shows) == "ok"
+    (line,) = [line for line in h.sink.messages[-1].split("\n") if line.startswith("ملاحظة للاستقبال")]
+    assert line.endswith("…") and len(line) < 230
+    assert len(_latest_booking_proposal(h).terms["customer_note"]) > 400
 
 
 def test_a_note_holds_no_reference(booking_chat):
@@ -272,6 +349,16 @@ def test_one_service_on_several_devices_names_the_claim_that_fits(booking_chat, 
     h = booking_chat
     wrong = Reply("الأسعار:\n{{" + kind + "}}", claims(kind, 0))
     assert "use {{device_options}}" in refusal_reason(h, with_args(h.quote, items=[h.item, h.item]), wrong)
+
+
+def test_a_device_that_a_package_covers_is_quoted_alone(booking_chat):
+    """{{device_options}} shows a price for each device, and a covered one has none."""
+    h = booking_chat
+    _new_package(h)
+    h.db.commit()
+    quote = with_args(h.quote, items=[h.item, h.item], requested_date="2026-12-17", requested_time="20:00")
+    reason = refusal_reason(h, quote, Reply("الأسعار:\n{{price}}", claims("price", 0)))
+    assert "quote each device in a call of its own" in reason and "device_options" not in reason.split("Claim price")[1]
 
 
 # ------------------------------------------------------------- «بعد ٦» includes ٦
