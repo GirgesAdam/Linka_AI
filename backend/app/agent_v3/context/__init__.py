@@ -7,12 +7,12 @@ from sqlalchemy.orm import aliased
 
 from app.agent_v3.tasks import load_tasks
 from app.models.appointment import Appointment
-from app.models.handoff_event import HandoffEvent
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.services.booking import resolve_timezone
+from app.services.handoffs import reason_for_agent
 
 
 def ref(kind, row):
@@ -120,19 +120,12 @@ def _closed_request(db, c, inbound, zone):
     ).first()
     if closed is None:
         return None
-    opened = db.scalar(
-        select(HandoffEvent.metadata_json).where(
-            HandoffEvent.workspace_id == c.workspace_id,
-            HandoffEvent.handoff_request_id == closed.id,
-            HandoffEvent.event_type == "created",
-            HandoffEvent.actor_type == "ai",
-        )
-    )
-    if not opened or not opened.get("reason"):
+    reason = reason_for_agent(db, closed)
+    if reason is None:
         return None  # Without what it was about, "finished" could be read as any request.
     return dict(
         category=closed.category,
-        reason=opened["reason"][:500],
+        reason=reason[:500],
         closed_at=closed.resolved_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
     )
 

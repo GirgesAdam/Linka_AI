@@ -68,7 +68,7 @@ from app.services.clinic_knowledge_base import (
 from app.services.conversation_ownership import lock_conversation_ownership
 from app.services.crm_tasks import create_crm_task
 from app.services.device_resolution import choose_device, compatible_devices, device_reference
-from app.services.handoffs import create_handoff
+from app.services.handoffs import create_handoff, reason_for_agent
 from app.services.patient_packages import list_patient_packages
 from app.services.pulse_billing import (
     list_patient_pulse_balances,
@@ -1426,7 +1426,7 @@ class Gate:
                             status=row.status,
                             created_at=row.created_at.isoformat(),
                             updated_at=row.updated_at.isoformat(),
-                            summary=(row.reason or row.category)[:500],
+                            summary=(reason_for_agent(self.db, row) or row.category)[:500],
                         )
                     )
         if request_kind in {"all", "support_task"}:
