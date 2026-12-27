@@ -196,6 +196,9 @@ class AgentV3TimeResolutionTests(unittest.TestCase):
         )
         self.assertEqual(before.resolved_time, "17:00")
         self.assertEqual(filter_time_starts(("18:00", "16:00", "17:00"), kind="before", anchor="17:00"), ["16:00"])
+        # BL-A29: «بعد ٥» includes 17:00, and «قبل ٥» does not.
+        after = filter_time_starts(("18:00", "16:45", "17:00"), kind="after", anchor="17:00")
+        self.assertEqual(after, ["17:00", "18:00"])
         with self.assertRaises(ValueError):
             filter_time_starts(("16:00", "17:00"), kind="nearest", anchor="17:00")
 

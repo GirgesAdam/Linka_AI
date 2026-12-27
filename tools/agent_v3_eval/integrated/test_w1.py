@@ -249,11 +249,11 @@ def test_A4_correction(chat):
 def test_A5_handoff(chat):
     assert chat.send("عايز أكلم حد", handoff(), Reply("تم الحجز")) == "handoff"
     chat.handoffs = 1
-    assert chat.sink.messages == ["تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
+    assert chat.sink.messages == ["هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
     previous_model = chat.model
     contexts_before = len(previous_model.contexts)
     assert chat.send("ألو", chat.quote, Reply(PRICE_TEMPLATE, (Claim("price", 0, "{{price}}"),))) == "suppressed"
-    assert chat.sink.messages == ["تمام، هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
+    assert chat.sink.messages == ["هيتواصل مع حضرتك أحد أفراد فريقنا لمتابعة طلبك."]
     assert len(previous_model.contexts) == contexts_before
     assert not chat.model.contexts
 
