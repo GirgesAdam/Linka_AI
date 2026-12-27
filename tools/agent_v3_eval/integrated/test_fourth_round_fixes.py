@@ -33,6 +33,7 @@ from tools.agent_v3_eval.integrated.test_second_round_fixes import (
     day,
     refusal_reason,
 )
+from tools.agent_v3_eval.integrated.test_text03_branch import gate
 from tools.agent_v3_eval.integrated.test_unconfirmed_booking import OK, rule
 from tools.agent_v3_eval.integrated.test_w1 import (
     _booking_plan_call,
@@ -106,7 +107,6 @@ def test_the_model_knows_who_wrote_and_what_is_finished(returned):
         "reason": "العميلة عايزة تنقل ميعاد البوتوكس",
         "closed_at": "2026-12-14T13:00",
         "finished": True,
-        "answered": True,
     }
     # The staff note is private, and nothing else of the request is given.
     assert "ملاحظة خاصة" not in str(context)
@@ -132,6 +132,8 @@ def test_a_reason_that_staff_added_stays_with_staff(returned):
     context = seen_after(h, "أهلًا")
     assert context["closed_request"]["reason"] == "العميلة عايزة تنقل ميعاد البوتوكس"
     assert "كلام داخلي" not in str(context)
+    status = gate(h).get_request_status(None, "all")["data"]["requests"]
+    assert [item["summary"] for item in status] == ["العميلة عايزة تنقل ميعاد البوتوكس"]
 
 
 def test_a_request_that_staff_opened_is_not_given(booking_chat):
@@ -139,6 +141,7 @@ def test_a_request_that_staff_opened_is_not_given(booking_chat):
     staff_asks(h, "كلام داخلي عن العميلة")
     closes(h)
     assert seen_after(h, "أهلًا")["closed_request"] is None
+    assert "كلام داخلي" not in str(gate(h).get_request_status(None, "all"))
 
 
 def test_a_campaign_is_not_a_message_of_reception(booking_chat):
@@ -228,9 +231,10 @@ def test_a_note_never_carries_what_the_reply_itself_may_not(booking_chat, note):
 def test_a_note_may_name_what_the_clinic_calls_with_a_number(booking_chat):
     h = booking_chat
     _booking_task(h)
-    h.db.scalars(select(Service).filter_by(workspace_id=h.c.workspace_id, slug="laser-hair-removal")).one().name = "CO2 Laser"
+    h.db.scalars(select(Service).filter_by(workspace_id=h.c.workspace_id, slug="laser-hair-removal")).one().name = "CO2"
+    h.branch.name = "فرع CO2 6"  # The shorter name is inside the longer one.
     h.db.commit()
-    note = "الميعاد لنادية، CO2 Laser"
+    note = "الميعاد لنادية، CO2 في فرع CO2 6"
     assert h.send("ده لماما", with_args(_booking_plan_call(h), customer_note=note), shows) == "ok"
     assert f"ملاحظة للاستقبال: {note}\n" in h.sink.messages[-1]
 

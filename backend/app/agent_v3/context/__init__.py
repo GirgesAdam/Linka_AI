@@ -7,12 +7,12 @@ from sqlalchemy.orm import aliased
 
 from app.agent_v3.tasks import load_tasks
 from app.models.appointment import Appointment
-from app.models.handoff_event import HandoffEvent
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.services.booking import resolve_timezone
+from app.services.handoffs import reason_for_agent, task_after_return
 
 
 def ref(kind, row):
@@ -120,25 +120,17 @@ def _closed_request(db, c, inbound, zone):
     ).first()
     if closed is None:
         return None
-    opened = db.scalar(
-        select(HandoffEvent.metadata_json).where(
-            HandoffEvent.workspace_id == c.workspace_id,
-            HandoffEvent.handoff_request_id == closed.id,
-            HandoffEvent.event_type == "created",
-            HandoffEvent.actor_type == "ai",
-        )
-    )
-    returned = (closed.context_json or {}).get("returned_after_silence")
-    reason = (opened or {}).get("reason")
-    if not reason and not returned:
+    returned = (closed.context_json or {}).get("returned_after_silence", False)
+    reason = reason_for_agent(db, closed)
+    if reason is None and not returned:
         return None  # Without what it was about, "finished" could be read as any request.
+    task = task_after_return(db, closed)
     return dict(
         category=closed.category,
         reason=reason[:500] if reason else None,
         closed_at=closed.resolved_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
         # BL-A30: nobody closed it. The conversation came back by itself after a long silence.
-        finished=not returned,
-        answered=not returned or returned["answered"],
+        finished=not returned or (task is not None and task.status == "completed"),
     )
 
 

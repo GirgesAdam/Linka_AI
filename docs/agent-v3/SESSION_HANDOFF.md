@@ -389,7 +389,7 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 
 - Owner decision BL-A30. Branch `claude/return-after-silence`, on top of `claude/round-four-fixes`, prompt v3.22.
 - `return_after_silence` in `backend/app/services/handoffs.py` decides and moves the conversation, under the conversation lock. `accept_normalized_inbound` calls it before it saves the message, only when `agent_runtime_enabled()`. That is a constant `False`, so nothing changes in production.
-- `context.closed_request.finished` is false when nobody closed the request.
+- `context.closed_request.finished` is false when nobody closed the request, until reception completes the task that replaced it.
 - The live rehearsal calls the same function before each customer message, and its work never counts as the Agent's. L28 is played both ways: a right answer after the handback, and a return after two weeks.
 - For the owner to see before the Agent goes live: how many old open requests reception has. Each one that nobody answered becomes a task on the day its customer writes again.
 - Not measured on Muse. No run is approved.

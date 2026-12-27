@@ -553,10 +553,14 @@ def _note_line(terms: dict, language: str) -> list[str]:
     The model wrote it, so it passes the test of the model's other words or is not shown.
     """
     note = " ".join((terms.get("customer_note") or "").split())
+    names = {
+        line.get(named) or ""
+        for line in [terms, *(terms.get("items") or [])]
+        for named in ("service_name", "branch_name", "doctor_name", "device_name")
+    }
     words = note
-    for line in [terms, *(terms.get("items") or [])]:
-        for named in ("service_name", "branch_name", "doctor_name", "device_name"):
-            words = words.replace(line.get(named) or "\n", "")  # The clinic's own names may hold a digit.
+    for name in sorted(names - {""}, key=len, reverse=True):
+        words = words.replace(name, "")  # The clinic's own names may hold a digit, and one can be inside another.
     if not note or _UNGROUNDED_VALUE.search(words) or _SYSTEM_WORD.search(words) or "{" in words or "}" in words:
         return []
     note = note if len(note) <= _NOTE_LENGTH else f"{note[:_NOTE_LENGTH].rstrip()}…"

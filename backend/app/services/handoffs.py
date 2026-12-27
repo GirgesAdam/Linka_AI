@@ -7,6 +7,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation
+from app.models.crm_task import CRMTask
 from app.models.handoff_event import HandoffEvent
 from app.models.handoff_request import (
     HANDOFF_CATEGORIES,
@@ -88,6 +89,26 @@ def add_handoff_event(
     )
     db.add(event)
     return event
+
+
+def reason_for_agent(db: Session, handoff: HandoffRequest) -> str | None:
+    """What a handoff was about, without a word that staff wrote. None when only staff wrote.
+
+    Staff who take over an open request add their own reason to the same field, so the field
+    itself is private. The reason that it was created with is kept in its first event.
+    """
+    if handoff.source == "staff":
+        return None
+    created = db.scalar(
+        select(HandoffEvent.metadata_json)
+        .where(
+            HandoffEvent.workspace_id == handoff.workspace_id,
+            HandoffEvent.handoff_request_id == handoff.id,
+            HandoffEvent.event_type == "created",
+        )
+        .limit(1)
+    )
+    return (created or {}).get("reason") or None
 
 
 def get_active_handoff(
@@ -573,10 +594,15 @@ _STAYS_UNTIL_ANSWERED = {"medical", "complaint"}
 _RETURN_NOTE = "المحادثة رجعت للمساعد الذكي لوحدها، بعد 48 ساعة من غير أي تواصل."
 
 
-def was_left_open(handoff: HandoffRequest) -> bool:
-    """Closed by the silence alone. Nobody had answered it, and a task for reception replaced it."""
-    returned = (handoff.context_json or {}).get("returned_after_silence")
-    return returned is not None and not returned["answered"]
+def task_after_return(db: Session, handoff: HandoffRequest) -> CRMTask | None:
+    """The task that replaced a request which the silence closed and nobody finished."""
+    if not (handoff.context_json or {}).get("returned_after_silence"):
+        return None
+    return db.scalar(
+        select(CRMTask).where(
+            CRMTask.workspace_id == handoff.workspace_id, CRMTask.dedupe_key == f"handoff-returned:{handoff.id}"
+        )
+    )
 
 
 def _is_an_answer(message: Message) -> bool:
@@ -637,19 +663,23 @@ def return_after_silence(db: Session, *, conversation: Conversation, now: dateti
         db, workspace_id=conversation.workspace_id, conversation_id=conversation.id, for_update=True
     )
     if handoff is not None:
-        since = list(db.scalars(contacts.where(Message.created_at >= handoff.created_at)))
-        # Something that must be answered needs the last word. «شكرًا» after a reply is no open request.
-        if (
-            handoff.category in _STAYS_UNTIL_ANSWERED or handoff.priority in {"high", "urgent"}
-        ) and not (since and _is_an_answer(since[0])):
+        answered = last is not None and last.created_at >= handoff.created_at and _is_an_answer(last)
+        waiting = [] if answered else _unanswered_by_staff(db, contacts, handoff)
+        if not answered and (
+            handoff.category in _STAYS_UNTIL_ANSWERED
+            # A medical request can come into an open one. It raises the priority and not the category.
+            or handoff.priority in {"high", "urgent"}
+            # Only a person can look at a picture or a file (BL-A09), and it can show a reaction.
+            or any(message.message_type != "text" for message in waiting)
+        ):
             return False
-        answered = any(map(_is_an_answer, since))
         handoff.status = "resolved"
         handoff.resolved_at = now
         handoff.resolution_note = _RETURN_NOTE
-        handoff.context_json = {**(handoff.context_json or {}), "returned_after_silence": {"answered": answered}}
-        if not answered:
-            _keep_as_task(db, handoff=handoff, waiting=since, now=now)
+        handoff.context_json = {**(handoff.context_json or {}), "returned_after_silence": True}
+        # A conversation that staff opened themselves asks for nothing until the customer writes.
+        if waiting or (not answered and handoff.source != "staff"):
+            _keep_as_task(db, handoff=handoff, waiting=waiting, now=now)
         add_handoff_event(
             db,
             handoff=handoff,
@@ -673,9 +703,26 @@ def return_after_silence(db: Session, *, conversation: Conversation, now: dateti
     return True
 
 
+def _unanswered_by_staff(db: Session, contacts, handoff: HandoffRequest) -> list[Message]:
+    """The customer's messages since the last reply of a person, with the one that opened the request."""
+    opened_by = db.scalars(
+        contacts.where(Message.sender_type == "patient", Message.created_at <= handoff.created_at).limit(1)
+    ).first()
+    start = opened_by.created_at if opened_by is not None else handoff.created_at
+    waiting = []
+    for message in db.scalars(contacts.where(Message.created_at >= start)):
+        if _is_an_answer(message):
+            break
+        if message.sender_type == "patient":
+            waiting.append(message)
+    return waiting[::-1]
+
+
 def _keep_as_task(db: Session, *, handoff: HandoffRequest, waiting: list[Message], now: datetime) -> None:
-    """Nobody answered the request, and closing it takes it out of the queue. So it stays as a task."""
-    words = " / ".join(" ".join((row.content or "").split()) for row in reversed(waiting) if row.sender_type == "patient")
+    """Nobody closed the request, and closing it here takes it out of the queue. So it stays as a task."""
+    words = " / ".join(filter(None, (" ".join((message.content or "").split()) for message in waiting)))
+    # The Agent can read the title, so it holds nothing that staff wrote.
+    about = " ".join((reason_for_agent(db, handoff) or "التفاصيل في المحادثة").split())
     keeps_it = handoff.assigned_user_id is not None and is_active_workspace_member(
         db, workspace_id=handoff.workspace_id, user_id=handoff.assigned_user_id
     )
@@ -683,12 +730,12 @@ def _keep_as_task(db: Session, *, handoff: HandoffRequest, waiting: list[Message
         db,
         workspace_id=handoff.workspace_id,
         patient_id=handoff.patient_id,
-        title=f"طلب ما اتردش عليه: {' '.join(handoff.reason.split())}"[:200],
+        title=f"طلب ما اتقفلش: {about}"[:200],
         description="\n".join(
             [
                 handoff.reason[:2000],
                 *(handoff.context_json or {}).get("summaries", []),
-                *([f"كلام العميل بعدها: {words[-1000:]}"] if words else []),
+                *([f"كلام العميل اللي ما اتردش عليه: {words[-1000:]}"] if words else []),
             ]
         )[:5000],
         due_at=now,

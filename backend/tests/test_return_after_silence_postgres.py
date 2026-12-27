@@ -28,6 +28,7 @@ from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.schemas.channel import NormalizedInboundMessage
 from app.services import agent_runtime, channels
+from app.services.handoffs import add_handoff_event
 
 REASON = "العميلة عايزة تلغي ميعادها"
 CUSTOMER = "customer-1"
@@ -43,7 +44,7 @@ def clinic(monkeypatch):
     monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
     ids = SimpleNamespace(workspace=None)
 
-    def reception_has_it(*, hours=60, category="booking_exception", priority="normal", handoff=True):
+    def reception_has_it(*, hours=60, category="booking_exception", priority="normal", handoff=True, source="ai", wrote=True):
         """A conversation that reception owns. The customer wrote last, so many hours ago."""
         then = datetime.now(UTC) - timedelta(hours=hours)
         with Session(engine) as db:
@@ -72,14 +73,18 @@ def clinic(monkeypatch):
             ids.workspace, ids.connection, ids.conversation = workspace.id, connection.id, conversation.id
             monkeypatch.setattr(settings, "agent_v3_clinics", (str(workspace.id),))
             if handoff:
-                db.add(
-                    HandoffRequest(
-                        workspace_id=workspace.id, conversation_id=conversation.id, patient_id=patient.id,
-                        category=category, priority=priority, reason=REASON, created_at=then,
-                    )
+                request = HandoffRequest(
+                    workspace_id=workspace.id, conversation_id=conversation.id, patient_id=patient.id,
+                    category=category, priority=priority, reason=REASON, source=source, created_at=then,
+                )
+                db.add(request)
+                db.flush()
+                add_handoff_event(
+                    db, handoff=request, event_type="created", actor_type="ai", metadata={"reason": REASON}
                 )
             db.commit()
-        add_message("patient", hours=hours)
+        if wrote:
+            add_message("patient", hours=hours)
 
     def add_message(sender, *, hours, status=None, kind="text", source="team_inbox"):
         with Session(engine) as db:
@@ -118,7 +123,7 @@ def clinic(monkeypatch):
 
             return SimpleNamespace(
                 conversation=db.get(Conversation, ids.conversation), handoffs=rows(HandoffRequest),
-                events=rows(HandoffEvent), tasks=rows(CRMTask),
+                events=[row for row in rows(HandoffEvent) if row.event_type != "created"], tasks=rows(CRMTask),
                 arrived=[row for row in rows(Message) if row.external_message_id],
             )
 
@@ -189,8 +194,8 @@ def test_a_silent_conversation_comes_back_and_the_request_is_not_lost(clinic):
     (handoff,), (event,), (task,), (message,) = state.handoffs, state.events, state.tasks, state.arrived
     assert handoff.status == "resolved" and handoff.resolved_by_user_id is None and handoff.reason == REASON
     assert (event.event_type, event.actor_type, event.metadata_json["answered"]) == ("resolved", "system", False)
-    assert (task.status, task.execution_mode, task.description) == ("pending", "human", f"{REASON}\nكلام العميل بعدها: رسالة")
-    assert task.title == f"طلب ما اتردش عليه: {REASON}"
+    assert (task.status, task.execution_mode, task.description) == ("pending", "human", f"{REASON}\nكلام العميل اللي ما اتردش عليه: رسالة")
+    assert task.title == f"طلب ما اتقفلش: {REASON}"
     # HF-14: the message that brings it back is newer than the return, so it gets an answer.
     assert message.created_at > handoff.resolved_at and message.created_at > state.conversation.ownership_changed_at
 
@@ -260,12 +265,35 @@ def test_only_a_reply_that_arrived_answers_a_medical_request(clinic, last):
     assert not returned(clinic.writes())
 
 
-def test_thanks_after_an_answer_leaves_no_open_request(clinic):
+def test_a_reply_with_the_last_word_leaves_no_task(clinic):
+    clinic.reception_has_it(hours=100)
+    clinic.add_message("staff", hours=90)
+    state = clinic.writes()
+    assert returned(state) and state.tasks == [] and state.events[0].metadata_json["answered"] is True
+
+
+def test_a_holding_line_does_not_lose_the_request(clinic):
+    """«لحظة وأرد عليك», and then nobody did. The code cannot tell it from an answer, so the task stays."""
     clinic.reception_has_it(hours=100)
     clinic.add_message("staff", hours=90)
     clinic.add_message("patient", hours=89)
     state = clinic.writes()
-    assert returned(state) and state.tasks == [] and state.events[0].metadata_json["answered"] is True
+    assert returned(state) and len(state.tasks) == 1
+
+
+def test_a_picture_that_nobody_answered_waits_for_a_person(clinic):
+    """The Agent cannot look at it, and it can show a reaction."""
+    clinic.reception_has_it(hours=100, category="other")
+    clinic.add_message("patient", hours=99, kind="image")
+    clinic.add_message("patient", hours=98)
+    assert not returned(clinic.writes())
+
+
+def test_a_request_that_staff_opened_is_no_request_of_the_customer(clinic):
+    clinic.reception_has_it(hours=100, source="staff", wrote=False)
+    clinic.add_message("staff", hours=100, kind="template", source="staff_whatsapp_followup")
+    state = clinic.writes()
+    assert returned(state) and state.tasks == []
 
 
 def test_two_messages_at_once_bring_it_back_once(clinic):

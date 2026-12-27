@@ -7,6 +7,7 @@ from datetime import timedelta
 
 import pytest
 from app.agent_v3.model_gateway import Call
+from app.models.crm_task import CRMTask
 from app.models.handoff_request import HandoffRequest
 from app.services.handoffs import return_after_silence
 from sqlalchemy import select
@@ -40,7 +41,7 @@ def silent(shown):  # noqa: F811
 
 def test_the_agent_answers_and_knows_that_nobody_finished_it(silent):
     context = seen_after(silent, "أنا رجعت")
-    assert (context["closed_request"]["finished"], context["closed_request"]["answered"]) == (False, False)
+    assert context["closed_request"]["finished"] is False
     assert context["closed_request"]["reason"] == "العميلة عايزة تنقل ميعادها"
 
 
@@ -69,12 +70,19 @@ def test_the_status_of_an_unfinished_request_is_not_done(silent):
     assert "العميلة عايزة تنقل ميعادها" in request["summary"]
 
 
+def test_the_agent_learns_when_reception_finishes_the_task(silent):
+    task = silent.db.scalars(select(CRMTask).filter_by(conversation_id=silent.c.id)).one()
+    task.status = "completed"
+    silent.db.commit()
+    assert seen_after(silent, "اتنقل؟")["closed_request"]["finished"] is True
+
+
 def test_it_does_not_come_back_twice(silent):
     assert not return_after_silence(silent.db, conversation=silent.c, now=silent.now + timedelta(days=9))
 
 
 def test_the_model_is_told_what_an_unfinished_request_means():
     line = rule("context.closed_request is the last request that left reception")
-    assert "Never say that it was done" in line and "only when they still need it" in line
+    assert "say that it was done only when a tool or a message with from=reception shows it" in line and "only when they still need it" in line
     # The code cannot read a medical question that came while reception had the conversation (CORE-02).
-    assert "read their messages that got no reply first. A medical question among them goes to reception now" in line
+    assert "read the customer's messages that got no reply: a medical question among them goes to reception now" in line
