@@ -59,4 +59,4 @@ def test_it_does_not_come_back_twice(silent):
 
 def test_the_model_is_told_what_an_unfinished_request_means():
     line = rule("context.closed_request is the last request that left reception")
-    assert "never say that it was done" in line and "only when they still need it" in line
+    assert "Never say that it was done" in line and "only when they still need it" in line

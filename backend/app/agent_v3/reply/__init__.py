@@ -543,14 +543,23 @@ def _prices_text(db, workspace, quotes: list, language: str) -> str | None:
 _HOW_TO_CONFIRM = "الحجز بيتأكد بس بالضغط على زر «تأكيد الحجز»."
 
 
+# The booking details must fit in one WhatsApp message with a button. The whole note is saved.
+_NOTE_LENGTH = 200
+
+
 def _note_line(terms: dict, language: str) -> list[str]:
     """BL-A28: the customer sees the note that reception will read, such as whose visit it is.
 
     The model wrote it, so it passes the test of the model's other words or is not shown.
     """
     note = " ".join((terms.get("customer_note") or "").split())
-    if not note or _UNGROUNDED_VALUE.search(note) or _SYSTEM_WORD.search(note) or "{" in note or "}" in note:
+    words = note
+    for line in [terms, *(terms.get("items") or [])]:
+        for named in ("service_name", "branch_name", "doctor_name", "device_name"):
+            words = words.replace(line.get(named) or "\n", "")  # The clinic's own names may hold a digit.
+    if not note or _UNGROUNDED_VALUE.search(words) or _SYSTEM_WORD.search(words) or "{" in words or "}" in words:
         return []
+    note = note if len(note) <= _NOTE_LENGTH else f"{note[:_NOTE_LENGTH].rstrip()}…"
     return [f"Note for reception: {note}" if language == "en" else f"ملاحظة للاستقبال: {note}"]
 
 
@@ -1041,9 +1050,15 @@ def _claim_problem(claim, requests) -> str:
     elif claim.kind == "window" and name == "find_availability":
         held += ". Lookups shown together may differ only in their days"
     elif claim.kind in {"price", "total"} and name == "quote_services" and result["outcome"] == "ok":
-        services = [quote["service_ref"] for quote in (result.get("data") or {}).get("quotes") or []]
+        quotes = (result.get("data") or {}).get("quotes") or []
+        services = [quote["service_ref"] for quote in quotes]
         if len(services) > 1 and len(set(services)) == 1:
-            held += ". It holds one service on several devices: use {{device_options}}"
+            held += ". It holds one service on several devices: "
+            held += (
+                "a package covers one of them, so quote each device in a call of its own"
+                if any(quote["package_coverage"] == "covered" for quote in quotes)
+                else "use {{device_options}}"
+            )
         elif claim.kind == "total":
             held += ". A total needs one quote with every service once, and at least one that no package covers"
     if name == "search_clinic_knowledge":
