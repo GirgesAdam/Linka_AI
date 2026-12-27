@@ -9,6 +9,7 @@ from app.agent_v3.model_gateway import INSTRUCTIONS, Reply
 from app.models.patient import Patient
 
 from tools.agent_v3_eval.integrated.test_customer_wording import with_args
+from tools.agent_v3_eval.integrated.test_multi_service import _items
 from tools.agent_v3_eval.integrated.test_second_round_fixes import (
     AFTER_FIVE,
     again,
@@ -102,6 +103,23 @@ def test_a_price_inside_a_line_reads_as_words(booking_chat):
     assert two.startswith(f"والتانية {names[1]}: ") and two.endswith("جنيه.")
 
 
+def test_marks_around_a_name_or_a_price_do_not_double_it(knowing):  # noqa: F811
+    h = knowing
+    names = []
+
+    def answer(ctx, results):
+        names.extend(quote["service_name"] for result in results[2:] for quote in result["data"]["quotes"])
+        return Reply(
+            f"*{BOTOX}:*\n{{{{clinic_info}}}}\n- {FILLER}:\n{{{{clinic_info}}}}\n- {{{{price}}}}\n*{names[1]}*: {{{{price}}}}",
+            claims("clinic_info", 0, 1) + claims("price", 2, 3),
+        )
+
+    assert h.send("الفرق والسعر؟", *both_texts(h), *two_quotes(h), answer) == "ok"
+    text = h.sink.messages[-1]
+    assert text.startswith(f"*{BOTOX}:*\n{BOTOX_BEFORE}\n- {FILLER}:\n{FILLER_BEFORE}\n- {names[0]}: ")
+    assert text.count(names[1]) == 1 and "- -" not in text
+
+
 @pytest.mark.parametrize("times,sources", [(3, (0, 1)), (2, (0,)), (2, (0, 0))])
 def test_any_other_number_of_places_is_still_refused(knowing, times, sources):  # noqa: F811
     h = knowing
@@ -181,6 +199,15 @@ def days(h, first, last, time=None):
 
 def from_today(h, count, time=None):
     return with_args(availability(h, time), requested_date=None, date_range={"kind": "from_today", "days": count})
+
+
+def test_an_hour_when_the_whole_week_is_closed_covers_the_whole_week(booking_chat):
+    h = booking_chat
+    for weekday in (0, 1, 2):
+        closed(h, weekday)
+    asked = with_args(days(h, "2026-12-14", "2026-12-16", AFTER_FIVE), requested_date="2026-12-15")
+    assert h.send("بعد خمسة؟", asked, WINDOW) == "ok"
+    assert "من الاتنين ١٤/١٢/٢٠٢٦ لحد الأربع ١٦/١٢/٢٠٢٦: " in h.sink.messages[-1]
 
 
 WINDOW = Reply("المواعيد:\n{{window}}", claims("window", 0))
@@ -281,6 +308,11 @@ def test_the_model_reads_which_weekdays_were_checked(booking_chat):
         (f"المتاح:\n{{{{window}}}}\nملحوظة: {SESSION_END}\nأنهي ميعاد؟", "\nأنهي ميعاد؟"),
         (f"المتاح:\n{{{{window}}}}\n- {SESSION_END}\nأنهي ميعاد؟", "\nأنهي ميعاد؟"),
         (f"{SESSION_END} المتاح:\n{{{{window}}}}", ""),
+        (f"المتاح:\n{{{{window}}}}\n({SESSION_END})\nأنهي ميعاد؟", "\nأنهي ميعاد؟"),
+        (f"المتاح:\n{{{{window}}}}\n{SESSION_END} {SESSION_END}\nأنهي ميعاد؟", "\nأنهي ميعاد؟"),
+        # Whatever else stands on the line stays, above all a value.
+        (f"المتاح:\n{{{{window}}}} ملحوظة: {SESSION_END}\nأنهي ميعاد؟", " ملحوظة:\nأنهي ميعاد؟"),
+        (f"المتاح:\n{{{{window}}}}\nأنهي ميعاد؟ {SESSION_END}", "\nأنهي ميعاد؟"),
     ],
 )
 def test_the_end_of_a_window_is_explained_once(booking_chat, text, sent):
@@ -288,6 +320,7 @@ def test_the_end_of_a_window_is_explained_once(booking_chat, text, sent):
     assert h.send("ينفع الخميس؟", day(h, "2026-12-17"), Reply(text, claims("window", 0))) == "ok"
     said = h.sink.messages[-1]
     assert said.count(SESSION_END) == 1 and said.endswith(f"{SESSION_END}{sent}")
+    assert said.startswith("المتاح:\nالخميس ١٧/١٢/٢٠٢٦: ")
 
 
 # ------------------------------------------------------------- what the model reads after a refusal
@@ -299,6 +332,14 @@ def test_the_reason_lists_the_results_of_the_turn(booking_chat):
     reason = refusal_reason(h, CONTEXT, day(h, "2026-12-17"), wrong)
     assert "The results of this turn: 0 get_customer_context, 1 find_availability." in reason
     assert "may differ only in their days" not in reason
+
+
+def test_nothing_free_with_someone_else_is_said_in_words(booking_chat):
+    h = booking_chat
+    closed(h, 2)
+    other = with_args(day(h, "2026-12-16"), service_ref=_items(h, "hydrafacial")[0]["service_ref"])
+    reason = refusal_reason(h, day(h, "2026-12-17"), other, Reply("المتاح:\n{{window}}", claims("window", 0, 1)))
+    assert "may differ only in their days: say this one in words" in reason
 
 
 def test_the_reason_says_how_to_write_one_exact_time(booking_chat):

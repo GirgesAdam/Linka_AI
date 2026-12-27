@@ -634,10 +634,12 @@ def _found_nothing_free(result):
 
 def _days_checked(args, result, now):
     """The first and the last day that a lookup covered, resolved as the lookup resolved them."""
-    asked, zone = args.get("date_range"), result["data"]["timezone"]
-    # A time outside the working hours of the asked day ends the lookup before the other days.
-    outside = (result.get("error") or {}).get("code") == "outside_hours"
-    if asked is None or (outside and args.get("requested_date") is not None):
+    asked, time, zone = args.get("date_range"), args.get("requested_time"), result["data"]["timezone"]
+    # An exact time outside the working hours of its day ends the lookup before the other days.
+    ended = (result.get("error") or {}).get("code") == "outside_hours" and not (
+        isinstance(time, dict) and time.get("kind") in {"before", "after"}
+    )
+    if asked is None or (ended and args.get("requested_date") is not None):
         day = resolve_requested_date(args["requested_date"], now=now, timezone_name=zone)
         return day, day
     if asked.get("kind") == "from_today":
@@ -973,7 +975,9 @@ def _claim_problem(claim, requests) -> str:
         return f"Claim {claim.kind} points at no tool result of this turn."
     name, _args, result = requests[claim.source]
     held = f"{name}, outcome {result['outcome']}"
-    if claim.kind == "window" and name == "find_availability" and result["outcome"] != "ok":
+    if claim.kind == "window" and _found_nothing_free(result):
+        held += ". Lookups shown together may differ only in their days: say this one in words, without the claim"
+    elif claim.kind == "window" and name == "find_availability" and result["outcome"] != "ok":
         held += ". It holds no free times: follow its own summary"
     elif claim.kind == "window" and name == "find_availability" and (result.get("data") or {}).get("exact_slot"):
         held += ". It holds one exact time: use {{date}} and {{time}}"
@@ -1090,14 +1094,25 @@ def sent_with_handoff(facts):
     return f"اللي وصل للعميل مع رسالة التحويل: {'، '.join(names)}."
 
 
+_LABEL = re.compile(r"[^{}:.،,؟?!\n]{1,30}:")
+
+
+def _bare(line):
+    """A line without the marks of a list or of bold text."""
+    return line.replace("*", "").strip(" \t-•")
+
+
 def _once(text, sentence):
     """The model's text without a sentence that the backend writes itself in the same reply."""
     kept = []
     for line in text.split("\n"):
-        before, found, after = line.partition(sentence)
-        if found and not after.strip() and (not before.strip(" \t-•*") or before.rstrip().endswith(":")):
-            continue  # Nothing else stood on the line, or only a label for this sentence.
-        kept.append(f"{before.rstrip()} {after.strip()}".strip() if found else line)
+        if sentence in line:
+            last = line.rstrip().endswith(sentence)
+            line = " ".join(part.strip() for part in line.split(sentence)).strip()
+            # Marks around the sentence, or a bare label before it, have nothing left to say.
+            if not line.strip(" \t-•*()") or (last and _LABEL.fullmatch(line)):
+                continue
+        kept.append(line)
     return "\n".join(kept).rstrip()
 
 
@@ -1111,13 +1126,13 @@ def _filled(text, replacements, apart):
         fact = next(waiting[match[1]])
         # The model may have written the clinic's name for it already, above it or beside it.
         heading, _, rest = fact.partition("\n")
-        if rest and text[: match.start()].rstrip().rsplit("\n", 1)[-1].strip() == heading:
+        if rest and _bare(text[: match.start()].rstrip().rsplit("\n", 1)[-1]) == heading:
             return rest
-        beside = text[: match.start()].rsplit("\n", 1)[-1].strip(" \t-•*")
-        if beside and not rest:
+        beside = text[: match.start()].rsplit("\n", 1)[-1]
+        if beside.strip() and not rest:
             fact = fact.removeprefix("- ")
             name, _, amount = fact.rpartition(": ")
-            return amount if name and beside == f"{name}:" else fact
+            return amount if name and _bare(beside) == f"{name}:" else fact
         return fact
 
     return _PLACEHOLDER.sub(value, text)
