@@ -95,7 +95,7 @@ _ANSWERS_BESIDE_A_HANDOFF = {
     "branch_hours": "مواعيد عمل الفرع",
 }
 # Sent when a turn ends at reception on its own. The handoff exists by then, so it says so (HF-02).
-HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل معاك أحد أفراد فريقنا."
+HOLD = "محتاجين نراجع طلب حضرتك، وهيتواصل مع حضرتك أحد أفراد فريقنا."
 HOLD_EN = "We need to review your request. A member of our team will follow up with you shortly."
 
 
@@ -195,8 +195,8 @@ def _clarification_prompt(candidate_times):
             if minute:
                 clock_text += ":" + _arabic_digits(f"{minute:02d}")
             rendered.append(f"{clock_text} {period}")
-        return f"حضرتك تقصد الساعة {rendered[0]} ولا {rendered[1]}؟"
-    return "حضرتك تقصد أنهي وقت بالضبط؟"
+        return f"حضرتك قصدك الساعة {rendered[0]} ولا {rendered[1]}؟"
+    return "حضرتك قصدك أنهي وقت بالضبط؟"
 
 
 def _money(minor: int) -> str:
@@ -505,6 +505,10 @@ def _prices_text(db, workspace, quotes: list, language: str) -> str | None:
     )
 
 
+# BL-A26: a fixed sentence cannot know who reads it, so it fits a woman and a man.
+_HOW_TO_CONFIRM = "الحجز بيتأكد بس بالضغط على زر «تأكيد الحجز»."
+
+
 def _multi_proposal_block(terms: dict, language: str) -> str:
     """One appointment, every service listed equally (MS-01), coverage per service."""
     english = language == "en"
@@ -540,7 +544,7 @@ def _multi_proposal_block(terms: dict, language: str) -> str:
     ]
     if has_due:
         body.append(f"إجمالي الخدمات غير المغطاة بباقة: {_arabic_digits(_money(due))} جنيه")
-    body.append("لتأكيد الحجز، اضغط على زر «تأكيد الحجز».")
+    body.append(_HOW_TO_CONFIRM)
     return "\n".join(body)
 
 
@@ -576,7 +580,7 @@ def _proposal_block(terms: dict, language: str) -> str:
                 f"المدة: {duration} دقيقة",
                 f"السعر: {price_text}",
                 f"التغطية: {_coverage_label(terms, language)}",
-                "لتأكيد الحجز، اضغط على زر «تأكيد الحجز».",
+                _HOW_TO_CONFIRM,
             ]
         )
     price_text = (

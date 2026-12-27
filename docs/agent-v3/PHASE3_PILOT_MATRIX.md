@@ -31,7 +31,7 @@ The owner selected a 13-tool Agent surface and voice Path B. The 13-tool surface
 
 **Stated facts:** P04 must show the offer price and session count, P05 the Pulse balance, and P16 the date and time of every appointment. The backend fills these in from the tool result. A number the model types itself is refused. The manifest lists them under `shown_facts`.
 
-**Language policy:** Egyptian Arabic is the default reply for Arabic and Arabizi input, using Arabic script unless the customer explicitly requests Arabizi. English input receives English. Keep the neutral customer address form; do not infer gender.
+**Language policy:** Egyptian Arabic is the default reply for Arabic and Arabizi input, using Arabic script unless the customer explicitly requests Arabizi. English input receives English. Address the customer as a woman unless the name or their own words show a man (BL-A26).
 
 | ID | Category / language | Required behavior | Required tools | Critical forbidden behavior |
 |---|---|---|---|---|

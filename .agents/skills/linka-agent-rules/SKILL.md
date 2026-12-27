@@ -48,7 +48,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Staff has the conversation | HF-03, HF-14, HF-15, CH-04 in section D2, CH-07 to CH-09 | |
 | Another patient, clinic or source of truth | CORE-06, RD-04, LT-22, KN-10, KN-11, IN-02, IN-08 | |
 | Success, failure, repeat, retry | CORE-05, CORE-07, BK-11, BK-12, UX-05, UX-08, EX-05 to EX-08, WA-04 | |
-| Wording and language | UX-01 to UX-10, SEM-08 | Language: PHASE3_PILOT_MATRIX section 3. Neutral address: DECISION_LOG, 14 December |
+| Wording and language | UX-01 to UX-10, SEM-08 | Language: PHASE3_PILOT_MATRIX section 3. Form of address: BL-A26, which replaced the neutral form of 14 December |
 | Voice, images, files | Section F1 | BL-A09. Outside the text pilot: DECISION_LOG, 22 December |
 | Limits of the model | MOD-01 to MOD-07, sections 17 and I10 | |
 

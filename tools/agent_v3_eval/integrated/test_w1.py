@@ -33,7 +33,7 @@ from tools.agent_v3_eval.integrated.seed import isolated
 QUOTE_DEFAULTS = {"requested_date": None, "requested_time": None, "package_device_declined": None}
 PRICE = "الجلسة بـ1500 جنيه"
 PRICE_TEMPLATE = "الجلسة بـ{{price}}"
-ASK = "حضرتك تقصد الساعة ٨ الصبح ولا ٨ بالليل؟"
+ASK = "حضرتك قصدك الساعة ٨ الصبح ولا ٨ بالليل؟"
 EIGHT = "عايزة أحجز ليزر الخميس الساعة ٨"
 SEARCH = Call(
     "search_clinic_knowledge",

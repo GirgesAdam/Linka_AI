@@ -32,6 +32,31 @@ def outbound_link(message, appointment_refs):
     )
 
 
+# How a contact without a name is labelled (services/channels.py, services/historical_import.py).
+_NO_NAME = "عميل"
+
+
+def customer_name(patient):
+    """How the customer's name starts, for the form of address (BL-A26). None when none is saved.
+
+    Two words, because the first one alone can be a title («المهندس كريم») or half a name
+    («نور الدين»). A word without letters is left out: a contact without a name is saved
+    under a phone number. Digits inside a word stay, because Franco writes 7assan. Whose name
+    it is belongs to the model (CORE-02).
+    """
+    if (patient.first_name or "").split()[:1] == [_NO_NAME]:
+        return None
+
+    def words(value):
+        return [word[:40] for word in (value or "").split() if any(sign.isalpha() for sign in word)][:2]
+
+    name = words(patient.first_name)
+    # «د.» or "El" alone: the import cut the name after it.
+    if not any(sum(sign.isalnum() for sign in word) > 2 for word in name):
+        name = (name + words(patient.last_name))[:2]
+    return " ".join(name) or None
+
+
 def _zone(db, c):
     return resolve_timezone(db.get(Workspace, c.workspace_id), None)
 
@@ -171,6 +196,7 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
     return (
         dict(
             customer=ref("patient", patient),
+            customer_name=customer_name(patient),
             language=patient.preferred_language,
             messages=messages[::-1],
             earlier_messages_left_out=left_out,
