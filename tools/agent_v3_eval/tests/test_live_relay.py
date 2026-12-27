@@ -15,6 +15,7 @@ from tools.agent_v3_eval.live_relay import CLINIC, CUSTOMER, Mailbox, RelayError
 from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_2_PATH,
     LIVE_CUSTOMERS_3_PATH,
+    LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     ManifestError,
     load_live_customers,
@@ -229,7 +230,11 @@ class CardTests(unittest.TestCase):
         self.assertTrue(all("start" in card for card in cards.values()))
         self.assertEqual(manifest["limits"], self.manifest["limits"])
         # A person is never met twice, so what a fix did is seen with somebody new.
-        names = [card["fixture"]["customer_name"][0] for card in cards.values()]
+        names = [
+            card["fixture"]["customer_name"][0]
+            for path in (LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH)
+            for card in load_live_customers(path)["cases"]
+        ]
         self.assertEqual(len(set(names)), len(names))
         mistakes = {
             "a taken time that is a number": ("L24", lambda card: card["gaps"][0].update(slot_taken=1)),

@@ -480,9 +480,9 @@ def _reception_works(scene: Scene, work: dict) -> list[str]:
         visit.end_at = visit.busy_end_at = visit.start_at + length
         events.append(f"reception moved the visit to {day:%d/%m/%Y} {work['local_time']}")
     if work.get("cancel_visit"):
-        visit = _own_visits(scene, "pending", "confirmed")[-1]
-        visit.status, visit.cancelled_at = "cancelled", scene.now
-        events.append("reception cancelled the visit")
+        if coming := _own_visits(scene, "pending", "confirmed"):
+            coming[-1].status, coming[-1].cancelled_at = "cancelled", scene.now
+        events.append("reception cancelled the visit" if coming else "there was no visit left to cancel")
     if message := work.get("message"):
         scene.db.add(
             Message(
@@ -521,10 +521,14 @@ def let_time_pass(scene: Scene, now: datetime, gap: dict) -> list[str]:
         scene.service(price["service"]).price_minor = price["price_minor"]
         events.append(f"price of {price['service']} is now {price['price_minor'] // 100}")
     if gap.get("slot_taken"):
-        shown = [proposal for proposal in displayed_proposals(scene) if proposal.status != "executed"]
-        if shown:
-            take_slot(scene, shown[-1])
-        events.append("another customer took that time" if shown else "no details were shown, so nobody took a time")
+        newest = next(reversed(displayed_proposals(scene)), None)
+        if newest is None:
+            events.append("no details were shown, so nobody took a time")
+        elif newest.status == "executed":
+            events.append("the booking was already confirmed, so nobody took its time")
+        else:
+            take_slot(scene, newest)
+            events.append("another customer took that time")
     if gap.get("follow_up"):
         visit = _own_visits(scene, "completed")[-1]
         name = db.get(Service, visit.service_id).name

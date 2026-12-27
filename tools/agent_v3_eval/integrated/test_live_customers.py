@@ -548,6 +548,16 @@ def test_a_taken_time_needs_details_that_were_shown(engine):  # noqa: F811
     assert "no details were shown, so nobody took a time" in record["events"][0]["happened"]
 
 
+def test_a_booked_time_is_not_taken_from_an_older_copy_of_it(engine):  # noqa: F811
+    # The same details were shown twice. The older copy is not an open offer.
+    record, _said = play(
+        engine, "L24", lambda a: [a.book(BOTOX), again("تمام.")],
+        say("el etneen 6"), say("tab tamam?"), [PRESS], [GAP],
+    )
+    assert "the booking was already confirmed, so nobody took its time" in record["events"][0]["happened"]
+    assert record["checks"]["database_effects"]["appointment_delta"] == 1
+
+
 def test_a_man_books_for_his_mother(engine):  # noqa: F811
     def for_soheir(agent):
         *before, plan, shown = agent.book(CLEANSING, time="12:00")
