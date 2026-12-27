@@ -66,6 +66,8 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 - Appointment lookup exposes only the backend-computed `confirm_attendance` action. Reschedule, cancellation and changes to an existing appointment's services/doctor/device go to reception.
 - Attendance confirmation requires the current inbound customer message and the existing confirmation window.
 - Support requests create deduplicated `general` CRM tasks with human execution ownership. A complaint is recorded there and the booking goes on (BL-A18). A complaint, and a medical handoff, have high priority, which the code sets. Medical questions/concerns go to reception.
+- `handoff_to_reception` has `answers` (RD-09): facts that a tool of this turn returned and the same message asked for. The backend renders them above the fixed handoff line. An answer that was not verified is dropped, and never refuses the handoff. `clinic_info` is dropped beside a medical handoff. Free times are not in the list, because the Agent answers nobody after a handoff.
+- `get_customer_context` returns `last_requested_branch`, the branch of the newest booking request in this conversation. It is not a visit. The Agent only asks about it by name (OD-18, OD-23).
 - `get_request_status` returns status and customer-safe summaries only.
 - `record_contact_preference` changes `marketing_consent` only and records its source message; it never touches `whatsapp_opt_in`.
 - There is no Agent proactive-follow-up tool. Approved appointment reminders/confirmations remain template-owned.

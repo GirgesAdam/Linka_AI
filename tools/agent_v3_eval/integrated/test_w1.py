@@ -184,6 +184,7 @@ def handoff(link=None):
             "summary": "Customer requested reception",
             "missing_information": [],
             "linked_ref": link,
+            "answers": None,
         },
     )
 

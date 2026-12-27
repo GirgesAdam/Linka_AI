@@ -136,4 +136,14 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **An unconfirmed booking:** reception reads that nothing is booked and which booking the customer saw. The customer reads that it is not confirmed yet. The medical line keeps its own words.
 - **Evidence:** `tools/agent_v3_eval/integrated/test_unconfirmed_booking.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
 
+## BL-A25 — "Which one is better for me?" is answered and the booking goes on | 24 December 2026
+
+- **Authority:** Explicit owner decision recorded on 24 December 2026: continue.
+- **Narrows:** BL-A24, for this one question. It is not a question without a saved answer.
+- **Decision:** When a customer asks which of several services is better for them, the Agent gives the prices and what the clinic's own text says about them, says that it cannot decide which one suits the customer, and continues the booking.
+- **Never:** it does not rank the services, recommend one or describe an effect that the clinic did not write (KN-12).
+- **Medical:** when the customer mentions a pregnancy, an illness, a symptom or a medicine, the conversation goes to reception as medical, as before (HF-01). The medical line keeps its own words.
+- **How it works:** the model understands which of the two it is (CORE-02). The code lets one reply hold the price, length or clinic text of several services, also when they were read one after the other.
+- **Evidence:** `tools/agent_v3_eval/integrated/test_second_round_fixes.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
+
 **Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

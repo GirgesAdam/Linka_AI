@@ -55,7 +55,9 @@ def test_the_notes_of_a_handoff_are_saved_with_names(booking_chat, face):
     )
     assert h.send("عايز أكلم حد", call) == "handoff"
     row = h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).one()
-    assert row.context_json["summaries"] == [f"العميل سأل عن {face.name} وعايز حد يكلمه"]
+    assert row.context_json["summaries"] == [
+        f"العميل سأل عن {face.name} وعايز حد يكلمه", "اللي وصل للعميل: رسالة التحويل بس.",
+    ]
     assert row.context_json["missing_information"] == ["اليوم المناسب"]
     assert row.context_json["linked_records"] == [face.name]
     assert key not in str(row.context_json)

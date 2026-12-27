@@ -172,6 +172,7 @@ class Agent:
                 "summary": reason,
                 "missing_information": [],
                 "linked_ref": None,
+                "answers": None,
             },
         )
 

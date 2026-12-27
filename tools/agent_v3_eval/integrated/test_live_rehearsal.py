@@ -21,7 +21,7 @@ import yaml
 from app.core.config import settings
 
 from tools.agent_v3_eval import live_relay
-from tools.agent_v3_eval.integrated.run_pilot import LIVE_LANES
+from tools.agent_v3_eval.integrated.run_pilot import LIVE_LANES, LIVE_SCOPES
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW_PATH = ROOT / ".github/workflows/agent-v3-integrated-pilot.yml"
@@ -204,7 +204,7 @@ def test_the_first_run_covers_two_conversations(tmp_path):
     assert (choice["default"], choice["options"]) == (
         "first_two",
         ["first_two", "all_text", "customer_scenarios", "customer_scenarios_2", "customer_scenarios_3",
-         "customer_scenarios_3_and_repeats", "live_customers"],
+         "customer_scenarios_3_and_repeats", "live_customers", "live_customers_2_and_repeats"],
     )
     result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="first_two"))
     assert result.returncode == 0, result.stderr or result.stdout
@@ -308,7 +308,11 @@ def test_the_relay_and_the_model_key_never_share_a_step():
 def test_the_workflow_starts_every_lane_and_only_for_live_customers():
     lanes = JOB["strategy"]["matrix"]["lane"]
     assert str(list(range(1, LIVE_LANES + 1))) in lanes and "|| '[1]'" in lanes
-    assert RELAY["if"] == "inputs.conversations == 'live_customers'"
+    live = "startsWith(inputs.conversations, 'live_customers')"
+    assert RELAY["if"] == STEPS["Check the name of the scratch branches"]["if"] == live
+    assert live in lanes and live in JOB["timeout-minutes"]
+    choices = WORKFLOW[True]["workflow_dispatch"]["inputs"]["conversations"]["options"]
+    assert {choice for choice in choices if choice.startswith("live_customers")} == set(LIVE_SCOPES)
 
 
 def play_the_customer(remote, tmp_path, seen, first_steps):
@@ -336,7 +340,11 @@ def play_the_customer(remote, tmp_path, seen, first_steps):
             return
 
 
-def test_a_live_lane_talks_to_its_customer_and_leaves_no_branch(tmp_path):
+@pytest.mark.parametrize(
+    "scope,cases",
+    [("live_customers", ["L01", "L05", "L09"]), ("live_customers_2_and_repeats", ["L13", "L17", "L06", "L11"])],
+)
+def test_a_live_lane_talks_to_its_customer_and_leaves_no_branch(tmp_path, scope, cases):
     """The whole path without Muse: workflow command, relay, git branch, customer, report."""
     bare = tmp_path / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
@@ -360,17 +368,17 @@ def test_a_live_lane_talks_to_its_customer_and_leaves_no_branch(tmp_path):
     ]
     for thread in threads:
         thread.start()
-    result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="live_customers"))
+    result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope=scope))
     for thread in threads:
         thread.join(timeout=60)
     assert result.returncode == 0, result.stderr or result.stdout
     assert failures == [] and not any(thread.is_alive() for thread in threads)
 
     report = read_report(tmp_path)
-    assert (report["scope"], report["lane"], report["stopped"]) == ("live_customers", 1, None)
-    assert [case["case_id"] for case in report["cases"]] == ["L01", "L05", "L09"]
-    assert [case["ended"] for case in report["cases"]] == ["enough"] * 3
-    assert [case["customer_messages"] for case in report["cases"]] == [3, 3, 3]
+    assert (report["scope"], report["lane"], report["stopped"]) == (scope, 1, None)
+    assert [case["case_id"] for case in report["cases"]] == cases
+    assert [case["ended"] for case in report["cases"]] == ["enough"] * len(cases)
+    assert [case["customer_messages"] for case in report["cases"]] == [3] * len(cases)
     assert report["cases"][0]["turns"][0]["earlier_messages_in_a_row"] == ["السلام عليكم"]
     # A quarter of the approved ceiling, because the lanes cannot see each other.
     assert Decimal(report["spend"]["ceiling_usd"]) == Decimal("0.25") and report["spend"]["settled_requests"] == requests

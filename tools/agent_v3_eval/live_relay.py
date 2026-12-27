@@ -58,8 +58,8 @@ def write_whole(path: Path, body: bytes) -> None:
 
 
 def _is_text(value: object) -> bool:
-    """Words that PostgreSQL and UTF-8 can hold."""
-    if not isinstance(value, str) or not value.strip() or len(value) > MAX_MESSAGE_CHARACTERS or "\0" in value:
+    """Words that PostgreSQL and UTF-8 can hold. The runner would read double braces as a template."""
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_MESSAGE_CHARACTERS or any(mark in value for mark in ("\0", "{{", "}}")):
         return False
     return not any("\ud800" <= character <= "\udfff" for character in value)
 
@@ -85,8 +85,11 @@ def read_customer(body: bytes) -> dict:
             valid = 0 < len(texts) <= MAX_BURST and all(map(_is_text, texts))
         elif kind == "end":
             valid = _is_text(content)
+        elif kind == "press":
+            # "old" is the button that was on the screen when the customer last wrote.
+            valid = content is True or content == "old"
         else:
-            valid = kind in {"press", "next_gap"} and content is True
+            valid = kind == "next_gap" and content is True
         if not valid:
             raise RelayError("customer_step_invalid")
     return value

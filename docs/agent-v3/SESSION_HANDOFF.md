@@ -305,4 +305,23 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - Branch `claude/live-round-fixes`. Source: run 51638511456 with prompt v3.15. The prompt is now v3.16 and has not run on Muse.
 - Code: a refused press says why and shows a fresh proposal, `context.unconfirmed_booking` gives the model the booking that waits, both kinds of handoff tell reception and the customer that nothing is booked, dates carry their weekday, and a refused reply tells the model what was wrong.
 - The live cards L02, L03, L07 and L08 changed with BL-A24.
-- Open: RD-09 asks to answer the allowed part of a message even when its medical part goes to reception. Today the handoff drops that answer (seen in L01).
+
+## Fixes after the second round (24 December 2026)
+
+- Branch `claude/round-two-fixes`. Source: run 51670568018 with prompt v3.16. The prompt is now v3.17 and has not run on Muse.
+- The kind of a claim is now the name inside its placeholder: `window` and `clarification`. The former names still work. A day that has nothing free no longer refuses the list of free times. It says so on its own line.
+- An answer that was cut at the output limit is asked for once more in a turn, with its own reservation. The live customers now have 2,048 output tokens. The gateway's default is still 256, and 85 of 209 answers of that run were longer. It has to change before any live use, like the default input limit.
+- `handoff_to_reception` takes `answers` (RD-09). The code tells reception what the customer has read, because the model's summary once said that a question was answered when it was not.
+- A booking that was planned again without being shown still counts as the one that waits.
+- `get_customer_context` returns `last_requested_branch`. A quote and a list of doctors say that they show no free time.
+- A word with an underscore is refused in a reply. Names of the clinic and WhatsApp emphasis are allowed. A broken word without an underscore is not caught.
+- BL-A25 is new. The live card L07 follows it.
+- Never reached on Muse so far: a press on a button that a message stopped, two same weekdays that are both free, and a non-medical handoff with a booking that waits. All three have offline tests.
+
+## Six more live customers (25 December 2026)
+
+- Branch `claude/six-new-customers`, on top of `claude/round-two-fixes`. L13 to L18 are in `live_customers_v2.json`. Nothing here has run on Muse.
+- They bring up what no run has reached: the name of today's weekday when both weeks are free (L13), how to change a visit later (L13), a button that a message stopped (L14), a question for reception before the press (L15), two people in a row to the end (L16), changes of mind over days and a new price (L17), and "which is better for me" without and with a medical fact, once beside an ordinary question (L14, L18).
+- New in the tool: a card can fix its first day and hour, the day of a booking is checked, and the customer can press the button from before the last message.
+- The workflow choice `live_customers_2_and_repeats` runs them with L01, L04, L06, L07, L08, L10 and L11. `live_customers` did not change. **The run is not approved.**
+- Known gap, not changed here: when the Agent has shown the same booking again and the customer presses the older button, the reply brings no new button, and that press also stops the newer one. The next press shows a fresh button and the one after it books. Nothing wrong is booked. L14 can meet it.
