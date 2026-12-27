@@ -106,6 +106,24 @@ REFUSED_IN_RUN_51342278311 = [
     },
 ]
 
+# The call of run 52046986199 that ended a booking, as Muse wrote it. The date is text inside text.
+REFUSED_IN_RUN_52046986199 = [
+    REFUSED_IN_RUN_51342278311[0],
+    {
+        "type": "function_call",
+        "id": "fc_a9cd0a80-8b1c-48ff-b24e-0977883e7720",
+        "call_id": "call_a9cd0a80-8b1c-48ff-b24e-0977883e7720",
+        "name": "find_availability",
+        "arguments": (
+            r'{"service_ref":"service_0f85319ff6dae294","branch_ref":"branch_8bc5c63f52328d5e",'
+            r'"device_ref":null,"doctor_ref":null,"requested_date":"\"2026-12-27\"",'
+            r'"requested_time":"{\"kind\": \"exact\", \"hour\": 6, \"minute\": 0, \"period\": \"unspecified\"}",'
+            r'"date_range":null,"package_device_declined":null}'
+        ),
+        "status": "completed",
+    },
+]
+
 
 class FakeTransport:
     def __init__(self, result=None, error=None):
@@ -484,6 +502,36 @@ class MuseGatewayTests(unittest.TestCase):
         # The report shows that the value came as text, so the repair stays visible.
         self.assertEqual(record["read_from_text"], ["requested_time"])
 
+    def test_the_booking_call_that_stopped_run_52046986199_is_read(self):
+        """The same call with one more pair of quotes around the date."""
+        gateway = self.make_gateway(FakeTransport())
+        action = gateway._parse_action({"output": deepcopy(REFUSED_IN_RUN_52046986199)}, [])
+        self.assertEqual(action.arguments["requested_date"], "2026-12-27")
+        self.assertEqual(
+            action.arguments["requested_time"], {"kind": "exact", "hour": 6, "minute": 0, "period": "unspecified"}
+        )
+        (record,) = gateway.drain_tool_call_records()
+        self.assertEqual(record["read_from_text"], ["requested_date", "requested_time"])
+
+    def test_any_plain_text_value_may_arrive_in_one_more_pair_of_quotes(self):
+        find = {"service_ref": "service_a"}
+        days = {"start_date": "2026-12-28", "end_date": "2026-12-31", "max_days": 4, "cursor": None}
+        for name, others, field, value in (
+            ("find_availability", find, "requested_date", "2026-12-31"),
+            ("find_availability", find, "requested_time", "18:00"),
+            ("find_availability", {}, "service_ref", "service_a"),
+            ("find_availability", find, "branch_ref", "branch_a"),
+            ("quote_services", {"items": [{"service_ref": "service_a"}]}, "requested_date", "2026-12-31"),
+            ("list_appointments", {"max_results": 5}, "scope", "upcoming"),
+        ):
+            with self.subTest(tool=name, field=field):
+                self.assertEqual(
+                    self._arguments(name, {**others, field: json.dumps(value)}),
+                    self._arguments(name, {**others, field: value}),
+                )
+        inside = json.dumps({**days, "start_date": json.dumps(days["start_date"])})
+        self.assertEqual(self._arguments("find_availability", {**find, "date_range": inside})["date_range"], days)
+
     def _arguments(self, name, arguments):
         output = response()["output"]
         output[-1].update(name=name, arguments=json.dumps(arguments))
@@ -608,6 +656,26 @@ class MuseGatewayTests(unittest.TestCase):
             ("find_availability", find, "date_range", json.dumps({"kind": "from_today", "days": 30})),
             ("get_customer_context", {}, "workspace_id", json.dumps({"id": "x"})),
         ]
+        # Quotes around a value do not make another value right, and they are taken off once.
+        refused += [
+            ("find_availability", find, field, text)
+            for field, text in (
+                ("requested_date", json.dumps("2026-02-30")),
+                ("requested_date", json.dumps("31/12/2026")),
+                ("requested_date", json.dumps("2026-12-31T18:00")),
+                ("requested_date", json.dumps(" 2026-12-31")),
+                ("requested_date", json.dumps("")),
+                ("requested_date", json.dumps(json.dumps("2026-12-31"))),
+                ("requested_date", "'2026-12-31'"),
+                ("requested_date", "20261231"),
+                ("requested_date", "null"),
+                ("requested_time", json.dumps("25:00")),
+                ("branch_ref", json.dumps("Nasr City")),
+                ("branch_ref", "null"),
+                ("package_device_declined", "true"),
+                ("package_device_declined", json.dumps("true")),
+            )
+        ]
         for name, others, field, text in refused:
             with self.subTest(tool=name, field=field, text=text), self.assertRaises(MuseGatewayError) as raised:
                 self._arguments(name, {**others, field: text})
@@ -623,7 +691,7 @@ class MuseGatewayTests(unittest.TestCase):
                 "summary",
             ),
         ):
-            for text in ('{"kind": "exact"}', '["a"]', "18:00"):
+            for text in ('{"kind": "exact"}', '["a"]', "18:00", '"2026-12-31"', '"عايزة أختي معايا"'):
                 with self.subTest(tool=name, field=field, text=text):
                     self.assertEqual(self._arguments(name, {**others, field: text})[field], text)
         at_six = self._arguments("find_availability", {"service_ref": "service_a", "requested_time": "18:00"})
