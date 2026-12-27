@@ -30,7 +30,7 @@ from app.schemas.agent import AgentChatResponse
 from app.schemas.channel import DispatchClaimItem, NormalizedInboundMessage
 from app.schemas.crm import normalize_phone
 from app.services.agent_runtime import (
-    agent_runtime_enabled,
+    agent_answers,
     legacy_agent_dispatch_blocked,
     run_agent_for_existing_inbound,
 )
@@ -416,8 +416,8 @@ def accept_normalized_inbound(
         patient=patient,
         payload=payload,
     )
-    if agent_runtime_enabled():
-        # Only where somebody would answer (BL-A30). A picture or a file goes to reception anyway,
+    if agent_answers(connection.workspace_id):
+        # Only where the Agent would answer (BL-A30). A picture or a file goes to reception anyway,
         # and its path does not come here.
         return_after_silence(db, conversation=conversation, now=datetime.now(UTC))
 

@@ -128,14 +128,17 @@ def _closed_request(db, c, inbound, zone):
             HandoffEvent.actor_type == "ai",
         )
     )
-    if not opened or not opened.get("reason"):
+    returned = (closed.context_json or {}).get("returned_after_silence")
+    reason = (opened or {}).get("reason")
+    if not reason and not returned:
         return None  # Without what it was about, "finished" could be read as any request.
     return dict(
         category=closed.category,
-        reason=opened["reason"][:500],
+        reason=reason[:500] if reason else None,
         closed_at=closed.resolved_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
         # BL-A30: nobody closed it. The conversation came back by itself after a long silence.
-        finished=not (closed.context_json or {}).get("returned_after_silence", False),
+        finished=not returned,
+        answered=not returned or returned["answered"],
     )
 
 

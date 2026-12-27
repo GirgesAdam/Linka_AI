@@ -30,7 +30,7 @@ from app.services.conversation_ownership import (
     return_to_ai,
     transfer_to_human,
 )
-from app.services.crm_tasks import create_crm_task
+from app.services.crm_tasks import create_crm_task, is_active_workspace_member
 from app.services.handoff_intelligence import merge_handoff_context
 from app.services.whatsapp_customer_service import freeform_reply_window_open
 
@@ -573,14 +573,31 @@ _STAYS_UNTIL_ANSWERED = {"medical", "complaint"}
 _RETURN_NOTE = "المحادثة رجعت للمساعد الذكي لوحدها، بعد 48 ساعة من غير أي تواصل."
 
 
+def was_left_open(handoff: HandoffRequest) -> bool:
+    """Closed by the silence alone. Nobody had answered it, and a task for reception replaced it."""
+    returned = (handoff.context_json or {}).get("returned_after_silence")
+    return returned is not None and not returned["answered"]
+
+
+def _is_an_answer(message: Message) -> bool:
+    """A person's own reply that reached the customer. A template only asks them to write again."""
+    return (
+        message.sender_type == "staff"
+        and message.message_type != "template"
+        and message.delivery_status in {"sent", "delivered", "read"}
+    )
+
+
 def return_after_silence(db: Session, *, conversation: Conversation, now: datetime) -> bool:
     """Give a silent conversation back to the Agent when the customer writes again (BL-A30).
 
-    Call it before the new message is saved, and only where a customer agent answers: without one
-    the message would reach nobody. It takes the conversation lock and does not commit. The caller
+    Call it before the new message is saved, and only where the Agent answers: elsewhere the
+    message would reach nobody. It takes the conversation lock and does not commit. The caller
     saves the message after ``conversation.last_message_at``, so it is always newer than the
     return (HF-14). False means that nothing changed.
     """
+    # The lock reads the row again, and live sessions do not flush by themselves.
+    db.flush()
     conversation = lock_conversation_ownership(
         db, workspace_id=conversation.workspace_id, conversation_id=conversation.id
     )
@@ -588,7 +605,7 @@ def return_after_silence(db: Session, *, conversation: Conversation, now: dateti
         return False
     # The customer and the people of the clinic. A reminder, a follow-up or a campaign that the
     # system sends is no contact, and the Agent itself writes nothing while staff own it.
-    last = db.scalars(
+    contacts = (
         select(Message)
         .where(
             Message.workspace_id == conversation.workspace_id,
@@ -603,8 +620,8 @@ def return_after_silence(db: Session, *, conversation: Conversation, now: dateti
             ),
         )
         .order_by(Message.created_at.desc(), Message.id.desc())
-        .limit(1)
-    ).first()
+    )
+    last = db.scalars(contacts.limit(1)).first()
     # Taking or assigning a conversation moves this time too: somebody is on it.
     contact = conversation.ownership_changed_at
     if last is not None:
@@ -620,36 +637,19 @@ def return_after_silence(db: Session, *, conversation: Conversation, now: dateti
         db, workspace_id=conversation.workspace_id, conversation_id=conversation.id, for_update=True
     )
     if handoff is not None:
-        answered = (
-            last is not None
-            and last.sender_type == "staff"
-            and last.message_type != "template"
-            and last.delivery_status in {"sent", "delivered", "read"}
-            and last.created_at >= handoff.created_at
-        )
-        # A later medical question in an open request raises its priority and not its category.
-        must_be_answered = handoff.category in _STAYS_UNTIL_ANSWERED or handoff.priority in {"high", "urgent"}
-        if must_be_answered and not answered:
+        since = list(db.scalars(contacts.where(Message.created_at >= handoff.created_at)))
+        # Something that must be answered needs the last word. «شكرًا» after a reply is no open request.
+        if (
+            handoff.category in _STAYS_UNTIL_ANSWERED or handoff.priority in {"high", "urgent"}
+        ) and not (since and _is_an_answer(since[0])):
             return False
+        answered = any(map(_is_an_answer, since))
         handoff.status = "resolved"
         handoff.resolved_at = now
         handoff.resolution_note = _RETURN_NOTE
-        handoff.context_json = {**(handoff.context_json or {}), "returned_after_silence": True}
+        handoff.context_json = {**(handoff.context_json or {}), "returned_after_silence": {"answered": answered}}
         if not answered:
-            # Nobody finished it, and closing it takes it out of the queue. So it stays as a task.
-            create_crm_task(
-                db,
-                workspace_id=conversation.workspace_id,
-                patient_id=conversation.patient_id,
-                title="طلب ما اتردش عليه، والمحادثة رجعت للمساعد الذكي",
-                description=handoff.reason[:5000],
-                due_at=now,
-                task_type="general",
-                conversation_id=conversation.id,
-                source="system",
-                dedupe_key=f"handoff-returned:{handoff.id}",
-                commit=False,
-            )
+            _keep_as_task(db, handoff=handoff, waiting=since, now=now)
         add_handoff_event(
             db,
             handoff=handoff,
@@ -671,3 +671,31 @@ def return_after_silence(db: Session, *, conversation: Conversation, now: dateti
     conversation.last_message_at = max(now, conversation.last_message_at or now)
     db.flush()
     return True
+
+
+def _keep_as_task(db: Session, *, handoff: HandoffRequest, waiting: list[Message], now: datetime) -> None:
+    """Nobody answered the request, and closing it takes it out of the queue. So it stays as a task."""
+    words = " / ".join(" ".join((row.content or "").split()) for row in reversed(waiting) if row.sender_type == "patient")
+    keeps_it = handoff.assigned_user_id is not None and is_active_workspace_member(
+        db, workspace_id=handoff.workspace_id, user_id=handoff.assigned_user_id
+    )
+    create_crm_task(
+        db,
+        workspace_id=handoff.workspace_id,
+        patient_id=handoff.patient_id,
+        title=f"طلب ما اتردش عليه: {' '.join(handoff.reason.split())}"[:200],
+        description="\n".join(
+            [
+                handoff.reason[:2000],
+                *(handoff.context_json or {}).get("summaries", []),
+                *([f"كلام العميل بعدها: {words[-1000:]}"] if words else []),
+            ]
+        )[:5000],
+        due_at=now,
+        task_type="general",
+        conversation_id=handoff.conversation_id,
+        assigned_user_id=handoff.assigned_user_id if keeps_it else None,
+        source="system",
+        dedupe_key=f"handoff-returned:{handoff.id}",
+        commit=False,
+    )

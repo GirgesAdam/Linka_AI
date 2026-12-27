@@ -6,6 +6,7 @@ backend/tests/test_return_after_silence_postgres.py proves when it comes back.
 from datetime import timedelta
 
 import pytest
+from app.agent_v3.model_gateway import Call
 from app.models.handoff_request import HandoffRequest
 from app.services.handoffs import return_after_silence
 from sqlalchemy import select
@@ -39,7 +40,7 @@ def silent(shown):  # noqa: F811
 
 def test_the_agent_answers_and_knows_that_nobody_finished_it(silent):
     context = seen_after(silent, "أنا رجعت")
-    assert context["closed_request"]["finished"] is False
+    assert (context["closed_request"]["finished"], context["closed_request"]["answered"]) == (False, False)
     assert context["closed_request"]["reason"] == "العميلة عايزة تنقل ميعادها"
 
 
@@ -53,6 +54,21 @@ def test_old_booking_details_do_not_come_back(silent):
     assert codes(h)[0] == ("execute_proposal", "conflict") and _appointment_count(h) == h.count
 
 
+def test_the_status_of_an_unfinished_request_is_not_done(silent):
+    seen = []
+
+    def look(ctx, results):
+        seen.extend(results[0]["data"]["requests"])
+        return OK
+
+    asked = Call("get_request_status", {"request_ref": None, "request_kind": "all"})
+    assert silent.send("نقلتوا الميعاد؟", asked, look) == "ok"
+    # The closed handoff would read as done. Only the task that reception still has is listed.
+    (request,) = seen
+    assert (request["kind"], request["status"]) == ("support_task", "pending")
+    assert "العميلة عايزة تنقل ميعادها" in request["summary"]
+
+
 def test_it_does_not_come_back_twice(silent):
     assert not return_after_silence(silent.db, conversation=silent.c, now=silent.now + timedelta(days=9))
 
@@ -60,3 +76,5 @@ def test_it_does_not_come_back_twice(silent):
 def test_the_model_is_told_what_an_unfinished_request_means():
     line = rule("context.closed_request is the last request that left reception")
     assert "Never say that it was done" in line and "only when they still need it" in line
+    # The code cannot read a medical question that came while reception had the conversation (CORE-02).
+    assert "read their messages that got no reply first. A medical question among them goes to reception now" in line

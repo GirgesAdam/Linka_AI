@@ -68,7 +68,7 @@ from app.services.clinic_knowledge_base import (
 from app.services.conversation_ownership import lock_conversation_ownership
 from app.services.crm_tasks import create_crm_task
 from app.services.device_resolution import choose_device, compatible_devices, device_reference
-from app.services.handoffs import create_handoff
+from app.services.handoffs import create_handoff, was_left_open
 from app.services.patient_packages import list_patient_packages
 from app.services.pulse_billing import (
     list_patient_pulse_balances,
@@ -1417,6 +1417,8 @@ class Gate:
                 query = query.limit(20)
             handoffs = list(self.db.scalars(query).all())
             for row in handoffs:
+                if was_left_open(row):
+                    continue  # Closed but not done (BL-A30). Its task below holds the state.
                 row_ref = ref("handoff", row)
                 if request_ref is None or request_ref == row_ref:
                     rows.append(

@@ -15,6 +15,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.channel_connection import ChannelConnection
 from app.models.channel_identity import ChannelIdentity
 from app.models.conversation import Conversation
@@ -26,7 +27,7 @@ from app.models.message_dispatch import MessageDispatch
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.schemas.channel import NormalizedInboundMessage
-from app.services import channels
+from app.services import agent_runtime, channels
 
 REASON = "العميلة عايزة تلغي ميعادها"
 CUSTOMER = "customer-1"
@@ -38,7 +39,8 @@ def clinic(monkeypatch):
     if url.host not in {"localhost", "127.0.0.1", "::1"} or url.database != "ci_db":
         pytest.fail("These tests require the disposable local ci_db.")
     engine = create_engine(url, pool_pre_ping=True)
-    monkeypatch.setattr(channels, "agent_runtime_enabled", lambda: True)
+    monkeypatch.setattr(agent_runtime, "agent_runtime_enabled", lambda: True)
+    monkeypatch.setattr(settings, "agent_runtime_mode", "v3")
     ids = SimpleNamespace(workspace=None)
 
     def reception_has_it(*, hours=60, category="booking_exception", priority="normal", handoff=True):
@@ -68,6 +70,7 @@ def clinic(monkeypatch):
             db.add_all([conversation, identity])
             db.flush()
             ids.workspace, ids.connection, ids.conversation = workspace.id, connection.id, conversation.id
+            monkeypatch.setattr(settings, "agent_v3_clinics", (str(workspace.id),))
             if handoff:
                 db.add(
                     HandoffRequest(
@@ -98,7 +101,7 @@ def clinic(monkeypatch):
             db.commit()
 
     def writes(name="m1"):
-        with Session(engine) as db:
+        with Session(engine, autoflush=False) as db:  # As SessionLocal is.
             channels.accept_normalized_inbound(
                 db,
                 connection=db.get(ChannelConnection, ids.connection),
@@ -150,9 +153,10 @@ def returned(state):
 
 def test_nothing_changes_while_agent_replies_are_off(clinic, monkeypatch):
     """The live switch is a constant False. A month of silence then changes nothing for reception."""
-    monkeypatch.undo()
-    assert channels.agent_runtime_enabled() is False
     clinic.reception_has_it(hours=24 * 30)
+    monkeypatch.undo()
+    assert agent_runtime.agent_runtime_enabled() is False
+    assert not agent_runtime.agent_answers(clinic.now_is().conversation.workspace_id)
     before = clinic.now_is()
     after = clinic.writes()
     assert (after.conversation.owner_type, after.conversation.status) == ("human", "pending")
@@ -164,6 +168,20 @@ def test_nothing_changes_while_agent_replies_are_off(clinic, monkeypatch):
     assert after.events == [] and after.tasks == [] and len(after.arrived) == 1
 
 
+def test_another_clinic_keeps_its_conversations(clinic, monkeypatch):
+    clinic.reception_has_it(hours=24 * 30)
+    monkeypatch.setattr(settings, "agent_v3_clinics", (str(uuid4()),))
+    state = clinic.writes()
+    assert not returned(state) and state.handoffs[0].status == "pending"
+
+
+def test_a_closed_conversation_still_opens_again(clinic):
+    """The lock reads the row again, and the reopening before it was not saved yet."""
+    clinic.reception_has_it(hours=60, handoff=False)
+    clinic.touch(owner_type="ai", status="closed", closed_at=datetime.now(UTC))
+    assert returned(clinic.writes())
+
+
 def test_a_silent_conversation_comes_back_and_the_request_is_not_lost(clinic):
     clinic.reception_has_it(hours=49)
     state = clinic.writes()
@@ -171,7 +189,8 @@ def test_a_silent_conversation_comes_back_and_the_request_is_not_lost(clinic):
     (handoff,), (event,), (task,), (message,) = state.handoffs, state.events, state.tasks, state.arrived
     assert handoff.status == "resolved" and handoff.resolved_by_user_id is None and handoff.reason == REASON
     assert (event.event_type, event.actor_type, event.metadata_json["answered"]) == ("resolved", "system", False)
-    assert (task.status, task.execution_mode, task.description) == ("pending", "human", REASON)
+    assert (task.status, task.execution_mode, task.description) == ("pending", "human", f"{REASON}\nكلام العميل بعدها: رسالة")
+    assert task.title == f"طلب ما اتردش عليه: {REASON}"
     # HF-14: the message that brings it back is newer than the return, so it gets an answer.
     assert message.created_at > handoff.resolved_at and message.created_at > state.conversation.ownership_changed_at
 
@@ -239,6 +258,14 @@ def test_only_a_reply_that_arrived_answers_a_medical_request(clinic, last):
         clinic.add_message("staff", hours=95)
     clinic.add_message(hours=90, **last)
     assert not returned(clinic.writes())
+
+
+def test_thanks_after_an_answer_leaves_no_open_request(clinic):
+    clinic.reception_has_it(hours=100)
+    clinic.add_message("staff", hours=90)
+    clinic.add_message("patient", hours=89)
+    state = clinic.writes()
+    assert returned(state) and state.tasks == [] and state.events[0].metadata_json["answered"] is True
 
 
 def test_two_messages_at_once_bring_it_back_once(clinic):

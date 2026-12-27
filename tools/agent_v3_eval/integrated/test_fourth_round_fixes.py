@@ -106,6 +106,7 @@ def test_the_model_knows_who_wrote_and_what_is_finished(returned):
         "reason": "العميلة عايزة تنقل ميعاد البوتوكس",
         "closed_at": "2026-12-14T13:00",
         "finished": True,
+        "answered": True,
     }
     # The staff note is private, and nothing else of the request is given.
     assert "ملاحظة خاصة" not in str(context)
