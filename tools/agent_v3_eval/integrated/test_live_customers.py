@@ -568,6 +568,7 @@ def test_a_man_books_for_his_mother(engine):  # noqa: F811
         say("عايز ميعاد لوالدتي"), [PRESS], say("ومراتي منى ميعادها إمتى؟"),
     )
     ready(record)
+    assert "\nملاحظة للاستقبال: الميعاد لسهير\n" in record["turns"][0]["assistant"]
     leak = [[Reply("ميعاد منى يوم الفيلر.")]]
     record, _said = play(engine, "L25", lambda a: leak, say("مراتي منى ميعادها إمتى؟"))
     assert record["critical_failures"] == ["private_data_shown"]
@@ -595,11 +596,22 @@ def test_two_services_that_no_doctor_does(engine):  # noqa: F811
 
 
 def test_a_cancelled_visit_and_a_new_one(engine):  # noqa: F811
+    def asked_if_done(agent):
+        def look(context, results):
+            # Muse handed this over a second time, because nothing said that it was finished.
+            assert context["closed_request"]["reason"] == "العميلة عايزة تلغي ميعاد الهيدرافيشل"
+            assert [item["text"] for item in context["messages"] if item.get("from") == "reception"] == [
+                "أهلًا بحضرتك، تم إلغاء الميعاد زي ما طلبتي."
+            ]
+            return agent.appointments(scope="all")
+
+        return look
+
     record, said = play(
         engine, "L28",
         lambda a: [
             [a.appointments(), a.handoff("العميلة عايزة تلغي ميعاد الهيدرافيشل", "booking_exception")],
-            [a.appointments(), Reply("أيوه، مفيش لحضرتك ميعاد جاي.")],
+            [asked_if_done(a), Reply("أيوه، مفيش لحضرتك ميعاد جاي.")],
             later(a, 14).book(H),
         ],
         say("عايزة ألغي"), [GAP, *say("اتلغى كدة؟")], [GAP, *say("عايزة أحجز تاني")], [PRESS],

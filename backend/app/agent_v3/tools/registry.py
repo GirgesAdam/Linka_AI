@@ -68,7 +68,7 @@ from app.services.clinic_knowledge_base import (
 from app.services.conversation_ownership import lock_conversation_ownership
 from app.services.crm_tasks import create_crm_task
 from app.services.device_resolution import choose_device, compatible_devices, device_reference
-from app.services.handoffs import create_handoff
+from app.services.handoffs import create_handoff, reason_for_agent
 from app.services.patient_packages import list_patient_packages
 from app.services.pulse_billing import (
     list_patient_pulse_balances,
@@ -1426,7 +1426,7 @@ class Gate:
                             status=row.status,
                             created_at=row.created_at.isoformat(),
                             updated_at=row.updated_at.isoformat(),
-                            summary=(row.reason or row.category)[:500],
+                            summary=(reason_for_agent(self.db, row) or row.category)[:500],
                         )
                     )
         if request_kind in {"all", "support_task"}:
@@ -1507,6 +1507,8 @@ class Gate:
         customer_note,
     ):
         requested_time = clock_text(requested_time)
+        # Reception reads the note, and the proposal shows it to the customer (BL-A22, BL-A28).
+        customer_note = (customer_note and self._staff_text(customer_note)) or None
         if len(service_items) > 1:
             return self._plan_multi_booking(
                 service_items, branch_ref, requested_date, requested_time, customer_note

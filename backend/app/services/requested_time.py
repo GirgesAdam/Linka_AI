@@ -322,7 +322,10 @@ def filter_time_starts(
     kind: Literal["before", "after"] | None = None,
     anchor: str | None = None,
 ) -> list[str]:
-    """Filter already verified starts around a resolved anchor; never ranks nearest."""
+    """Filter already verified starts around a resolved anchor; never ranks nearest.
+
+    "After" includes the anchor and "before" does not (BL-A29).
+    """
 
     values = sorted(set(starts))
     if kind is None:
@@ -333,7 +336,7 @@ def filter_time_starts(
     if kind == "before":
         return [value for value in values if value < anchor]
     if kind == "after":
-        return [value for value in values if value > anchor]
+        return [value for value in values if value >= anchor]
     raise ValueError("unsupported time filter")
 
 

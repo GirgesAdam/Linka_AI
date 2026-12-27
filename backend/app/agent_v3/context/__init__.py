@@ -7,10 +7,12 @@ from sqlalchemy.orm import aliased
 
 from app.agent_v3.tasks import load_tasks
 from app.models.appointment import Appointment
+from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
 from app.models.patient import Patient
 from app.models.workspace import Workspace
 from app.services.booking import resolve_timezone
+from app.services.handoffs import reason_for_agent
 
 
 def ref(kind, row):
@@ -65,6 +67,12 @@ def _local(message, zone):
     return message.created_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M")
 
 
+def _author(message):
+    """Reception's own message says so. A campaign is saved under a staff member and is not one."""
+    written = message.sender_type == "staff" and (message.metadata_json or {}).get("source") != "crm_cohort_campaign"
+    return {"from": "reception"} if written else {}
+
+
 def _reply_to(db, c, inbound):
     """The outbound message this customer message quotes, when the channel says so."""
     if inbound.in_reply_to_message_id is None:
@@ -87,7 +95,38 @@ def _reply_to(db, c, inbound):
     return dict(
         sent_at=_local(quoted, _zone(db, c)),
         text=(quoted.content or "").encode()[:512].decode(errors="ignore"),
+        **_author(quoted),
         **outbound_link(quoted, {str(row.id): ref("appointment", row) for row in owned}),
+    )
+
+
+def _closed_request(db, c, inbound, zone):
+    """The last request that reception closed before this message (HF-13), or None.
+
+    Without it the model reads its own old handoff line as open and hands the same thing over
+    again. It gets the words of the Agent's own handoff. What staff wrote is private: the
+    note when they closed it, a request of their own, and a reason that they added to this one.
+    """
+    closed = db.scalars(
+        select(HandoffRequest)
+        .where(
+            HandoffRequest.workspace_id == c.workspace_id,
+            HandoffRequest.conversation_id == c.id,
+            HandoffRequest.status == "resolved",
+            HandoffRequest.resolved_at <= inbound.created_at,
+        )
+        .order_by(HandoffRequest.resolved_at.desc(), HandoffRequest.id.desc())
+        .limit(1)
+    ).first()
+    if closed is None:
+        return None
+    reason = reason_for_agent(db, closed)
+    if reason is None:
+        return None  # Without what it was about, "finished" could be read as any request.
+    return dict(
+        category=closed.category,
+        reason=reason[:500],
+        closed_at=closed.resolved_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
     )
 
 
@@ -169,6 +208,7 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
         if m is inbound:
             # A tool call may name this message as the request, and no older one.
             item["message_ref"] = ref("message", m)
+        item.update(_author(m))
         if sent_bytes(item) > budget:
             # The message being answered, and what it answers, are never lost whole.
             if len(messages) > 1 or budget < _SMALLEST_CUT:
@@ -203,6 +243,7 @@ def build(db, c, inbound, now, budget=MESSAGE_BYTES):
             tasks=goals,
             awaiting=awaiting,
             reply_to=_reply_to(db, c, inbound),
+            closed_request=_closed_request(db, c, inbound, zone),
         ),
         patient,
         active,

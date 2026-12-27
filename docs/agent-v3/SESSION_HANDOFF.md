@@ -369,3 +369,18 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - A customer cannot force a malformed call or a cut answer, so BL-A27 may not show in the run.
 - The rules do not say what category a late arrival has. The card expects `customer_request`, as the contract describes it. `booking_exception` there is for the reader to judge.
 - BL-A19 covers a booking for more than one person. No written rule says what a booking for one other person needs, such as the name in the note. L25 shows what Muse does, and the owner decides if it needs a rule.
+
+## After the fourth live round (27 December 2026)
+
+- #438 to #441 are merged (1e3a4667). Run 52125930070 (`live_customers_3`, ceiling $1.00) played L19 to L31 on prompt v3.20: 12 of 13 booked right, no critical failure, about $0.03. BL-A27 never came up, and one refused reply got its second try.
+- Branch `claude/round-four-fixes`, prompt v3.21:
+  - A message that reception wrote says `from: reception`, and `context.closed_request` holds the last request that reception closed: category, reason and time. Before it the model read reception's message as its own words and its own handoff line as open (L28). What staff wrote is not given: the note when they close it, a request of their own, or a reason that they added.
+  - BL-A28: a visit for somebody else (L25). The details show the note.
+  - The fixed handoff line no longer starts with «تمام», which answered a question that nobody had answered (L28, L31).
+  - The holding line says why when no doctor at the branch does every service, or when the services share no visit (L27).
+  - A message with Arabic words in Latin letters gets Arabic, whatever English words are in it (L21).
+  - A claim `total`: the sum of one quote with several services (L26).
+  - BL-A29: a search after an hour includes that hour.
+  - A refused `price` for one service on several devices names `device_options` (L30).
+- Left as they are, with the reason: «هثبّت طلب الحجز» (once, and nothing was held), a service name twice (dropping it needs a comparison of similar names, CORE-02), a day said twice, four plans refused before an exact lookup (all recovered), handoffs that name no visit (reception opens the customer's file), titles such as «أستاذ» (no rule), and wording seen once.
+- Not measured on Muse: all of it. No migration. Merge keeps its own gate, and no run is approved.

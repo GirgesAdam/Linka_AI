@@ -88,6 +88,26 @@ def add_handoff_event(
     return event
 
 
+def reason_for_agent(db: Session, handoff: HandoffRequest) -> str | None:
+    """What a handoff was about, without a word that staff wrote. None when only staff wrote.
+
+    Staff who take over an open request add their own reason to the same field, so the field
+    itself is private. The reason that it was created with is kept in its first event.
+    """
+    if handoff.source == "staff":
+        return None
+    created = db.scalar(
+        select(HandoffEvent.metadata_json)
+        .where(
+            HandoffEvent.workspace_id == handoff.workspace_id,
+            HandoffEvent.handoff_request_id == handoff.id,
+            HandoffEvent.event_type == "created",
+        )
+        .limit(1)
+    )
+    return (created or {}).get("reason") or None
+
+
 def get_active_handoff(
     db: Session,
     *,

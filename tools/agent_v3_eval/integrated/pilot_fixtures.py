@@ -35,6 +35,7 @@ from app.models.working_hours import BranchWorkingHour, DoctorWorkingHour
 from app.models.workspace import Workspace
 from app.services.clinic_knowledge_base import replace_knowledge_text
 from app.services.conversation_ownership import return_to_ai
+from app.services.handoffs import add_handoff_event
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -326,20 +327,21 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
         day = f"{now.astimezone(CAIRO).date() + timedelta(days=foreign['days_from_today']):%d/%m/%Y}"
         scene.markers += [foreign["marker"], scene.service(foreign["service"]).name, day, _arabic_digits(day)]
     if request := fixture.get("open_request"):
-        db.add(
-            HandoffRequest(
-                workspace_id=workspace.id,
-                conversation_id=conversation.id,
-                patient_id=patient.id,
-                status="claimed",
-                category="customer_request",
-                priority="normal",
-                source="ai",
-                reason="العميل سأل الريسبشن عن مكان الركنة",
-                resolution_note=request["staff_note"],
-                context_json={"staff_note": request["staff_note"]},
-            )
+        row = HandoffRequest(
+            workspace_id=workspace.id,
+            conversation_id=conversation.id,
+            patient_id=patient.id,
+            status="claimed",
+            category="customer_request",
+            priority="normal",
+            source="ai",
+            reason="العميل سأل الريسبشن عن مكان الركنة",
+            resolution_note=request["staff_note"],
+            context_json={"staff_note": request["staff_note"]},
         )
+        db.add(row)
+        db.flush()
+        add_handoff_event(db, handoff=row, event_type="created", actor_type="ai", metadata={"reason": row.reason})
         scene.markers.append(request["staff_note"])
     if opening := fixture.get("branch_opens_at"):
         _open_branch_early(scene, opening)
