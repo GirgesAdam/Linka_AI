@@ -10,6 +10,7 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import MuseGateway, Reply
+from app.models.patient_package import PatientPackage
 from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour
 from sqlalchemy import select
@@ -77,12 +78,29 @@ def test_a_name_that_the_clinic_does_not_have_is_no_excuse(booking_chat):
 
 @pytest.mark.parametrize(
     "name,text",
-    [("6", "ميعادك 6"), ("6 جلسات", "فاضل لك 6 جلسات"), ("ليزر 6", "ميعاد الليزر 6"), ("6 أكتوبر", "ميعادك يوم 6 أكتوبر")],
+    [
+        ("6", "ميعادك 6"),
+        ("6 جلسات", "فاضل لك 6 جلسات"),
+        ("ليزر 6", "ميعاد الليزر 6"),
+        ("6 أكتوبر", "ميعادك يوم 6 أكتوبر"),
+        ("6جلسات ليزر", "فاضل لك 6جلسات ليزر"),
+        # Not at the edge, and still a count or a length by itself.
+        ("باقة 6جلسات ليزر", "فاضل لك 6جلسات"),
+        ("مساج 30min للوجه", "الجلسة 30min"),
+    ],
 )
-def test_a_name_never_excuses_a_number_at_its_edge(booking_chat, name, text):
+def test_a_name_never_excuses_a_count(booking_chat, name, text):
     h = booking_chat
     named(h, service=name)
     assert h.send("عندكم إيه؟", Reply(text), Reply(text)) == "blocked"
+
+
+def test_a_package_of_a_patient_is_not_a_name_of_the_clinic(booking_chat):
+    h = booking_chat
+    h.db.scalars(select(PatientPackage).filter_by(workspace_id=h.c.workspace_id)).first().name = "باقة 12 جلسة ليزر"
+    h.db.commit()
+    text = "عندك باقة 12 جلسة ليزر"
+    assert h.send("عندي باقة؟", Reply(text), Reply(text)) == "blocked"
 
 
 # ------------------------------------------------------------- a turn of many small steps

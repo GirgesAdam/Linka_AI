@@ -225,6 +225,14 @@ class AgentV3TimeResolutionTests(unittest.TestCase):
             (clock(1), clock(6), (("10:00", "14:00"), ("17:00", "22:00")), [("13:00", "18:00")]),
             # Both halves of the day fit, so the customer is asked.
             (clock(8), clock(10), (("08:00", "22:00"),), [("08:00", "10:00"), ("20:00", "22:00")]),
+            (clock(8), clock(11), (("08:00", "22:00"),), [("08:00", "11:00"), ("20:00", "23:00")]),
+            # The branch is closed for most of the other half, so there is nothing to ask.
+            (clock(6), clock(11), day, [("18:00", "23:00")]),
+            (clock(9), clock(12), day, [("09:00", "12:00")]),
+            (clock(10), clock(2), day, [("10:00", "14:00")]),
+            # Past midnight: this day holds the part before it.
+            (clock(10, "pm"), clock(1, "am"), (("14:00", "23:59"),), [("22:00", "24:00")]),
+            (clock(10), clock(1), (("14:00", "23:59"),), [("22:00", "24:00")]),
             # Never read in the other half of the day, and never backwards.
             (clock(1, "am"), clock(3, "am"), day, []),
             (clock(5, "pm"), clock(1, "pm"), day, []),

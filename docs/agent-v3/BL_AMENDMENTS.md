@@ -230,7 +230,7 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Authority:** Explicit owner decision recorded on 29 December 2026, 00:30 Cairo time, in these words: «تبدأ لحد 4». It answers the question whether a customer who is free from 1 to 4 can start at 4 or must be finished by 4.
 - **Decision:** a search between two hours returns every free start from the first hour to the last, and both are included. A session may start at the last hour, so it can end after it.
 - **Not changed:** "before six" alone still leaves 18:00 out, and "after six" includes it (BL-A29). Closing time stays the last start of a day (BL-A01).
-- **How the hours are read:** the two together, inside the hours of the branch that day (I15.2). The customer is asked for the half of the day only when both halves fit.
+- **How the hours are read:** the two together, inside the hours of the branch that day (I15.2). The customer is asked for the half of the day only when the branch is open for at least half of the range in both. A range that passes midnight counts until midnight.
 - **What the customer reads:** the end of a window is when the last session ends, as before. So the list for 1 to 4 can end at 5:00 for a session of one hour, and the line under the list says what the end means.
 - **Where:** `resolve_time_range` in `backend/app/services/requested_time.py`, `find_availability_v3` in `backend/app/services/availability_windows.py`, and `kind=between` in the contract of `find_availability`.
 - **Evidence:** `backend/tests/test_agent_v3_time_resolution.py` and `tools/agent_v3_eval/integrated/test_fifth_round_fixes.py`. FakeModel sends the range, so whether Muse will is not measured.

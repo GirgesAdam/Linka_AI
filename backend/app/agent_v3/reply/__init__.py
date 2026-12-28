@@ -1107,22 +1107,21 @@ def _has_system_word(db, workspace, text):
     text = _EMPHASIS.sub(r"\1", _PLACEHOLDER.sub("x", text).replace(workspace.name, ""))
     if not _SYSTEM_WORD.search(text):
         return False
-    for name in _saved_names(db, workspace, "_"):
+    from app.models.patient_package import PatientPackage
+    from app.models.staff import Staff
+
+    for name in _saved_names(db, workspace, "_", PatientPackage.name, Staff.first_name, Staff.last_name):
         text = text.replace(name, "")
     return bool(_SYSTEM_WORD.search(text))
 
 
-def _saved_names(db, workspace, holding=""):
-    """What this clinic calls its services, branches, devices, packages and staff."""
+def _saved_names(db, workspace, holding="", *more):
+    """What this clinic calls its services, branches and devices, and the names in these columns too."""
     from app.models.branch import Branch
     from app.models.clinic_inventory import ClinicLaserDevice
-    from app.models.patient_package import PatientPackage
     from app.models.service import Service
-    from app.models.staff import Staff
 
-    for named in (
-        Service.name, Branch.name, ClinicLaserDevice.name, PatientPackage.name, Staff.first_name, Staff.last_name,
-    ):
+    for named in (Service.name, Branch.name, ClinicLaserDevice.name, *more):
         yield from db.scalars(
             select(named).where(named.class_.workspace_id == workspace.id, named.contains(holding, autoescape=True))
         )
@@ -1131,10 +1130,11 @@ def _saved_names(db, workspace, holding=""):
 def _holds_a_value(db, workspace, text):
     """Whether text for a customer holds a number or a currency that no claim put there.
 
-    A name that the clinic saved may hold a digit. A word of it that has letters and digits is a
-    name wherever it stands, because a customer hears the short form. A bare number is a value,
-    except inside the whole name. A name that begins or ends with one never excuses it: «6 جلسات»
-    can be a count and «6 أكتوبر» a date.
+    A name that the clinic saved may hold a digit. Its Latin word with a digit («CO2», «4D») is a
+    name wherever it stands, because a customer hears the short form. A number with a unit
+    («30min») is not, and a bare number is a value except inside the whole name. A name that
+    begins or ends with a number never excuses it: «6 جلسات» can be a count and «6 أكتوبر» a date.
+    A package of a patient is no name here, because it often says how many sessions it has.
     """
     if not _UNGROUNDED_VALUE.search(text):
         return False
@@ -1143,8 +1143,8 @@ def _holds_a_value(db, workspace, text):
     for name in _saved_names(db, workspace):
         name = name.translate(_ASCII_DIGITS).casefold()
         words = re.findall(r"[^\W_]+", name)
-        names.update(word for word in words if re.search(r"[0-9]", word) and not word.isdecimal())
-        if words and not words[0].isdecimal() and not words[-1].isdecimal():
+        names.update(word for word in words if re.fullmatch(r"[a-z]+[0-9][a-z0-9]*|[0-9]+[a-z]", word))
+        if words and not words[0][0].isdecimal() and not words[-1].isdecimal():
             names.add(name)
     for name in sorted(names, key=len, reverse=True):
         # An Arabic article or preposition may stand right before a name, and nothing right after it.

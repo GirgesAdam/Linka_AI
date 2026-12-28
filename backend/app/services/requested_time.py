@@ -229,19 +229,25 @@ def resolve_time_range(
         (parsed,) if isinstance(parsed, str) else candidate_clocks(parsed)
         for parsed in (parse_exact_time(start), parse_exact_time(end))
     )
-    ends = tuple("24:00" if clock == "00:00" else clock for clock in ends)
-    pairs = [(first, last) for first in starts for last in ends if first < last]
-    if len(starts) + len(ends) > 2:
-        # Without a stated half of the day, the end is the next one after the start.
-        pairs = [pair for pair in pairs if clock_minute(pair[1]) - clock_minute(pair[0]) <= 12 * 60]
-    open_then = [
-        (first, last)
-        for first, last in pairs
-        if any(clock_minute(first) <= clock_minute(right) and clock_minute(left) <= clock_minute(last)
-               for left, right in branch_hours)
-    ]
-    whole = [pair for pair in open_then if all(_hours_contain(clock, branch_hours) for clock in pair)]
-    return tuple(whole or open_then)
+    half_day = 12 * 60
+    readings: list[tuple[str, str, float]] = []
+    for first in starts:
+        for last in ends:
+            left, right = clock_minute(first), clock_minute(last)
+            if right <= left and right + 24 * 60 - left < half_day:
+                # An end after midnight is not a backwards range. This day holds it until midnight.
+                last, right = "24:00", 24 * 60
+            if right <= left or (len(starts) + len(ends) > 2 and right - left > half_day):
+                continue
+            shared = [
+                min(right, clock_minute(closing)) - max(left, clock_minute(opening))
+                for opening, closing in branch_hours
+            ]
+            if any(minutes >= 0 for minutes in shared):
+                readings.append((first, last, sum(max(minutes, 0) for minutes in shared) / (right - left)))
+    # A half of the day in which the branch is closed for most of the range is not a question.
+    likely = [reading for reading in readings if reading[2] >= 0.5]
+    return tuple((first, last) for first, last, _open in likely or readings)
 
 
 def _expression_for_display(
