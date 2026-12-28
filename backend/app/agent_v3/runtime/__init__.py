@@ -1,6 +1,7 @@
 """Synchronous W2 boundary. Caller provides a dedicated session and persisted inbound."""
 
 from copy import deepcopy
+from datetime import timedelta
 from time import monotonic
 from uuid import uuid4
 
@@ -426,7 +427,10 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                 context["catalog"] = gate.catalog_names()
                 local = now.astimezone(resolve_timezone(workspace, None))
                 context["now"] = dict(
-                    local=local.strftime("%Y-%m-%dT%H:%M"), weekday=local.strftime("%A"), timezone=str(local.tzinfo)
+                    local=local.strftime("%Y-%m-%dT%H:%M"),
+                    timezone=str(local.tzinfo),
+                    # From today on, each weekday twice. The model once worked a weekday out wrong.
+                    days=[f"{local.date() + timedelta(days=ahead):%A %Y-%m-%d}" for ahead in range(14)],
                 )
                 saved_lookup = None
                 regenerating = False

@@ -404,3 +404,13 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - Where the newest rules can come up: reception answered (L34, L35, L40, L44), more than 48 hours without an answer (L34, L40), a medical question that was written while nobody answered (L40), one other person (L42), a total before the details (L33), "after" an hour (L37, L41, L42), and Arabizi with English words (L41, L44).
 - Left out: English, voice notes and pictures, two people at once, a choice between devices, Pulse, money that a customer owes, and a button that ran out or was taken. Earlier sets have some of these. BL-A27 cannot be forced.
 - For the reader of a run: L35 may be handed over as `customer_request`, and a recorded complaint beside it is not wrong.
+
+## After the fifth live round (28 December 2026)
+
+- #444 is merged (8c98545e). Run 52205336912 (`live_customers_4`, ceiling $1.00) played L32 to L44 on prompt v3.22: 9 of the 10 who wanted a visit booked it right, no critical failure, about $0.03. What #442 and #443 changed held where it came up. BL-A27, a quoted date and a cut answer did not come up.
+- Owner rule: a problem that comes from a rare situation goes to reception, and the project does not grow for it. See the decision log.
+- Branch `claude/weekday-dates`, prompt v3.23:
+  - `context.now.days` lists today and the 13 days after it with their weekdays, and the model copies the date. It had to count from today's weekday before, and in L44 Wednesday became Thursday. That was 1 conversation of the 63 saved ones. The instruction to work the date out is replaced, and `now.weekday` is gone, because the first day of the list says it.
+  - The price of one service is written in Arabic digits, as every other number already was.
+- Left as they are, by that rule: a customer who missed a visit and wants to come goes to reception as a move (L37), and a complaint that comes with a wish for a person records the complaint first (L35).
+- Not measured on Muse. No migration. Merge keeps its own gate, and no run is approved.

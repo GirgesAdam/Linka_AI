@@ -187,7 +187,7 @@ def test_official_facts_win_over_the_text(knowing, line):
     )
     price = Reply("الجلسة بـ{{price}}", (Claim("price", 1, "{{price}}"),))
     assert h.send("البوتوكس بكام؟", search(BOTOX), quote, price) == "ok"
-    assert h.sink.messages[-1] == "الجلسة بـ3500 جنيه"
+    assert h.sink.messages[-1] == "الجلسة بـ٣٥٠٠ جنيه"
 
     # A price copied from the text into free words is refused.
     invented = Reply("الجلسة بـ999 جنيه")

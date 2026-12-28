@@ -840,7 +840,7 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
             ):
                 return None, None, None, False
             price = _money(quotes[0]["price_minor"])
-            return f"{price} EGP" if language == "en" else f"{price} جنيه", None, None, False
+            return f"{price} EGP" if language == "en" else f"{_arabic_digits(price)} جنيه", None, None, False
         if name == "plan_booking":
             proposal = _proposal_for_plan_result(db, workspace, conversation, patient, result)
             if proposal is None:
@@ -854,7 +854,7 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
                 if terms.get("coverage") == "covered" and language != "en"
                 else "Covered by package"
                 if terms.get("coverage") == "covered"
-                else f"{_money(terms['customer_due_minor'])} جنيه"
+                else f"{_arabic_digits(_money(terms['customer_due_minor']))} جنيه"
                 if language != "en"
                 else f"{_money(terms['customer_due_minor'])} {terms.get('currency', 'EGP')}"
             )

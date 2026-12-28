@@ -198,7 +198,7 @@ def test_confirmation_and_new_question_are_both_handled(reminded):
         == "ok"
     )
     assert [call["result"] for call in h.run.calls] == ["ok", "ok"]
-    assert "1500" in h.sink.messages[-1]
+    assert "١٥٠٠" in h.sink.messages[-1]
     h.db.refresh(h.appointment)
     assert h.appointment.status == "confirmed"
 

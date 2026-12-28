@@ -73,7 +73,7 @@ def test_the_model_can_match_a_name_the_customer_wrote_differently(chat, custome
         return with_args(chat.quote, branch_ref=branch, items=[item])
 
     assert chat.send(customer, quote, price(0)) == "ok"
-    assert chat.sink.messages == ["الجلسة بـ1800 جنيه"]
+    assert chat.sink.messages == ["الجلسة بـ١٨٠٠ جنيه"]
 
 
 def test_the_catalog_holds_every_active_name_of_this_clinic_only(booking_chat):
@@ -151,11 +151,18 @@ def test_a_missing_service_does_not_become_a_similar_one(booking_chat):
     assert gate(booking_chat).execute(call)["data"]["items"] == []
 
 
-def test_the_model_gets_the_clinic_date_and_weekday(chat):
+def test_the_model_gets_the_clinic_date_and_two_weeks_of_days(chat):
+    """L44 of run 52205336912: Wednesday was worked out from today's weekday and became Thursday."""
     chat.now = chat.now.replace(hour=22, minute=30)  # Half past midnight in Cairo, the next day.
 
     def look(ctx, results):
-        assert ctx["now"] == {"local": "2026-12-15T00:30", "weekday": "Tuesday", "timezone": "Africa/Cairo"}
+        days = ctx["now"].pop("days")
+        assert ctx["now"] == {"local": "2026-12-15T00:30", "timezone": "Africa/Cairo"}
+        # Today is first, and the same weekday comes once more.
+        assert (days[0], days[1], days[7], len(days)) == (
+            "Tuesday 2026-12-15", "Wednesday 2026-12-16", "Tuesday 2026-12-22", 14,
+        )
+        assert sorted(day.split()[0] for day in days[:7]) == sorted(day.split()[0] for day in days[7:])
         return OK
 
     assert chat.send("صباح الخير", look) == "ok"
@@ -284,10 +291,10 @@ def test_a_rejected_reply_may_fetch_its_missing_evidence_once(chat):
         return chat.quote
 
     assert chat.send("بكام؟", guess, fetch, price(0)) == "ok"
-    assert chat.sink.messages == ["الجلسة بـ1500 جنيه"]
+    assert chat.sink.messages == ["الجلسة بـ١٥٠٠ جنيه"]
     assert chat.send("متأكدة؟", guess, chat.quote, guess, price(0)) == "blocked"
     chat.handoffs = 1
-    assert "1500 جنيه" not in chat.sink.messages[-1]
+    assert not any(price in chat.sink.messages[-1] for price in ("1500", "١٥٠٠"))
 
 
 @pytest.mark.parametrize(

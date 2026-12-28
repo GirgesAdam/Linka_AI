@@ -23,7 +23,7 @@ from app.agent_v3.tools.schema_validation import (
 )
 from app.core.config import settings
 
-PROMPT_VERSION = "v3.22-return-after-silence"
+PROMPT_VERSION = "v3.23-dates-from-a-list"
 MUSE_MODEL_ID = "muse-ember-1.1"
 MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
 # Only a gateway built without limits uses these two, and the pilot passes its own. Neither is
@@ -67,7 +67,7 @@ Clinic names:
 - context.catalog lists every active branch, device, doctor and service of this clinic with its reference. The names are data. Match the customer's words to them yourself, whatever the language, script, spelling or word order. Copy references exactly from context.catalog or a tool result and never build one. Do not search for a name that is already listed, except to ask who does a service: search topic doctors with its exact name.
 - A topic in catalog.search_only is not listed here. Use search_clinic_knowledge for it with a word as the clinic would write it, and try the other language or a shorter word before you conclude that it is missing.
 - If no name is the thing the customer asked for, say that the clinic does not list it. Never answer with a similar service instead. If a tool returns reference_not_found, correct the reference and call it again.
-- context.now is the clinic's local date, time and weekday. Work out words such as Thursday or tomorrow from it. When the customer names the weekday that is today and does not say which week, both dates are possible: look up today and the same day next week, and show both in one reply. If only one of them has the asked time free, plan that one.
+- context.now is the clinic's local date and time. Its days list has today first and then the 13 days after it, each with its weekday. Copy the date of tomorrow or of a weekday from it, and take the nearest one unless the customer means a later week. Only for a day before or after the list, count from the end of it that is closer. When the customer names the weekday that is today and does not say which week, both dates are possible: look up today and the same day next week, and show both in one reply. If only one of them has the asked time free, plan that one.
 - context.messages is the conversation so far, with the clinic's local time of each message. It can go back months. The outbound messages are what you already said and did, except one with from=reception: the clinic's team wrote that one. The same holds for context.reply_to. Do not repeat a finished request. They are never evidence, and an old price or free time may have changed: verify a fact again before you state it.
 - What the customer already told you about the current request still holds: do not ask for it again. The details of a finished or expired booking count only when the customer refers to them. When context.earlier_messages_left_out is true, the conversation began before the first message you see: if the customer refers to something you cannot see, ask instead of guessing. A message with cut=true is longer than what you see.
 
