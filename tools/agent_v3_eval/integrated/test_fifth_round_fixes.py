@@ -10,7 +10,6 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import MuseGateway, Reply
-from app.models.patient_package import PatientPackage
 from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour
 from sqlalchemy import select
@@ -21,7 +20,7 @@ from tools.agent_v3_eval.integrated.test_customer_wording import with_args
 from tools.agent_v3_eval.integrated.test_second_round_fixes import claims, day
 from tools.agent_v3_eval.integrated.test_second_try import called, replied
 from tools.agent_v3_eval.integrated.test_unconfirmed_booking import OK
-from tools.agent_v3_eval.integrated.test_w1 import availability, both
+from tools.agent_v3_eval.integrated.test_w1 import _new_package, availability, both
 
 THURSDAY = "2026-12-17"
 
@@ -97,7 +96,7 @@ def test_a_name_never_excuses_a_count(booking_chat, name, text):
 
 def test_a_package_of_a_patient_is_not_a_name_of_the_clinic(booking_chat):
     h = booking_chat
-    h.db.scalars(select(PatientPackage).filter_by(workspace_id=h.c.workspace_id)).first().name = "باقة 12 جلسة ليزر"
+    _new_package(h).name = "باقة 12 جلسة ليزر"
     h.db.commit()
     text = "عندك باقة 12 جلسة ليزر"
     assert h.send("عندي باقة؟", Reply(text), Reply(text)) == "blocked"
