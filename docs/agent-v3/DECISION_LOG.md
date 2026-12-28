@@ -244,3 +244,11 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - The owner's rule for fixes: «لو المشكلة الي محتاجين نصلحها سببها كان سيناريو قليل التكرار في الحياة الطبيعية يبقى بدل ما نعقد المشروع اكتر نسمح بأنه يتحول لخدمة العملاء».
 - Of the four findings of run 52205336912, two are fixed: a weekday that became the wrong date (L44), and the price of one service in Latin digits. Both can reach any customer. The other two stay as they are: a missed visit goes to reception (L37), and a complaint is recorded before a wish for a person is answered (L35).
 - One PR, no migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-28 — The instructions are written again
+
+- The owner asked to rework the prompt as well as possible without risk: nothing important deleted, what the code already does reliably may go, and a question to the owner where an opinion is needed.
+- Every sentence of v3.23 was checked against the code, the contract and the 63 saved live conversations, and has a place in v3.24 or a reason to go. Of 261 sentences, 30 went because the code or a tool does or says it, or because they stood twice or had no use. The seven that told the model to book two people one after the other went by the decision below.
+- The owner decided one of two questions: more than one person together goes to reception, «الشخصين للاستقبال» (BL-A31). It replaces the consecutive appointments of 24 December (BL-A19).
+- The other, calling the customer by the first name, is our proposal and goes in unless the owner objects before the merge (BL-A32).
+- No other business rule changed. One PR, no migration. Merge keeps its own gate. No run is approved.

@@ -414,3 +414,14 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - The price of one service is written in Arabic digits, as every other number already was.
 - Left as they are, by that rule: a customer who missed a visit and wants to come goes to reception as a move (L37), and a complaint that comes with a wish for a person records the complaint first (L35).
 - Not measured on Muse. No migration. Merge keeps its own gate, and no run is approved.
+
+## The instructions are written again (28 December 2026)
+
+- Branch `claude/prompt-v4`, on main after `claude/weekday-dates`, prompt v3.24. It holds the instructions, their documents and their tests, and no other behaviour.
+- **What changed in shape:** one section for each subject, and one list of what goes to reception instead of eight places. About 3,950 words became 3,690, and 24,393 bytes became 22,078.
+- **What left:** what the code or a tool already does or says (devices and the doctor of several services, billing fields, template and follow-up rules), sentences that stood twice, and voice, which has no path today. The voice rule comes back with the voice path.
+- **Contradictions that are gone:** a missing address told the model to write to the customer beside a handoff, where nothing it writes is sent; a line could be read as "list visits only while attendance can be confirmed"; the model was told to hand over what the runtime had already handed over; and `price` was offered for one service on several devices, which the code refuses.
+- **Decisions:** BL-A31 (more than one person goes to reception) replaces BL-A19. BL-A32 (the first name) is a proposal that the owner can still refuse before the merge. L08 and L16 in the live cards follow BL-A31, so their old results cannot be compared with new ones.
+- The claim `handoff_done` is removed. A handoff ends the turn, so no reply could ever hold it, and none of 340 saved replies did.
+- **Not measured on Muse: all of it.** The order of the text changed too, so replies that were good can change. A run needs its own approval with a ceiling. Revert if one critical failure appears, or if two or more customers miss their goal because of Linka.
+- Left for later: the description of `find_availability` still speaks of a reschedule, `execute_proposal` is offered to the model although only the button books, and values follow the saved language and not the language of the message (L21).

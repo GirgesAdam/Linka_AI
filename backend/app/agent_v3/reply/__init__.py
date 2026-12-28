@@ -1034,8 +1034,6 @@ def _claim_value(claim, requests, db, workspace, conversation, patient, language
         text = "تم تأكيد الحجز" if language != "en" else "Your booking is confirmed"
         return text, None, proposal, proposal.confirmation_message_id is not None
 
-    if claim.kind == "handoff_done" and name == "handoff_to_reception" and result["outcome"] == "ok":
-        return (HANDOFF_EN if language == "en" else HANDOFF_AR), None, None, False
     return None, None, None, False
 
 

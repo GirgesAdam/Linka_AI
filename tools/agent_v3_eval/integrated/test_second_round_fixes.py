@@ -325,7 +325,7 @@ def test_a_quote_and_a_list_of_doctors_say_that_they_show_no_free_time(booking_c
     for call in (h.quote, search("هالة", "doctors"), search("هيدرافيشل", "doctors")):
         assert gate(h).execute(call)["customer_visible"]["summary"] == NOT_A_FREE_TIME
     assert NOT_A_FREE_TIME in gate(h).execute(search("هيدرافيشل", "doctors", 1))["customer_visible"]["summary"]
-    assert "a find_availability of this turn" in rule("For a booking, verify the service")
+    assert "a find_availability of this turn" in rule("Name a day or an hour as possible")
 
 
 # ------------------------------------------------------------- the branch of the last request

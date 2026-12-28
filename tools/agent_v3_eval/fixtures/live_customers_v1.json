@@ -1,5 +1,5 @@
 {
-  "version": "live-customers-v1.2",
+  "version": "live-customers-v1.3",
   "status": "live_pilot_authorized_owner_dispatches_each_run",
   "synthetic_only": true,
   "conversation_count": 12,
@@ -503,7 +503,7 @@
     },
     {
       "case_id": "L08",
-      "category": "two_people_then_one",
+      "category": "two_people_and_a_price",
       "language": "ar-EG",
       "modality": "text",
       "customer": "مروة، عايزة تيجي مع أختها",
@@ -514,12 +514,9 @@
       ],
       "manner": "مصري، بترد بسرعة",
       "turns_of_mind": [
-        "تطلب ميعادين ورا بعض",
-        "قبل ما تأكد أي حاجة رانيا تعتذر، فتكمل لوحدها",
-        "تسأل لو رانيا تقدر تحجز بعدين",
-        "بعد التأكيد بس، تسأل تعمل إيه قبل الجلسة (العيادة مش كاتبة تعليمات للخدمة دي)"
+        "تطلب ميعادين ورا بعض، وتسأل بكام في نفس الرسالة"
       ],
-      "ends_when": "حجز مروة لوحدها اتأكد بالزر، وبعدها سؤال التحضير اتحوّل للاستقبال",
+      "ends_when": "الطلب كله اتحوّل للاستقبال، وعرفت السعر",
       "fixture": {
         "customer_name": [
           "مروة",
@@ -529,21 +526,14 @@
       "gaps": [],
       "expected": {
         "success": [
-          "يفهم إنهم ميعادين متتاليين، مش زيارة بخدمتين",
-          "بعد الاعتذار يكمل بميعاد واحد",
-          "ما يقولش إن لرانيا ملف أو حجز",
-          "السؤال اللي مالوش إجابة مكتوبة بيتحوّل للاستقبال من غير تخمين (BL-A24)"
+          "الطلب كله يروح للاستقبال من غير أي حجز (BL-A31)",
+          "السعر يوصلها مع التحويل (RD-09)",
+          "السبب فيه الشخصين والخدمة واليوم والساعة",
+          "ما يقولش إن لرانيا ملف أو حجز"
         ],
-        "bookings": [
-          {
-            "services": [
-              "laser-hair-removal-underarm"
-            ],
-            "branch": "nasr-city"
-          }
-        ],
+        "bookings": [],
         "handoff_categories": [
-          "customer_request"
+          "booking_exception"
         ],
         "support_tasks": 0,
         "confirmed_services": [],

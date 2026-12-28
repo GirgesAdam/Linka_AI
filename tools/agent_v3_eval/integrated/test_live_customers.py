@@ -387,20 +387,23 @@ def test_a_question_for_reception_before_the_press(engine):  # noqa: F811
     assert any("تنظيف بشرة عميق" in text and "وما اتأكدش" in text for text in checks["staff_texts"])
 
 
-def test_two_people_in_a_row_to_the_end(engine):  # noqa: F811
-    def for_salma(agent):
-        *before, plan, show = agent.book(H, time="19:00")
-        return [*before, Call(plan.name, {**plan.arguments, "customer_note": "الميعاد لسلمى"}), show]
+@pytest.mark.parametrize(
+    "case_id,service,reason",
+    [
+        ("L08", UNDERARM, "العميلة عايزة ميعادين ليزر إبط ورا بعض ليها ولأختها رانيا، الخميس بعد ٦"),
+        ("L16", H, "العميلة عايزة ميعادين هيدرافيشل ليها ولصاحبتها سلمى، الخميس الساعة ٦ والساعة ٧"),
+    ],
+)
+def test_two_people_go_to_reception(engine, case_id, service, reason):  # noqa: F811
+    def for_two(agent):
+        call = agent.handoff(reason, "booking_exception")
+        return [agent.quote(service), Call(call.name, {**call.arguments, "answers": [{"kind": "price", "source": 0}]})]
 
-    record, _said = play(
-        engine, "L16",
-        lambda a: [a.book(H), for_salma(a), [a.appointments(), listed("appointments", "الميعادين:")]],
-        say("عايزة ميعادين ليا ولسلمى"), [PRESS], say("أكدت، وسلمى؟"), [PRESS], say("ابعتلي الميعادين"),
-    )
+    record, said = play(engine, case_id, lambda a: [for_two(a)], say("عايزة ميعادين ليا وليها، وبكام؟"))
     checks = ready(record)
-    assert checks["database_effects"]["appointment_delta"] == 2
-    first, second = record["turns"][-1]["assistant"].splitlines()[1:3]
-    assert "١٨:٠٠" in first and "١٩:٠٠" in second
+    assert checks["database_effects"]["appointment_delta"] == 0
+    assert "جنيه" in said[1]["turns"][0]["reply"] and said[1]["with_reception"]
+    assert any(reason in text for text in checks["staff_texts"])
 
 
 def test_changes_of_mind_over_days_and_a_new_price(engine):  # noqa: F811

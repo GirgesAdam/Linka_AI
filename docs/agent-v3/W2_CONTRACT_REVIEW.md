@@ -58,7 +58,7 @@ Execute the displayed proposal once. The only inputs are `proposal_ref` and `app
 
 ## 8. handoff_to_reception · safety
 
-Route an unresolved request to reception. Model inputs are `category`, `reason`, `summary`, `missing_information`, `linked_ref`. Only a verified appointment link is accepted. Server-owned fields include owner, source, routing, priority and request identity. The result contains `handoff_ref`, `status`, `category`, `priority` and `staff_ownership_preserved`. Only the fixed acknowledgement corresponding to `{{handoff_done}}` is customer-facing. Reject invalid links, preserve staff ownership and avoid recursive handoffs. No promise of response time or live delivery. See `test_A5_handoff` and `test_A5_handoff_ack_uses_english_conversation_language`.
+Route an unresolved request to reception. Model inputs are `category`, `reason`, `summary`, `missing_information`, `linked_ref`. Only a verified appointment link is accepted. Server-owned fields include owner, source, routing, priority and request identity. The result contains `handoff_ref`, `status`, `category`, `priority` and `staff_ownership_preserved`. Only the fixed acknowledgement, which the backend writes itself without a placeholder, and the facts in `answers` are customer-facing. Reject invalid links, preserve staff ownership and avoid recursive handoffs. No promise of response time or live delivery. See `test_A5_handoff` and `test_A5_handoff_ack_uses_english_conversation_language`.
 
 ## Dispatch boundary and owner checklist
 

@@ -39,7 +39,7 @@ _NO_NAME = "عميل"
 
 
 def customer_name(patient):
-    """How the customer's name starts, for the form of address (BL-A26). None when none is saved.
+    """How the customer's name starts (BL-A26, BL-A32). None when none is saved.
 
     Two words, because the first one alone can be a title («المهندس كريم») or half a name
     («نور الدين»). A word without letters is left out: a contact without a name is saved

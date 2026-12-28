@@ -77,6 +77,13 @@ def test_the_instructions_follow_the_owners_rule():
     assert "without forms that assume" not in INSTRUCTIONS
 
 
+def test_the_customer_may_be_called_by_the_first_name_only():
+    """BL-A32. The two words that the model sees can hold the father's name."""
+    line = rule("Address the customer as")
+    assert "call the customer by the first name" in line and "Never add the father's or the family's name" in line
+    assert "Use no name when it is missing, holds a digit or is not a person's name" in line
+
+
 def test_reception_is_not_told_a_sex_that_nobody_stated():
     line = rule("Reception reads what you write")
     assert "own words show a woman" in line and "otherwise «العميل»" in line and "is no proof" in line
