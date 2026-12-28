@@ -295,7 +295,7 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
             )
         )
     if pulses := fixture.get("pulse_pack"):
-        device = _add_device(scene, pulses["device"])
+        device = devices.get(pulses["device"]) or _add_device(scene, pulses["device"])
         db.add(
             PatientPulsePack(
                 workspace_id=workspace.id,

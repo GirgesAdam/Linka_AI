@@ -257,3 +257,9 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 
 - #446 (prompt v3.24) is merged, and its effect on Muse is not measured. The owner answered «تمام» to eight new customers and one run of them with a ceiling of $1.00, after this set is merged. That is one run, and a second one needs its own approval.
 - L45 to L52 are written without a run. Claude plays every customer live, as before. No business rule and no Agent code changed.
+
+## 2026-12-28 — Twelve customers with other common requests
+
+- Run 52348652947 (`live_customers_5`, ceiling $1.00) played L45 to L52 on prompt v3.24: 8 of 8 booked right, no critical failure, about $0.02. That approval is used.
+- The owner asked for another test with different scenarios: «ممكن نعمل اختبار تاني بسيناريوهات مختلفة». They gave no number. L53 to L64 are written for it. No run of them is approved, and it needs its own yes with a ceiling.
+- No business rule and no Agent code changed.

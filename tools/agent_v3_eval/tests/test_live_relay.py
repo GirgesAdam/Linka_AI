@@ -17,6 +17,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_3_PATH,
     LIVE_CUSTOMERS_4_PATH,
     LIVE_CUSTOMERS_5_PATH,
+    LIVE_CUSTOMERS_6_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     ManifestError,
@@ -236,7 +237,7 @@ class CardTests(unittest.TestCase):
             card["fixture"]["customer_name"][0]
             for path in (
                 LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
-                LIVE_CUSTOMERS_5_PATH,
+                LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH,
             )
             for card in load_live_customers(path)["cases"]
         ]
@@ -278,6 +279,25 @@ class CardTests(unittest.TestCase):
         handed_over = {key: card["expected"]["handoff_categories"] for key, card in cards.items() if card["expected"]["handoff_categories"]}
         self.assertEqual(handed_over, {"L46": ["booking_exception"], "L52": ["customer_request"]})
         self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L45", "L46", "L50", "L52"])
+
+    def test_the_sixth_set_brings_common_requests_that_no_live_run_met(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_6_PATH)
+        cards = {card["case_id"]: card for card in manifest["cases"]}
+        self.assertEqual(list(cards), [f"L{number}" for number in range(53, 65)])
+        self.assertEqual(manifest["limits"], self.manifest["limits"])
+        self.assertTrue(all("start" in card for card in cards.values()))
+        # Everybody ends with one new visit, but L62 only wants more in the visit she has.
+        self.assertEqual([key for key, card in cards.items() if len(card["expected"]["bookings"]) != 1], ["L62"])
+        handed_over = {key: card["expected"]["handoff_categories"] for key, card in cards.items() if card["expected"]["handoff_categories"]}
+        self.assertEqual(
+            handed_over,
+            {
+                "L53": ["customer_request"], "L56": ["booking_exception"], "L57": ["booking_exception"],
+                "L62": ["booking_exception"], "L63": ["medical"],
+            },
+        )
+        # The gap of L54 is only for a run that hands her question over. The others belong to the story.
+        self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L53", "L54", "L56", "L57", "L63"])
 
 
 if __name__ == "__main__":
