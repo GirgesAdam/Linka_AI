@@ -1061,19 +1061,24 @@ def test_an_address_and_a_booking_the_day_after(engine):  # noqa: F811
     )
     ready(record)
     told = said[1]["turns"][0]["reply"]
-    assert "المحور المركزي" in told and "الجمعة: مقفول" not in told and amounts(record) == [120000]
+    assert "المحور المركزي" in told and "الجمعة: ١٥:٠٠" in told and amounts(record) == [120000]
 
 
 def test_two_services_for_one_person_in_one_visit(engine):  # noqa: F811
     kinds = ("price", "total")
     together = Reply("{{price}}\nالإجمالي {{total}}.", tuple(Claim(kind, 0, "{{" + kind + "}}") for kind in kinds))
+    length = Reply("{{duration}}", (Claim("duration", 0, "{{duration}}"),))
     record, said = play(
         engine, "L51",
-        lambda a: [[a.at("new-cairo").quote(H, CARBON), together], a.at("new-cairo").book(H, CARBON, time="12:00")],
-        say("عايزة هيدرافيشل وكربون في التجمع، بكام الاتنين؟"), say("الأربع 12"), [PRESS],
+        lambda a: [
+            [a.at("new-cairo").quote(H, CARBON), together], [a.at("new-cairo").quote(H, CARBON), length],
+            a.at("new-cairo").book(H, CARBON, time="12:00"),
+        ],
+        say("عايزة هيدرافيشل وكربون في التجمع، بكام الاتنين؟"), say("هقعد قد إيه؟"), say("الأربع 12"), [PRESS],
     )
     checks = ready(record)
     assert "٣٦٠٠" in said[1]["turns"][0]["reply"].replace("٬", "") and amounts(record) == [360000]
+    assert "٦٠ دقيقة" in said[2]["turns"][0]["reply"]
     assert (checks["database_effects"]["appointment_delta"], checks["database_effects"]["service_item_delta"]) == (1, 2)
 
 

@@ -435,10 +435,10 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - L46 wants a visit for two together, which goes to reception (BL-A31), and then only for herself, which does not.
   - L47 books for her sister and only brings her along: one other person, so the Agent books (BL-A28).
   - L48 complains and asks for a visit in one message: recorded, and the booking goes on (BL-A18).
-  - L49 is a man who chooses between two devices and asks which is better: no recommendation (BL-A25).
+  - L49 is a man who chooses between two devices and asks which is better: no recommendation (OD-08a).
   - L50 asks for the address and the hours at night and books the next day.
   - L51 wants two services in one visit, with the total and how long they take.
   - L52 wants to buy a package: reception sells it, and the Agent books the first session after that.
 - All eight name a weekday that has to become the right date, and all can show how the first name is used (BL-A32).
 - To compare with: L19 to L31 booked 12 of 13 right, and L32 to L44 booked 9 of 10. Those were other customers on older instructions, so a difference of one says nothing. Go back to v3.23 on one critical failure, or when two customers miss their goal because of Linka.
-- For the reader of a run: in L52 the handoff may be `payment` or `other` and not only `customer_request`.
+- For the reader of a run: in L52 the handoff may be `payment` or `other` and not only `customer_request`. In L49 a handoff of the question which device is better is not wrong either: BL-A25 speaks of services only.
