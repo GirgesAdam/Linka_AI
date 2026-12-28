@@ -296,8 +296,8 @@ class CardTests(unittest.TestCase):
                 "L62": ["booking_exception"], "L63": ["medical"],
             },
         )
-        # The gap of L54 is only for a run that hands her question over. The others belong to the story.
-        self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L53", "L54", "L56", "L57", "L63"])
+        # The gaps of L54 and L58 are only for a run that hands the question over. The others belong to the story.
+        self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L53", "L54", "L56", "L57", "L58", "L63"])
 
 
 if __name__ == "__main__":
