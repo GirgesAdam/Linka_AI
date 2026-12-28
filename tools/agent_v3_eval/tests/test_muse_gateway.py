@@ -1013,19 +1013,26 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual((guard.snapshot()["settled_requests"], guard.unresolved_count), (11, 0))
 
     def test_a_request_that_can_be_too_large_is_not_sent(self):
-        limit = PILOT_INPUT_LIMIT
-        for used, result in (
+        size = self.make_gateway(response())
+        size = size._size(size._build_payload({"language": "ar"}, []))
+        limit = size + 100  # In bytes, every second request is over it.
+        for used, result, reaches in (
             # What is new is large by itself, or the turn was already near the limit.
-            (self._used(100), "x" * limit),
-            (self._used(limit - 2_000), "x" * 2_000),
+            (self._used(100), "x" * limit, False),
+            (self._used(limit - 2_000), "x" * 2_000, False),
             # The answer goes back too, with reasoning that nobody can read here.
-            (self._used(limit - 1_500, 1_200), "x"),
+            (self._used(limit - 2_000, 1_900), "x", False),
+            (self._used(limit - 2_000, 100), "x", True),
         ):
             sent = []
             gateway = self.make_gateway(lambda payload, sent=sent, used=used: sent.append(payload) or response(usage=used))
-            with self.assertRaisesRegex(MuseGatewayError, "input_limit_exceeded"):
+            gateway.max_input_tokens, gateway.max_output_tokens = limit, 2_000
+            if reaches:
                 self._steps(gateway, {"outcome": "ok", "data": result})
-            self.assertEqual(len(sent), 1)
+            else:
+                with self.assertRaisesRegex(MuseGatewayError, "input_limit_exceeded"):
+                    self._steps(gateway, {"outcome": "ok", "data": result})
+            self.assertEqual(len(sent), 2 if reaches else 1)
 
     def test_nothing_is_measured_before_the_first_request(self):
         sent = []
