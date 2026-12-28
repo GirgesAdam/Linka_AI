@@ -16,6 +16,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_2_PATH,
     LIVE_CUSTOMERS_3_PATH,
     LIVE_CUSTOMERS_4_PATH,
+    LIVE_CUSTOMERS_5_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     ManifestError,
@@ -233,7 +234,10 @@ class CardTests(unittest.TestCase):
         # A person is never met twice, so what a fix did is seen with somebody new.
         names = [
             card["fixture"]["customer_name"][0]
-            for path in (LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH)
+            for path in (
+                LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
+                LIVE_CUSTOMERS_5_PATH,
+            )
             for card in load_live_customers(path)["cases"]
         ]
         self.assertEqual(len(set(names)), len(names))
@@ -262,6 +266,18 @@ class CardTests(unittest.TestCase):
         # More than 48 hours without an answer of reception (BL-A30).
         silent = [key for key, card in cards.items() if any(gap["hours"] > 48 and "reception" not in gap for gap in card["gaps"])]
         self.assertEqual(silent, ["L34", "L40"])
+
+    def test_the_fifth_set_meets_the_rewritten_instructions(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_5_PATH)
+        cards = {card["case_id"]: card for card in manifest["cases"]}
+        self.assertEqual(list(cards), [f"L{number}" for number in range(45, 53)])
+        self.assertEqual(manifest["limits"], self.manifest["limits"])
+        # Everybody ends with one visit, on the day that the card says.
+        self.assertTrue(all("start" in card and len(card["expected"]["bookings"]) == 1 for card in cards.values()))
+        # Two people (BL-A31) and buying a package are the only requests for reception.
+        handed_over = {key: card["expected"]["handoff_categories"] for key, card in cards.items() if card["expected"]["handoff_categories"]}
+        self.assertEqual(handed_over, {"L46": ["booking_exception"], "L52": ["customer_request"]})
+        self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L45", "L46", "L50", "L52"])
 
 
 if __name__ == "__main__":
