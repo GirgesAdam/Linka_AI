@@ -50,6 +50,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
     LIVE_CUSTOMERS_2_PATH,
     LIVE_CUSTOMERS_3_PATH,
+    LIVE_CUSTOMERS_4_PATH,
     LIVE_CUSTOMERS_PATH,
     MANIFEST_PATH,
     SCENARIOS_2_PATH,
@@ -87,6 +88,7 @@ LIVE_SCOPES = {
     "live_customers": LIVE_CUSTOMERS_PATH,
     "live_customers_2_and_repeats": LIVE_CUSTOMERS_2_PATH,
     "live_customers_3": LIVE_CUSTOMERS_3_PATH,
+    "live_customers_4": LIVE_CUSTOMERS_4_PATH,
 }
 LIVE_LANES = 4
 # Two conversations in a row without a usable answer point at the setup, not at one answer.

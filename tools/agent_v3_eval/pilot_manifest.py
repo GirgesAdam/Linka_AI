@@ -21,6 +21,7 @@ SCENARIOS_3_PATH = FIXTURES / "customer_scenarios_v3.json"
 LIVE_CUSTOMERS_PATH = FIXTURES / "live_customers_v1.json"
 LIVE_CUSTOMERS_2_PATH = FIXTURES / "live_customers_v2.json"
 LIVE_CUSTOMERS_3_PATH = FIXTURES / "live_customers_v3.json"
+LIVE_CUSTOMERS_4_PATH = FIXTURES / "live_customers_v4.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )

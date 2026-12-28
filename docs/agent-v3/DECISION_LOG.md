@@ -233,3 +233,8 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - Nothing in production changes: the only live caller is behind `agent_runtime_enabled()`, a constant `False`. A test plays an old conversation through the live inbound path and compares the request, the owner and the epoch.
 - The amendment marks which parts are the owner's words and which are safety choices.
 - One PR, on top of the fixes after the fourth live round. No migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-27 — Thirteen everyday customers
+
+- The owner asked for new customers who bring the common situations of a clinic, and not only what was fixed that day. L32 to L44 are written without a run. Claude plays every customer live, as before.
+- No business rule changed. A run needs its own approval with a ceiling.
