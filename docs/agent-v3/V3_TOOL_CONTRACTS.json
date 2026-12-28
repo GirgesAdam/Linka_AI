@@ -1298,9 +1298,98 @@
                   "anchor"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "between"
+                    ]
+                  },
+                  "start": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "exact"
+                        ]
+                      },
+                      "hour": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 12
+                      },
+                      "minute": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 59
+                      },
+                      "period": {
+                        "type": "string",
+                        "enum": [
+                          "am",
+                          "pm",
+                          "unspecified"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "hour",
+                      "minute",
+                      "period"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "end": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "exact"
+                        ]
+                      },
+                      "hour": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 12
+                      },
+                      "minute": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 59
+                      },
+                      "period": {
+                        "type": "string",
+                        "enum": [
+                          "am",
+                          "pm",
+                          "unspecified"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "hour",
+                      "minute",
+                      "period"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "kind",
+                  "start",
+                  "end"
+                ],
+                "additionalProperties": false
               }
             ],
-            "description": "Send the typed spoken clock as kind=exact. HH:MM is permitted only for an explicit 24-hour clock or a backend-resolved value. before/after anchors use the same typed exact expression. Never infer AM/PM from free time."
+            "description": "Send the typed spoken clock as kind=exact. HH:MM is permitted only for an explicit 24-hour clock or a backend-resolved value. before/after anchors use the same typed exact expression. When the customer gives a start and an end hour and asks for no single hour between them, send both as kind=between: only starts from the start to the end are returned, both included. Never infer AM/PM from free time."
           },
           "date_range": {
             "anyOf": [

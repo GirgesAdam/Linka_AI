@@ -213,6 +213,37 @@ def resolve_time_expression(
                           branch_hours=tuple(branch_hours))
 
 
+def resolve_time_range(
+    start: str | Mapping[str, object] | ExactTimeExpression,
+    end: str | Mapping[str, object] | ExactTimeExpression,
+    branch_hours: Sequence[tuple[str, str]],
+) -> tuple[tuple[str, str], ...]:
+    """The readings of a start and an end that fit one branch day.
+
+    None means that nothing of the range is in the working hours, and two that the customer must
+    say which half of the day. The two hours are read together, so that «from 11 to 3» is not a
+    question. As for one hour, availability is not an input.
+    """
+
+    starts, ends = (
+        (parsed,) if isinstance(parsed, str) else candidate_clocks(parsed)
+        for parsed in (parse_exact_time(start), parse_exact_time(end))
+    )
+    ends = tuple("24:00" if clock == "00:00" else clock for clock in ends)
+    pairs = [(first, last) for first in starts for last in ends if first < last]
+    if len(starts) + len(ends) > 2:
+        # Without a stated half of the day, the end is the next one after the start.
+        pairs = [pair for pair in pairs if clock_minute(pair[1]) - clock_minute(pair[0]) <= 12 * 60]
+    open_then = [
+        (first, last)
+        for first, last in pairs
+        if any(clock_minute(first) <= clock_minute(right) and clock_minute(left) <= clock_minute(last)
+               for left, right in branch_hours)
+    ]
+    whole = [pair for pair in open_then if all(_hours_contain(clock, branch_hours) for clock in pair)]
+    return tuple(whole or open_then)
+
+
 def _expression_for_display(
     value: str | Mapping[str, object] | ExactTimeExpression | TimeQuery | None,
 ) -> ExactTimeExpression | None:
@@ -220,6 +251,8 @@ def _expression_for_display(
         return None
     if isinstance(value, TimeQuery):
         return value.exact or value.anchor
+    if isinstance(value, Mapping) and value.get("kind") == "between":
+        return None
     if isinstance(value, Mapping) and value.get("kind") in {"before", "after"}:
         anchor = value.get("anchor")
         return parse_exact_time(anchor) if anchor is not None else None  # type: ignore[arg-type]

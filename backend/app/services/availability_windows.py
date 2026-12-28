@@ -34,6 +34,7 @@ from app.services.requested_time import (
     merge_slot_candidates,
     resolve_requested_date,
     resolve_time_expression,
+    resolve_time_range,
 )
 
 MAX_LOOKAHEAD_DAYS = 7
@@ -535,6 +536,7 @@ def find_availability_v3(
     is_anchor_query = isinstance(requested_time, Mapping) and requested_time.get("kind") in {
         "before",
         "after",
+        "between",
     }
     if requested_day is None and requested_time is not None and not is_anchor_query:
         # Do not resolve an exact spoken period by merging weekday schedules across a range.
@@ -712,17 +714,26 @@ def find_availability_v3(
         resolution = TimeResolution(status="resolved")
         exact_slot_available = None
 
-    # A before/after request is a window filter. Its typed anchor is resolved per
+    # A before/after/between request is a window filter. Its typed hours are resolved per
     # local date; an ambiguous date-specific period stops the search for clarification.
     if is_anchor_query:
         mode = str(requested_time["kind"])
         anchor = requested_time.get("anchor")
-        resolved_anchors: dict[date, str] = {}
+        resolved_anchors: dict[date, str | tuple[str, str]] = {}
         for day in days:
             day_hours = _branch_hours(db, workspace.id, branch.id, day)
-            anchor_result = resolve_time_expression(
-                anchor, requested_date=day, branch_id=str(branch.id), branch_hours=day_hours
-            )
+            if mode == "between":
+                ranges = resolve_time_range(requested_time["start"], requested_time["end"], day_hours)
+                if len(ranges) == 1:
+                    resolved_anchors[day] = ranges[0]
+                anchor_result = TimeResolution(
+                    status="clarify_period" if len(ranges) > 1 else "resolved",
+                    candidate_times=tuple(first for first, _last in ranges),
+                )
+            else:
+                anchor_result = resolve_time_expression(
+                    anchor, requested_date=day, branch_id=str(branch.id), branch_hours=day_hours
+                )
             if anchor_result.status == "clarify_period":
                 return _envelope(
                     "needs_clarification",
@@ -730,14 +741,15 @@ def find_availability_v3(
                     resolution=anchor_result,
                     branch_hours=day_hours,
                     error_code="clarify_period",
-                    summary="The before/after time has two valid interpretations for the requested branch day.",
+                    summary="The requested hours have two valid interpretations for the requested branch day.",
                     next_question=f"Did you mean { ' or '.join(anchor_result.candidate_times) }?",
                 )
             if anchor_result.status == "resolved" and anchor_result.resolved_time:
                 resolved_anchors[day] = anchor_result.resolved_time
         # A different schedule can resolve the same spoken anchor differently on
         # different days; filtering is applied independently to each local date.
-        unique_anchors = tuple(sorted(set(resolved_anchors.values())))
+        # A range has no single hour to report.
+        unique_anchors = () if mode == "between" else tuple(sorted(set(resolved_anchors.values())))
         resolution = TimeResolution(
             status="resolved",
             candidate_times=unique_anchors,
@@ -757,7 +769,7 @@ def find_availability_v3(
                 resolution=outside,
                 branch_hours=first_hours,
                 error_code="outside_hours",
-                summary="The requested before/after anchor is outside the branch's working hours for the searched dates.",
+                summary="The requested hours are outside the branch's working hours for the searched dates.",
             )
     else:
         mode = None
@@ -792,14 +804,16 @@ def find_availability_v3(
                 continue
             doctor_can_work = True
             if mode is not None:
-                # «بعد ٦» includes 6:00, and «قبل ٦» does not (BL-A29).
+                # «بعد ٦» includes 6:00, and «قبل ٦» does not (BL-A29). A range includes both of its
+                # hours, because the end is the last start (BL-A33).
                 anchor_time = resolved_anchors[day]
+                first, last = anchor_time if mode == "between" else (anchor_time, "24:00")
                 slots = [
                     slot for slot in slots
                     if (
                         slot.start_at.astimezone(timezone_value).strftime("%H:%M") < anchor_time
                         if mode == "before"
-                        else slot.start_at.astimezone(timezone_value).strftime("%H:%M") >= anchor_time
+                        else first <= slot.start_at.astimezone(timezone_value).strftime("%H:%M") <= last
                     )
                 ]
             all_slots.extend(slots)

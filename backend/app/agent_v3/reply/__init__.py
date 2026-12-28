@@ -704,7 +704,7 @@ def _days_checked(args, result, now):
     asked, time, zone = args.get("date_range"), args.get("requested_time"), result["data"]["timezone"]
     # An exact time outside the working hours of its day ends the lookup before the other days.
     ended = (result.get("error") or {}).get("code") == "outside_hours" and not (
-        isinstance(time, dict) and time.get("kind") in {"before", "after"}
+        isinstance(time, dict) and time.get("kind") in {"before", "after", "between"}
     )
     if asked is None or (ended and args.get("requested_date") is not None):
         day = resolve_requested_date(args["requested_date"], now=now, timezone_name=zone)
