@@ -91,6 +91,8 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 
 ## BL-A19 — Two people at the same time get consecutive appointments | 24 December 2026
 
+> **Replaced by BL-A31 on 28 December 2026.** More than one person now goes to reception. The text below is the history.
+
 - **Authority:** Explicit owner decision recorded on 24 December 2026.
 - **Decision:** When a customer books for more than one person, each person gets an appointment and the appointments follow one another.
 - **Not affected:** BL-A12. Several services for one person are still one appointment with one common doctor.
@@ -172,7 +174,7 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 ## BL-A28 — A visit booked for somebody else | 27 December 2026
 
 - **Authority:** Proposed to the owner on 27 December 2026 with the findings of run 52125930070. The owner answered the list with «شوف النقط دي هل فعلا محتاجة تتصلح ... وابدا», was then told that this rule goes in, and did not object. It is not a decision in the owner's own words.
-- **Extends:** BL-A19, which is about more than one person, to one other person.
+- **Extends:** BL-A19, which was about more than one person, to one other person. BL-A31 replaced BL-A19, and this rule stays.
 - **Decision:** When the visit is not for the customer who writes, the Agent asks for that person's name, puts it in the note of the visit and says that the visit is saved on the record of the customer who writes, because only that customer is verified.
 - **The note is shown:** the booking details show it under «ملاحظة للاستقبال», so the customer sees before the press what reception will read. This holds for every note that the Agent writes. A note with a number, a currency or a system word of its own is saved and not shown, because the Agent may not write those to a customer. A long note is shown short. A reference is taken out of it (BL-A22).
 - **Not affected:** the other person's own file and visits stay private (CORE-06). A package of the customer who writes can show as covering the visit, and reception decides that at the visit (BL-A02).
@@ -203,4 +205,24 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Not covered:** a picture or a file does not bring a conversation back, because reception answers those (BL-A09). A voice note comes with the voice path.
 - **Evidence:** `backend/tests/test_return_after_silence_postgres.py`, `tools/agent_v3_eval/integrated/test_return_after_silence.py`, and L28 in `test_live_customers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
 
-**Evidence for BL-A17 to BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
+## BL-A31 — More than one person goes to reception | 28 December 2026
+
+- **Authority:** Explicit owner decision recorded on 28 December 2026, in these words: «الشخصين للاستقبال». The question was whether the Agent keeps booking two people together, and the other answer was to keep it.
+- **Replaces:** BL-A19, the owner's decision of 24 December 2026.
+- **Why:** the owner's rule of the same day: a situation that is rare in daily life goes to reception instead of making the project more complex.
+- **Decision:** when a customer wants to book for more than one person together, the whole request goes to reception and the Agent books none of it. That includes two appointments one after the other.
+- **What reception reads:** how many people, which service and when, as far as the customer said it. The Agent does not ask for what is missing first. The category is `booking_exception`.
+- **Not affected:** several services for one person are still one appointment (BL-A12). A visit for one other person is still booked, with that person's name in the note (BL-A28). A fact that the customer asked for in the same message is still given with the handoff (RD-09).
+- **How it works:** the model understands which of these it is (CORE-02). Nothing in the backend counts people, so the instructions are the only guard. If the model books one of them anyway, that appointment is a normal one, shown first and booked only by the button.
+- **Evidence:** `tools/agent_v3_eval/integrated/test_owner_answers.py` and `test_live_customers.py` (L08 and L16). FakeModel scripts the handoff, so the effect on Muse is not measured.
+
+## BL-A32 — The customer may be called by the first name | 28 December 2026
+
+- **Authority:** Proposed to the owner on 28 December 2026, with the note that it goes in unless the owner objects before the merge. The owner had not answered it when this was written. It is not a decision in the owner's own words.
+- **Extends:** BL-A26, where the name served only to choose the form of address.
+- **Decision:** the Agent may call the customer by the first name, alone or after a title («أستاذ حازم»). It never adds the father's or the family's name, and uses no name when none is saved, when it holds a digit or when it is not a person's name.
+- **Why:** the instruction said that the name is for the form only, and Muse called the customer by it in 24 of the 83 replies since prompt v3.20. No reply went wrong because of it.
+- **Known limit:** the name is the saved one. When the clinic saved it wrong, the customer sees that.
+- **Evidence:** `tools/agent_v3_eval/integrated/test_form_of_address.py` proves the instruction and what the backend shows the model. The effect on Muse is not measured.
+
+**Evidence for BL-A17, BL-A18, BL-A20 and BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

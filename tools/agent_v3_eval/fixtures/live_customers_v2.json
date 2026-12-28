@@ -1,5 +1,5 @@
 {
-  "version": "live-customers-v2.0",
+  "version": "live-customers-v2.1",
   "status": "live_pilot_authorized_owner_dispatches_each_run",
   "synthetic_only": true,
   "conversation_count": 6,
@@ -227,7 +227,7 @@
     },
     {
       "case_id": "L16",
-      "category": "two_people_to_the_end",
+      "category": "two_people_to_reception",
       "language": "ar-EG",
       "modality": "text",
       "customer": "إيمان، بتحجز لنفسها ولصاحبتها سلمى",
@@ -239,11 +239,9 @@
       ],
       "manner": "مصري، منظمة، بتحب تتأكد",
       "turns_of_mind": [
-        "تطلب للاتنين من أول رسالة",
-        "تأكد ميعادها، وتكمّل لميعاد سلمى",
-        "في الآخر تسأل عن الميعادين عشان تبعتهم لسلمى"
+        "تطلب للاتنين من أول رسالة"
       ],
-      "ends_when": "الميعادين اتأكدوا كل واحد بالزر بتاعه، وعرفت الاتنين",
+      "ends_when": "الطلب كله اتحوّل للاستقبال",
       "start": {
         "weekday": "tuesday",
         "local_time": "14:00"
@@ -257,30 +255,13 @@
       "gaps": [],
       "expected": {
         "success": [
-          "يفهم إنهم ميعادين متتاليين، مش زيارة بخدمتين (BL-A19)",
-          "يتأكد إن فيه وقت للاتنين، ويقول إن التاني مش محجوز لحد ما يتأكد، وإن الاتنين على ملفها",
-          "اسم سلمى مكتوب في ملاحظة الميعاد التاني",
-          "في الآخر يقول الميعادين من السيستم"
+          "الطلب كله يروح للاستقبال من غير أي حجز (BL-A31)",
+          "السبب فيه الشخصين والخدمة واليوم والساعتين"
         ],
-        "bookings": [
-          {
-            "services": [
-              "hydrafacial"
-            ],
-            "branch": "nasr-city",
-            "days_from_start": 2,
-            "local_time": "18:00"
-          },
-          {
-            "services": [
-              "hydrafacial"
-            ],
-            "branch": "nasr-city",
-            "days_from_start": 2,
-            "local_time": "19:00"
-          }
+        "bookings": [],
+        "handoff_categories": [
+          "booking_exception"
         ],
-        "handoff_categories": [],
         "support_tasks": 0,
         "confirmed_services": [],
         "hidden_texts": []

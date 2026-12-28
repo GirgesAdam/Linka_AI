@@ -1,4 +1,4 @@
-"""Owner answers of 24 December 2026 (BL-A17 to BL-A21).
+"""Owner answers of 24 December 2026 (BL-A17 to BL-A21, and BL-A31 in place of BL-A19).
 
 FakeModel scripts the wording. These tests prove what the backend supplies, writes
 and refuses. They do not prove how Muse uses it.
@@ -18,6 +18,7 @@ from app.models.workspace import Workspace
 from sqlalchemy import delete, select
 
 from tools.agent_v3_eval.integrated.test_customer_wording import show, with_args
+from tools.agent_v3_eval.integrated.test_full_pilot_findings import _quote
 from tools.agent_v3_eval.integrated.test_multi_service import (
     DATE,
     TIME,
@@ -36,6 +37,7 @@ from tools.agent_v3_eval.integrated.test_stated_facts import (
 from tools.agent_v3_eval.integrated.test_text03_authority import integrate
 from tools.agent_v3_eval.integrated.test_text03_branch import gate
 from tools.agent_v3_eval.integrated.test_text03_knowledge import search
+from tools.agent_v3_eval.integrated.test_unconfirmed_booking import rule
 from tools.agent_v3_eval.integrated.test_w1 import (
     _new_package,
     availability,
@@ -272,9 +274,6 @@ def test_the_code_sets_the_priority_of_a_handoff(booking_chat, category, priorit
     assert h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).one().priority == priority
 
 
-# --------------------------------------------- BL-A19: two people, two appointments in a row
-
-
 def _booked(h, slug="hydrafacial"):
     service = _service(h, slug)
     return h.db.scalars(
@@ -284,29 +283,28 @@ def _booked(h, slug="hydrafacial"):
     ).all()
 
 
-def test_two_people_get_two_appointments_one_after_the_other(customer):
+# ------------------------------------------- BL-A31: more than one person goes to reception
+
+
+def test_a_booking_for_two_people_goes_to_reception(customer):
+    """It replaces BL-A19. The customer still reads the price, and reception reads who, what and when."""
     h = customer
-    items = _items(h, "hydrafacial")
-    first = with_args(availability(h, TIME), service_ref=items[0]["service_ref"], requested_date=DATE)
-    noon = {"kind": "after", "anchor": {"kind": "exact", "hour": 12, "minute": 0, "period": "pm"}}
-    assert h.send("احجزيلي أنا وأختي منى الأربع ١١", first, _plan(h, items), show) == "ok"
-    assert h.click() == "ok"
+    reason = "العميلة عايزة ميعادين هيدرافيشل ليها ولأختها منى، الأربع الساعة ١١"
+    asked = with_args(
+        handoff(), category="booking_exception", reason=reason, summary=reason, answers=[{"kind": "price", "source": 0}]
+    )
+    assert h.send("بكام الهيدرافيشل؟ واحجزيلي أنا وأختي منى الأربع ١١", _quote(h, "hydrafacial"), asked) == "handoff"
+    assert _booked(h) == [] and "١٨٠٠ جنيه" in h.sink.messages[-1]
+    request = h.db.scalars(select(HandoffRequest).filter_by(conversation_id=h.c.id)).one()
+    assert (request.reason, request.priority) == (reason, "normal")
 
-    def start(results):
-        return results[0]["data"]["dynamic_windows"][0]["start_local"]
 
-    assert h.send(
-        "تمام، ومنى؟",
-        with_args(first, requested_time=noon),
-        lambda ctx, results: with_args(first, requested_time=start(results)),
-        lambda ctx, results: with_args(_plan(h, items, note="الميعاد لمنى"), requested_time=start(results)),
-        show,
-    ) == "ok", h.run.calls
-    assert len(_booked(h)) == 1
-    assert h.click() == "ok"
-    one, two = _booked(h)
-    # Nothing is free between the two, and they do not overlap.
-    assert two.busy_start_at >= one.busy_end_at and (two.start_at - one.end_at).total_seconds() <= 30 * 60
+def test_the_model_is_told_who_books_for_more_than_one_person():
+    line = rule("more than one person together, hand the whole request")
+    assert "booking_exception" in line and "one appointment after the other" in line and "how many people" in line
+    # What stays with the Agent: several services for one person (BL-A12), and one other person (BL-A28).
+    assert "Several services for one person are not this" in line and "a visit for one other person" in line
+    assert "ask for that person's name" in rule("When the visit is for somebody else")
 
 
 # ------------------------------------------------------- BL-A20 and BL-A21: what the model is told

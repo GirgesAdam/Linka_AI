@@ -31,7 +31,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Branch | OD-18, OD-23, OD-24 (sections I5 and I15.1) | |
 | Doctor | OD-06, BK-13, DR-01 (a named doctor is never replaced silently) | No history or workload ranking: BL-A06 replaces OD-09, OD-12, OD-15 and the ranking in section I4 |
 | Several services | OD-11, UX-10, MS-07, MS-08 | One appointment and one common doctor, or reception: BL-A05 and BL-A12 replace OD-14, OD-22 and the part on several doctors in section I8. Duration and primary device: BL-A15 |
-| Booking for other people | | Consecutive appointments, one for each person: BL-A19. For one other person: ask the name, write it in the note, say whose record it is: BL-A28 |
+| Booking for other people | | More than one person together goes to reception: BL-A31, which replaced BL-A19. For one other person: ask the name, write it in the note, say whose record it is: BL-A28 |
 | Device | OD-08, OD-08a, MS-22 to MS-29 | Package device first: BL-A13. Each service its own device: BL-A15 |
 | Price and package coverage | OD-05, OD-17, BK-04, PK-06 | Covered service shows no price: BL-A03. The package check is mentioned only to its owner or on request: BL-A16. The price does not depend on the doctor: BL-A21 replaces that part of BK-17 and DR-07. The Agent never picks or uses a package: BL-A02 replaces the automatic use in OD-04 |
 | Package and Pulse questions | PK-01, PK-02, PK-12 (an estimate is not a refund), PU-01, PU-02, PU-05, PU-11, PU-19 | Read only: BL-A02, BL-A04. Sessions left and last day are stated: BL-A17. Offer prices only when asked: BL-A03. Balance due goes to reception: DECISION_LOG, 22 December |
@@ -48,13 +48,13 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Staff has the conversation | HF-03, HF-14, HF-15, CH-04 in section D2, CH-07 to CH-09 | It comes back by itself 48 hours after the last contact, but not an unanswered medical request or complaint: BL-A30 |
 | Another patient, clinic or source of truth | CORE-06, RD-04, LT-22, KN-10, KN-11, IN-02, IN-08 | |
 | Success, failure, repeat, retry | CORE-05, CORE-07, BK-11, BK-12, UX-05, UX-08, EX-05 to EX-08, WA-04 | An answer of the model with a wrong form gets one second try, then reception: BL-A27 |
-| Wording and language | UX-01 to UX-10, SEM-08 | Language: PHASE3_PILOT_MATRIX section 3. Form of address: BL-A26, which replaced the neutral form of 14 December |
+| Wording and language | UX-01 to UX-10, SEM-08 | Language: PHASE3_PILOT_MATRIX section 3. Form of address: BL-A26, which replaced the neutral form of 14 December. The first name in a reply: BL-A32 |
 | Voice, images, files | Section F1 | BL-A09. Outside the text pilot: DECISION_LOG, 22 December |
 | Limits of the model | MOD-01 to MOD-07, sections 17 and I10 | |
 
 ## Check the current expectation
 
-`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A30 have no row yet. To find a case, from the repository root:
+`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A32 have no row yet. To find a case, from the repository root:
 
 ```bash
 python -X utf8 - "طبيب" <<'PY'
