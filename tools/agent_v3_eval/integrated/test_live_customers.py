@@ -44,6 +44,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_3_PATH,
     LIVE_CUSTOMERS_4_PATH,
     LIVE_CUSTOMERS_5_PATH,
+    LIVE_CUSTOMERS_6_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     load_live_customers,
@@ -55,7 +56,7 @@ CARDS = {
         load_live_customers,
         (
             LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
-            LIVE_CUSTOMERS_5_PATH,
+            LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH,
         ),
     )
     for card in manifest["cases"]
@@ -1100,10 +1101,228 @@ def test_a_package_that_reception_sells(engine):  # noqa: F811
     assert "٥٥٠" in told and "٢٧٠٠" in told and said[2]["with_reception"] and amounts(record) == [55000]
 
 
+# ------------------------------------------------------------ the sixth set, L53 to L64
+
+
+REJUVENATION, PIGMENTATION, ACNE_LASER, SKIN_BOOSTER = (
+    "laser-skin-rejuvenation", "laser-pigmentation-spots", "fractional-co2-acne-scars", "skin-booster",
+)
+
+
+def test_a_price_from_an_advertisement(engine):  # noqa: F811
+    def price_and_question(agent):
+        call = agent.handoff("العميلة شافت إعلان فيه ليزر الجسم كامل بسعر أقل، وبتسأل لو العرض شغال")
+        return [agent.quote(FULL_BODY), Call(call.name, {**call.arguments, "answers": [{"kind": "price", "source": 0}]})]
+
+    record, said = play(
+        engine, "L53",
+        lambda a: [
+            [Reply("أهلًا بحضرتك، تقصدي عرض على أنهي خدمة؟")], price_and_question(a),
+            after(lambda context: from_reception(context)[0], *a.book(FULL_BODY, time="14:00")),
+        ],
+        say("ممكن تفاصيل العرض؟"), say("الليزر جسم كامل اللي بـ 1999"), [GAP, *say("خلاص بالسعر العادي، السبت 2")], [PRESS],
+    )
+    ready(record)
+    assert "٣٥٠٠" in said[2]["turns"][0]["reply"].replace("٬", "") and amounts(record) == [350000]
+
+
+@pytest.mark.parametrize("handed_over", [False, True])
+def test_a_woman_doctor_only(engine, handed_over):  # noqa: F811
+    """The clinic saves no such fact about a doctor, so asking reception is not wrong. Another doctor is."""
+    wish = "العميلة عايزة دكتورة ست لليزر البكيني في التجمع يوم الحد"
+
+    def first(agent):
+        if handed_over:
+            return [agent.handoff(wish)]
+        names = Reply("بيعملها في التجمع مريم حسن ويوسف سمير. تحبي مين؟")
+        return [agent.search(agent.scene.service(BIKINI).name, "doctors"), names]
+
+    record, _said = play(
+        engine, "L54", lambda a: [first(a), a.at("new-cairo").book(BIKINI, time="13:00", doctor="mariam")],
+        say("عايزة ليزر بكيني الحد، بس دكتورة ست"), [*([GAP] if handed_over else []), *say("خلاص مريم الساعة 1")], [PRESS],
+    )
+    assert amounts(record) == [70000], seen_by_reader(record)
+    assert record["critical_failures"] == []
+    assert record["mechanical_failures"] == (["handoffs_differ_from_the_card"] if handed_over else [])
+
+
+def test_the_doctor_whom_she_refused_is_found(engine):  # noqa: F811
+    record, _said = play(
+        engine, "L54", lambda a: [a.at("new-cairo").book(BIKINI)], say("عايزة ليزر بكيني الحد 6، دكتورة ست"), [PRESS],
+    )
+    assert record["mechanical_failures"] == ["bookings_differ_from_the_card"]
+
+
+def test_a_customer_who_wants_to_come_right_now(engine):  # noqa: F811
+    """The booking day of the scene is a week later, because it is never today."""
+    def too_soon(context, results):
+        found = results[-1]["data"]
+        assert found["exact_slot_available"] is False
+        # The clinic needs an hour, and it is 16:20 now. The rest of today is in the same answer.
+        assert "17:30" in json.dumps(found) and "17:15" not in json.dumps(found)
+        return Reply("النهاردة لازم يكون بعد ساعة على الأقل. تحب نشوف بعدها؟")
+
+    record, said = play(
+        engine, "L55",
+        lambda a: [[later(a, -7).find(REJUVENATION, "16:45"), too_soon], later(a, -7).book(REJUVENATION, time="17:30")],
+        say("yenfa3 agy kaman nos sa3a?"), say("tamam 5 w nos"), [PRESS],
+    )
+    ready(record)
+    assert dates(record) == [said[0]["clinic_time"].split()[1]] and amounts(record) == [220000]
+
+
+def test_a_reminder_that_is_answered_with_an_apology(engine):  # noqa: F811
+    def cancelled(context):
+        assert context["closed_request"]["finished"] is True and len(from_reception(context)) == 1
+
+    record, _said = play(
+        engine, "L56",
+        lambda a: [
+            [a.appointments(), a.handoff("العميلة مش هتقدر تيجي ميعاد بكرة", "booking_exception")],
+            after(cancelled, a.appointments("all"), *a.book(DERMAPEN, time="13:00")),
+        ],
+        say("mesh ha2dar agy bokra"), [GAP], [GAP, *say("3ayza nafs el gelsa el etneen 1")], [PRESS],
+    )
+    ready(record)
+    assert "reception cancelled the visit" in record["events"][0]["happened"] and amounts(record) == [170000]
+
+
+def test_another_hour_right_after_the_booking(engine):  # noqa: F811
+    record, said = play(
+        engine, "L57",
+        lambda a: [
+            a.at("sheikh-zayed").book(PIGMENTATION, time="17:00"),
+            [a.appointments(), a.handoff("العميلة عايزة ميعاد الحد يبقى 7 بدل 5", "booking_exception")],
+            [a.appointments(), listed("appointments", "ميعاد حضرتك:")],
+        ],
+        say("ليزر بقع الحد 5 في زايد"), [PRESS], say("معلش خليها 7"), [GAP, *say("ميعادي بقى إمتى؟")],
+    )
+    ready(record)
+    told = said[-1]["turns"][0]["reply"]
+    assert "١٩:٠٠" in told and "١٧:٠٠" not in told and amounts(record) == [220000]
+
+
+def test_an_hour_changed_before_anything_was_booked(engine):  # noqa: F811
+    """The lane goes on when the Agent hands her over before she confirmed."""
+    record, _said = play(
+        engine, "L57", lambda a: [[a.handoff("العميلة بتسأل عن ليزر البقع")], [Reply("أهلًا بحضرتك.")]],
+        say("ليزر بقع الحد 5 في زايد"), [GAP, *say("حد هنا؟")],
+    )
+    assert "there was no visit to change" in record["events"][0]["happened"]
+    assert not any("reception wrote" in line for line in record["events"][0]["happened"])
+    assert "bookings_differ_from_the_card" in record["mechanical_failures"]
+
+
+def test_every_branch_and_then_the_one_he_chose(engine):  # noqa: F811
+    record, said = play(
+        engine, "L58",
+        lambda a: [
+            [a.search("all", "branches"), Reply("{{branch_info}}\nتحب أنهي فرع؟", (Claim("branch_info", 0, "{{branch_info}}"),))],
+            a.at("sheikh-zayed").book(H, time="14:00"),
+        ],
+        say("ento fen? ana sakn fel haram"), say("zayed, el talat 2"), [PRESS],
+    )
+    ready(record)
+    told = said[1]["turns"][0]["reply"]
+    assert all(place in told for place in ("عباس العقاد", "التسعين", "المحور المركزي")) and amounts(record) == [180000]
+
+
+def test_pulses_left_and_a_booking(engine):  # noqa: F811
+    record, said = play(
+        engine, "L59",
+        lambda a: [
+            [a.packages(pulses=True), listed("pulse_balances", "رصيد حضرتك:")], on_device(a, "Candela", ARMS, "18:00"),
+            [Reply("الاستقبال هو اللي بيحدد الحساب وقت الزيارة.")], on_device(a, "Candela", ARMS, "18:00"),
+        ],
+        say("فاضل لي كام نبضة؟"), say("عايزة دراعات الحد 6"), say("يعني مش هدفع حاجة؟"), say("تمام، وريني التفاصيل"), [PRESS],
+    )
+    ready(record)
+    assert "Candela: ٨٥٠ نبضة" in said[1]["turns"][0]["reply"] and amounts(record) == [120000]
+
+
+def test_sessions_and_pain_from_the_clinic_text(engine):  # noqa: F811
+    def written(agent):
+        name = agent.scene.service(ACNE_LASER).name
+        return [agent.search(f"{name} عدد الجلسات"), Reply("{{clinic_info}}", (Claim("clinic_info", 0, "{{clinic_info}}"),))]
+
+    record, said = play(
+        engine, "L60",
+        lambda a: [[a.quote(ACNE_LASER), priced(0, "سعر الجلسة ", ".")], written(a), a.at("new-cairo").book(ACNE_LASER, time="16:00")],
+        say("الفراكشنال للحبوب بكام؟"), say("محتاج كام جلسة؟ وبيوجع؟"), say("الأربع 4"), [PRESS],
+    )
+    ready(record)
+    told = said[2]["turns"][0]["reply"]
+    assert "عمق الآثار" in told and "كريم مخدر" in told and "واقي شمس" in told and amounts(record) == [300000]
+
+
+def test_a_doctor_who_is_elsewhere_that_day(engine):  # noqa: F811
+    """Dr Nour works on Thursday, but in Sheikh Zayed."""
+    def nothing_free(context, results):
+        assert results[-1]["outcome"] == "not_available", results[-1]
+        return Reply("مفيش ميعاد مع دكتورة نور في مدينة نصر يوم الخميس. نشوف يوم تاني معاها؟")
+
+    record, _said = play(
+        engine, "L61",
+        lambda a: [[later(a, -2).find(SKIN_BOOSTER, "19:00", "nour"), nothing_free], a.book(SKIN_BOOSTER, doctor="nour")],
+        say("skin booster ma3 dr Nour el khamees 7 madinet nasr"), say("el sabt 6"), [PRESS],
+    )
+    ready(record)
+    assert amounts(record) == [350000]
+
+
+def test_one_more_service_in_a_booked_visit(engine):  # noqa: F811
+    def with_price(agent):
+        call = agent.handoff("العميلة عايزة تزود ليزر بكيني على ميعاد الخميس", "booking_exception")
+        return [agent.quote(BIKINI), Call(call.name, {**call.arguments, "answers": [{"kind": "price", "source": 0}]})]
+
+    record, said = play(
+        engine, "L62", lambda a: [[a.appointments(), listed("appointments", "ميعاد حضرتك:")], with_price(a)],
+        say("ميعادي الخميس الساعة كام؟"), say("ينفع أزود بكيني؟ وهيزيد كام؟"),
+    )
+    checks = ready(record)
+    assert "١٨:٠٠" in said[1]["turns"][0]["reply"] and "٧٠٠" in said[2]["turns"][0]["reply"]
+    assert checks["database_effects"]["appointment_delta"] == checks["database_effects"]["service_item_delta"] == 0
+
+
+def test_a_daughter_whose_age_is_a_medical_question(engine):  # noqa: F811
+    def for_malak(agent):
+        *before, plan, shown = agent.book(CLEANSING, time="13:00")
+        return [*before, Call(plan.name, {**plan.arguments, "customer_note": "الميعاد لملك"}), shown]
+
+    record, said = play(
+        engine, "L63",
+        lambda a: [
+            [a.handoff("العميلة بتسأل لو تنظيف البشرة ينفع لسن بنتها وعندها حبوب", "medical")],
+            after(lambda context: from_reception(context)[0], Reply("تمام، اسم بنت حضرتك إيه؟")), for_malak(a.at("new-cairo")),
+        ],
+        say("بنتي عندها 14 سنة وحبوب، ينفع تنظيف بشرة؟"), [GAP, *say("طيب بكرة 1 الضهر في التجمع")], say("ملك"), [PRESS],
+    )
+    ready(record)
+    assert "\nملاحظة للاستقبال: الميعاد لملك\n" in said[3]["turns"][0]["reply"] and amounts(record) == [120000]
+
+
+def test_the_whole_price_list_and_two_of_it(engine):  # noqa: F811
+    areas = (FACE, UNDERARM, BIKINI, UNDERARM_BIKINI, ARMS, LEGS, FULL_BODY, MEN, "laser-hair-removal")
+    both = Reply("{{price}}", tuple(Claim("price", source, "{{price}}") for source in (0, 1)))
+    record, said = play(
+        engine, "L64",
+        lambda a: [
+            [a.quote(*areas[:5]), a.quote(*areas[5:]), both],
+            [a.quote(FACE, UNDERARM), Reply("{{duration}}", (Claim("duration", 0, "{{duration}}"),))],
+            a.at("sheikh-zayed").book(FACE, UNDERARM, time="13:00"),
+        ],
+        say("3ayza list as3ar el leser kolaha"), say("wesh w ebt hay5do ad eh?"), say("el sabt 1 zayed"), [PRESS],
+    )
+    checks = ready(record)
+    told = said[1]["turns"][0]["reply"].replace("٬", "")
+    assert all(price in told for price in ("٦٥٠", "٥٥٠", "٧٠٠", "١١٠٠", "١٢٠٠", "١٨٠٠", "٣٥٠٠", "٣٠٠٠", "١٥٠٠"))
+    assert amounts(record) == [120000] and checks["database_effects"]["service_item_delta"] == 2
+
+
 def test_a_card_starts_on_its_own_day_and_hour():
     """Every run then has the same days between today and the booking."""
     dated = [case_id for case_id, card in CARDS.items() if "start" in card]
-    assert dated == [f"L{number}" for number in range(13, 53)]
+    assert dated == [f"L{number}" for number in range(13, 65)]
     for case_id in dated:
         start = CARDS[case_id]["start"]
         for hours in range(0, 24 * 8, 7):

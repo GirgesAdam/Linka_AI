@@ -295,7 +295,7 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
             )
         )
     if pulses := fixture.get("pulse_pack"):
-        device = _add_device(scene, pulses["device"])
+        device = devices.get(pulses["device"]) or _add_device(scene, pulses["device"])
         db.add(
             PatientPulsePack(
                 workspace_id=workspace.id,
@@ -474,19 +474,21 @@ def _reception_works(scene: Scene, work: dict) -> list[str]:
         request.resolved_at = scene.now
         request.resolution_note = work["note"]
         events.append("reception resolved the request")
+    coming = _own_visits(scene, "pending", "confirmed")
+    if ("move_visit_days" in work or work.get("cancel_visit")) and not coming:
+        # The customer never booked. Reception then says nothing about a visit.
+        events.append("there was no visit to change")
+        work = {"note": work["note"]}
     if "move_visit_days" in work:
-        visit = _own_visits(scene, "pending", "confirmed")[-1]
+        visit = coming[-1]
         length = visit.end_at - visit.start_at
         day = visit.start_at.astimezone(CAIRO).date() + timedelta(days=work["move_visit_days"])
         visit.start_at = visit.busy_start_at = _local(day, work["local_time"])
         visit.end_at = visit.busy_end_at = visit.start_at + length
         events.append(f"reception moved the visit to {day:%d/%m/%Y} {work['local_time']}")
     if work.get("cancel_visit"):
-        if coming := _own_visits(scene, "pending", "confirmed"):
-            coming[-1].status, coming[-1].cancelled_at = "cancelled", scene.now
-        else:
-            work = {**work, "message": None}
-        events.append("reception cancelled the visit" if coming else "there was no visit left to cancel")
+        coming[-1].status, coming[-1].cancelled_at = "cancelled", scene.now
+        events.append("reception cancelled the visit")
     if message := work.get("message"):
         scene.db.add(
             Message(

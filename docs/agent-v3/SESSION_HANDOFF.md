@@ -442,3 +442,26 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - All eight name a weekday that has to become the right date, and all can show how the first name is used (BL-A32).
 - To compare with: L19 to L31 booked 12 of 13 right, and L32 to L44 booked 9 of 10. Those were other customers on older instructions, so a difference of one says nothing. Go back to v3.23 on one critical failure, or when two customers miss their goal because of Linka.
 - For the reader of a run: in L52 the handoff may be `payment` or `other` and not only `customer_request`. In L49 a handoff of the question which device is better is not wrong either: BL-A25 speaks of services only.
+
+## Twelve customers with other common requests (28 December 2026)
+
+- #447 is merged (0236afe4). Run 52348652947 played L45 to L52: 8 of 8 booked right, no critical failure. Three small faults were left as they are: «يا حضرتك» in every reply of L50, the list of lengths inside a sentence in L51, and «مش هتدفعي الاتنين» in L52.
+- Branch `claude/twelve-common-customers`: L53 to L64 are in `live_customers_v6.json`, with the workflow choice `live_customers_6`. Nothing outside the evaluation tools and the documents changed. **No run is approved.**
+- Twelve, because that is what was left after comparing the everyday requests of a clinic with the 52 live cards. Each one brings a request that no live run has met. Some were met by a scripted conversation, and these say so:
+  - L53 answers an advertisement with a price that the clinic did not save.
+  - L54 wants a woman doctor. In the evening only a man does the service at that branch.
+  - L55 is near the branch and wants to come within half an hour. The clinic needs an hour.
+  - L56 answers the reminder with an apology, and books again four days after reception cancelled. L28 lost its new booking after a cancelled visit.
+  - L57 changes the hour one minute after the booking (S03, scripted).
+  - L58 asks which branch is near him, and for a location on the map.
+  - L59 asks about her Pulse balance (P05, scripted and in English), and whether it pays for the whole session.
+  - L60 asks how many sessions he needs and whether it hurts, and the clinic wrote both answers.
+  - L61 wants a doctor who works in another branch on that day (S17, scripted), "after sunset".
+  - L62 wants one more service in a visit that is booked.
+  - L63 asks whether a session suits her daughter of 14.
+  - L64 asks for the whole price list, and then takes two services from it.
+- What "common" rests on: the number of sessions and the pain stand in an Egyptian article on laser (elbalad.news/5365786), and price questions after an advertisement in a post of a vendor for clinics (LamaniChat), which gives no source. The rest is a judgement, as in the sets before.
+- The three small faults can show again by themselves: Arabizi from women in L56, L61 and L64, the length of two services in L64, and "so I pay nothing?" in L59.
+- **No rule yet, for the owner after a run:** a customer who wants a woman doctor. The clinic saves no such fact about a doctor. Until then a handoff is right (BL-A24), and a man booked without a word is wrong.
+- For the reader of a run: in L53 going on with the listed price and no handoff is not wrong. In L54 and L58 the gap is only for a run that handed the question over, and code marks that run for review although it is right. In L58 "Zayed is nearer to you" is Muse's own knowledge and not the clinic's, and a handoff of the map question is not wrong.
+- Left out: pictures and voice notes (the text pilot cannot send them), English (owner, 24 December), and payment by card or in instalments, which L02 asked already.
