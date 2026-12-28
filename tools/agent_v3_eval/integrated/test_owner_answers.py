@@ -208,7 +208,7 @@ def test_the_session_length_is_stated_beside_the_price(customer):
         "الجلسة {{duration}} وسعرها {{price}}",
         (Claim("duration", 0, "{{duration}}"), Claim("price", 0, "{{price}}")),
     )
-    assert said(h, _quoted(h, "hydrafacial"), reply) == "الجلسة ٦٠ دقيقة وسعرها 1800 جنيه"
+    assert said(h, _quoted(h, "hydrafacial"), reply) == "الجلسة ٦٠ دقيقة وسعرها ١٨٠٠ جنيه"
     text = said(h, _quoted(h, "hydrafacial", "deep-facial-cleansing"), state("duration"))
     assert [line.split(":")[0] for line in text.splitlines()] == ["- هيدرافيشل", "- تنظيف بشرة عميق"]
 

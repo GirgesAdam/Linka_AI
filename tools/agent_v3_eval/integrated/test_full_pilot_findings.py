@@ -232,7 +232,7 @@ def test_a_service_outside_the_proposal_keeps_its_own_price(booking_chat):
 
     quote = _quote(h, "hydrafacial")
     assert h.send("ليزر الخميس ٨ بالليل، وبكام الهيدرافيشل؟", availability(h, EIGHT_PM), quote, _booking_plan_call(h), both) == "ok"
-    assert h.sink.messages[-1].startswith("سعر الهيدرافيشل 1800 جنيه.")
+    assert h.sink.messages[-1].startswith("سعر الهيدرافيشل ١٨٠٠ جنيه.")
 
 
 def test_coverage_beside_a_proposal_is_the_coverage_of_the_proposal(booking_chat):

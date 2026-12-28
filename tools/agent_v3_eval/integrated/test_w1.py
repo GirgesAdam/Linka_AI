@@ -31,7 +31,7 @@ from tools.agent_v3_eval.integrated import ConversationRunner, persist_inbound
 from tools.agent_v3_eval.integrated.seed import isolated
 
 QUOTE_DEFAULTS = {"requested_date": None, "requested_time": None, "package_device_declined": None}
-PRICE = "الجلسة بـ1500 جنيه"
+PRICE = "الجلسة بـ١٥٠٠ جنيه"
 PRICE_TEMPLATE = "الجلسة بـ{{price}}"
 ASK = "حضرتك قصدك الساعة ٨ الصبح ولا ٨ بالليل؟"
 EIGHT = "عايزة أحجز ليزر الخميس الساعة ٨"
@@ -278,7 +278,7 @@ def test_A6_two_intents(chat):
         )
         == "ok"
     )
-    assert chat.sink.messages == ["1500 جنيه، متاح الساعة ٢٠:٠٠"]
+    assert chat.sink.messages == ["١٥٠٠ جنيه، متاح الساعة ٢٠:٠٠"]
 
 
 def test_A7_expiry(chat):

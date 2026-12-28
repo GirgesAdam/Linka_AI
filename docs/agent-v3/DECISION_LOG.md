@@ -238,3 +238,9 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 
 - The owner asked for new customers who bring the common situations of a clinic, and not only what was fixed that day. L32 to L44 are written without a run. Claude plays every customer live, as before.
 - No business rule changed. A run needs its own approval with a ceiling.
+
+## 2026-12-28 — A rare situation goes to reception
+
+- The owner's rule for fixes: «لو المشكلة الي محتاجين نصلحها سببها كان سيناريو قليل التكرار في الحياة الطبيعية يبقى بدل ما نعقد المشروع اكتر نسمح بأنه يتحول لخدمة العملاء».
+- Of the four findings of run 52205336912, two are fixed: a weekday that became the wrong date (L44), and the price of one service in Latin digits. Both can reach any customer. The other two stay as they are: a missed visit goes to reception (L37), and a complaint is recorded before a wish for a person is answered (L35).
+- One PR, no migration. Merge keeps its own gate. No run is approved.
