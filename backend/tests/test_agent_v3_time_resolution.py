@@ -11,6 +11,7 @@ from app.services.requested_time import (
     parse_exact_time,
     resolve_relative_date,
     resolve_time_expression,
+    resolve_time_range,
 )
 
 
@@ -201,6 +202,36 @@ class AgentV3TimeResolutionTests(unittest.TestCase):
         self.assertEqual(after, ["17:00", "18:00"])
         with self.assertRaises(ValueError):
             filter_time_starts(("16:00", "17:00"), kind="nearest", anchor="17:00")
+
+    def test_BL_A33_two_hours_are_read_as_one_range_of_the_branch_day(self):
+        def clock(hour, period="unspecified"):
+            return {"kind": "exact", "hour": hour, "minute": 0, "period": period}
+
+        day = (("10:00", "22:00"),)
+        for first, last, hours, expected in (
+            (clock(1), clock(4), day, [("13:00", "16:00")]),
+            (clock(11), clock(3), day, [("11:00", "15:00")]),
+            (clock(12), clock(4), day, [("12:00", "16:00")]),
+            (clock(10), clock(10), day, [("10:00", "22:00")]),
+            # One end stands outside the hours, and the day still holds part of the range.
+            (clock(12), clock(4), (("14:00", "22:00"),), [("12:00", "16:00")]),
+            (clock(6), clock(10), day, [("18:00", "22:00")]),
+            # What the customer said about one end is kept.
+            (clock(8), clock(10, "pm"), (("08:00", "22:00"),), [("20:00", "22:00")]),
+            (clock(9, "am"), clock(1), day, [("09:00", "13:00")]),
+            (clock(8, "pm"), clock(12), day, [("20:00", "24:00")]),
+            ("13:00", "16:00", day, [("13:00", "16:00")]),
+            # Two shifts: the range may cross the break.
+            (clock(1), clock(6), (("10:00", "14:00"), ("17:00", "22:00")), [("13:00", "18:00")]),
+            # Both halves of the day fit, so the customer is asked.
+            (clock(8), clock(10), (("08:00", "22:00"),), [("08:00", "10:00"), ("20:00", "22:00")]),
+            # Never read in the other half of the day, and never backwards.
+            (clock(1, "am"), clock(3, "am"), day, []),
+            (clock(5, "pm"), clock(1, "pm"), day, []),
+            (clock(1), clock(4), (), []),
+        ):
+            with self.subTest(first=first, last=last, hours=hours):
+                self.assertEqual(list(resolve_time_range(first, last, hours)), expected)
 
     def test_I15_2a_contiguous_real_slot_intervals_merge_by_local_date(self):
         slots = [
