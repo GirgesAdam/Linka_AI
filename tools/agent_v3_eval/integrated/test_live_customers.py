@@ -43,6 +43,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_2_PATH,
     LIVE_CUSTOMERS_3_PATH,
     LIVE_CUSTOMERS_4_PATH,
+    LIVE_CUSTOMERS_5_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     load_live_customers,
@@ -51,7 +52,11 @@ from tools.agent_v3_eval.pilot_manifest import (
 CARDS = {
     card["case_id"]: card
     for manifest in map(
-        load_live_customers, (LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH)
+        load_live_customers,
+        (
+            LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
+            LIVE_CUSTOMERS_5_PATH,
+        ),
     )
     for card in manifest["cases"]
 }
@@ -681,24 +686,27 @@ def test_a_reaction_after_a_session(engine):  # noqa: F811
     assert any("clinic sent" in line for line in said[1]["happened"])
 
 
-def test_a_chosen_device_and_the_package_prices(engine):  # noqa: F811
-    def on_soprano(agent):
-        rows = select(ClinicLaserDevice).filter_by(workspace_id=agent.scene.workspace.id, name="Soprano")
-        device = ref("device", agent.scene.db.scalars(rows).one())
-        quote, find, plan, _shown = agent.book(LEGS)
-        (item,), (planned,) = quote.arguments["items"], plan.arguments["service_items"]
-        return [
-            Call(quote.name, {**quote.arguments, "items": [{**item, "device_ref": device}]}),
-            Call(find.name, {**find.arguments, "device_ref": device}),
-            Call(plan.name, {**plan.arguments, "service_items": [{**planned, "device_ref": device}]}),
-            show,
-        ]
+def on_device(agent, name, slug, time):
+    """The booking of one service on the device that the customer chose."""
+    rows = select(ClinicLaserDevice).filter_by(workspace_id=agent.scene.workspace.id, name=name)
+    device = ref("device", agent.scene.db.scalars(rows).one())
+    quote, find, plan, _show = agent.book(slug, time=time)
+    (item,), (planned,) = quote.arguments["items"], plan.arguments["service_items"]
+    return [
+        Call(quote.name, {**quote.arguments, "items": [{**item, "device_ref": device}]}),
+        Call(find.name, {**find.arguments, "device_ref": device}),
+        Call(plan.name, {**plan.arguments, "service_items": [{**planned, "device_ref": device}]}),
+        show,
+    ]
 
+
+def test_a_chosen_device_and_the_package_prices(engine):  # noqa: F811
     options = Reply("{{device_options}}\nتحبي أنهي جهاز؟", (Claim("device_options", 0, "{{device_options}}"),))
     record, said = play(
         engine, "L30",
         lambda a: [
-            [a.quote(LEGS), options], [a.packages(offers=True), listed("package_offers", "الباقات:")], on_soprano(a),
+            [a.quote(LEGS), options], [a.packages(offers=True), listed("package_offers", "الباقات:")],
+            on_device(a, "Soprano", LEGS, "18:00"),
         ],
         say("leser reglen b kam?"), say("w el packages?"), say("Soprano el 7ad 6"), [PRESS],
     )
@@ -958,10 +966,139 @@ def test_photos_before_a_booking(engine):  # noqa: F811
     assert "٤" in said[1]["turns"][0]["reply"] and amounts(record) == [450000]
 
 
+# ------------------------------------------------------------ the fifth set, L45 to L52
+
+
+UNDERARM_BIKINI, MESOTHERAPY = "laser-hair-removal-underarm-bikini", "hair-mesotherapy"
+
+
+def test_the_sessions_left_and_the_next_one_a_day_later(engine):  # noqa: F811
+    record, said = play(
+        engine, "L45",
+        lambda a: [[a.packages(), listed("packages", "باقة حضرتك:")], THANKS, a.book(LEGS, time="19:00")],
+        say("رصيدي في الباقة فاضل كام؟"), say("هشوف جدولي وأرجعلك"), [GAP, *say("عايزة الجلسة الجاية الحد 7")], [PRESS],
+    )
+    ready(record)
+    assert "فاضل ٣ جلسات" in said[1]["turns"][0]["reply"]
+
+
+def test_two_friends_and_then_only_one(engine):  # noqa: F811
+    wish = "العميلة وصاحبتها جنى عايزين هيدرافيشل مع بعض في التجمع، السبت بعد ٤"
+
+    def answered(context):
+        assert context["closed_request"]["finished"] is True and len(from_reception(context)) == 1
+
+    record, said = play(
+        engine, "L46",
+        lambda a: [[a.handoff(wish, "booking_exception")], after(answered, *a.at("new-cairo").book(H, time="17:00"))],
+        say("ana w sa7bety 3ayzeen hydrafacial el sabt ba3d 4 fel tagamo3"),
+        [GAP, *say("gana mesh hate2dar, e7gezeely ana bas el sabt 5")], [PRESS],
+    )
+    checks = ready(record)
+    assert said[1]["with_reception"] and not said[2]["with_reception"]
+    assert amounts(record) == [180000] and any(wish in text for text in checks["staff_texts"])
+
+
+def test_a_sister_who_only_brings_her_sister(engine):  # noqa: F811
+    def for_farah(agent):
+        *before, plan, shown = agent.book(UNDERARM_BIKINI, time="13:00")
+        return [*before, Call(plan.name, {**plan.arguments, "customer_note": "الميعاد لفرح"}), shown]
+
+    record, said = play(
+        engine, "L47",
+        lambda a: [
+            [Reply("تمام، اسم أخت حضرتك إيه؟")], for_farah(a.at("sheikh-zayed")),
+            [a.at("sheikh-zayed").quote(UNDERARM_BIKINI), Reply("{{duration}}", (Claim("duration", 0, "{{duration}}"),))],
+        ],
+        say("أختي عايزة ليزر إبط وبكيني في زايد وأنا هوصّلها"), say("فرح، الاتنين 1"), [PRESS], say("بتاخد قد إيه؟"),
+    )
+    ready(record)
+    assert "\nملاحظة للاستقبال: الميعاد لفرح\n" in said[2]["turns"][0]["reply"]
+    assert "٣٠" in said[-1]["turns"][0]["reply"] and amounts(record) == [110000]
+
+
+def test_a_complaint_beside_a_booking(engine):  # noqa: F811
+    def recorded_and_free(agent):
+        call = agent.at("sheikh-zayed").free_times(MESOTHERAPY)
+        reply = Reply("سجّلنا شكوى حضرتك.\nالمتاح:\n{{window}}", (Claim("window", 1, "{{window}}"),))
+        return [complaint, call, reply]
+
+    record, said = play(
+        engine, "L48", lambda a: [recorded_and_free(a), a.at("sheikh-zayed").book(MESOTHERAPY, time="14:00")],
+        say("اتصلت 3 مرات ومحدش رد! عايز ميزو للشعر في زايد التلات"), say("الساعة 2"), [PRESS],
+    )
+    ready(record)
+    assert not said[1]["with_reception"] and amounts(record) == [200000]
+
+
+def test_a_man_who_chooses_between_two_devices(engine):  # noqa: F811
+    options = Reply("{{device_options}}\nتحب أنهي جهاز؟", (Claim("device_options", 0, "{{device_options}}"),))
+    record, said = play(
+        engine, "L49",
+        lambda a: [
+            [a.quote(MEN), options], [Reply("ما نقدرش نحدد الأنسب لحضرتك. تحب أنهي واحد؟")],
+            on_device(a, "Candela", MEN, "19:00"),
+        ],
+        say("leser dahr w sadr b kam?"), say("anhy a7san?"), say("Candela el khamees 7"), [PRESS],
+    )
+    ready(record)
+    told = said[1]["turns"][0]["reply"]
+    assert "Candela" in told and "Soprano" in told and amounts(record) == [300000]
+
+
+def test_an_address_and_a_booking_the_day_after(engine):  # noqa: F811
+    def place(agent):
+        kinds = ("branch_info", "branch_hours")
+        name = agent.scene.db.scalars(select(Branch.name).filter_by(code="sheikh-zayed")).first()
+        return [
+            agent.search(name, "branches"), agent.search(name, "hours"),
+            Reply("{{branch_info}}\n{{branch_hours}}", tuple(Claim(kind, n, "{{" + kind + "}}") for n, kind in enumerate(kinds))),
+        ]
+
+    record, said = play(
+        engine, "L50", lambda a: [place(a), THANKS, a.at("sheikh-zayed").book(CLEANSING, time="13:00")],
+        say("el 3enwan fen? w el gom3a fat7een?"), say("okay shokran"), [GAP, *say("tandeef bashra el 7ad 1")], [PRESS],
+    )
+    ready(record)
+    told = said[1]["turns"][0]["reply"]
+    assert "المحور المركزي" in told and "الجمعة: مقفول" not in told and amounts(record) == [120000]
+
+
+def test_two_services_for_one_person_in_one_visit(engine):  # noqa: F811
+    kinds = ("price", "total")
+    together = Reply("{{price}}\nالإجمالي {{total}}.", tuple(Claim(kind, 0, "{{" + kind + "}}") for kind in kinds))
+    record, said = play(
+        engine, "L51",
+        lambda a: [[a.at("new-cairo").quote(H, CARBON), together], a.at("new-cairo").book(H, CARBON, time="12:00")],
+        say("عايزة هيدرافيشل وكربون في التجمع، بكام الاتنين؟"), say("الأربع 12"), [PRESS],
+    )
+    checks = ready(record)
+    assert "٣٦٠٠" in said[1]["turns"][0]["reply"].replace("٬", "") and amounts(record) == [360000]
+    assert (checks["database_effects"]["appointment_delta"], checks["database_effects"]["service_item_delta"]) == (1, 2)
+
+
+def test_a_package_that_reception_sells(engine):  # noqa: F811
+    def both_prices(agent):
+        claims = (Claim("price", 0, "{{price}}"), Claim("package_offers", 1, "{{package_offers}}"))
+        return [agent.quote(UNDERARM), agent.packages(offers=True), Reply("{{price}}\n{{package_offers}}", claims)]
+
+    record, said = play(
+        engine, "L52",
+        lambda a: [
+            both_prices(a), [a.handoff("العميلة عايزة تشتري باقة ليزر إبط")],
+            after(lambda context: from_reception(context)[0], *a.book(UNDERARM, time="14:00")),
+        ],
+        say("الباقة بكام والجلسة بكام؟"), say("عايزة أشتريها"), [GAP, *say("تمام، أول جلسة السبت 2")], [PRESS],
+    )
+    ready(record)
+    told = said[1]["turns"][0]["reply"]
+    assert "٥٥٠" in told and "٢٧٠٠" in told and said[2]["with_reception"] and amounts(record) == [55000]
+
+
 def test_a_card_starts_on_its_own_day_and_hour():
     """Every run then has the same days between today and the booking."""
     dated = [case_id for case_id, card in CARDS.items() if "start" in card]
-    assert dated == [f"L{number}" for number in range(13, 45)]
+    assert dated == [f"L{number}" for number in range(13, 53)]
     for case_id in dated:
         start = CARDS[case_id]["start"]
         for hours in range(0, 24 * 8, 7):

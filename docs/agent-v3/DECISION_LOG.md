@@ -252,3 +252,8 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - The owner decided one of two questions: more than one person together goes to reception, «الشخصين للاستقبال» (BL-A31). It replaces the consecutive appointments of 24 December (BL-A19).
 - The other, calling the customer by the first name, is our proposal and goes in unless the owner objects before the merge (BL-A32).
 - No other business rule changed. One PR, no migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-28 — Eight customers for the new instructions
+
+- #446 (prompt v3.24) is merged, and its effect on Muse is not measured. The owner answered «تمام» to eight new customers and one run of them with a ceiling of $1.00, after this set is merged. That is one run, and a second one needs its own approval.
+- L45 to L52 are written without a run. Claude plays every customer live, as before. No business rule and no Agent code changed.
