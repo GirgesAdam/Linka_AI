@@ -75,10 +75,14 @@ def test_a_name_that_the_clinic_does_not_have_is_no_excuse(booking_chat):
     assert booking_chat.send("عندكم إيه؟", Reply(text), Reply(text)) == "blocked"
 
 
-def test_a_name_that_is_only_a_number_allows_no_number(booking_chat):
+@pytest.mark.parametrize(
+    "name,text",
+    [("6", "ميعادك 6"), ("6 جلسات", "فاضل لك 6 جلسات"), ("ليزر 6", "ميعاد الليزر 6"), ("6 أكتوبر", "ميعادك يوم 6 أكتوبر")],
+)
+def test_a_name_never_excuses_a_number_at_its_edge(booking_chat, name, text):
     h = booking_chat
-    named(h, service="6")
-    assert h.send("عندكم إيه؟", Reply("ميعادك 6"), Reply("ميعادك 6")) == "blocked"
+    named(h, service=name)
+    assert h.send("عندكم إيه؟", Reply(text), Reply(text)) == "blocked"
 
 
 # ------------------------------------------------------------- a turn of many small steps
