@@ -263,3 +263,10 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - Run 52348652947 (`live_customers_5`, ceiling $1.00) played L45 to L52 on prompt v3.24: 8 of 8 booked right, no critical failure, about $0.02. That approval is used.
 - The owner asked for another test with different scenarios: «ممكن نعمل اختبار تاني بسيناريوهات مختلفة». They gave no number. L53 to L64 are written for it. No run of them is approved, and it needs its own yes with a ceiling.
 - No business rule and no Agent code changed.
+
+## 2026-12-29 — The Agent writes numbers in its own sentences
+
+- The owner compared Linka with Linka Mini and chose its way for numbers only, with a way back: BL-A34. Every other rule stays Linka's own.
+- In 83 saved conversations a price stood alone on its line 49 times of 60 and a length 9 of 14, and the hours that Muse spelled in words were not checked at all. The larger formal blocks (booking details 117 times, free times 53) are written by code and stay.
+- Design choice, not the owner's: code reads the sentence itself, and the model does not list its facts first as in Linka Mini. A right price beside the wrong service can only be seen in the sentence.
+- One PR on top of #449, no migration. Merge keeps its own gate. No run is approved.

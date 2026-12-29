@@ -235,4 +235,16 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Where:** `resolve_time_range` in `backend/app/services/requested_time.py`, `find_availability_v3` in `backend/app/services/availability_windows.py`, and `kind=between` in the contract of `find_availability`.
 - **Evidence:** `backend/tests/test_agent_v3_time_resolution.py` and `tools/agent_v3_eval/integrated/test_fifth_round_fixes.py`. FakeModel sends the range, so whether Muse will is not measured.
 
+## BL-A34 — The Agent writes the numbers in its own sentences, and code checks them | 29 December 2026
+
+- **Authority:** Explicit owner decision recorded on 29 December 2026, 06:06 Cairo time, in these words: «بس مش عايزين نخاطر باسلوب يكون مش طبيعي في الكلام فممكن نعتمد طريقة linka mini ولو ظهرت مشاكل بعد كدة نبقى نرجع للاسلوب بتاعنا». The owner said to start on the same day. It covers how a number is written and nothing else of Linka Mini.
+- **Decision:** the model writes a price, a session length, a date, an hour and a number of sessions itself. The backend reads every number of the reply and lets it through only when a result of the same turn holds it, for the service or the day that stands beside it. CORE-05, CORE-07 and SEM-04 are not changed.
+- **What the customer named:** an hour or a date may be repeated. An amount, a discount, a length or a number of sessions may not, because repeating it would confirm it.
+- **When a number does not hold:** the one second try of BL-A27, now with the number that was wrong, and then reception.
+- **Still written by code:** the booking details, the free times, the visits, the address and phone, the weekly hours, the clinic's own text, the packages, the offers and balances as a list, the choice of devices, and the prices of several services as a list.
+- **The way back:** `AGENT_V3_MODEL_WRITES_NUMBERS=false` brings back prompt v3.24, letter for letter, and the check that refuses every digit.
+- **Known limits:** the check cannot tell "4 is free" from "4 is not free" when the customer asked for 4. A number in words is checked only as an hour after «الساعة», and a currency without digits is refused.
+- **Where:** `backend/app/agent_v3/reply/numbers.py`, `_evidence` in `backend/app/agent_v3/reply/__init__.py`, `current_prompt` in the gateway.
+- **Evidence:** `tools/agent_v3_eval/tests/test_reply_numbers.py` and `tools/agent_v3_eval/integrated/test_natural_numbers.py`. The integrated suite runs in both ways. How Muse writes with these instructions is not measured.
+
 **Evidence for BL-A17, BL-A18, BL-A20 and BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.
