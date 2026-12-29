@@ -292,9 +292,10 @@ def test_a_rejected_reply_may_fetch_its_missing_evidence_once(chat):
 
     assert chat.send("بكام؟", guess, fetch, price(0)) == "ok"
     assert chat.sink.messages == ["الجلسة بـ١٥٠٠ جنيه"]
-    assert chat.send("متأكدة؟", guess, chat.quote, guess, price(0)) == "blocked"
+    wrong = Reply("الجلسة بـ 1400 جنيه")
+    assert chat.send("متأكدة؟", wrong, chat.quote, wrong, price(0)) == "blocked"
     chat.handoffs = 1
-    assert not any(price in chat.sink.messages[-1] for price in ("1500", "١٥٠٠"))
+    assert not any(price in chat.sink.messages[-1] for price in ("1400", "١٤٠٠"))
 
 
 @pytest.mark.parametrize(

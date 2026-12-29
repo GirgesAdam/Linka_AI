@@ -1183,12 +1183,17 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
     def label(service, device):
         return f"{service} ({device})" if device else service
 
+    def says_enough(coverage, line):
+        """BL-A16: a covered service has no price, and that of a package owner needs the note that {{price}} brings."""
+        return coverage == "not_covered" or (coverage == "unknown" and not line.get("customer_has_package", True))
+
     def visit(appointment):
         day = date.fromisoformat(appointment["local_date"])
         known.visits.append((day, numbers.minutes_of(appointment["local_start"])))
 
     def packages(rows):
         for row in rows if balances else ():
+            known.titles.add(row["name"])
             if row["status"] == "active":
                 known.sessions.append(numbers.Fact(f"{row['name']} {row['service_name']}", row["sessions_remaining"]))
             if row["expires_on"]:
@@ -1216,11 +1221,10 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
             for quote in quotes:
                 of = label(quote["service_name"], devices.get(quote["device_ref"]))
                 known.minutes.append(numbers.Fact(of, quote["duration_minutes"]))
-                if quote["package_coverage"] != "covered" and quote["currency"] == "EGP" and quote["price_minor"] is not None:
+                if says_enough(quote["package_coverage"], quote) and quote["currency"] == "EGP" and quote["price_minor"] is not None:
                     known.prices.append(numbers.Fact(of, quote["price_minor"]))
-            # A sum beside a covered service needs the words that {{total}} brings with it.
-            if _total_text(quotes, "ar") and not any(quote["package_coverage"] == "covered" for quote in quotes):
-                known.summed.append(frozenset(fact.label for fact in known.prices[-len(quotes) :]))
+            if len({quote["service_ref"] for quote in quotes}) == len(quotes) > 1:
+                known.summed.append(frozenset(fact.label for fact in known.minutes[-len(quotes) :]))
         elif name == "plan_booking":
             proposal = _proposal_for_plan_result(db, workspace, conversation, patient, result)
             if proposal is None:
@@ -1229,14 +1233,15 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
             lines = terms.get("items") or [terms]
             day, start = date.fromisoformat(terms["local_date"]), numbers.minutes_of(terms["local_time"])
             known.moments.append((day, start, start + terms["duration_minutes"]))
-            of = " + ".join(line["service_name"] for line in lines)
-            known.minutes.append(numbers.Fact(of, terms["duration_minutes"]))
-            priced = [line for line in lines if line["coverage"] != "covered"]
-            for line in priced:
-                of = label(line["service_name"], line.get("device_name"))
-                known.prices.append(numbers.Fact(of, line["price_minor"]))
-            if 1 < len(lines) == len(priced):
-                known.summed.append(frozenset(fact.label for fact in known.prices[-len(lines) :]))
+            known.minutes += [
+                numbers.Fact(label(line["service_name"], line.get("device_name")), line["duration_minutes"]) for line in lines
+            ]
+            if len(lines) > 1:
+                known.summed.append(frozenset(fact.label for fact in known.minutes[-len(lines) :]))
+            known.prices += [
+                numbers.Fact(label(line["service_name"], line.get("device_name")), line["price_minor"])
+                for line in lines if says_enough(line["coverage"], line)
+            ]
         elif name == "list_appointments":
             for appointment in data.get("appointments") or []:
                 visit(appointment)
@@ -1495,7 +1500,7 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
     if settings.agent_v3_model_writes_numbers:
         written = _PLACEHOLDER.sub(lambda match: " " * len(match[0]), text)
         written = _without_names(db, workspace, written.replace(workspace.name, " " * len(workspace.name)))
-        if _UNGROUNDED_VALUE.search(written) or numbers.SPELLED_HOUR.search(written):
+        if facts or _UNGROUNDED_VALUE.search(written) or numbers.SPELLED_HOUR.search(written):
             known = _evidence(facts, db, workspace=workspace, conversation=conversation, patient=patient, now=now)
             if wrong := numbers.problem(written, known, said, names_from=text):
                 return refuse(wrong)

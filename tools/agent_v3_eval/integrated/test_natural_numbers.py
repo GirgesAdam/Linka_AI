@@ -118,6 +118,16 @@ def test_a_covered_service_shows_no_price(booking_chat):
     assert refused(h, "الجلسة بـ 1500 جنيه", availability(h, THURSDAY_AT_EIGHT), dated)
 
 
+def test_the_price_of_a_package_owner_comes_with_its_note(booking_chat):
+    """BL-A16. Without a day nobody knows whether the package covers the session, so {{price}} says who will check."""
+    h = booking_chat
+    _new_package(h)
+    h.db.commit()
+    noted = Reply("السعر: {{price}}", claims("price", 0))
+    assert h.send("بكام؟", h.quote, Reply("الجلسة بـ 1500 جنيه"), noted) == "ok"
+    assert "الريسبشن" in h.sink.messages[-1] and "١٥٠٠" in h.sink.messages[-1]
+
+
 def test_the_model_reads_the_amount_and_divides_nothing(booking_chat):
     h = booking_chat
 

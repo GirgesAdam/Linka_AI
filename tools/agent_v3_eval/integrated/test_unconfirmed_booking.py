@@ -370,7 +370,7 @@ def test_two_lookups_never_hide_that_one_is_not_a_free_time(booking_chat):
         (Reply("{{clinic_info}}", (Claim("clinic_info", 0, "{{clinic_info}}"),)), "Facts about a doctor need no claim"),
         (
             Reply("الدكتورة عندها خبرة 9 سنين"),
-            "«9» is not a time"
+            "«9»: no result of this turn holds it"
             if settings.agent_v3_model_writes_numbers
             else "a digit or a currency outside a placeholder",
         ),
