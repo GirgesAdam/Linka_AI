@@ -493,6 +493,29 @@ def _service_names(db, workspace) -> dict:
     return {ref("service", row): row.name for row in db.scalars(select(Service).where(Service.workspace_id == workspace.id))}
 
 
+def _names_that_tell_apart(db, workspace, lookups) -> list[str]:
+    """For each lookup of free times, the names of the service, doctor or branch that the others do not share."""
+    from app.models.branch import Branch
+    from app.models.doctor import Doctor
+    from app.models.staff import Staff
+
+    asked = [[args.get(key) for key in ("service_ref", "doctor_ref", "branch_ref")] for args in lookups]
+    if all(one == asked[0] for one in asked):
+        return [""] * len(asked)
+    names = _service_names(db, workspace) | {
+        ref("branch", row): row.name for row in db.scalars(select(Branch).where(Branch.workspace_id == workspace.id))
+    } | {
+        ref("doctor", doctor): f"{staff.first_name} {staff.last_name}"
+        for doctor, staff in db.execute(
+            select(Doctor, Staff).join(Staff, Doctor.staff_id == Staff.id).where(Doctor.workspace_id == workspace.id)
+        )
+    }
+    differ = [len(set(column)) > 1 for column in zip(*asked, strict=True)]
+    return [
+        " ".join(names.get(key, "") for key, tells in zip(one, differ, strict=True) if key and tells) or "*" for one in asked
+    ]
+
+
 def _with_proposal_terms(requests, terms):
     """A service in the shown proposal has the price and coverage of that proposal.
 
@@ -1177,7 +1200,8 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
     services = _service_names(db, workspace)
     balances = _balances_are_local(db, workspace)
     local = now.astimezone(resolve_timezone(workspace, None))
-    looked_for = set()
+    lookups = [args for name, args, _result in requests if name == "find_availability"]
+    whose = iter(_names_that_tell_apart(db, workspace, lookups))
     known = numbers.Evidence(
         today=local.date(),
         services=tuple(services.values()),
@@ -1209,20 +1233,19 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
     for name, args, result in requests:
         data = result.get("data") or {}
         if name == "find_availability":
+            who = next(whose)
             if data.get("timezone") and (result["outcome"] == "ok" or _found_nothing_free(result)):
                 known.hours |= numbers.asked_hours(args.get("requested_time"))
                 first, last = _days_checked(args, result, now)
                 known.looked |= {first + timedelta(days=ahead) for ahead in range((last - first).days + 1)}
             if slot := data.get("exact_slot"):
                 day, start = date.fromisoformat(slot["local_date"]), numbers.minutes_of(slot["local_start"])
-                known.moments.append((day, start, start + slot["duration_minutes"]))
+                known.moments.append((day, start, start + slot["duration_minutes"], who))
                 of = label(services.get(slot["service_ref"], ""), devices.get(slot["device_ref"]))
                 known.minutes.append(numbers.Fact(of, slot["duration_minutes"]))
-            if data.get("exact_slot") or data.get("dynamic_windows"):
-                looked_for.add(tuple(args.get(key) for key in ("service_ref", "doctor_ref", "branch_ref")))
             for window in data.get("dynamic_windows") or []:
                 start, end = (numbers.minutes_of(window[key]) for key in ("start_local", "end_local"))
-                known.moments.append((date.fromisoformat(window["local_date"]), start, end))
+                known.moments.append((date.fromisoformat(window["local_date"]), start, end, who))
         elif result["outcome"] != "ok":
             continue
         elif name == "quote_services":
@@ -1241,7 +1264,7 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
             terms = proposal.terms
             lines = terms.get("items") or [terms]
             day, start = date.fromisoformat(terms["local_date"]), numbers.minutes_of(terms["local_time"])
-            known.moments.append((day, start, start + terms["duration_minutes"]))
+            known.moments.append((day, start, start + terms["duration_minutes"], ""))
             known.minutes += [
                 numbers.Fact(label(line["service_name"], line.get("device_name")), line["duration_minutes"]) for line in lines
             ]
@@ -1268,8 +1291,6 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
                 of = label(offer["service_name"], devices.get(offer["device_ref"]))
                 if offer["currency"] == "EGP":
                     known.offers.append(numbers.Fact(of, offer["price_minor"], offer["sessions_count"]))
-    if len(looked_for) > 1:
-        known.moments.clear()  # An hour does not say whose it is. {{window}} shows each lookup apart.
     return known
 
 

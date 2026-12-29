@@ -61,7 +61,7 @@ _SPELLED_COUNTS = tuple(
 _LEFT = re.compile(r"فاضل|متبق|باقي|\bleft\b|remain", re.IGNORECASE)
 # «قبل الميعاد بنص ساعة» and «كل ساعة» say when, and not how long a session takes.
 _NO_LENGTH = re.compile(
-    r"(?:[\d\0]|(?<!\w)(?:كل|في|من|أي|اي|كام|آخر|اخر))\s*$|(?<!\w)(?:قبل|بعد|خلال|كمان|استن|before|after)\w*(?:\s+[^\s\d.،,؟!]+){0,2}\s*$"
+    r"(?:[\d\0]|(?<!\w)(?:كل|أي|اي|أنهي|انهي|كام|آخر|اخر))\s*$|(?<!\w)(?:قبل|بعد|خلال|كمان|استن|before|after)\w*(?:\s+[^\s\d.،,؟!]+){0,2}\s*$"
 )
 _PART = r"\s*و\s?نص(?:ف)?|\s*و\s?ربع|\s*و\s?(?:تلت|ثلث)|\s*[إا]لا\s?ربع|\s*[إا]لا\s?(?:تلت|ثلث)|\s+w\s?nos+|\s+w\s?rob3|\s+ella\s?rob3"
 _PERIOD = (
@@ -130,13 +130,15 @@ _USED = re.compile(r"استخدم|استعمل|خلصت|اتعمل|عملت|\bus
 _ANOTHER = re.compile(r"باق|جديد|ال?جلس[ةه]|package|session", re.IGNORECASE)
 # «ألف و500»: the digits are only the end of the amount.
 _PART_OF_AN_AMOUNT = re.compile(r"(?:[أا]لف(?:ين)?|[آا]لاف|م[يئا]*ت?(?:[ةه]|ين)|k|thousand)\s+(?:و|and)?\s*$", re.IGNORECASE)
-_BESIDE = re.compile(r"\s*[،,(]?\s*(?:يوم|الموافق|بتاريخ|اللي هو|,|on)?\s*")
-_FREE = re.compile(r"فاضي|فاضى|متاح|ينفع|(?<!\w)في[ةه]\s+(?:ميعاد|معاد)|available|\bfree\b", re.IGNORECASE)
+_BESIDE = re.compile(r"[ \t]*[،,(]?[ \t]*(?:يوم|الموافق|بتاريخ|اللي هو|,|on)?\s*")
+_FREE = re.compile(
+    r"فاضي|فاضى|متاح|ينفع|عندنا|(?<!\w)في[ةه]\s+(?:ميعاد|معاد|مكان)|(?:نقدر|ممكن)\s+[نأا]حجز|available|\bfree\b", re.IGNORECASE
+)
 _NOT = re.compile(r"(?<!\w)(?:مش|مفيش|مافيش|للأسف|لا|ما\w+ش)(?!\w)|محجوز|مشغول|\bnot?\b|n't|unfortunately|taken", re.IGNORECASE)
-_AFTER = re.compile(r"(?<!\w)(?:و|من)?\s*(?:بعد|قبل|after|before)\s+(?:الساع[ةه]\s+)?$", re.IGNORECASE)
+_AFTER = re.compile(r"(?<!\w)و?(?:(?P<after>بعد|after)|قبل|before)\s+(?:الساع[ةه]\s+)?$", re.IGNORECASE)
 _LOOKING = re.compile(r"شوف|راجع|دور|تحب|look|check|would you", re.IGNORECASE)
 _COMMA = re.compile(r"[،,](?!\d)")
-_SENTENCE_END = re.compile(r"\n|[؟?!؛;]|\.(?!\d)")
+_SENTENCE_END = re.compile(r"\n|[؟?!؛;]|(?<!\sد)(?<!\sود)(?<!\s[dD]r)\.(?!\d)")
 _LIST_MARK = re.compile(r"^[ \t]*(\d{1,2})[.)-](?=\s)", re.MULTILINE)
 
 # A word such as «sa3a» or «3ayza», where the digit is a letter.
@@ -165,7 +167,8 @@ class Evidence:
     minutes: list[Fact] = field(default_factory=list)
     sessions: list[Fact] = field(default_factory=list)
     pulses: list[Fact] = field(default_factory=list)
-    moments: list[tuple[date, int, int]] = field(default_factory=list)  # Free: a start, and an end that is no start.
+    # Free: a start, an end that is no start, and what tells this lookup from the others of the turn, or "".
+    moments: list[tuple[date, int, int, str]] = field(default_factory=list)
     visits: list[tuple[date, int, str]] = field(default_factory=list)  # Booked: a day, a start and the services.
     dates: set[date] = field(default_factory=set)
     looked: set[date] = field(default_factory=set)  # The days that a lookup of this turn covered.
@@ -245,7 +248,12 @@ def _read(text: str, today: date, spelled: str, *, any_hour=False) -> list[_Foun
         take("minutes", whole * 60 + int(match["min"]), *match.span())
     for pattern, minutes in _SPELLED_LENGTHS:
         for match in list(pattern.finditer(text)):
-            if not _NO_LENGTH.search(text[: match.start()]):
+            before, after = _COMMA.split(_SENTENCE_END.split(text[: match.start()])[-1])[-1], text[match.end() :]
+            if not (
+                _NO_LENGTH.search(before)
+                or (re.search(r"(?<!\w)(?:في|من)\s*$", before) and not re.search(r"خد|خلص|مد[ةت]", before))
+                or re.match(r"\s*كام", after)
+            ):
                 take("minutes", minutes, *match.span())
     for pattern, count in _SPELLED_COUNTS:
         for match in list(pattern.finditer(text)):
@@ -538,7 +546,9 @@ def _days(text, found, evidence):
 def _side_by_side(text, start, end, other_start, other_end):
     """Whether two names of a day stand together, as in «الاتنين الموافق 4/1»."""
     between = text[end:other_start] if end <= other_start else text[other_end:start] if other_end <= start else None
-    return between is not None and bool(_BESIDE.fullmatch(between))
+    if between is None or not _BESIDE.fullmatch(between):
+        return False
+    return text[max(start, other_start)] != "و"  # «الأحد والاتنين» are two days.
 
 
 def _day_beside(text, one, days, hours):
@@ -631,17 +641,21 @@ def problem(text: str, evidence: Evidence, said: Iterable[str] = (), names_from:
             wrong = _date_problem(text, one, days, evidence, said_dates)
         elif one.kind == "hour":
             day = _day_beside(text, one, days, same)
+            free = _free_there(named_in, one, same, evidence)
             repeated = one.value & hours and (day is None or not evidence.looked or day & (evidence.looked | said_dates))
             if repeated and _says_free(text, one):
                 # The customer asked for it, and only a lookup says that it is free. «بعد 6» says less:
                 # that the day has free times.
-                after = _AFTER.search(text[: one.start])
-                repeated = (after and not evidence.moments) or any(
+                bound = _AFTER.search(text[: one.start])
+                repeated = (bound and not evidence.moments) or any(
                     (day is None or of in day)
-                    and (after or any(start <= hour < max(end, start + 1) for hour in one.value & evidence.hours))
-                    for of, start, end in evidence.moments
+                    and any(
+                        (end > hour if bound["after"] else start < hour) if bound else start <= hour < max(end, start + 1)
+                        for hour in one.value & (hours if bound else evidence.hours)
+                    )
+                    for of, start, end in free
                 )
-            if not repeated and not _hour_holds(text, one, day, evidence):
+            if not repeated and not _hour_holds(text, one, day, free, evidence):
                 wrong = "no result of this turn holds this hour for the day named beside it"
         else:
             wrong = "no result of this turn holds it. Say it in another way, or leave it out"
@@ -667,7 +681,8 @@ def _owned(text, named_in, one, same, found, evidence) -> str | None:
         pair = (one, other) if (kind, other.kind) == ("amount", "sessions") else (other, one)
         if {kind, other.kind} == {"amount", "sessions"} and _is_offer(named_in, *pair, found, evidence):
             return None
-    if kind == "sessions" and _USED.search(_SENTENCE_END.split(text[: one.start])[-1]):
+    clause = _clause(text, one)[0]
+    if kind == "sessions" and _USED.search(clause) and not _LEFT.search(clause):
         return "a result of this turn holds only the sessions that are left"
     if kind == "sessions" and one.value == 1 and not evidence.sessions:
         return None  # «1 جلسة» beside the price of one.
@@ -686,16 +701,38 @@ def _owned(text, named_in, one, same, found, evidence) -> str | None:
     return reason
 
 
-def _says_free(text, one):
+def _clause(text, one):
+    """The part of its sentence that holds a number, from comma to comma, and what ends it."""
     starts, stop = _sentence(text, one)
-    sentence = text[starts[-1] : stop]
-    asks = text[stop : stop + 1] in {"؟", "?"} or _LOOKING.search(sentence)
-    return bool(_FREE.search(sentence)) and not asks and not _NOT.search(sentence)
+    left = max([starts[-1], *(match.end() for match in _COMMA.finditer(text, starts[-1], one.start))])
+    right = min([stop, *(match.start() for match in _COMMA.finditer(text, one.end, stop))])
+    return text[left:right], text[right : right + 1]
 
 
-def _hour_holds(text, one, day, evidence) -> bool:
+def _says_free(text, one):
+    clause, end = _clause(text, one)
+    return bool(_FREE.search(clause)) and end not in {"؟", "?"} and not _LOOKING.search(clause) and not _NOT.search(clause)
+
+
+def _free_there(text, one, hours, evidence):
+    """The free times that a sentence can mean: those of the doctor, service or branch that it names.
+
+    Without a name an hour has to be free in every lookup of the turn.
+    """
+    lookups = {who for *_time, who in evidence.moments} - {""}
+    named = lookups and _owner(text, one, hours, lambda part: _named(part, lookups))
+    free = [moment[:3] for moment in evidence.moments if not moment[3] or moment[3] in named]
+    if lookups and not named:
+        whose = {}
+        for *moment, who in evidence.moments:
+            whose.setdefault(tuple(moment), set()).add(who)
+        free += [moment for moment, by in whose.items() if lookups <= by]
+    return free
+
+
+def _hour_holds(text, one, day, free, evidence) -> bool:
     ends_a_range = _RANGE_CUE.search(text[: one.start])
-    for of, start, end in evidence.moments:
+    for of, start, end in free:
         # An hour inside a window is a start only when it was looked up, and its end is no start at all.
         if (day is None or of in day) and (start in one.value or (ends_a_range and end in one.value)):
             return True
@@ -704,16 +741,25 @@ def _hour_holds(text, one, day, evidence) -> bool:
     if not _VISIT.search(sentence) and (evidence.looked or _OFFERED.search(sentence)):
         return False
     return any(
-        (day is None or of in day) and _whose(sentence, [Fact(services, 0)], evidence) <= {services}
+        (day is None or of in day) and _whose(_clause(text, one)[0], [Fact(services, 0)], evidence) <= {services}
         for of, at, services in evidence.visits if at in one.value
     )
 
 
 def _date_problem(text, one, days, evidence, said) -> str | None:
-    beside = [
-        dates for start, end, dates in days
-        if _side_by_side(text, start, end, one.start, one.end)
-    ]
+    def written(name):
+        return bool(re.search(r"\d", text[name[0] : name[1]]))
+
+    def taken(name):
+        """Whether it is the weekday of another written date, as in «الأحد 3/1، الاتنين 4/1»."""
+        return any(
+            written(other) and other[0] != one.start and other[2] <= name[2] and _side_by_side(text, *name[:2], *other[:2])
+            for other in days
+        )
+
+    named = [name for name in days if not written(name) and not taken(name)]
+    near_it = [name for name in named if _side_by_side(text, *name[:2], one.start, one.end)]
+    beside = [dates for _start, _end, dates in near_it]
     near = {evidence.today + timedelta(days=ahead) for ahead in range(14)}
     known = _known_days(evidence) | said
     if one.kind == "day":
@@ -724,8 +770,7 @@ def _date_problem(text, one, days, evidence, said) -> str | None:
     weekdays = {day.weekday() for dates in beside for day in dates}
     # «بكرة الاتنين 4/1»: every name of the day has to fit, also the one before the name beside it.
     chain = beside + [
-        dates for start, end, dates in days
-        if any(_side_by_side(text, start, end, *other[:2]) and other[2] in beside for other in days) and len(dates) == 1
+        name[2] for name in named if len(name[2]) == 1 and any(_side_by_side(text, *name[:2], *other[:2]) for other in near_it)
     ]
     if any(one.value.weekday() not in {day.weekday() for day in dates} for dates in chain):
         return f"it is a {one.value:%A}, and another day is named beside it"

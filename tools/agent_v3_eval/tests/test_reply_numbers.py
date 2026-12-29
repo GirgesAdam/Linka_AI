@@ -25,8 +25,9 @@ SUNDAY, MONDAY = date(2027, 1, 3), date(2027, 1, 4)
 UNDERARM, BOTH_AREAS = SERVICES[-3], SERVICES[-2]
 
 
-def turn(**results):
-    return Evidence(today=SATURDAY, services=SERVICES, **results)
+def turn(moments=(), **results):
+    named = [(*moment, "")[:4] if len(moment) == 3 else moment for moment in moments]
+    return Evidence(today=SATURDAY, services=SERVICES, moments=named, **results)
 
 
 ONE = turn(prices=[Fact("هيدرافيشل", 180000)], minutes=[Fact("هيدرافيشل", 60)])
@@ -63,6 +64,11 @@ AGAIN = turn(prices=[*TWO.prices, *TWO.prices], minutes=TWO.minutes, summed=TWO.
 ARMS, LEGS = "ليزر إزالة الشعر - ذراعين كاملين", "ليزر إزالة الشعر - رجلين كاملتين"
 LIMBS = Evidence(today=SATURDAY, services=(*SERVICES, ARMS, LEGS), prices=[Fact(ARMS, 120000)])
 ASKED = turn(moments=[(SUNDAY, 780, 960)], looked={SATURDAY, SUNDAY, MONDAY}, hours={780, 840})
+VISITS = turn(visits=[(SUNDAY, 1200, "هيدرافيشل"), (MONDAY, 1080, "كربون ليزر بيل")])
+DOCTORS = turn(
+    moments=[(SUNDAY, 780, 825, "أحمد محمود"), (SUNDAY, 1020, 1065, "سارة علي"), *((SUNDAY, 1140, 1200, who) for who in ("أحمد محمود", "سارة علي"))],
+    looked={SUNDAY}, hours={1020},
+)
 NOTHING = turn()
 
 HOLDS = [
@@ -139,6 +145,22 @@ HOLDS = [
     (ASKED, "الاتنين الساعة 1 الضهر مش فاضي"),
     (ASKED, "تحبي أشوفلك المتاح الاتنين بعد 1؟"),
     (ASKED, "المواعيد الفاضية الأحد بعد الساعة 1"),
+    (WINDOWS, "متاح الأحد 3/1 والاتنين 4/1"),
+    (WINDOWS, "المتاح الأحد 3/1، الاتنين 4/1"),
+    (WINDOWS, "الأحد 3/1\nالاتنين 4/1"),
+    (WINDOWS, "الأحد 3 يناير والاتنين 4 يناير"),
+    (WINDOWS, "الأحد والاتنين 4/1"),
+    (WINDOWS, "بكرة الأحد 3/1 والاتنين 4/1"),
+    (WINDOWS, "Sunday 3/1, Monday 4/1"),
+    (VISITS, "عندك ميعاد هيدرافيشل الأحد 3/1 الساعة 8 بالليل، وميعاد كربون الاتنين 4/1 الساعة 6 بالليل"),
+    (VISIT, "ميعادك الأحد 3/1 الساعة 8 بالليل، تحبي نضيف البوتوكس عليه؟"),
+    (DOCTORS, "الأحد الساعة 5 فاضي عند د. سارة"),
+    (DOCTORS, "د. أحمد الأحد الساعة 1 الضهر، ود. سارة الساعة 5"),
+    (DOCTORS, "الأحد الساعة 7 بالليل فاضي"),  # Free with both.
+    (PACKAGE, "لسه ما استخدمتيش ولا جلسة، وفاضل لك 3 جلسات"),
+    (PACKAGE, "تمام اتعمل الحجز، وفاضل لك 3 جلسات في الباقة"),
+    (TWO, "الكربون بـ 2000 جنيه. تحبي تيجي ساعة كام؟"),
+    (TWO, "الكربون بـ 2000 جنيه، يناسبك أنهي ساعة؟"),
     (DEVICES, "ليزر الإبط:\n- على Candela 550 جنيه\n- على Soprano 700 جنيه"),
     (turn(minutes=[Fact("هيدرافيشل", 45)]), "الجلسة بتاخد تلات تربع ساعة"),
     (VISIT, "ميعاد الهيدرافيشل الأحد 3/1 الساعة 8 بالليل"),
@@ -244,6 +266,16 @@ FAILS = [
     (ONE, "الجلسة بـ 100 يورو"),
     (DEVICES, "ليزر الوجه الكامل:\n- على Candela 550 جنيه\n- على Soprano 700 جنيه"),
     (ASKED, "يوم الاتنين فاضي بعد 1"),
+    (ASKED, "الاتنين الساعة 1 الضهر فاضي، تحبي أحجزلك؟"),
+    (ASKED, "مفيش مشكلة، الاتنين الساعة 1 الضهر فاضي"),
+    (ASKED, "تمام، نقدر نحجزلك الاتنين الساعة 1 الضهر"),
+    (ASKED, "أيوه، عندنا الاتنين الساعة 1 الضهر"),
+    (WINDOWS, "الأحد 4/1 والاتنين 3/1"),
+    (VISITS, "ميعاد الكربون الأحد 3/1 الساعة 8 بالليل"),
+    (DOCTORS, "د. سارة فاضية الأحد الساعة 1 الضهر"),
+    (DOCTORS, "الأحد الساعة 1 الضهر فاضي"),  # Only with one of the two, and the sentence does not say which.
+    (TWO, "الكربون بيخلص في ساعة"),
+    (TWO, "الكربون بياخد أكتر من ساعة"),
 ]
 SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
     (NOTHING, ["ba3d 6 plz"], "بعد الساعة 6 في مدينة نصر", True),
@@ -261,6 +293,8 @@ SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
     (VISIT, ["عايزة بعد 6", "مدينة نصر"], "بعد الساعة 6 في مدينة نصر", True),
     (ONE, ["شفته بـ 1999"], "الإعلان 1999 جنيه لسه شغال", False),
     (ONE, ["في خصم 20%؟"], "أيوه في خصم 20%", False),
+    (NOTHING, ["ينفع 5؟"], "الساعة 5 فاضية، تحبي أحجزلك؟", False),
+    (WINDOWS, ["ينفع الأحد بعد 6؟"], "الأحد فاضي بعد 6", False),
     (SLOT, ["عايزة ليزر 2 منطقة"], "الأحد الساعة 2 الضهر فاضية", False),
     (PACKAGE, ["فاضلي 5 جلسات صح؟"], "أيوه، فاضل 5 جلسات", False),
 ]

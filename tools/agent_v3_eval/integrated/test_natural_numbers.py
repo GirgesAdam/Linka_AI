@@ -319,3 +319,11 @@ def test_a_former_placeholder_still_works(booking_chat):
     h = booking_chat
     reply = Reply("الجلسة بـ {{price}} وبتاخد {{duration}}", claims("price", 0) + claims("duration", 0))
     assert h.send("بكام؟", h.quote, reply) == "ok"
+
+
+def test_an_hour_of_one_service_is_not_free_for_another(booking_chat):
+    h = booking_chat
+    laser = availability(h, THURSDAY_AT_EIGHT)
+    other = with_args(laser, service_ref=two_quotes(h)[0].arguments["items"][0]["service_ref"], requested_time="17:00")
+    sent(h, "ليزر إزالة الشعر فاضي الخميس 17/12 الساعة 8 بالليل", laser, other)
+    assert refused(h, "الهيدرافيشل فاضي الخميس 17/12 الساعة 8 بالليل", laser, other)
