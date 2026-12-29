@@ -81,6 +81,10 @@ def clinic(*services, of="هيدرافيشل"):
 
 GLOW, GLOWS = clinic("كربون ليزر", "جلسة نضارة"), clinic("جلسة نضارة", "جلسة فريش")
 LASER = clinic("ليزر كربوني", "بوتوكس", of=UNDERARM)
+TWO_LASERS = clinic("ليزر بكيني", "هيدرافيشل", of="ليزر إبط")
+INJECTION = clinic("حقن بوتوكس", "ليزر إزالة الشعر")
+SHARED = clinic("جلسة ليزر", "ليزر إبط", "ليزر بكيني")
+FIVE_HUNDRED = turn(prices=[Fact("هيدرافيشل", 50000)])
 CLEANING = clinic("تنظيف هوليوود", of="تنظيف بشرة عميق")
 
 HOLDS = [
@@ -176,6 +180,7 @@ HOLDS = [
     # A word that two services share fits the one that this turn priced.
     (LASER, "جلسة الليزر بـ 1800 جنيه"),
     (CLEANING, "جلسة التنظيف بـ 1800 جنيه"),
+    (clinic("ليزر إزالة الشعر", UNDERARM, BOTH_AREAS, of=SERVICES[-1]), "جلسة ليزر إزالة الشعر بـ 1800 جنيه"),
     (ONE, "سعر الخدمة 1800 جنيه"),  # It ends like «مية», a hundred.
     (ONE, "القيمة 1800 جنيه"),
     (ONE, "الهيدرافيشل بينضف البشرة وسعره 1800 جنيه"),  # A later word of «ليزر تجديد البشرة», beside our own name.
@@ -311,7 +316,20 @@ FAILS = [
     (GLOWS, "جلسة الفريش 60 دقيقة"),
     (LASER, "الليزر الكربوني بـ 1800 جنيه"),
     (CLEANING, "تنظيف هوليوود بـ 1800 جنيه"),
-    (turn(prices=[Fact("هيدرافيشل", 50000)]), "الهيدرافيشل بـ مية و500 جنيه"),
+    # Two services at one price, when this turn priced one of them.
+    (TWO_LASERS, "ليزر الإبط والبكيني بـ 1800 جنيه"),
+    (TWO_LASERS, "ليزر الإبط وليزر البكيني بـ 1800 جنيه"),
+    (clinic("PRP للشعر", of="PRP للبشرة"), "PRP للبشرة وPRP للشعر بـ 1800 جنيه"),
+    (clinic("PRP للشعر", of="PRP للبشرة"), "PRP للشعر بـ 1800 جنيه"),
+    (INJECTION, "الهيدرافيشل والبوتوكس بـ 1800 جنيه"),
+    (INJECTION, "الهيدرافيشل وإزالة الشعر بـ 1800 جنيه"),
+    (ONE, "الهيدرافيشل والبوستر بـ 1800 جنيه"),
+    (TWO, "الهيدرافيشل والكربون والبوستر مع بعض بـ 3800 جنيه"),
+    (SHARED, "جلسة الليزر بـ 1800 جنيه"),
+    (clinic("ليزر إزالة الشعر", UNDERARM, BOTH_AREAS), "الهيدرافيشل وليزر إزالة الشعر بـ 1800 جنيه"),
+    *((FIVE_HUNDRED, f"الهيدرافيشل {amount}500 جنيه") for amount in (
+        "بـألف و", "بألف و", "بـ ألف و", "وبألفين و", "ألف ", "بـ مية و", "بـ تلتمية و", "بـ متين و", "بخمسمية و", "بـ 3 آلاف و",
+    )),
     (DOCTORS, "الأحد الساعة 1 الضهر فاضي"),  # Only with one of the two, and the sentence does not say which.
     (TWO, "الكربون بيخلص في ساعة"),
     (TWO, "الكربون بياخد أكتر من ساعة"),

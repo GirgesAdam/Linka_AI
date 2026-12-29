@@ -130,7 +130,9 @@ _USED = re.compile(r"استخدم|استعمل|خلصت|اتعمل|عملت|\bus
 _ANOTHER = re.compile(r"باق|جديد|ال?جلس[ةه]|package|session", re.IGNORECASE)
 # «ألف و500»: the digits are only the end of the amount.
 _PART_OF_AN_AMOUNT = re.compile(
-    r"(?<!\w)(?:و|ب)?(?:[أا]لف(?:ين)?|[آا]لاف|م[يئا]+(?:ت?[ةه]|تين)|thousand)\s+(?:و|and)\s*$", re.IGNORECASE
+    r"(?<!\w)و?[بل]?ـ*(?:ال)?(?:(?:[أا]لف(?:ين)?|[آا]لاف|thousand)\s+(?:و|and)?"
+    r"|(?:تلت|ربع|خمس|ست|سبع|تمن|تسع)?(?:م[يئا]+(?:ت?[ةه]|تين)|متين)\s+و)\s*$",
+    re.IGNORECASE,
 )
 # What a reply calls any visit or any place, so it never tells one name from another.
 _ANY_NAME = frozenset(
@@ -342,8 +344,8 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
     People shorten a name, so its first telling word is enough, or half of them. A word that many
     services of the clinic share tells nothing, nor does a word for any visit, such as «جلسة», and a
     name of such words alone counts only whole. One of ``strangers`` gives way when a name of ours has
-    the same words, or stands there too beside a later word of the stranger's, unless the text says the
-    whole name of the stranger. Other equals are all named.
+    the same words, or stands beside a later word that several names share, unless the text says the whole
+    name of the stranger. Other equals are all named.
     """
     in_names = Counter(form for name in set(services) for form in set().union(*map(_forms, _words(name))))
     strangers = set(strangers)
@@ -356,12 +358,22 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
                 if not _forms(word) & _ANY_NAME and all(in_names[form] < 3 for form in _forms(word))
             ]
             if not telling[label] and label in strangers:
-                del every[label], telling[label]
+                rest = {word for word in words if not _forms(word) & _ANY_NAME}
+                if not rest or any(rest <= set(_words(ours)) for ours in set(labels) - strangers):
+                    del every[label], telling[label]
     said = [_forms(word) for word in _words(text)]
 
     def hit(words):
         return {word for word in words if any(_forms(word) & forms for forms in said)}
 
+    ours = [found for label in telling.keys() - strangers if (found := hit(telling[label]))]
+    for label in strangers & telling.keys():
+        found = hit(telling[label])
+        # «بينضف البشرة»: a later word that several names share describes our service.
+        shared = all(max(in_names[form] for form in _forms(word)) > 1 for word in found)
+        described = ours and shared and telling[label] and telling[label][0] not in found
+        if found and len(found) < len(telling[label]) and (described or any(found <= words for words in ours)):
+            del telling[label]
     named = set()
     while True:
         ranks = {}
@@ -372,14 +384,8 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
                 found = hit(words)
                 if words[0] in found or len(found) >= len(words) / 2:
                     ranks[label] = (1, len(found), words[0] in found, len(found) / len(words), len(hit(every[label])), label not in strangers)
-            elif not named and len(hit(every[label])) == len(every[label]):
+            elif (label in strangers or not named) and len(hit(every[label])) == len(every[label]):
                 ranks[label] = (0, len(every[label]), True, 1, 0, True)
-        ours = [hit(telling[label]) for label in ranks if label not in strangers]
-        for label in strangers & ranks.keys():
-            found = hit(telling[label])
-            described = (ours or named - strangers) and telling[label][0] not in found  # «بينضف البشرة»
-            if len(found) < len(telling[label]) and (described or any(found <= words for words in ours)):
-                del ranks[label]
         if not ranks:
             return named
         best = max(ranks.values())
