@@ -130,14 +130,14 @@ _USED = re.compile(r"استخدم|استعمل|خلصت|اتعمل|عملت|\bus
 _ANOTHER = re.compile(r"باق|جديد|ال?جلس[ةه]|package|session", re.IGNORECASE)
 # «ألف و500»: the digits are only the end of the amount.
 _PART_OF_AN_AMOUNT = re.compile(
-    r"(?<!\w)و?[بل]?ـ*(?:ال)?(?:(?:[أا]لف(?:ين)?|[آا]لاف|thousand)\s+(?:و|and)?"
-    r"|(?:تلت|ربع|خمس|ست|سبع|تمن|تسع)?(?:م[يئا]+(?:ت?[ةه]|تين)|متين)\s+و)\s*$",
+    r"(?<!\w)و?[بل]?ـ*(?:ال)?(?:(?:[أا]لف(?:ين)?|\w*(?:[آا]لاف|تلاف)|thousand)\s+(?:و|and)?"
+    r"|(?:تلا?ت|ربع|خمس|ست|سبع|تمن|تسع)?(?:م[يئا]+(?:ت?[ةه]|تين)|متين)\s+و)\s*$",
     re.IGNORECASE,
 )
 # What a reply calls any visit or any place, so it never tells one name from another.
 _ANY_NAME = frozenset(
-    "جلسه جلسات باقه باقات خدمه خدمات زياره ميعاد معاد موعد حجز سعر عرض منطقه مناطق جهاز فرع عياده دكتور دكتوره"
-    " session sessions package service visit appointment booking price offer area device branch clinic doctor dr".split()
+    "جلسه جلسات باقه باقات خدمه خدمات زياره ميعاد معاد موعد حجز سعر عرض جهاز فرع عياده دكتور دكتوره"
+    " session sessions package service visit appointment booking price offer device branch clinic doctor dr".split()
 )
 _BESIDE = re.compile(r"[ \t]*[،,(]?[ \t]*(?:يوم|الموافق|بتاريخ|اللي هو|,|on)?\s*")
 _FREE = re.compile(
@@ -344,18 +344,19 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
     People shorten a name, so its first telling word is enough, or half of them. A word that many
     services of the clinic share tells nothing, nor does a word for any visit, such as «جلسة», and a
     name of such words alone counts only whole. One of ``strangers`` gives way when a name of ours has
-    the same words, or stands beside a later word that several names share, unless the text says the whole
-    name of the stranger. Other equals are all named.
+    the same words, unless the text says the whole name of the stranger or ours only adds to it. Other
+    equals are all named.
     """
     in_names = Counter(form for name in set(services) for form in set().union(*map(_forms, _words(name))))
     strangers = set(strangers)
+    packages = set(labels) - strangers - set(services)  # Few, so «باقة الليزر» tells one, whatever the services share.
     every, telling = {}, {}
     for label in {*labels, *strangers}:
         if words := list(dict.fromkeys(_words(label))):
             every[label] = words
             telling[label] = [
                 word for word in words
-                if not _forms(word) & _ANY_NAME and all(in_names[form] < 3 for form in _forms(word))
+                if not _forms(word) & _ANY_NAME and (label in packages or all(in_names[form] < 3 for form in _forms(word)))
             ]
             if not telling[label] and label in strangers:
                 rest = {word for word in words if not _forms(word) & _ANY_NAME}
@@ -366,13 +367,11 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
     def hit(words):
         return {word for word in words if any(_forms(word) & forms for forms in said)}
 
-    ours = [found for label in telling.keys() - strangers if (found := hit(telling[label]))]
+    ours = [(found, set(telling[label])) for label in telling.keys() - strangers if (found := hit(telling[label]))]
     for label in strangers & telling.keys():
-        found = hit(telling[label])
-        # «بينضف البشرة»: a later word that several names share describes our service.
-        shared = all(max(in_names[form] for form in _forms(word)) > 1 for word in found)
-        described = ours and shared and telling[label] and telling[label][0] not in found
-        if found and len(found) < len(telling[label]) and (described or any(found <= words for words in ours)):
+        found, whole = hit(telling[label]), set(telling[label])
+        # «التنظيف» is the shorter of «تنظيف بشرة» and «تنظيف بشرة عميق», also when we priced the longer.
+        if found and found < whole and any(found <= words and not whole <= name for words, name in ours):
             del telling[label]
     named = set()
     while True:
