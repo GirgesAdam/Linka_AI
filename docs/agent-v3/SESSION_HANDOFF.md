@@ -483,3 +483,25 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - `quote_services` now fills `customer_visible.facts` with the readable amount, so that the model does not divide `price_minor`. The contract already had the field.
 - **Not measured on Muse:** everything about how it writes. For the reader of the next run: count refused numbers (`grounding_regeneration` with a reason that starts with the number), look at each one for a right number that was refused, and read every price against the clinic. A wrong price that reached a customer, or handoffs because of right numbers, is the reason to switch back.
 - **No run is approved.**
+
+## Twelve customers for the numbers (29 December 2026)
+
+- Branch `claude/number-style-customers`: L65 to L76 are in `live_customers_v7.json`, with the workflow choice `live_customers_7`. Nothing outside the evaluation tools, the workflow choice and the documents changed. **No run is approved.**
+- What each one brings (BL-A34 unless said otherwise):
+  - L65 asks for a price and a length, and when she will be done.
+  - L66 asks for the hours of a Friday, is free from 5 to 8 and takes 8 (BL-A33, not tried yet).
+  - L67 wants the sooner of two branches, so each hour needs its branch beside it.
+  - L68 asks how many sessions are left, until when, and whether that is enough.
+  - L69 asks what one session costs inside a package and what she saves. Both are sums that the check refuses.
+  - L70 comes back after a week, remembers the old price and writes it in words.
+  - L71 asks how long to wait before the next session. The clinic's text has the numbers.
+  - L72 asks for the fractional laser. Two services have "CO2" in the name (#449, not tried yet).
+  - L73 asks for two services together, offers an amount in words, and keeps one.
+  - L74 asks for every skin price (the size of a request in #449, not tried yet).
+  - L75 asks about the visit of tomorrow, and books the next one four weeks later.
+  - L76 chooses between two evenings and says "7 w nos".
+- No card expects a handoff, so every handoff in a run has to be explained.
+- Every turn now lists its `refused_replies` with the text and the reason, both tries. For the reader: sort each into a right number refused, a wrong number stopped, and a sum of Muse's own. Count the second tries and the turns that ended at reception because of them.
+- The check does not read an amount in words («بخمسمية»). Read every reply for one, above all in L70 and L73.
+- The way back is `AGENT_V3_MODEL_WRITES_NUMBERS=false`. A wrong price that reached a customer, or handoffs because of right numbers, is the reason to use it.
+- "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it. A repeated service is there with another customer and another question.

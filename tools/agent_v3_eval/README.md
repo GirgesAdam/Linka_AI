@@ -16,6 +16,7 @@ Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the 
 | fixtures/live_customers_v4.json | Thirteen more, L32 to L44, with the everyday requests of a clinic: a price, a total, a move, a reminder, a missed visit, a package. The newest rules come up inside them. |
 | fixtures/live_customers_v5.json | Eight more, L45 to L52, with everyday requests that meet what prompt v3.24 moved or worded again: sessions left in a package, two people together, one other person, a complaint beside a booking. |
 | fixtures/live_customers_v6.json | Twelve more, L53 to L64, with common requests that no live run has met: an advertised price, a woman doctor, coming right now, the nearest branch, a pulse balance, how many sessions, a whole price list. |
+| fixtures/live_customers_v7.json | Twelve more, L65 to L76, who ask for prices, lengths, days and hours, to see how the model writes numbers itself (BL-A34). |
 | live_relay.py | Carries one live conversation between the workflow and the customer over a scratch branch. |
 | integrated/live_customers.py | Holds the live conversations, moves the clinic with the clock and checks the facts. |
 | pilot_manifest.py | Validates a manifest and picks the cases to run. |
@@ -55,7 +56,7 @@ FakeModel follows a script. The replay proves the runtime, the runner and the gr
 
 ## Live customers
 
-`live_customers` runs L01 to L12 in four lanes. `live_customers_2_and_repeats` runs L13 to L18, then L01, L04, L06, L07, L08, L10 and L11 again. `live_customers_3` runs L19 to L31, `live_customers_4` runs L32 to L44, `live_customers_5` runs L45 to L52, and `live_customers_6` runs L53 to L64. None of these four meets anybody from before. Each lane is a job with its own database and a quarter of the ceiling.
+`live_customers` runs L01 to L12 in four lanes. `live_customers_2_and_repeats` runs L13 to L18, then L01, L04, L06, L07, L08, L10 and L11 again. `live_customers_3` runs L19 to L31, `live_customers_4` runs L32 to L44, `live_customers_5` runs L45 to L52, `live_customers_6` runs L53 to L64, and `live_customers_7` runs L65 to L76. None of these five meets anybody from before. Each lane is a job with its own database and a quarter of the ceiling.
 
 1. The owner approves the run, and `live_id` names its scratch branches: `live-customer/<live_id>-<lane>`. An existing branch is refused.
 2. The runner writes `clinic.json`: every turn since the last word with its reply and whether the button showed, the clinic's time and what happened. The customer answers with `customer.json`: `{"answers": <turn>, "steps": [...]}`.
@@ -81,7 +82,7 @@ Several messages in a row are saved together and answered once. The live WhatsAp
 1. `pilot_authorization` in V3_TOOL_CONTRACTS.json approves all 13 tools.
 2. The manifest of the chosen conversations has `live_api_authorized: true` and a voice choice (`skip` or `typed_transcript`).
 3. It runs from the protected `agent-v3-integrated-pilot.yml` workflow on `main`, dispatched by the owner, and the `muse-eval` environment accepts `main` only.
-4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) `live_customers` (L01 to L12, see above), `live_customers_2_and_repeats` (13, see above), `live_customers_3` (L19 to L31, see above), `live_customers_4` (L32 to L44, see above), `live_customers_5` (L45 to L52, see above) or `live_customers_6` (L53 to L64, see above).
+4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) `live_customers` (L01 to L12, see above), `live_customers_2_and_repeats` (13, see above), `live_customers_3` (L19 to L31, see above), `live_customers_4` (L32 to L44, see above), `live_customers_5` (L45 to L52, see above), `live_customers_6` (L53 to L64, see above) or `live_customers_7` (L65 to L76, see above).
 5. The database is the disposable local one.
 
 Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.
@@ -101,6 +102,8 @@ The report is written and uploaded in every case below, with the cases that ran 
 ## Refused answers
 
 `model_answers` in the report lists the kinds of item in every answer, such as `message:commentary` beside `function_call:quote_services`. A refused answer also has its own reason in `refused` and the full output, with only the length of the encrypted reasoning. The runner keeps these, not the gateway, so only synthetic conversations are ever saved.
+
+A reply that the backend refused is another thing: its form was right, and a number or a claim in it did not hold. Each turn lists these in `refused_replies`, with the text and the reason of both tries, and `summary` of a live lane counts them. A turn with two of them ended at reception.
 
 ## Request limits
 

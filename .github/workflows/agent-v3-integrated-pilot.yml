@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       conversations:
-        description: "first_two runs P01 and P06 only. all_text runs all 22 text conversations. customer_scenarios runs S01 to S08. customer_scenarios_2 runs S09 to S16, S23 and S24. customer_scenarios_3 runs the last 6, S17 to S22. customer_scenarios_3_and_repeats adds S09, S10, S11 and S16 again, 10 in all. live_customers runs 12 long conversations in 4 lanes, and Claude plays the customer live. live_customers_2_and_repeats does the same with the 6 new customers, L13 to L18, and L01, L04, L06, L07, L08, L10 and L11 again, 13 in all. live_customers_3 does the same with 13 other customers, L19 to L31. live_customers_4 does the same with 13 everyday customers, L32 to L44. live_customers_5 does the same with 8 more, L45 to L52. live_customers_6 does the same with 12 more, L53 to L64."
+        description: "first_two runs P01 and P06 only. all_text runs all 22 text conversations. customer_scenarios runs S01 to S08. customer_scenarios_2 runs S09 to S16, S23 and S24. customer_scenarios_3 runs the last 6, S17 to S22. customer_scenarios_3_and_repeats adds S09, S10, S11 and S16 again, 10 in all. live_customers runs 12 long conversations in 4 lanes, and Claude plays the customer live. live_customers_2_and_repeats does the same with the 6 new customers, L13 to L18, and L01, L04, L06, L07, L08, L10 and L11 again, 13 in all. live_customers_3 does the same with 13 other customers, L19 to L31. live_customers_4 does the same with 13 everyday customers, L32 to L44. live_customers_5 does the same with 8 more, L45 to L52. live_customers_6 does the same with 12 more, L53 to L64. live_customers_7 does the same with 12 who ask for many prices and times, L65 to L76."
         required: true
         type: choice
         options:
@@ -45,6 +45,7 @@ on:
           - live_customers_4
           - live_customers_5
           - live_customers_6
+          - live_customers_7
         default: first_two
       live_id:
         description: "The live_customers choices only: the name of the scratch branches, 8 to 20 small letters and digits. Each run needs a new one."

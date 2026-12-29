@@ -270,3 +270,8 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - In 83 saved conversations a price stood alone on its line 49 times of 60 and a length 9 of 14, and the hours that Muse spelled in words were not checked at all. The larger formal blocks (booking details 117 times, free times 53) are written by code and stay.
 - Design choice, not the owner's: code reads the sentence itself, and the model does not list its facts first as in Linka Mini. A right price beside the wrong service can only be seen in the sentence.
 - One PR on top of #449, no migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-29 — Twelve customers for the numbers
+
+- #451 is merged (898abaac), and its effect on Muse is not measured. The owner asked for new customers: «جهّز عملاء جداد». L65 to L76 are written for it. No run of them is approved, and it needs its own yes with a ceiling.
+- No business rule and no Agent code changed. The report of a run now keeps the reason of both refusals of a turn.

@@ -14,13 +14,16 @@ import argparse
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
+from app.agent_v3 import runtime
 from app.agent_v3.model_gateway import (
     MUSE_MODEL_ID,
     SUPPORTED_TOOL_NAMES,
@@ -54,6 +57,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_4_PATH,
     LIVE_CUSTOMERS_5_PATH,
     LIVE_CUSTOMERS_6_PATH,
+    LIVE_CUSTOMERS_7_PATH,
     LIVE_CUSTOMERS_PATH,
     MANIFEST_PATH,
     SCENARIOS_2_PATH,
@@ -94,6 +98,7 @@ LIVE_SCOPES = {
     "live_customers_4": LIVE_CUSTOMERS_4_PATH,
     "live_customers_5": LIVE_CUSTOMERS_5_PATH,
     "live_customers_6": LIVE_CUSTOMERS_6_PATH,
+    "live_customers_7": LIVE_CUSTOMERS_7_PATH,
 }
 LIVE_LANES = 4
 # Two conversations in a row without a usable answer point at the setup, not at one answer.
@@ -266,6 +271,25 @@ def watch_gateway(gateway: MuseGateway, conversation: Conversation) -> MuseGatew
     return gateway
 
 
+@contextmanager
+def refused_replies() -> Iterator[list[dict]]:
+    """Every reply that the backend refuses meanwhile, with its reason.
+
+    The runtime keeps the reason of the first refusal of a turn only. The second one ends the turn
+    at reception, so a reader has to see why.
+    """
+    refused, render = [], runtime.render_reply
+
+    def watched(reply, *arguments, problems, **options):
+        rendered = render(reply, *arguments, problems=problems, **options)
+        if rendered is None:
+            refused.append({"text": reply.text, "reasons": list(problems)})
+        return rendered
+
+    with patch.object(runtime, "render_reply", watched):
+        yield refused
+
+
 def muse_factory(spend_guard: SpendGuard, limits: dict) -> ModelFactory:
     def build(conversation: Conversation) -> MuseGateway:
         gateway = MuseGateway(
@@ -346,16 +370,17 @@ class Conversation:
         self.inbound = inbound
         model = self.model_factory(self)
         started = time.perf_counter()
-        outcome = run_v3_test_turn(
-            db,
-            workspace_id=scene.workspace.id,
-            conversation_id=scene.conversation.id,
-            inbound_id=inbound.id,
-            now=self.now,
-            model=model,
-            sink=self.sink,
-            confirmation=TrustedConfirmation(inbound.id, button) if button else None,
-        )
+        with refused_replies() as refused:
+            outcome = run_v3_test_turn(
+                db,
+                workspace_id=scene.workspace.id,
+                conversation_id=scene.conversation.id,
+                inbound_id=inbound.id,
+                now=self.now,
+                model=model,
+                sink=self.sink,
+                confirmation=TrustedConfirmation(inbound.id, button) if button else None,
+            )
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         if outcome in {"disabled", "busy", "duplicate"}:
             raise PilotError(f"turn_not_processed_{outcome}")
@@ -397,6 +422,7 @@ class Conversation:
             ),
             "proposal_displayed": len(self.sink.buttons) > buttons,
             "grounding_retries": sum(call["name"] == "grounding_regeneration" for call in calls),
+            "refused_replies": refused,
             "form_corrections": int(model.form_corrected),
             "runtime_calls": calls,
             "runtime_latency_ms": elapsed_ms,

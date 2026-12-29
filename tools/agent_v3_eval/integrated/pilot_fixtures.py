@@ -50,6 +50,7 @@ DOCTORS = {
     "mariam": ("مريم", "حسن", "Mariam Hassan"),
     "nour": ("نور", "علي", "Nour Ali"),
     "hala": ("هالة", "مصطفى", "Hala Mostafa"),
+    "sara": ("سارة", "عادل", "Sara Adel"),
 }
 STABLE_ORDER_DOCTORS = ("ahmed", "mariam")
 
