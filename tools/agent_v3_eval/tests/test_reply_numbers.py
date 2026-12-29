@@ -32,15 +32,27 @@ def turn(**results):
 ONE = turn(prices=[Fact("هيدرافيشل", 180000)], minutes=[Fact("هيدرافيشل", 60)])
 TWO = turn(
     prices=[Fact("هيدرافيشل", 180000), Fact("كربون ليزر بيل", 200000)],
-    total=380000,
+    summed=[frozenset({"هيدرافيشل", "كربون ليزر بيل"})],
     minutes=[Fact("هيدرافيشل", 60), Fact("كربون ليزر بيل", 45)],
 )
-AREAS = turn(prices=[Fact(UNDERARM, 55000), Fact(BOTH_AREAS, 110000)], total=165000)
+AREAS = turn(prices=[Fact(UNDERARM, 55000), Fact(BOTH_AREAS, 110000)], summed=[frozenset({UNDERARM, BOTH_AREAS})])
 DEVICES = turn(prices=[Fact(f"{UNDERARM} (Candela)", 55000), Fact(f"{UNDERARM} (Soprano)", 70000)])
-SLOT = turn(moments=[(SUNDAY, 780, 780), (SUNDAY, 840, 840)], dates={SUNDAY})
+SLOT = turn(moments=[(SUNDAY, 780, 840)], dates={SUNDAY})
 WINDOWS = turn(moments=[(SUNDAY, 660, 1065), (MONDAY, 1080, 1320)], dates={SUNDAY, MONDAY})
 PACKAGE = turn(sessions=[Fact("باقة إبط ليزر", 3)], dates={date(2027, 3, 1)})
 OFFER = turn(prices=[Fact(UNDERARM, 55000)], offers=[Fact(UNDERARM, 270000, 6)])
+OFFERS = turn(
+    sessions=[Fact("باقة هيدرا هيدرافيشل", 3)],
+    prices=[Fact("هيدرافيشل", 180000)],
+    offers=[Fact("هيدرافيشل", 700000, 5), Fact("هيدرافيشل", 1200000, 10)],
+)
+NAMES = ("هيدرافيشل", "كربون ليزر بيل", "سكين بوستر")
+THREE = turn(
+    prices=[Fact(name, value) for name, value in zip(NAMES, (180000, 200000, 300000), strict=True)],
+    minutes=[Fact(name, value) for name, value in zip(NAMES, (60, 45, 90), strict=True)],
+    summed=[frozenset(NAMES)],
+)
+VISIT = turn(visits=[(SUNDAY, 1200)])
 NOTHING = turn()
 
 HOLDS = [
@@ -61,13 +73,22 @@ HOLDS = [
     (SLOT, "فيه ميعاد يوم الأحد 03/01/2027 الساعة 13:00"),
     (SLOT, "فيه ميعاد الأحد 3 يناير الساعة 1"),
     (SLOT, "فيه ميعاد بكرة الساعة 1 الضهر وتخلصي 2"),
-    (WINDOWS, "الأحد متاح من 11 لـ 5، والاتنين بعد 6 بالليل"),
-    (WINDOWS, "الأحد الساعة 5 ونص، والاتنين الساعة 6 ونص"),
+    (WINDOWS, "الأحد متاح من 11 لـ 5:45، والاتنين بعد 6 بالليل"),
+    (WINDOWS, "الأحد الساعة 11 الصبح، والاتنين 6 بالليل"),
     (NOTHING, "الأربع 6/1 تحبي الساعة كام؟"),
     (PACKAGE, "فاضل لك 3 جلسات لحد 1/3/2027"),
     (OFFER, "الجلسة بـ 550 جنيه، والباقة 6 جلسات بـ 2700 جنيه"),
     (NOTHING, "أهلًا بحضرتك، هيتسجّل الميعاد باسمك"),  # A letter with a mark on it is no currency.
     (TWO, "الاتنين متاحين عندنا"),  # "The two", and not a Monday.
+    (TWO, "الهيدرافيشل بـ 1800 جنيه والكربون بـ 2000 جنيه، والإجمالي 3800 جنيه"),
+    (THREE, "الهيدرافيشل والكربون مع بعض 3800 جنيه وهياخدوا 60 دقيقة"),
+    (THREE, "التلاتة مع بعض 6800 جنيه"),
+    (OFFERS, "باقة 5 جلسات بـ 7000 جنيه وباقة 10 جلسات بـ 12000 جنيه"),
+    (OFFERS, "7000 جنيه لـ 5 جلسات، و12000 جنيه لـ 10 جلسات"),
+    (OFFERS, "فاضل لك 3 جلسات"),
+    (VISIT, "ميعادك الأحد 3/1 الساعة 8 بالليل"),
+    (WINDOWS, "الأحد 11 الصبح أو الاتنين 6 بالليل"),
+    (WINDOWS, "يوم 4 الساعة 6 بالليل فاضي"),
 ]
 FAILS = [
     (ONE, "الجلسة 1900 جنيه"),
@@ -97,6 +118,31 @@ FAILS = [
     (NOTHING, "6/1 تحبي الساعة كام؟"),
     (PACKAGE, "فاضل لك 5 جلسات"),
     (OFFER, "الجلسة بـ 2700 جنيه"),
+    # A service that this turn did not price, on either side of the number and by its short name.
+    (ONE, "1800 جنيه للبوتوكس"),
+    (ONE, "تنظيف البشرة بـ 1800 جنيه"),
+    (ONE, "ليزر الإبط بـ 1800 جنيه"),
+    (ONE, "البوتوكس بياخد 60 دقيقة"),
+    (ONE, "عندنا بوتوكس. الجلسة بـ 1800 جنيه"),
+    (THREE, "الهيدرافيشل والكربون مع بعض 6800 جنيه"),
+    (THREE, "الهيدرافيشل والكربون هياخدوا 90 دقيقة"),
+    (OFFERS, "باقة 5 جلسات بـ 12000 جنيه وباقة 10 جلسات بـ 7000 جنيه"),
+    (OFFERS, "الجلسة بـ 7000 جنيه، وعندنا باقة 5 جلسات"),
+    (OFFERS, "فاضل لك 5 جلسات"),
+    (OFFERS, "فاضل لك 5 جلسات، والباقة الجديدة بـ 7000 جنيه"),
+    # A booked visit is no free time, and the end of a window is no start.
+    (VISIT, "الأحد الساعة 8 بالليل فاضية"),
+    (WINDOWS, "الأحد الساعة 5:45 فاضية"),
+    (WINDOWS, "الأحد الساعة 2 فاضية"),  # Inside the window, and nobody looked it up.
+    (WINDOWS, "الاتنين الساعة 10 بالليل فاضية"),
+    (WINDOWS, "يوم 3 الساعة 6 بالليل فاضي"),
+    # A small number is an hour only when the sentence says so.
+    (WINDOWS, "في خصم 11 في المائة"),
+    (WINDOWS, "الأحد في خصم 11 بالمية"),
+    (WINDOWS, "كل 6 أسابيع"),
+    (WINDOWS, "بعد 6 أسابيع"),
+    (WINDOWS, "عندنا 6 فروع"),
+    (WINDOWS, "الجلسة بـ 6 ألف"),
 ]
 SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
     (NOTHING, ["ba3d 6 plz"], "بعد الساعة 6 في مدينة نصر", True),
@@ -108,6 +154,7 @@ SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
     (SLOT, ["ينفع 3؟"], "الأحد الساعة 3 مش فاضية", True),
     # The turn looked times up, so an hour of an older message is not enough.
     (SLOT, ["ينفع 3؟", "طب الساعة 1؟"], "الأحد الساعة 3 فاضية", False),
+    (VISIT, ["عايزة بعد 6", "مدينة نصر"], "بعد الساعة 6 في مدينة نصر", True),
     (ONE, ["شفته بـ 1999"], "الإعلان 1999 جنيه لسه شغال", False),
     (ONE, ["في خصم 20%؟"], "أيوه في خصم 20%", False),
     (PACKAGE, ["فاضلي 5 جلسات صح؟"], "أيوه، فاضل 5 جلسات", False),

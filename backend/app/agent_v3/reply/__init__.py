@@ -1178,8 +1178,7 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
 
     def visit(appointment):
         day = date.fromisoformat(appointment["local_date"])
-        start = numbers.minutes_of(appointment["local_start"])
-        known.moments.append((day, start, start))
+        known.visits.append((day, numbers.minutes_of(appointment["local_start"])))
 
     def packages(rows):
         for row in rows if balances else ():
@@ -1197,7 +1196,7 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
                 known.dates |= {first + timedelta(days=ahead) for ahead in range((last - first).days + 1)}
             if slot := data.get("exact_slot"):
                 day, start = date.fromisoformat(slot["local_date"]), numbers.minutes_of(slot["local_start"])
-                known.moments += [(day, at, at) for at in (start, start + slot["duration_minutes"])]
+                known.moments.append((day, start, start + slot["duration_minutes"]))
             for window in data.get("dynamic_windows") or []:
                 start, end = (numbers.minutes_of(window[key]) for key in ("start_local", "end_local"))
                 known.moments.append((date.fromisoformat(window["local_date"]), start, end))
@@ -1212,22 +1211,23 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
                     known.prices.append(numbers.Fact(of, quote["price_minor"]))
             # A sum beside a covered service needs the words that {{total}} brings with it.
             if _total_text(quotes, "ar") and not any(quote["package_coverage"] == "covered" for quote in quotes):
-                known.total = sum(quote["price_minor"] for quote in quotes)
+                known.summed.append(frozenset(fact.label for fact in known.prices[-len(quotes) :]))
         elif name == "plan_booking":
             proposal = _proposal_for_plan_result(db, workspace, conversation, patient, result)
             if proposal is None:
                 continue
             terms = proposal.terms
             lines = terms.get("items") or [terms]
-            visit({"local_date": terms["local_date"], "local_start": terms["local_time"]})
+            day, start = date.fromisoformat(terms["local_date"]), numbers.minutes_of(terms["local_time"])
+            known.moments.append((day, start, start + terms["duration_minutes"]))
             of = " + ".join(line["service_name"] for line in lines)
             known.minutes.append(numbers.Fact(of, terms["duration_minutes"]))
-            for line in lines:
-                if line["coverage"] != "covered":
-                    of = label(line["service_name"], line.get("device_name"))
-                    known.prices.append(numbers.Fact(of, line["price_minor"]))
-            if len(lines) > 1 and all(line["coverage"] != "covered" for line in lines):
-                known.total = terms["customer_due_minor"]
+            priced = [line for line in lines if line["coverage"] != "covered"]
+            for line in priced:
+                of = label(line["service_name"], line.get("device_name"))
+                known.prices.append(numbers.Fact(of, line["price_minor"]))
+            if 1 < len(lines) == len(priced):
+                known.summed.append(frozenset(fact.label for fact in known.prices[-len(lines) :]))
         elif name == "list_appointments":
             for appointment in data.get("appointments") or []:
                 visit(appointment)
@@ -1490,7 +1490,8 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
             known = _evidence(facts, db, workspace=workspace, conversation=conversation, patient=patient, now=now)
             if wrong := numbers.problem(written, known, said, names_from=text):
                 return refuse(wrong)
-            text = numbers.as_written_here(text, written)
+            if patient.preferred_language != "en":
+                text = numbers.as_written_here(text, written)
     elif _holds_a_value(db, workspace, free_text):
         return refuse("The text holds a digit or a currency outside a placeholder.")
 
