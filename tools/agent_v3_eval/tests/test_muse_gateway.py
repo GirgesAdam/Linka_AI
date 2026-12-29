@@ -965,7 +965,8 @@ class MuseGatewayTests(unittest.TestCase):
         gateway = self.make_gateway(lambda payload: sent.append(payload) or self._wrong())
         payload = gateway._build_payload({"language": "ar"}, [])
         size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
-        gateway = self.make_gateway(lambda payload: sent.append(payload) or self._wrong())
+        full = {"input_tokens": size, "output_tokens": 30, "total_tokens": size + 30}
+        gateway = self.make_gateway(lambda payload: sent.append(payload) or {**self._wrong(), "usage": full})
         gateway.max_input_tokens = size + 10
         with (
             patch.object(gateway, "assert_isolated_eval_environment"),
@@ -973,6 +974,83 @@ class MuseGatewayTests(unittest.TestCase):
         ):
             gateway.step({"language": "ar"}, [])
         self.assertEqual(len(sent), 1)
+
+    def _steps(self, gateway, *results):
+        """The requests of one turn, each after one more tool result."""
+        context = {"language": "ar"}
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            for count in range(len(results) + 1):
+                action = gateway.step(context, list(results[:count]))
+        return action
+
+    @staticmethod
+    def _used(input_tokens, output_tokens=30):
+        total = input_tokens + output_tokens
+        return {"input_tokens": input_tokens, "output_tokens": output_tokens, "total_tokens": total}
+
+    def test_what_was_sent_counts_as_the_provider_measured_it(self):
+        """Bytes are several times the tokens. A turn of small steps is not stopped by them."""
+        sent, limits = [], []
+        guard = SpendGuard("0.10")
+        reserve = guard.reserve
+        guard.reserve = lambda **limit: limits.append(limit["max_input_tokens"]) or reserve(**limit)
+
+        def transport(payload):
+            sent.append(payload)
+            if len(sent) == 1:
+                gateway.max_input_tokens = gateway._size(payload) + 1_000
+            answer = self._wrong() if len(sent) == 9 else response()
+            return {**answer, "usage": self._used(10_000 + 300 * len(sent))}
+
+        gateway = self.make_gateway(transport, guard)
+        action = self._steps(gateway, *({"outcome": "ok", "data": "س" * 400} for _ in range(9)))
+        self.assertEqual(action.name, "get_customer_context")
+        # Ten requests, and the ninth got its second try although it is over the limit in bytes.
+        self.assertEqual((len(sent), gateway.form_corrected), (11, True))
+        self.assertGreater(gateway._size(sent[8]), gateway.max_input_tokens)
+        # The worst case is reserved for every request, as before.
+        self.assertEqual(limits, [PILOT_INPUT_LIMIT] + [gateway.max_input_tokens] * 10)
+        self.assertEqual((guard.snapshot()["settled_requests"], guard.unresolved_count), (11, 0))
+
+    def test_a_request_that_can_be_too_large_is_not_sent(self):
+        size = self.make_gateway(response())
+        size = size._size(size._build_payload({"language": "ar"}, []))
+        limit = size + 100  # In bytes, every second request is over it.
+        for used, result, reaches in (
+            # What is new is large by itself, or the turn was already near the limit.
+            (self._used(100), "x" * limit, False),
+            (self._used(limit - 2_000), "x" * 2_000, False),
+            # The answer goes back too, with reasoning that nobody can read here.
+            (self._used(limit - 2_000, 1_900), "x", False),
+            (self._used(limit - 2_000, 100), "x", True),
+        ):
+            sent = []
+            gateway = self.make_gateway(lambda payload, sent=sent, used=used: sent.append(payload) or response(usage=used))
+            gateway.max_input_tokens, gateway.max_output_tokens = limit, 2_000
+            if reaches:
+                self._steps(gateway, {"outcome": "ok", "data": result})
+            else:
+                with self.assertRaisesRegex(MuseGatewayError, "input_limit_exceeded"):
+                    self._steps(gateway, {"outcome": "ok", "data": result})
+            self.assertEqual(len(sent), 2 if reaches else 1)
+
+    def test_nothing_is_measured_before_the_first_request(self):
+        sent = []
+        gateway = self.make_gateway(lambda payload: sent.append(payload) or response())
+        gateway.max_input_tokens = 1_000
+        with self.assertRaisesRegex(MuseGatewayError, "input_limit_exceeded"):
+            self._steps(gateway)
+        self.assertEqual(sent, [])
+
+    def test_a_correction_that_is_not_kept_is_not_counted_as_sent(self):
+        """The rule of the second try leaves the turn, so its size must not hide what comes after it."""
+        answers = [{**self._wrong(), "usage": self._used(5_000)}, response(usage=self._used(5_100, 40))]
+        sent = []
+        gateway = self.make_gateway(lambda payload: sent.append(payload) or answers.pop(0))
+        self._steps(gateway)
+        later = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}])
+        added = gateway._size(later) - gateway._size(sent[0])
+        self.assertEqual(gateway._input_bound(later), 5_000 + 40 + added)
 
     def test_the_model_can_only_name_a_real_claim(self):
         kinds = _REPLY_SCHEMA["properties"]["claims"]["items"]["properties"]["kind"]["enum"]

@@ -356,6 +356,10 @@ class MuseGateway:
         self._pending_call_id: str | None = None
         self._replayed_result_count = 0
         self._context_parts: dict[str, str] = {}
+        # What the provider counted for the last request of the turn, that request in bytes, and
+        # the tokens of the answer that goes back with the next one.
+        self._measured: tuple[int, int] | None = None
+        self._answer_tokens = 0
         # A gateway serves one turn.
         self._asked_again = False
         self.form_corrected = False
@@ -734,11 +738,12 @@ class MuseGateway:
             raise MuseGatewayError("missing_api_key")
 
         payload = self._build_payload(context, results)
-        if self._size(payload) > self.max_input_tokens:
+        if self._input_bound(payload) > self.max_input_tokens:
             raise MuseGatewayError("input_limit_exceeded")
 
         regenerating = bool(context.get("grounding_rejection_reason"))
         data, usage = self._send(payload, api_key, regenerating)
+        self._measured, self._answer_tokens = (usage["input_tokens"], self._size(payload)), 0
         try:
             action = self._read_answer(data, results)
         except MuseGatewayError as refused:
@@ -760,6 +765,7 @@ class MuseGateway:
             self._pending_response_output = data["output"]
             self._pending_call_id = action.call_id
             self._replayed_result_count = len(results)
+            self._answer_tokens = usage["output_tokens"]
         return action
 
     def _read_answer(self, data: dict[str, Any], results: list[dict]) -> Call | Reply:
@@ -775,12 +781,24 @@ class MuseGateway:
         text = json.dumps({"context": {"form_rejection_reason": correction}}, ensure_ascii=False)
         said = {"role": "user", "content": [{"type": "input_text", "text": text}]}
         corrected = {**payload, "input": [*payload["input"], said]}
-        return corrected if self._size(corrected) <= self.max_input_tokens else None
+        return corrected if self._input_bound(corrected) <= self.max_input_tokens else None
 
     @staticmethod
     def _size(payload: dict[str, Any]) -> int:
         """UTF-8 bytes, a conservative upper bound on tokenizer units."""
         return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
+
+    def _input_bound(self, payload: dict[str, Any]) -> int:
+        """The most tokens that this request can have.
+
+        A turn only adds to what it sent, and the provider counted that. So only what is new counts
+        in bytes, and the answer that goes back counts twice, because its reasoning is encrypted.
+        """
+        size = self._size(payload)
+        if self._measured is None:
+            return size
+        tokens, measured_size = self._measured
+        return min(size, tokens + self._answer_tokens + size - measured_size)
 
     def _send(
         self, payload: dict[str, Any], api_key: str | None, regenerating: bool, *, form_correction: bool = False

@@ -27,7 +27,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Details in any order, no repeated question | OD-26 (section I17), BK-05 | |
 | Correction, side question, return to a booking | ST-01 to ST-21, section 5.3 (what each change invalidates), LT-04 to LT-09 | One task: BL-A10. A task lives 48 hours: BL-A14 |
 | Spoken time, AM or PM, relative dates | AV-04, AV-05, LT-01 to LT-03 | Exact question for 8 o'clock: DECISION_LOG, 14 December |
-| Free times | OD-25 (section I15.2): the exact time first, then windows. AV-01 to AV-22, where AV-06 and AV-08 are older than OD-25 | Closing time is the last start: BL-A01. "After six" includes six and "before six" does not: BL-A29. Rooms and one-off leave: BL-A11 |
+| Free times | OD-25 (section I15.2): the exact time first, then windows. AV-01 to AV-22, where AV-06 and AV-08 are older than OD-25 | Closing time is the last start: BL-A01. "After six" includes six and "before six" does not: BL-A29. "From one to four" includes a start at four: BL-A33. Rooms and one-off leave: BL-A11 |
 | Branch | OD-18, OD-23, OD-24 (sections I5 and I15.1) | |
 | Doctor | OD-06, BK-13, DR-01 (a named doctor is never replaced silently) | No history or workload ranking: BL-A06 replaces OD-09, OD-12, OD-15 and the ranking in section I4 |
 | Several services | OD-11, UX-10, MS-07, MS-08 | One appointment and one common doctor, or reception: BL-A05 and BL-A12 replace OD-14, OD-22 and the part on several doctors in section I8. Duration and primary device: BL-A15 |
@@ -54,7 +54,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 
 ## Check the current expectation
 
-`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A32 have no row yet. To find a case, from the repository root:
+`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A33 have no row yet. To find a case, from the repository root:
 
 ```bash
 python -X utf8 - "طبيب" <<'PY'

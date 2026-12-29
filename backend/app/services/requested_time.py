@@ -213,6 +213,43 @@ def resolve_time_expression(
                           branch_hours=tuple(branch_hours))
 
 
+def resolve_time_range(
+    start: str | Mapping[str, object] | ExactTimeExpression,
+    end: str | Mapping[str, object] | ExactTimeExpression,
+    branch_hours: Sequence[tuple[str, str]],
+) -> tuple[tuple[str, str], ...]:
+    """The readings of a start and an end that fit one branch day.
+
+    None means that nothing of the range is in the working hours, and two that the customer must
+    say which half of the day. The two hours are read together, so that «from 11 to 3» is not a
+    question. As for one hour, availability is not an input.
+    """
+
+    starts, ends = (
+        (parsed,) if isinstance(parsed, str) else candidate_clocks(parsed)
+        for parsed in (parse_exact_time(start), parse_exact_time(end))
+    )
+    half_day = 12 * 60
+    readings: list[tuple[str, str, float]] = []
+    for first in starts:
+        for last in ends:
+            left, right = clock_minute(first), clock_minute(last)
+            if right <= left and right + 24 * 60 - left < half_day:
+                # An end after midnight is not a backwards range. This day holds it until midnight.
+                last, right = "24:00", 24 * 60
+            if right <= left or (len(starts) + len(ends) > 2 and right - left > half_day):
+                continue
+            shared = [
+                min(right, clock_minute(closing)) - max(left, clock_minute(opening))
+                for opening, closing in branch_hours
+            ]
+            if any(minutes >= 0 for minutes in shared):
+                readings.append((first, last, sum(max(minutes, 0) for minutes in shared) / (right - left)))
+    # A half of the day in which the branch is closed for most of the range is not a question.
+    likely = [reading for reading in readings if reading[2] >= 0.5]
+    return tuple((first, last) for first, last, _open in likely or readings)
+
+
 def _expression_for_display(
     value: str | Mapping[str, object] | ExactTimeExpression | TimeQuery | None,
 ) -> ExactTimeExpression | None:
@@ -220,6 +257,8 @@ def _expression_for_display(
         return None
     if isinstance(value, TimeQuery):
         return value.exact or value.anchor
+    if isinstance(value, Mapping) and value.get("kind") == "between":
+        return None
     if isinstance(value, Mapping) and value.get("kind") in {"before", "after"}:
         anchor = value.get("anchor")
         return parse_exact_time(anchor) if anchor is not None else None  # type: ignore[arg-type]

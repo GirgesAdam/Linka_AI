@@ -172,7 +172,7 @@
 ### Found in the same review and not changed
 
 - Opening hours, address and phone have no tool, although `search_clinic_knowledge` has an `hours` topic and RD-03 and KN-07 expect them. The topic returns nothing today. It needs an owner decision on the contract.
-- A service name that holds a digit, such as "فراكشنال CO2", cannot be written in a reply, because free text may not contain digits. No pilot case uses one.
+- A service name that holds a digit, such as "فراكشنال CO2", cannot be written in a reply, because free text may not contain digits. No pilot case uses one. Solved on 29 December 2026, see the last section.
 - Gateway defaults of 30,000 input bytes and 256 output tokens stay too small for a booking. The pilot passes its own limits.
 
 ## First pilot run — 23 Dec 2026
@@ -465,3 +465,13 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - **No rule yet, for the owner after a run:** a customer who wants a woman doctor. The clinic saves no such fact about a doctor. Until then a handoff is right (BL-A24), and a man booked without a word is wrong.
 - For the reader of a run: in L53 going on with the listed price and no handoff is not wrong. In L54 and L58 the gap is only for a run that handed the question over, and code marks that run for review although it is right. In L58 "Zayed is nearer to you" is Muse's own knowledge and not the clinic's, and a handoff of the map question is not wrong.
 - Left out: pictures and voice notes (the text pilot cannot send them), English (owner, 24 December), and payment by card or in instalments, which L02 asked already.
+
+## Three causes from the twelve customers (29 December 2026)
+
+- #448 is merged (fb39ac45). Run 52381277465 played L53 to L64: 9 of 11 bookings right, no critical failure. L60 and L64 lost theirs.
+- Branch `claude/digit-names-size-and-ranges`. No sentence of the instructions changed, the prompt stays v3.24. The causes were in the code and in one contract:
+  - **A clinic name with a digit** (L60). The digit check took out the clinic's own name only, so "CO2" was refused twice and the customer went to reception. A Latin word with a digit from a saved service, branch or device name is now a name. A bare number stays refused, except inside a whole saved name that neither begins nor ends with it, so a device saved as "Candela 755" still cannot be written.
+  - **The size of a request** (L64). The limit is in tokens and was compared with bytes. The turn stopped at 15,252 real tokens of 80,000, after all nine prices were read. What was sent now counts as the provider measured it, and only what is new counts in bytes. The spend reservation did not change.
+  - **From an hour to an hour** (11 conversations of 83, all booked in the end). No field could hold a range, so Muse sent "after" and the list was too wide, or sent the first hour alone. `find_availability` now takes `kind=between`, and the end is the last start (BL-A33).
+- **Not measured on Muse:** whether it sends `between`, and the whole price list to its end. **No run is approved.** For the reader of the next run: look at every customer who gives two hours, and at one who gives a single hour and must not become a range.
+- The other findings of the run (85 to 89 in the owner's log) stay as they are, by the owner's rules for a fix.
