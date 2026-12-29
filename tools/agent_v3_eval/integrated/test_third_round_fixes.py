@@ -6,6 +6,7 @@ gives the model, and not how Muse will use it.
 
 import pytest
 from app.agent_v3.model_gateway import INSTRUCTIONS, Reply
+from app.core.config import settings
 from app.models.patient import Patient
 
 from tools.agent_v3_eval.integrated.test_customer_wording import with_args
@@ -346,7 +347,8 @@ def test_the_reason_says_how_to_write_one_exact_time(booking_chat):
     h = booking_chat
     wrong = Reply("المتاح:\n{{window}}", claims("window", 0))
     reason = refusal_reason(h, availability(h, "20:00"), wrong)
-    assert "It holds one exact time: use {{date}} and {{time}}" in reason and "Lookups" not in reason
+    how = "write its day and hour yourself" if settings.agent_v3_model_writes_numbers else "use {{date}} and {{time}}"
+    assert f"It holds one exact time: {how}" in reason and "Lookups" not in reason
 
 
 def test_a_refused_plan_says_what_to_call_first(booking_chat):
