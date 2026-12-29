@@ -129,7 +129,14 @@ _OFFER_LINK = re.compile(r"[\s،,:()=–-]*(?:و?(?:بـ?|ب?سعر(?:ها|هم)
 _USED = re.compile(r"استخدم|استعمل|خلصت|اتعمل|عملت|\bused\b", re.IGNORECASE)
 _ANOTHER = re.compile(r"باق|جديد|ال?جلس[ةه]|package|session", re.IGNORECASE)
 # «ألف و500»: the digits are only the end of the amount.
-_PART_OF_AN_AMOUNT = re.compile(r"(?:[أا]لف(?:ين)?|[آا]لاف|م[يئا]*ت?(?:[ةه]|ين)|k|thousand)\s+(?:و|and)?\s*$", re.IGNORECASE)
+_PART_OF_AN_AMOUNT = re.compile(
+    r"(?<!\w)(?:و|ب)?(?:[أا]لف(?:ين)?|[آا]لاف|م[يئا]+(?:ت?[ةه]|تين)|thousand)\s+(?:و|and)\s*$", re.IGNORECASE
+)
+# What a reply calls any visit or any place, so it never tells one name from another.
+_ANY_NAME = frozenset(
+    "جلسه جلسات باقه باقات خدمه خدمات زياره ميعاد معاد موعد حجز سعر عرض منطقه مناطق جهاز فرع عياده دكتور دكتوره"
+    " session sessions package service visit appointment booking price offer area device branch clinic doctor dr".split()
+)
 _BESIDE = re.compile(r"[ \t]*[،,(]?[ \t]*(?:يوم|الموافق|بتاريخ|اللي هو|,|on)?\s*")
 _FREE = re.compile(
     r"فاضي|فاضى|متاح|ينفع|عندنا|(?<!\w)في[ةه]\s+(?:ميعاد|معاد|مكان)|(?:نقدر|ممكن)\s+[نأا]حجز|available|\bfree\b", re.IGNORECASE
@@ -333,8 +340,10 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
     """Which of these labels a text names, by the words that tell them apart.
 
     People shorten a name, so its first telling word is enough, or half of them. A word that many
-    services of the clinic share tells nothing, and a name of such words alone counts only whole.
-    When the words fit two names equally, one of ``strangers`` gives way and any others are all named.
+    services of the clinic share tells nothing, nor does a word for any visit, such as «جلسة», and a
+    name of such words alone counts only whole. One of ``strangers`` gives way when a name of ours has
+    the same words, or stands there too beside a later word of the stranger's, unless the text says the
+    whole name of the stranger. Other equals are all named.
     """
     in_names = Counter(form for name in set(services) for form in set().union(*map(_forms, _words(name))))
     strangers = set(strangers)
@@ -342,7 +351,10 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
     for label in {*labels, *strangers}:
         if words := list(dict.fromkeys(_words(label))):
             every[label] = words
-            telling[label] = [word for word in words if all(in_names[form] < 3 for form in _forms(word))]
+            telling[label] = [
+                word for word in words
+                if not _forms(word) & _ANY_NAME and all(in_names[form] < 3 for form in _forms(word))
+            ]
             if not telling[label] and label in strangers:
                 del every[label], telling[label]
     said = [_forms(word) for word in _words(text)]
@@ -362,6 +374,12 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
                     ranks[label] = (1, len(found), words[0] in found, len(found) / len(words), len(hit(every[label])), label not in strangers)
             elif not named and len(hit(every[label])) == len(every[label]):
                 ranks[label] = (0, len(every[label]), True, 1, 0, True)
+        ours = [hit(telling[label]) for label in ranks if label not in strangers]
+        for label in strangers & ranks.keys():
+            found = hit(telling[label])
+            described = (ours or named - strangers) and telling[label][0] not in found  # «بينضف البشرة»
+            if len(found) < len(telling[label]) and (described or any(found <= words for words in ours)):
+                del ranks[label]
         if not ranks:
             return named
         best = max(ranks.values())

@@ -73,6 +73,16 @@ DOCTORS = turn(
 FULL = turn(moments=[(SUNDAY, 780, 840, "هيدرافيشل")], looked={SUNDAY}, hours={780}, lookups={"هيدرافيشل", "بوتوكس"})
 NOTHING = turn()
 
+
+def clinic(*services, of="هيدرافيشل"):
+    """A clinic with these other services, and a turn that priced one."""
+    return Evidence(today=SATURDAY, services=(of, *services), prices=[Fact(of, 180000)], minutes=[Fact(of, 60)])
+
+
+GLOW, GLOWS = clinic("كربون ليزر", "جلسة نضارة"), clinic("جلسة نضارة", "جلسة فريش")
+LASER = clinic("ليزر كربوني", "بوتوكس", of=UNDERARM)
+CLEANING = clinic("تنظيف هوليوود", of="تنظيف بشرة عميق")
+
 HOLDS = [
     (ONE, "سعر جلسة الهيدرافيشل 1800 جنيه ومدتها 60 دقيقة"),
     (ONE, "الجلسة بـ ١٨٠٠ جنيه"),
@@ -157,6 +167,18 @@ HOLDS = [
     (VISITS, "عندك ميعاد هيدرافيشل الأحد 3/1 الساعة 8 بالليل، وميعاد كربون الاتنين 4/1 الساعة 6 بالليل"),
     (VISIT, "ميعادك الأحد 3/1 الساعة 8 بالليل، تحبي نضيف البوتوكس عليه؟"),
     (FULL, "الهيدرافيشل فاضي الأحد الساعة 1 الضهر"),
+    # A word for any visit is no name, also in a clinic where a service starts with it.
+    (GLOW, "سعر الهيدرافيشل ١٨٠٠ جنيه والجلسة ساعة تقريبًا"),
+    (GLOW, "الهيدرافيشل بـ 1800 جنيه، والجلسة بتاخد 60 دقيقة"),
+    (GLOWS, "سعر الجلسة 1800 جنيه"),
+    (clinic("زيارة منزلية"), "الزيارة كلها 60 دقيقة"),
+    (clinic("حجز كشف"), "حجز الهيدرافيشل بـ 1800 جنيه"),
+    # A word that two services share fits the one that this turn priced.
+    (LASER, "جلسة الليزر بـ 1800 جنيه"),
+    (CLEANING, "جلسة التنظيف بـ 1800 جنيه"),
+    (ONE, "سعر الخدمة 1800 جنيه"),  # It ends like «مية», a hundred.
+    (ONE, "القيمة 1800 جنيه"),
+    (ONE, "الهيدرافيشل بينضف البشرة وسعره 1800 جنيه"),  # A later word of «ليزر تجديد البشرة», beside our own name.
     (FULL, "الأحد الساعة 1 فاضي للهيدرافيشل، بس البوتوكس مش فاضي"),
     (DOCTORS, "الأحد الساعة 5 فاضي عند د. سارة"),
     (DOCTORS, "د. أحمد الأحد الساعة 1 الضهر، ود. سارة الساعة 5"),
@@ -279,6 +301,17 @@ FAILS = [
     (DOCTORS, "د. سارة فاضية الأحد الساعة 1 الضهر"),
     (FULL, "البوتوكس فاضي الأحد الساعة 1 الضهر"),  # Looked up as well, and nothing was free.
     (FULL, "الأحد الساعة 1 الضهر فاضي"),
+    (GLOW, "جلسة النضارة بـ 1800 جنيه"),
+    (ONE, "تجديد البشرة بـ 1800 جنيه"),
+    (ONE, "الهيدرافيشل وتجديد البشرة بـ 1800 جنيه"),
+    (ONE, "الهيدرافيشل بـ 1800 جنيه، والبشرة بـ 1800 جنيه"),
+    (GLOW, "جلسة نضارة بـ 1800 جنيه"),
+    (GLOW, "النضارة بـ 1800 جنيه"),
+    (GLOW, "الهيدرافيشل بـ 1800 جنيه، وجلسة النضارة بـ 1800 جنيه"),
+    (GLOWS, "جلسة الفريش 60 دقيقة"),
+    (LASER, "الليزر الكربوني بـ 1800 جنيه"),
+    (CLEANING, "تنظيف هوليوود بـ 1800 جنيه"),
+    (turn(prices=[Fact("هيدرافيشل", 50000)]), "الهيدرافيشل بـ مية و500 جنيه"),
     (DOCTORS, "الأحد الساعة 1 الضهر فاضي"),  # Only with one of the two, and the sentence does not say which.
     (TWO, "الكربون بيخلص في ساعة"),
     (TWO, "الكربون بياخد أكتر من ساعة"),
