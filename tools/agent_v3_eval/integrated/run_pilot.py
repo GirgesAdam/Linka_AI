@@ -275,8 +275,8 @@ def watch_gateway(gateway: MuseGateway, conversation: Conversation) -> MuseGatew
 def refused_replies() -> Iterator[list[dict]]:
     """Every reply that the backend refuses meanwhile, with its reason.
 
-    The runtime keeps the reason of the first refusal of a turn only. The second one ends the turn
-    at reception, so a reader has to see why.
+    The runtime keeps the reason of the first refusal of a turn only. The refusal that ends a turn
+    at reception is the last one, and a reader has to see why.
     """
     refused, render = [], runtime.render_reply
 

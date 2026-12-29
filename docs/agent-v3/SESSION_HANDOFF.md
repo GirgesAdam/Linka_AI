@@ -501,7 +501,8 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - L75 asks about the visit of tomorrow, and books the next one four weeks later.
   - L76 chooses between two evenings and says "7 w nos".
 - No card expects a handoff, so every handoff in a run has to be explained.
-- Every turn now lists its `refused_replies` with the text and the reason, both tries. For the reader: sort each into a right number refused, a wrong number stopped, and a sum of Muse's own. Count the second tries and the turns that ended at reception because of them.
+- Every turn now lists each of its `refused_replies` with the text and the reason. For the reader: sort each into a right number refused, a wrong number stopped, a sum of Muse's own, and a claim or placeholder that has nothing to do with numbers. Count the second tries, and the turns that ended at reception with one in the list, whether it holds one or two.
+- Found while writing L69, by reading and by running the check alone: an amount with no service beside it passes when it equals the only price of the turn, also when the sentence calls it something else. With one session at 1800, «هتوفري 1800 جنيه» passes. No customer has seen it. So the card's offer has a saving that equals no price, and the reader checks every saving by hand.
 - The check does not read an amount in words («بخمسمية»). Read every reply for one, above all in L70 and L73.
 - The way back is `AGENT_V3_MODEL_WRITES_NUMBERS=false`. A wrong price that reached a customer, or handoffs because of right numbers, is the reason to use it.
 - "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it. A repeated service is there with another customer and another question.

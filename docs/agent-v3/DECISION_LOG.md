@@ -274,4 +274,4 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 ## 2026-12-29 — Twelve customers for the numbers
 
 - #451 is merged (898abaac), and its effect on Muse is not measured. The owner asked for new customers: «جهّز عملاء جداد». L65 to L76 are written for it. No run of them is approved, and it needs its own yes with a ceiling.
-- No business rule and no Agent code changed. The report of a run now keeps the reason of both refusals of a turn.
+- No business rule and no Agent code changed. The report of a run now keeps the reason of every refused reply.

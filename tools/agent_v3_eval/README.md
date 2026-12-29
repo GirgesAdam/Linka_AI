@@ -103,7 +103,7 @@ The report is written and uploaded in every case below, with the cases that ran 
 
 `model_answers` in the report lists the kinds of item in every answer, such as `message:commentary` beside `function_call:quote_services`. A refused answer also has its own reason in `refused` and the full output, with only the length of the encrypted reasoning. The runner keeps these, not the gateway, so only synthetic conversations are ever saved.
 
-A reply that the backend refused is another thing: its form was right, and a number or a claim in it did not hold. Each turn lists these in `refused_replies`, with the text and the reason of both tries, and `summary` of a live lane counts them. A turn with two of them ended at reception.
+A reply that the backend refused is another thing: the gateway could read it, and a number, a claim or a placeholder in it did not hold. Each turn lists every such reply in `refused_replies`, with its text and reason, and `summary` of a live lane counts them all. The reason of a refused number starts with the number in «». A turn that has one and whose `outcome` is not `ok` or `handoff` ended at reception because of it: one refusal is enough when the gateway had used the second try already (BL-A27).
 
 ## Request limits
 

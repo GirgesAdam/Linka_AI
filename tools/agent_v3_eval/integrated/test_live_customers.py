@@ -1410,8 +1410,8 @@ def test_a_sum_of_her_own_is_refused_and_the_reader_sees_why(engine, in_sentence
         engine, "L69",
         lambda a: [
             [
-                a.quote(LEGS), a.packages(offers=True), Reply("في الباقة الجلسة هتقف بـ 1500 جنيه."),
-                Reply("الجلسة لوحدها بـ 1800 جنيه، والباقة 6 جلسات بـ 9000 جنيه."),
+                a.quote(LEGS), a.packages(offers=True), Reply("في الباقة الجلسة هتقف بـ 1600 جنيه."),
+                Reply("الجلسة لوحدها بـ 1800 جنيه، والباقة 6 جلسات بـ 9600 جنيه."),
             ],
             a.at("sheikh-zayed").book(LEGS, time="13:00"),
         ],
@@ -1419,19 +1419,19 @@ def test_a_sum_of_her_own_is_refused_and_the_reader_sees_why(engine, in_sentence
     )
     ready(record)
     (refusal,) = record["turns"][0]["refused_replies"]
-    assert "1500" in refusal["text"] and "1500" in refusal["reasons"][0]
-    assert "9000" in spoken(record, 0) and amounts(record) == [180000]
+    assert "1600" in refusal["text"] and "1600" in refusal["reasons"][0]
+    assert "9600" in spoken(record, 0) and amounts(record) == [180000]
 
 
 def test_both_reasons_are_kept_when_a_turn_ends_at_reception(engine, in_sentences):  # noqa: F811
     """The runtime itself keeps the first one only."""
     record, _said = play(
         engine, "L69",
-        lambda a: [[a.quote(LEGS), Reply("الجلسة بـ 1500 جنيه."), Reply("هتوفري 1700 جنيه.")]], say("هوفر كام؟"),
+        lambda a: [[a.quote(LEGS), Reply("الجلسة بـ 1600 جنيه."), Reply("هتوفري 1200 جنيه.")]], say("هوفر كام؟"),
     )
     (turn,) = record["turns"]
-    assert [reply["text"] for reply in turn["refused_replies"]] == ["الجلسة بـ 1500 جنيه.", "هتوفري 1700 جنيه."]
-    assert all(amount in reply["reasons"][0] for amount, reply in zip(("1500", "1700"), turn["refused_replies"], strict=True))
+    assert [reply["text"] for reply in turn["refused_replies"]] == ["الجلسة بـ 1600 جنيه.", "هتوفري 1200 جنيه."]
+    assert all(amount in reply["reasons"][0] for amount, reply in zip(("1600", "1200"), turn["refused_replies"], strict=True))
     assert turn["outcome"] == "blocked" and "handoffs_differ_from_the_card" in record["mechanical_failures"]
 
 
