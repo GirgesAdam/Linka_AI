@@ -126,6 +126,7 @@ _OFFERED = re.compile(r"[نأا]حجز|ينفع|ممكن|ننقل|في[ةه]?\s+
 _FOR = re.compile(r"\s*\(?\s*(?:لل|ل|على|في|for\b|with\b|on\b)", re.IGNORECASE)
 # Between the sessions and the price of one offer. Without a comma a few other words may stand there too.
 _OFFER_LINK = re.compile(r"[\s،,:()=–-]*(?:و?(?:بـ?|ب?سعر(?:ها|هم)?|السعر|لـ?|لباق[ةه](?:\s+الـ?)?|for|at|is)[\s:]*)?")
+_PACKAGE_PRICE = re.compile(r"(?<!غير )(?<!بدون )(?<!\w)(?:و|ب)?(?:ال|لل)?(?:باق[ةه]|باكدج|package)(?!\w)(?!.*جلس)", re.IGNORECASE)
 _USED = re.compile(r"استخدم|استعمل|خلصت|اتعمل|عملت|\bused\b", re.IGNORECASE)
 _ANOTHER = re.compile(r"باق|جديد|ال?جلس[ةه]|package|session", re.IGNORECASE)
 # «ألف و500»: the digits are only the end of the amount.
@@ -708,6 +709,9 @@ def _owned(text, named_in, one, same, found, evidence) -> str | None:
     clause = _clause(text, one)[0]
     if kind == "sessions" and _USED.search(clause) and not _LEFT.search(clause):
         return "a result of this turn holds only the sessions that are left"
+    a_package = _PACKAGE_PRICE.search(clause[: clause.find(one.text)]) and not _NOT.search(clause)
+    if kind == "amount" and a_package and not any(_PACKAGE_PRICE.search(fact.label) for fact in evidence.prices):
+        return "it is the price of one session, and not of a package"
     if kind == "sessions" and one.value == 1 and not evidence.sessions:
         return None  # «1 جلسة» beside the price of one.
     if together:
