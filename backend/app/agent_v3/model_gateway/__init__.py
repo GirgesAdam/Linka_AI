@@ -156,8 +156,7 @@ _NUMBERS_EDITS = (
         "- price {{price}}: a quote_services or plan_booking result. Several services give one line each. A single "
         "quote that a package covers has no price,",
         "- price {{price}}: the prices of several services from quote_services or plan_booking, one line each. Write "
-        "the price of one service yourself, as customer_visible.facts gives it, unless package_coverage=unknown and "
-        "customer_has_package=true: then use {{price}}, which brings its note. A quote that a package covers has no "
+        "the price of one service yourself, as customer_visible.facts gives it. A quote that a package covers has no "
         "price,",
     ),
     ("- date {{date}} and time {{time}}: find_availability or plan_booking. The date already says its weekday.\n", ""),

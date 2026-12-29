@@ -19,7 +19,7 @@ _NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
 # "le" in small letters is Arabizi for "to", as in «mn 12 le 3».
 _CURRENCY = r"(?:جني[هة](?:ات)?|ج\.\s?م\.?|ج(?![\w\u064b-\u0652])|EGP\b|(?-i:L\.?E\b)|pounds?\b)"
 # What is left of these has no number beside it, or is a currency that no price of the clinic has.
-_ANY_CURRENCY = re.compile(r"جني[هة]|ج\.\s?م|دولار|يورو|ريال|\b(?:EGP|USD|EUR|GBP|SAR)\b|[$€£]", re.IGNORECASE)
+_ANY_CURRENCY = re.compile(r"جني[هة]|ج\.\s?م|(?<!\w)(?:ال|ب|و|ل)?(?:دولار|يورو|ريال)(?!\w)|\b(?:EGP|USD|EUR|GBP|SAR)\b|[$€£]", re.IGNORECASE)
 _UNITS = (
     ("percent", r"[%٪]|(?:في ال|بال)م(?:[يئ]|ائ|اي)[ةه]|percent\b"),
     ("minutes", r"دقيق[ةه]|دقايق|دقائق|د(?!\w)|min(?:ute)?s?\b"),
@@ -37,16 +37,16 @@ _DATES = (
     re.compile(r"(?<!\d)(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})(?!\d)"),
     re.compile(r"(?<![\d/])(?P<d>\d{1,2})/(?P<m>\d{1,2})(?:/(?P<y>\d{4}|\d{2}))?(?![\d/])"),
     re.compile(r"(?<!\d)(?P<d>\d{1,2})-(?P<m>\d{1,2})-(?P<y>\d{4})(?!\d)"),
-    re.compile(rf"(?<!\d)(?P<d>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:{_MONTH})(?!\w)(?:\s+(?P<y>\d{{4}}))?", re.IGNORECASE),
+    re.compile(rf"(?<!\d)(?P<d>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{_MONTH})(?!\w)(?:\s+(?P<y>\d{{4}}))?", re.IGNORECASE),
     re.compile(rf"(?<!\w)(?:{_MONTH})\s+(?P<d>\d{{1,2}})(?!\d)(?:st|nd|rd|th)?(?:,?\s+(?P<y>\d{{4}}))?", re.IGNORECASE),
 )
-# A length as people say it. «ساعة» alone is one only after "takes" or "its length".
+# A length as people say it.
 _SPELLED_LENGTHS = tuple(
     (re.compile(rf"(?<!\w)ب?(?:{words})(?!\w)"), minutes)
     for words, minutes in (
         (r"ساع[ةه]\s+و\s?نص", 90), (r"ساع[ةه]\s+و\s?ربع", 75), (r"ساع[ةه]\s+[إا]لا\s?ربع", 45), ("ساعتين", 120),
-        (r"نصف?\s+ساع[ةه]", 30), (r"ربع\s+ساع[ةه]", 15), (r"(?:تلت|ثلث)\s+ساع[ةه]", 20), (r"ساع[ةه]\s+(?:كامل[ةه]|واحد[ةه])", 60),
-        (r"(?:مد[ةت]\w*|\w{0,4}خد\w*)\s+(?:حوالي\s+)?ساع[ةه]", 60),
+        (r"تلات\s?[تأا]?ربا?ع\s+ساع[ةه]", 45), (r"نصف?\s+ساع[ةه]", 30), (r"ربع\s+ساع[ةه]", 15), (r"(?:تلت|ثلث)\s+ساع[ةه]", 20), (r"ساع[ةه]\s+(?:كامل[ةه]|واحد[ةه])", 60),
+        (r"ساع[ةه]", 60),
     )
 )
 # «فاضل لك جلستين»: a balance in words. Elsewhere «جلسة واحدة» says nothing of a balance.
@@ -59,6 +59,10 @@ _SPELLED_COUNTS = tuple(
     )
 )
 _LEFT = re.compile(r"فاضل|متبق|باقي|\bleft\b|remain", re.IGNORECASE)
+# «قبل الميعاد بنص ساعة» and «كل ساعة» say when, and not how long a session takes.
+_NO_LENGTH = re.compile(
+    r"(?:[\d\0]|(?<!\w)(?:كل|في|من|أي|اي|كام|آخر|اخر))\s*$|(?<!\w)(?:قبل|بعد|خلال|كمان|استن|before|after)\w*(?:\s+[^\s\d.،,؟!]+){0,2}\s*$"
+)
 _PART = r"\s*و\s?نص(?:ف)?|\s*و\s?ربع|\s*و\s?(?:تلت|ثلث)|\s*[إا]لا\s?ربع|\s*[إا]لا\s?(?:تلت|ثلث)|\s+w\s?nos+|\s+w\s?rob3|\s+ella\s?rob3"
 _PERIOD = (
     r"\s*(?:(?P<am>الصبح|صباح|الفجر|ص(?!\w)|a\.?m\b|el\s?sob7|sob7)"
@@ -67,6 +71,9 @@ _PERIOD = (
 )
 _HOUR = re.compile(
     rf"(?<![\d:.,/])(?P<h>\d{{1,2}})(?::(?P<min>\d{{2}}))?(?![\d:/])(?P<part>{_PART})?(?:{_PERIOD})?", re.IGNORECASE
+)
+_HALF = re.compile(
+    r"(?<!\w)(?:(?P<am>الصبح|صباحا?)|الضهر|الظهر|العصر|المغرب|بالليل|مساء)\s+(?:(?:من|بعد|الساع[ةه]|على)\s+)*$"
 )
 _SPELLED = {
     "واحد[ةه]": 1, "[اأإ]?[تث]نين": 2, "[تث]لات[ةه]|ثلاث[ةه]": 3, "[أا]ربع[ةه]": 4, "خمس[ةه]": 5, "ست[ةه]": 6, "سبع[ةه]": 7,
@@ -118,11 +125,16 @@ _OFFERED = re.compile(r"[نأا]حجز|ينفع|ممكن|ننقل|في[ةه]?\s+
 # What says after a number whose it is, as in «550 جنيه للإبط».
 _FOR = re.compile(r"\s*\(?\s*(?:لل|ل|على|في|for\b|with\b|on\b)", re.IGNORECASE)
 # Between the sessions and the price of one offer. Without a comma a few other words may stand there too.
-_OFFER_LINK = re.compile(r"[\s،,:()=–-]*(?:و?(?:بـ?|ب?سعر(?:ها|هم)?|السعر|لـ?|for|at|is)[\s:]*)?")
+_OFFER_LINK = re.compile(r"[\s،,:()=–-]*(?:و?(?:بـ?|ب?سعر(?:ها|هم)?|السعر|لـ?|لباق[ةه](?:\s+الـ?)?|for|at|is)[\s:]*)?")
+_USED = re.compile(r"استخدم|استعمل|خلصت|اتعمل|عملت|\bused\b", re.IGNORECASE)
 _ANOTHER = re.compile(r"باق|جديد|ال?جلس[ةه]|package|session", re.IGNORECASE)
 # «ألف و500»: the digits are only the end of the amount.
 _PART_OF_AN_AMOUNT = re.compile(r"(?:[أا]لف(?:ين)?|[آا]لاف|م[يئا]*ت?(?:[ةه]|ين)|k|thousand)\s+(?:و|and)?\s*$", re.IGNORECASE)
 _BESIDE = re.compile(r"\s*[،,(]?\s*(?:يوم|الموافق|بتاريخ|اللي هو|,|on)?\s*")
+_FREE = re.compile(r"فاضي|فاضى|متاح|ينفع|(?<!\w)في[ةه]\s+(?:ميعاد|معاد)|available|\bfree\b", re.IGNORECASE)
+_NOT = re.compile(r"(?<!\w)(?:مش|مفيش|مافيش|للأسف|لا|ما\w+ش)(?!\w)|محجوز|مشغول|\bnot?\b|n't|unfortunately|taken", re.IGNORECASE)
+_AFTER = re.compile(r"(?<!\w)(?:و|من)?\s*(?:بعد|قبل|after|before)\s+(?:الساع[ةه]\s+)?$", re.IGNORECASE)
+_LOOKING = re.compile(r"شوف|راجع|دور|تحب|look|check|would you", re.IGNORECASE)
 _COMMA = re.compile(r"[،,](?!\d)")
 _SENTENCE_END = re.compile(r"\n|[؟?!؛;]|\.(?!\d)")
 _LIST_MARK = re.compile(r"^[ \t]*(\d{1,2})[.)-](?=\s)", re.MULTILINE)
@@ -154,7 +166,7 @@ class Evidence:
     sessions: list[Fact] = field(default_factory=list)
     pulses: list[Fact] = field(default_factory=list)
     moments: list[tuple[date, int, int]] = field(default_factory=list)  # Free: a start, and an end that is no start.
-    visits: list[tuple[date, int]] = field(default_factory=list)  # Booked already, so no proof of a free time.
+    visits: list[tuple[date, int, str]] = field(default_factory=list)  # Booked: a day, a start and the services.
     dates: set[date] = field(default_factory=set)
     looked: set[date] = field(default_factory=set)  # The days that a lookup of this turn covered.
     titles: set[str] = field(default_factory=set)  # The packages of this turn. Such a name often holds a number.
@@ -233,11 +245,12 @@ def _read(text: str, today: date, spelled: str, *, any_hour=False) -> list[_Foun
         take("minutes", whole * 60 + int(match["min"]), *match.span())
     for pattern, minutes in _SPELLED_LENGTHS:
         for match in list(pattern.finditer(text)):
-            if not re.search(r"\d\s*$", text[: match.start()]):
+            if not _NO_LENGTH.search(text[: match.start()]):
                 take("minutes", minutes, *match.span())
     for pattern, count in _SPELLED_COUNTS:
         for match in list(pattern.finditer(text)):
-            if _LEFT.search(_SENTENCE_END.split(text[: match.start()])[-1][-25:]):
+            before, after = _SENTENCE_END.split(text[: match.start()])[-1], _SENTENCE_END.split(text[match.end() :])[0]
+            if _LEFT.search(before[-25:]) or _LEFT.search(after[:15]):
                 take("sessions", count, *match.span())
     for match in list(re.finditer(rf"(?:EGP|(?-i:L\.?E\.?))\s?({_NUMBER})|({_NUMBER})\s?{_CURRENCY}", text, re.IGNORECASE)):
         take("amount", _minor(match[1] or match[2]), *match.span())
@@ -265,10 +278,14 @@ def _read(text: str, today: date, spelled: str, *, any_hour=False) -> list[_Foun
     for index in range(len(hours) - 2, -1, -1):  # «8 و9 بالليل»: the hour after it makes the first one clear.
         clear[index] |= clear[index + 1] and bool(_NEXT_HOUR.fullmatch(text[hours[index].end() : hours[index + 1].start()]))
     for match, sure in zip(hours, clear, strict=True):
+        half = _HALF.search(text[: match.start()])
         if re.search(r"يوم\s+$", text[: match.start()]) and not (match["min"] or match["part"]):
             take("day", int(match["h"]), *match.span("h"))
         elif sure:
-            take("hour", _hour(match), *match.span())
+            value = _hour(match)
+            if half and len(value) == 2:  # «الصبح من 6:30»
+                value = frozenset(minute for minute in value if (minute < 720) == bool(half["am"]))
+            take("hour", value, *match.span())
     for match in list(re.finditer(rf"{spelled}(?P<part>{_PART})?(?:{_PERIOD})?", text)):
         hour = next(value for value in _SPELLED.values() if match[f"w{value}"])
         take("hour", _hour(match, hour), *match.span())
@@ -333,9 +350,9 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
             if words:
                 found = hit(words)
                 if words[0] in found or len(found) >= len(words) / 2:
-                    ranks[label] = (1, len(found), len(found) / len(words), len(hit(every[label])), label not in strangers)
+                    ranks[label] = (1, len(found), words[0] in found, len(found) / len(words), len(hit(every[label])), label not in strangers)
             elif not named and len(hit(every[label])) == len(every[label]):
-                ranks[label] = (0, len(every[label]), 1, 0, True)
+                ranks[label] = (0, len(every[label]), True, 1, 0, True)
         if not ranks:
             return named
         best = max(ranks.values())
@@ -358,12 +375,18 @@ def _strangers(labels, evidence):
     return {name for name in evidence.services if name not in about and not any(label.endswith(f" {name}") for label in labels)}
 
 
+def _service(label, evidence):
+    """The service of a label, without its device."""
+    service = label.rpartition(" (")[0]
+    return service if service in evidence.services else label
+
+
 def _whose(text, facts, evidence) -> set[str]:
     """The labels that a piece of text names, or the services that this turn did not read."""
     heads = {}
     for label in {fact.label for fact in facts}:
-        service, _, device = label.rpartition(" (")
-        heads[label] = (service, device) if service in evidence.services else (label, "")
+        service = _service(label, evidence)
+        heads[label] = (service, label[len(service) :].strip(" ()"))
     strangers = _strangers(heads, evidence)
     services = _named(text, {service for service, _device in heads.values()}, evidence.services, strangers)
     if services & strangers:
@@ -389,8 +412,7 @@ def _owner(text, one, others, whose) -> set[str]:
         end = min([stop, *(other.start for other in inside if other.start > number.start)])
         return _COMMA.split(text[number.end : end])[0]
 
-    if _FOR.match(after(one)) and (named := whose(after(one))):
-        return named
+    beside = whose(after(one)) if _FOR.match(after(one)) else set()
     if not whose(text[starts[-1] : inside[0].start]):
         if named := whose(after(one)):
             return named
@@ -400,12 +422,12 @@ def _owner(text, one, others, whose) -> set[str]:
     for left in [*(other.end for other in reversed(inside) if other.start < one.start), starts[-1]]:
         for piece in reversed(_COMMA.split(text[left:right])):
             if named := whose(piece):
-                return named
+                return beside & named or beside or named  # «ليزر الإبط بـ 550 جنيه على Candela»
         right = left
     for left, right in reversed(list(zip(starts, starts[1:], strict=False))):
         if named := whose(text[left:right]):
-            return named
-    return set()
+            return beside & named or beside or named
+    return beside
 
 
 def _together(text, one, others, facts, evidence, count) -> bool:
@@ -423,7 +445,8 @@ def _together(text, one, others, facts, evidence, count) -> bool:
         if not (named or of) <= known:
             continue  # A sum beside a covered service needs the words that {{total}} brings with it.
         if (len(named) > 1 and named <= of) or (said_so and not named):
-            if one.value == count([fact.value for fact in facts if fact.label in (named or of)]):
+            # A quote and a plan of the same turn both hold the price of a service.
+            if one.value == count({fact.label: fact.value for fact in facts if fact.label in (named or of)}.values()):
                 return True
     return False
 
@@ -433,6 +456,12 @@ def _belongs(text, one, others, facts, evidence) -> str | None:
     if not facts:
         return "no result of this turn holds it"
     named = _owner(text, one, others, lambda piece: _whose(piece, facts, evidence))
+    # A line such as «على Candela: 550» has the service of the line above it.
+    services = {_service(fact.label, evidence): fact.label for fact in facts}
+    if named and len(services) < len({fact.label for fact in facts}):
+        bare = [Fact(service, 0) for service in services]
+        of = _owner(text, one, others, lambda piece: _whose(piece, bare, evidence))
+        named = of - services.keys() or {label for label in named if not of or _service(label, evidence) in of} or named
     if stranger := next(iter(sorted(named - {fact.label for fact in facts})), None):
         return f"no result of this turn holds it for {stranger}"
     if not named:
@@ -603,6 +632,15 @@ def problem(text: str, evidence: Evidence, said: Iterable[str] = (), names_from:
         elif one.kind == "hour":
             day = _day_beside(text, one, days, same)
             repeated = one.value & hours and (day is None or not evidence.looked or day & (evidence.looked | said_dates))
+            if repeated and _says_free(text, one):
+                # The customer asked for it, and only a lookup says that it is free. «بعد 6» says less:
+                # that the day has free times.
+                after = _AFTER.search(text[: one.start])
+                repeated = (after and not evidence.moments) or any(
+                    (day is None or of in day)
+                    and (after or any(start <= hour < max(end, start + 1) for hour in one.value & evidence.hours))
+                    for of, start, end in evidence.moments
+                )
             if not repeated and not _hour_holds(text, one, day, evidence):
                 wrong = "no result of this turn holds this hour for the day named beside it"
         else:
@@ -629,6 +667,8 @@ def _owned(text, named_in, one, same, found, evidence) -> str | None:
         pair = (one, other) if (kind, other.kind) == ("amount", "sessions") else (other, one)
         if {kind, other.kind} == {"amount", "sessions"} and _is_offer(named_in, *pair, found, evidence):
             return None
+    if kind == "sessions" and _USED.search(_SENTENCE_END.split(text[: one.start])[-1]):
+        return "a result of this turn holds only the sessions that are left"
     if kind == "sessions" and one.value == 1 and not evidence.sessions:
         return None  # «1 جلسة» beside the price of one.
     if together:
@@ -646,6 +686,13 @@ def _owned(text, named_in, one, same, found, evidence) -> str | None:
     return reason
 
 
+def _says_free(text, one):
+    starts, stop = _sentence(text, one)
+    sentence = text[starts[-1] : stop]
+    asks = text[stop : stop + 1] in {"؟", "?"} or _LOOKING.search(sentence)
+    return bool(_FREE.search(sentence)) and not asks and not _NOT.search(sentence)
+
+
 def _hour_holds(text, one, day, evidence) -> bool:
     ends_a_range = _RANGE_CUE.search(text[: one.start])
     for of, start, end in evidence.moments:
@@ -656,7 +703,10 @@ def _hour_holds(text, one, day, evidence) -> bool:
     sentence = text[starts[-1] : stop]
     if not _VISIT.search(sentence) and (evidence.looked or _OFFERED.search(sentence)):
         return False
-    return any(of in day if day is not None else True for of, at in evidence.visits if at in one.value)
+    return any(
+        (day is None or of in day) and _whose(sentence, [Fact(services, 0)], evidence) <= {services}
+        for of, at, services in evidence.visits if at in one.value
+    )
 
 
 def _date_problem(text, one, days, evidence, said) -> str | None:
@@ -672,7 +722,12 @@ def _date_problem(text, one, days, evidence, said) -> str | None:
     if one.value is None:
         return "it is not a date"
     weekdays = {day.weekday() for dates in beside for day in dates}
-    if weekdays and one.value.weekday() not in weekdays:
+    # «بكرة الاتنين 4/1»: every name of the day has to fit, also the one before the name beside it.
+    chain = beside + [
+        dates for start, end, dates in days
+        if any(_side_by_side(text, start, end, *other[:2]) and other[2] in beside for other in days) and len(dates) == 1
+    ]
+    if any(one.value.weekday() not in {day.weekday() for day in dates} for dates in chain):
         return f"it is a {one.value:%A}, and another day is named beside it"
     # context.now lists the coming days with their weekdays, and the backend wrote that list. A turn
     # that looked days up says only those.

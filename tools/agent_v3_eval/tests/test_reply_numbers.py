@@ -52,13 +52,17 @@ THREE = turn(
     minutes=[Fact(name, value) for name, value in zip(NAMES, (60, 45, 90), strict=True)],
     summed=[frozenset(NAMES)],
 )
-VISIT = turn(visits=[(SUNDAY, 1200)])
+VISIT = turn(visits=[(SUNDAY, 1200, "هيدرافيشل")])
 PAIR = turn(prices=[Fact(BOTH_AREAS, 110000)])
 TITLED = turn(sessions=[Fact("باقة 6 جلسات ليزر إبط ليزر إزالة الشعر - إبط", 3)], titles={"باقة 6 جلسات ليزر إبط", "6 جلسات"})
 TWO_OFFERS = turn(offers=[Fact("هيدرافيشل", 700000, 5), Fact("بوتوكس", 900000, 5)])
 OWNER = turn(minutes=[Fact("هيدرافيشل", 60), Fact("كربون ليزر بيل", 45)], prices=[Fact("كربون ليزر بيل", 200000)],
              summed=[frozenset({"هيدرافيشل", "كربون ليزر بيل"})])
 HALF_PAST = turn(minutes=[Fact("هيدرافيشل", 90)])
+AGAIN = turn(prices=[*TWO.prices, *TWO.prices], minutes=TWO.minutes, summed=TWO.summed)  # Quoted, and then planned.
+ARMS, LEGS = "ليزر إزالة الشعر - ذراعين كاملين", "ليزر إزالة الشعر - رجلين كاملتين"
+LIMBS = Evidence(today=SATURDAY, services=(*SERVICES, ARMS, LEGS), prices=[Fact(ARMS, 120000)])
+ASKED = turn(moments=[(SUNDAY, 780, 960)], looked={SATURDAY, SUNDAY, MONDAY}, hours={780, 840})
 NOTHING = turn()
 
 HOLDS = [
@@ -122,6 +126,22 @@ HOLDS = [
     (OWNER, "الهيدرافيشل والكربون مع بعض 60 دقيقة"),
     (turn(sessions=[Fact("باقة هيدرا هيدرافيشل", 2)]), "فاضل لك جلستين"),
     (ONE, "الهيدرافيشل:\n1800 جنيه"),
+    (AGAIN, "الهيدرافيشل والكربون مع بعض 3800 جنيه"),
+    (TWO, "الهيدرافيشل ساعة والكربون 45 دقيقة"),
+    (ONE, "تعالي قبل الميعاد بنص ساعة"),
+    (ONE, "البوتوكس عندنا نوعه نيورونوكس"),
+    (SLOT, "Sunday the 3rd of January at 1 PM is free"),
+    (DEVICES, "Soprano بـ 700 وCandela بـ 550 لليزر الإبط"),
+    (LIMBS, "ليزر الذراعين كاملين بـ 1200 جنيه"),
+    (OFFER, "2700 جنيه لباقة الـ 6 جلسات"),
+    (WINDOWS, "بكرة الأحد 3/1 الساعة 11 الصبح"),
+    (ASKED, "الأحد الساعة 2 الضهر فاضي"),  # Inside a free window, and this turn looked it up.
+    (ASKED, "الاتنين الساعة 1 الضهر مش فاضي"),
+    (ASKED, "تحبي أشوفلك المتاح الاتنين بعد 1؟"),
+    (ASKED, "المواعيد الفاضية الأحد بعد الساعة 1"),
+    (DEVICES, "ليزر الإبط:\n- على Candela 550 جنيه\n- على Soprano 700 جنيه"),
+    (turn(minutes=[Fact("هيدرافيشل", 45)]), "الجلسة بتاخد تلات تربع ساعة"),
+    (VISIT, "ميعاد الهيدرافيشل الأحد 3/1 الساعة 8 بالليل"),
 ]
 FAILS = [
     (ONE, "الجلسة 1900 جنيه"),
@@ -212,6 +232,18 @@ FAILS = [
     (OWNER, "الهيدرافيشل والكربون مع بعض 2000 جنيه"),
     (PACKAGE, "فاضل لك جلستين"),
     (PACKAGE, "فاضلك خمس جلسات"),
+    (PACKAGE, "عندك جلستين متبقيين"),
+    (PACKAGE, "استخدمتي 3 جلسات"),
+    (AGAIN, "الهيدرافيشل والكربون مع بعض 7600 جنيه"),
+    (TWO, "جلسة الكربون ساعة بس"),
+    (LIMBS, "ليزر الرجلين كاملين بـ 1200 جنيه"),
+    (WINDOWS, "بكرة الاتنين 4/1 الساعة 6 بالليل"),
+    (WINDOWS, "الاتنين الصبح من 6 لـ 10"),
+    (ASKED, "الاتنين الساعة 1 الضهر فاضي"),  # Asked for and looked up, and this turn found nothing that day.
+    (VISIT, "ميعاد البوتوكس الأحد 3/1 الساعة 8 بالليل"),
+    (ONE, "الجلسة بـ 100 يورو"),
+    (DEVICES, "ليزر الوجه الكامل:\n- على Candela 550 جنيه\n- على Soprano 700 جنيه"),
+    (ASKED, "يوم الاتنين فاضي بعد 1"),
 ]
 SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
     (NOTHING, ["ba3d 6 plz"], "بعد الساعة 6 في مدينة نصر", True),
@@ -229,6 +261,7 @@ SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
     (VISIT, ["عايزة بعد 6", "مدينة نصر"], "بعد الساعة 6 في مدينة نصر", True),
     (ONE, ["شفته بـ 1999"], "الإعلان 1999 جنيه لسه شغال", False),
     (ONE, ["في خصم 20%؟"], "أيوه في خصم 20%", False),
+    (SLOT, ["عايزة ليزر 2 منطقة"], "الأحد الساعة 2 الضهر فاضية", False),
     (PACKAGE, ["فاضلي 5 جلسات صح؟"], "أيوه، فاضل 5 جلسات", False),
 ]
 

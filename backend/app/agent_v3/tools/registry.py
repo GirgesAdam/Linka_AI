@@ -880,10 +880,10 @@ class Gate:
             result["customer_visible"]["facts"] = [
                 dict(
                     label=" - ".join(filter(None, [quote["service_name"], quote["device_ref"] and self._name("device", quote["device_ref"])]))[:80],
-                    value=f"{_money(quote['price_minor'])} {pounds if quote['currency'] == 'EGP' else quote['currency']}",
+                    value=f"{_money(quote['price_minor'])} {pounds}",
                 )
                 for quote in quotes[:10]
-                if quote["price_minor"] is not None
+                if quote["price_minor"] is not None and quote["currency"] == "EGP"
             ]
         return result
 

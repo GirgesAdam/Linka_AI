@@ -1058,7 +1058,8 @@ def _claim_problem(claim, requests) -> str:
     elif claim.kind == "window" and name == "find_availability" and result["outcome"] != "ok":
         held += ". It holds no free times: follow its own summary"
     elif claim.kind == "window" and name == "find_availability" and (result.get("data") or {}).get("exact_slot"):
-        held += ". It holds one exact time: use {{date}} and {{time}}"
+        held += ". It holds one exact time: "
+        held += "write its day and hour yourself" if settings.agent_v3_model_writes_numbers else "use {{date}} and {{time}}"
     elif claim.kind == "window" and name == "find_availability":
         held += ". Lookups shown together may differ only in their days"
     elif claim.kind in {"price", "total"} and name == "quote_services" and result["outcome"] == "ok":
@@ -1175,21 +1176,27 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
     devices = _device_names(db, workspace)
     services = _service_names(db, workspace)
     balances = _balances_are_local(db, workspace)
+    local = now.astimezone(resolve_timezone(workspace, None))
+    looked_for = set()
     known = numbers.Evidence(
-        today=now.astimezone(resolve_timezone(workspace, None)).date(),
+        today=local.date(),
         services=tuple(services.values()),
     )
 
     def label(service, device):
         return f"{service} ({device})" if device else service
 
-    def says_enough(coverage, line):
-        """BL-A16: a covered service has no price, and that of a package owner needs the note that {{price}} brings."""
-        return coverage == "not_covered" or (coverage == "unknown" and not line.get("customer_has_package", True))
+    def says_enough(coverage, line, lines):
+        """BL-A16: a covered service has no price, and in a list the price of a package owner has the note of {{price}}."""
+        return coverage != "covered" and (
+            coverage != "unknown" or len(lines) == 1 or not line.get("customer_has_package", True)
+        )
 
     def visit(appointment):
-        day = date.fromisoformat(appointment["local_date"])
-        known.visits.append((day, numbers.minutes_of(appointment["local_start"])))
+        """A visit that is cancelled, moved or over is left to {{appointments}}, which says so."""
+        day, start = date.fromisoformat(appointment["local_date"]), numbers.minutes_of(appointment["local_start"])
+        if appointment["status"] in _COMING_STATUS and (day.isoformat(), start) >= (local.date().isoformat(), local.hour * 60):
+            known.visits.append((day, start, " + ".join(item["service_name"] for item in appointment["services"])))
 
     def packages(rows):
         for row in rows if balances else ():
@@ -1211,6 +1218,8 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
                 known.moments.append((day, start, start + slot["duration_minutes"]))
                 of = label(services.get(slot["service_ref"], ""), devices.get(slot["device_ref"]))
                 known.minutes.append(numbers.Fact(of, slot["duration_minutes"]))
+            if data.get("exact_slot") or data.get("dynamic_windows"):
+                looked_for.add(tuple(args.get(key) for key in ("service_ref", "doctor_ref", "branch_ref")))
             for window in data.get("dynamic_windows") or []:
                 start, end = (numbers.minutes_of(window[key]) for key in ("start_local", "end_local"))
                 known.moments.append((date.fromisoformat(window["local_date"]), start, end))
@@ -1221,7 +1230,7 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
             for quote in quotes:
                 of = label(quote["service_name"], devices.get(quote["device_ref"]))
                 known.minutes.append(numbers.Fact(of, quote["duration_minutes"]))
-                if says_enough(quote["package_coverage"], quote) and quote["currency"] == "EGP" and quote["price_minor"] is not None:
+                if says_enough(quote["package_coverage"], quote, quotes) and quote["currency"] == "EGP" and quote["price_minor"] is not None:
                     known.prices.append(numbers.Fact(of, quote["price_minor"]))
             if len({quote["service_ref"] for quote in quotes}) == len(quotes) > 1:
                 known.summed.append(frozenset(fact.label for fact in known.minutes[-len(quotes) :]))
@@ -1240,7 +1249,7 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
                 known.summed.append(frozenset(fact.label for fact in known.minutes[-len(lines) :]))
             known.prices += [
                 numbers.Fact(label(line["service_name"], line.get("device_name")), line["price_minor"])
-                for line in lines if says_enough(line["coverage"], line)
+                for line in lines if says_enough(line["coverage"], line, lines)
             ]
         elif name == "list_appointments":
             for appointment in data.get("appointments") or []:
@@ -1259,6 +1268,8 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
                 of = label(offer["service_name"], devices.get(offer["device_ref"]))
                 if offer["currency"] == "EGP":
                     known.offers.append(numbers.Fact(of, offer["price_minor"], offer["sessions_count"]))
+    if len(looked_for) > 1:
+        known.moments.clear()  # An hour does not say whose it is. {{window}} shows each lookup apart.
     return known
 
 

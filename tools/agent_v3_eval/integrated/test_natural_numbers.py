@@ -119,13 +119,17 @@ def test_a_covered_service_shows_no_price(booking_chat):
 
 
 def test_the_price_of_a_package_owner_comes_with_its_note(booking_chat):
-    """BL-A16. Without a day nobody knows whether the package covers the session, so {{price}} says who will check."""
+    """BL-A16. Without a day nobody knows whether the package covers a session, so in a list {{price}} says who will check."""
     h = booking_chat
     _new_package(h)
     h.db.commit()
-    noted = Reply("السعر: {{price}}", claims("price", 0))
-    assert h.send("بكام؟", h.quote, Reply("الجلسة بـ 1500 جنيه"), noted) == "ok"
+    price = _service(h, "hydrafacial").price_minor // 100
+    both = with_args(h.quote, items=[h.quote.arguments["items"][0], two_quotes(h)[0].arguments["items"][0]])
+    noted = Reply("الأسعار:\n{{price}}", claims("price", 0))
+    typed = Reply(f"ليزر إزالة الشعر بـ 1500 جنيه، والهيدرافيشل بـ {price} جنيه")
+    assert h.send("بكام؟", both, typed, noted) == "ok"
     assert "الريسبشن" in h.sink.messages[-1] and "١٥٠٠" in h.sink.messages[-1]
+    sent(h, "الجلسة بـ 1500 جنيه", h.quote)
 
 
 def test_the_model_reads_the_amount_and_divides_nothing(booking_chat):
