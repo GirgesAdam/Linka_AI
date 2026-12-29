@@ -27,6 +27,7 @@ UNDERARM, BOTH_AREAS = SERVICES[-3], SERVICES[-2]
 
 def turn(moments=(), **results):
     named = [(*moment, "")[:4] if len(moment) == 3 else moment for moment in moments]
+    results.setdefault("lookups", {who for *_time, who in named})
     return Evidence(today=SATURDAY, services=SERVICES, moments=named, **results)
 
 
@@ -69,6 +70,7 @@ DOCTORS = turn(
     moments=[(SUNDAY, 780, 825, "أحمد محمود"), (SUNDAY, 1020, 1065, "سارة علي"), *((SUNDAY, 1140, 1200, who) for who in ("أحمد محمود", "سارة علي"))],
     looked={SUNDAY}, hours={1020},
 )
+FULL = turn(moments=[(SUNDAY, 780, 840, "هيدرافيشل")], looked={SUNDAY}, hours={780}, lookups={"هيدرافيشل", "بوتوكس"})
 NOTHING = turn()
 
 HOLDS = [
@@ -154,6 +156,8 @@ HOLDS = [
     (WINDOWS, "Sunday 3/1, Monday 4/1"),
     (VISITS, "عندك ميعاد هيدرافيشل الأحد 3/1 الساعة 8 بالليل، وميعاد كربون الاتنين 4/1 الساعة 6 بالليل"),
     (VISIT, "ميعادك الأحد 3/1 الساعة 8 بالليل، تحبي نضيف البوتوكس عليه؟"),
+    (FULL, "الهيدرافيشل فاضي الأحد الساعة 1 الضهر"),
+    (FULL, "الأحد الساعة 1 فاضي للهيدرافيشل، بس البوتوكس مش فاضي"),
     (DOCTORS, "الأحد الساعة 5 فاضي عند د. سارة"),
     (DOCTORS, "د. أحمد الأحد الساعة 1 الضهر، ود. سارة الساعة 5"),
     (DOCTORS, "الأحد الساعة 7 بالليل فاضي"),  # Free with both.
@@ -273,6 +277,8 @@ FAILS = [
     (WINDOWS, "الأحد 4/1 والاتنين 3/1"),
     (VISITS, "ميعاد الكربون الأحد 3/1 الساعة 8 بالليل"),
     (DOCTORS, "د. سارة فاضية الأحد الساعة 1 الضهر"),
+    (FULL, "البوتوكس فاضي الأحد الساعة 1 الضهر"),  # Looked up as well, and nothing was free.
+    (FULL, "الأحد الساعة 1 الضهر فاضي"),
     (DOCTORS, "الأحد الساعة 1 الضهر فاضي"),  # Only with one of the two, and the sentence does not say which.
     (TWO, "الكربون بيخلص في ساعة"),
     (TWO, "الكربون بياخد أكتر من ساعة"),

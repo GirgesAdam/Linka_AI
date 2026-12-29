@@ -169,6 +169,7 @@ class Evidence:
     pulses: list[Fact] = field(default_factory=list)
     # Free: a start, an end that is no start, and what tells this lookup from the others of the turn, or "".
     moments: list[tuple[date, int, int, str]] = field(default_factory=list)
+    lookups: set[str] = field(default_factory=set)  # Those names for every lookup, also one that found nothing.
     visits: list[tuple[date, int, str]] = field(default_factory=list)  # Booked: a day, a start and the services.
     dates: set[date] = field(default_factory=set)
     looked: set[date] = field(default_factory=set)  # The days that a lookup of this turn covered.
@@ -719,7 +720,7 @@ def _free_there(text, one, hours, evidence):
 
     Without a name an hour has to be free in every lookup of the turn.
     """
-    lookups = {who for *_time, who in evidence.moments} - {""}
+    lookups = evidence.lookups - {""}
     named = lookups and _owner(text, one, hours, lambda part: _named(part, lookups))
     free = [moment[:3] for moment in evidence.moments if not moment[3] or moment[3] in named]
     if lookups and not named:

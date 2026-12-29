@@ -1234,6 +1234,7 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
         data = result.get("data") or {}
         if name == "find_availability":
             who = next(whose)
+            known.lookups.add(who)
             if data.get("timezone") and (result["outcome"] == "ok" or _found_nothing_free(result)):
                 known.hours |= numbers.asked_hours(args.get("requested_time"))
                 first, last = _days_checked(args, result, now)
