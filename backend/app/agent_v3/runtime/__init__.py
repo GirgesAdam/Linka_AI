@@ -41,6 +41,7 @@ from app.agent_v3.tools.registry import (
     patient_inbounds,
     waiting_booking_note,
 )
+from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposalDisplay
 from app.models.conversation import Conversation
 from app.models.message import Message
@@ -56,6 +57,12 @@ GROUNDING_REJECTION_REASON = (
     "current-turn tool result. Retry once using only typed claims and their exact "
     "backend placeholders; do not type digits, dates, times or currency in free text. "
     "If the evidence is missing, call the tool that returns it, or hand off."
+)
+# The same, when the model writes the numbers itself (BL-A34).
+NUMBER_REJECTION_REASON = (
+    "The previous reply was not sent: a number in it, or a claim, is not in a tool result of this turn. "
+    "Correct it once. Write only numbers that these results hold, each beside the service or the day that it "
+    "belongs to. If the evidence is missing, call the tool that returns it, say it without the number, or hand off."
 )
 
 
@@ -162,6 +169,12 @@ def _record_rendered_reply(db, *, workspace, conversation, inbound, now, rendere
     _record_reply_text(
         db, workspace=workspace, conversation=conversation, inbound=inbound, now=now, content=rendered.text
     )
+
+
+def _said(context, now, zone):
+    """What the customer wrote about the current request, the newest last. It lives as long as a task."""
+    since = (now - timedelta(hours=settings.agent_v3_task_ttl_hours)).astimezone(zone).strftime("%Y-%m-%dT%H:%M")
+    return [m["text"] for m in context["messages"] if m["direction"] == "inbound" and m["sent_at"] >= since]
 
 
 def _record_reply_text(db, *, workspace, conversation, inbound, now, content):
@@ -460,6 +473,7 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                             inbound=inbound,
                             now=now,
                             problems=problems,
+                            said=_said(context, now, local.tzinfo),
                         )
                         if rendered is None:
                             if confirmation is not None or regenerating or model.form_corrected:
@@ -471,7 +485,12 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                                 dict(
                                     name="grounding_regeneration",
                                     result="attempted",
-                                    reason=" ".join([GROUNDING_REJECTION_REASON, *problems]),
+                                    reason=" ".join([
+                                        NUMBER_REJECTION_REASON
+                                        if settings.agent_v3_model_writes_numbers
+                                        else GROUNDING_REJECTION_REASON,
+                                        *problems,
+                                    ]),
                                 )
                             )
                             context["grounding_rejection_reason"] = calls[-1]["reason"]

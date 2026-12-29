@@ -27,6 +27,7 @@ from app.agent_v3.model_gateway import (
     MuseGateway,
     MuseGatewayError,
     Reply,
+    current_prompt,
 )
 from app.agent_v3.records import Run
 from app.agent_v3.reply import TestSink, TrustedConfirmation
@@ -670,7 +671,7 @@ def run_live(manifest: dict) -> int:
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     base = {
         "model": MUSE_MODEL_ID,
-        "prompt_version": MuseGateway.prompt_version,
+        "prompt_version": current_prompt()[0],
         "workflow_run_id": os.getenv("GITHUB_RUN_ID"),
         "workflow_commit_sha": os.getenv("GITHUB_SHA"),
         "workflow_actor": os.getenv("GITHUB_ACTOR"),

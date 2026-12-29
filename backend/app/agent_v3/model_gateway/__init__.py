@@ -134,6 +134,59 @@ How you write:
 Only return a registered tool call or JSON reply matching the strict response schema.
 """
 
+NUMBERS_PROMPT_VERSION = "v3.25-model-writes-numbers"
+# BL-A34: what changes when the model writes the numbers itself. Every other sentence is v3.24, and
+# v3.24 stays as it is for the way back.
+_NUMBERS_EDITS = (
+    (
+        "- Never write a price, date, time, count or any other digit yourself: a reply that contains one is refused. "
+        "These values come only from claims.",
+        "- Write a price, a session length, a date, an hour and a number of sessions yourself, in digits, inside your "
+        "sentence and as people say it: the hour with الصبح, الضهر or بالليل, and the day with its weekday, day and "
+        "month. Each number must stand in a tool result of this turn, for the service or the day that you name beside "
+        "it. The backend checks every one and refuses a reply with a number that it does not find. You may repeat an "
+        "hour or a date that the customer asked for, but never an amount, a discount or a length that they named.",
+    ),
+    (
+        "Claims. A claim puts a verified value into the reply.",
+        "Claims. A claim puts a verified list or text into the reply.",
+    ),
+    ("When price, duration, clinic_info or window comes from", "When price, clinic_info or window comes from"),
+    (
+        "- price {{price}}: a quote_services or plan_booking result. Several services give one line each. A single "
+        "quote that a package covers has no price,",
+        "- price {{price}}: the prices of several services from quote_services or plan_booking, one line each. Write "
+        "the price of one service yourself, as customer_visible.facts gives it. A quote that a package covers has no "
+        "price,",
+    ),
+    ("- date {{date}} and time {{time}}: find_availability or plan_booking. The date already says its weekday.\n", ""),
+    (
+        "- duration {{duration}}: how long the session takes, from quote_services. Several services in one visit take "
+        "as long as the longest one, not the sum, so say that.\n",
+        "- A session length has no claim: quote_services gives it. Several services in one visit take as long as the "
+        "longest one, not the sum.\n",
+    ),
+)
+
+
+def _edited(text, edits):
+    for old, new in edits:
+        if text.count(old) != 1:
+            raise ValueError(f"The instructions no longer hold: {old[:60]}")
+        text = text.replace(old, new)
+    return text
+
+
+NUMBERS_INSTRUCTIONS = _edited(INSTRUCTIONS, _NUMBERS_EDITS)
+
+
+def current_prompt() -> tuple[str, str]:
+    """The version and the text of the instructions that the switch selects."""
+    if settings.agent_v3_model_writes_numbers:
+        return NUMBERS_PROMPT_VERSION, NUMBERS_INSTRUCTIONS
+    return PROMPT_VERSION, INSTRUCTIONS
+
+
 _UPDATE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -306,8 +359,6 @@ class MuseGateway:
     """Real Responses API gateway, callable only by the protected eval workflow."""
 
     name = MUSE_MODEL_ID
-    prompt_version = PROMPT_VERSION
-
     def __init__(
         self,
         spend_guard: SpendGuard | None = None,
@@ -318,6 +369,7 @@ class MuseGateway:
         max_output_tokens: int = MAX_OUTPUT_TOKENS,
     ) -> None:
         self.spend_guard = spend_guard
+        self.prompt_version, self._instructions = current_prompt()
         self._transport = transport
         self.timeout_seconds = timeout_seconds
         self.max_input_tokens = max_input_tokens
@@ -484,7 +536,7 @@ class MuseGateway:
     def _build_payload(self, context: dict, results: list[dict]) -> dict[str, Any]:
         return {
             "model": self.name,
-            "instructions": INSTRUCTIONS,
+            "instructions": self._instructions,
             "input": list(self._prepare_stateless_input(context, results)),
             "tools": self._tools,
             "tool_choice": "auto",
