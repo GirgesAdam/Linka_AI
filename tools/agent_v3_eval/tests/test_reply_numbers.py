@@ -1,0 +1,148 @@
+"""The check of the numbers in a reply (BL-A34), without a database.
+
+Every case is one sentence and the results of one turn. A right number that is refused costs a
+second try, and a wrong one that passes reaches a customer, so both sides are here.
+"""
+
+import unittest
+from datetime import date
+
+from app.agent_v3.reply.numbers import (
+    Evidence,
+    Fact,
+    as_written_here,
+    asked_hours,
+    problem,
+)
+
+SERVICES = (
+    "هيدرافيشل", "كربون ليزر بيل", "بوتوكس", "سكين بوستر", "تنظيف بشرة عميق", "تقشير كيميائي طبي",
+    "استشارة جلدية وليزر", "ليزر تجديد البشرة", "ليزر إزالة الشعر - إبط", "ليزر إزالة الشعر - إبط وبكيني",
+    "ليزر إزالة الشعر - وجه كامل",
+)
+SATURDAY = date(2027, 1, 2)
+SUNDAY, MONDAY = date(2027, 1, 3), date(2027, 1, 4)
+UNDERARM, BOTH_AREAS = SERVICES[-3], SERVICES[-2]
+
+
+def turn(**results):
+    return Evidence(today=SATURDAY, services=SERVICES, **results)
+
+
+ONE = turn(prices=[Fact("هيدرافيشل", 180000)], minutes=[Fact("هيدرافيشل", 60)])
+TWO = turn(
+    prices=[Fact("هيدرافيشل", 180000), Fact("كربون ليزر بيل", 200000)],
+    total=380000,
+    minutes=[Fact("هيدرافيشل", 60), Fact("كربون ليزر بيل", 45)],
+)
+AREAS = turn(prices=[Fact(UNDERARM, 55000), Fact(BOTH_AREAS, 110000)], total=165000)
+DEVICES = turn(prices=[Fact(f"{UNDERARM} (Candela)", 55000), Fact(f"{UNDERARM} (Soprano)", 70000)])
+SLOT = turn(moments=[(SUNDAY, 780, 780), (SUNDAY, 840, 840)], dates={SUNDAY})
+WINDOWS = turn(moments=[(SUNDAY, 660, 1065), (MONDAY, 1080, 1320)], dates={SUNDAY, MONDAY})
+PACKAGE = turn(sessions=[Fact("باقة إبط ليزر", 3)], dates={date(2027, 3, 1)})
+OFFER = turn(prices=[Fact(UNDERARM, 55000)], offers=[Fact(UNDERARM, 270000, 6)])
+NOTHING = turn()
+
+HOLDS = [
+    (ONE, "سعر جلسة الهيدرافيشل 1800 جنيه ومدتها 60 دقيقة"),
+    (ONE, "الجلسة بـ ١٨٠٠ جنيه"),
+    (ONE, "الجلسة بـ1,800 جنيه وبتاخد 1 ساعة"),
+    (ONE, "The session is 1800 EGP and takes 60 minutes"),
+    (TWO, "الهيدرافيشل 1800 جنيه والكربون 2000 جنيه"),
+    (TWO, "1800 جنيه للهيدرافيشل و2000 جنيه للكربون ليزر"),
+    (TWO, "- هيدرافيشل: 1800 جنيه\n- كربون ليزر بيل: 2000 جنيه"),
+    (TWO, "1. هيدرافيشل: 1800 جنيه\n2. كربون ليزر بيل: 2000 جنيه"),
+    (TWO, "الهيدرافيشل والكربون مع بعض 3800 جنيه وهياخدوا 60 دقيقة"),
+    (TWO, "الاتنين مع بعض 3800 جنيه"),
+    (TWO, "الكربون بياخد 45 دقيقة"),
+    (AREAS, "ليزر الإبط 550 جنيه، والإبط والبكيني 1100 جنيه"),
+    (DEVICES, "على Candela بـ 550 جنيه وعلى Soprano بـ 700 جنيه"),
+    (SLOT, "فيه ميعاد الأحد 3/1 الساعة 1 الضهر"),
+    (SLOT, "فيه ميعاد يوم الأحد 03/01/2027 الساعة 13:00"),
+    (SLOT, "فيه ميعاد الأحد 3 يناير الساعة 1"),
+    (SLOT, "فيه ميعاد بكرة الساعة 1 الضهر وتخلصي 2"),
+    (WINDOWS, "الأحد متاح من 11 لـ 5، والاتنين بعد 6 بالليل"),
+    (WINDOWS, "الأحد الساعة 5 ونص، والاتنين الساعة 6 ونص"),
+    (NOTHING, "الأربع 6/1 تحبي الساعة كام؟"),
+    (PACKAGE, "فاضل لك 3 جلسات لحد 1/3/2027"),
+    (OFFER, "الجلسة بـ 550 جنيه، والباقة 6 جلسات بـ 2700 جنيه"),
+    (NOTHING, "أهلًا بحضرتك، هيتسجّل الميعاد باسمك"),  # A letter with a mark on it is no currency.
+    (TWO, "الاتنين متاحين عندنا"),  # "The two", and not a Monday.
+]
+FAILS = [
+    (ONE, "الجلسة 1900 جنيه"),
+    (ONE, "الجلسة 18000"),
+    (ONE, "البوتوكس بـ 1800 جنيه"),
+    (ONE, "الهيدرافيشل بـ 1800 جنيه، والبوتوكس كمان بـ 1800 جنيه"),
+    (ONE, "الجلسة 1800 دولار"),
+    (ONE, "السعر ألف وتمنمية جنيه"),
+    (ONE, "خصم 20%"),
+    (ONE, "مدتها 45 دقيقة"),
+    (ONE, "كلمنا على 01001234567"),
+    (TWO, "الهيدرافيشل 2000 جنيه والكربون 1800 جنيه"),
+    (TWO, "2000 جنيه للهيدرافيشل و1800 جنيه للكربون ليزر"),
+    (TWO, "الهيدرافيشل 3800 جنيه"),
+    (TWO, "السعر 1800 جنيه"),
+    (TWO, "الكربون بياخد 60 دقيقة"),
+    (AREAS, "ليزر الإبط 1100 جنيه، والإبط والبكيني 550 جنيه"),
+    (DEVICES, "على Candela بـ 700 جنيه وعلى Soprano بـ 550 جنيه"),
+    (DEVICES, "الإبط بـ 550 جنيه"),
+    (SLOT, "فيه ميعاد الاتنين 3/1 الساعة 1"),
+    (SLOT, "فيه ميعاد الأحد 3/1 الساعة 1 الصبح"),
+    (SLOT, "فيه ميعاد الأحد 3/1 الساعة 3"),
+    (SLOT, "فيه ميعاد الأحد 10/1 الساعة 1"),
+    (WINDOWS, "الأحد الساعة 8 بالليل فاضية"),
+    (WINDOWS, "الساعة 7 بالليل يوم الأحد"),
+    (WINDOWS, "الأحد الساعة ستة ونص"),
+    (NOTHING, "6/1 تحبي الساعة كام؟"),
+    (PACKAGE, "فاضل لك 5 جلسات"),
+    (OFFER, "الجلسة بـ 2700 جنيه"),
+]
+SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
+    (NOTHING, ["ba3d 6 plz"], "بعد الساعة 6 في مدينة نصر", True),
+    (NOTHING, ["ba3d 6 plz"], "بعد الساعة ستة في مدينة نصر", True),
+    (NOTHING, ["7 w nos"], "الساعة 7 ونص في مدينة نصر", True),
+    (NOTHING, ["بعد ستة"], "بعد 6 في مدينة نصر", True),
+    (NOTHING, ["el sa3a 1 fadya?"], "الساعة 3 في مدينة نصر", False),  # The 3 of "sa3a" is a letter.
+    (NOTHING, ["mn 12 le 3"], "من 12 لـ 3", True),
+    (SLOT, ["ينفع 3؟"], "الأحد الساعة 3 مش فاضية", True),
+    # The turn looked times up, so an hour of an older message is not enough.
+    (SLOT, ["ينفع 3؟", "طب الساعة 1؟"], "الأحد الساعة 3 فاضية", False),
+    (ONE, ["شفته بـ 1999"], "الإعلان 1999 جنيه لسه شغال", False),
+    (ONE, ["في خصم 20%؟"], "أيوه في خصم 20%", False),
+    (PACKAGE, ["فاضلي 5 جلسات صح؟"], "أيوه، فاضل 5 جلسات", False),
+]
+
+
+class ReplyNumbersTests(unittest.TestCase):
+    def test_right_numbers_pass(self):
+        for evidence, text in HOLDS:
+            with self.subTest(text):
+                self.assertIsNone(problem(text, evidence))
+
+    def test_wrong_numbers_are_named(self):
+        for evidence, text in FAILS:
+            with self.subTest(text):
+                self.assertRegex(problem(text, evidence) or "", "^«")
+
+    def test_only_hours_and_dates_of_the_customer_count(self):
+        for evidence, said, text, holds in SAID:
+            with self.subTest(text):
+                self.assertEqual(problem(text, evidence, said) is None, holds)
+
+    def test_the_hours_of_a_lookup(self):
+        exact = {"kind": "exact", "hour": 1, "minute": 0, "period": "pm"}
+        self.assertEqual(asked_hours("20:00"), {1200})
+        self.assertEqual(asked_hours(None), set())
+        self.assertEqual(asked_hours({"kind": "after", "anchor": exact}), {780})
+        self.assertEqual(asked_hours({"kind": "between", "start": exact, "end": {**exact, "hour": 4}}), {780, 960})
+        self.assertEqual(asked_hours({**exact, "period": "unspecified"}), {60, 780})
+
+    def test_the_digits_follow_the_language_and_a_name_keeps_its_own(self):
+        text = "جلسة CO2 بـ 1800 جنيه\nPrice 1800"
+        written = text.replace("CO2", "   ")
+        self.assertEqual(as_written_here(text, written), "جلسة CO2 بـ ١٨٠٠ جنيه\nPrice 1800")
+
+
+if __name__ == "__main__":
+    unittest.main()
