@@ -786,8 +786,9 @@ def _digits(text):
         ("P16", lambda a: a.appointments(), "Your visit is at 18:00."),
     ],
 )
-def test_a_number_typed_by_the_model_is_still_refused(engine, case_id, first, answer):
-    """A true number reaches the customer through its claim, never through free text."""
+def test_a_number_typed_by_the_model_is_still_refused(engine, monkeypatch, case_id, first, answer):
+    """With BL-A34 switched off, a true number reaches the customer through its claim, never through free text."""
+    monkeypatch.setattr(settings, "agent_v3_model_writes_numbers", False)
     tape = lambda a: [[first(a), _digits(answer), _digits(answer)]]
     record = pilot.run_case(engine, CASES[case_id], replayed(tape))
     assert "runtime_recovery_handoff" in record["mechanical_failures"], explain(record)

@@ -14,6 +14,7 @@ from app.agent_v3.model_gateway import INSTRUCTIONS, Call, Claim, Reply
 from app.agent_v3.reply import HANDOFF_AR, HOLD, MEDICAL_HANDOFF, NOT_BOOKED_YET
 from app.agent_v3.tasks import Task, Update
 from app.agent_v3.tools.registry import waiting_booking_note
+from app.core.config import settings
 from app.models.doctor import Doctor
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
@@ -367,7 +368,12 @@ def test_two_lookups_never_hide_that_one_is_not_a_free_time(booking_chat):
     [
         (Reply("{{doctor_info}}", (Claim("doctor_info", 0, "{{doctor_info}}"),)), "There is no claim kind doctor_info."),
         (Reply("{{clinic_info}}", (Claim("clinic_info", 0, "{{clinic_info}}"),)), "Facts about a doctor need no claim"),
-        (Reply("الدكتورة عندها خبرة 9 سنين"), "a digit or a currency outside a placeholder"),
+        (
+            Reply("الدكتورة عندها خبرة 9 سنين"),
+            "«9»: no result of this turn holds it"
+            if settings.agent_v3_model_writes_numbers
+            else "a digit or a currency outside a placeholder",
+        ),
         (Reply("الدكتورة موجودة: {{doctor}}"), "Check: doctor."),
     ],
 )

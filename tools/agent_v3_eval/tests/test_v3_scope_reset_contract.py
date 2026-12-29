@@ -75,7 +75,7 @@ class ScopeResetContractTests(unittest.TestCase):
         )
         gate.db = SimpleNamespace(scalars=lambda _stmt: SimpleNamespace(all=list))
         gate.workspace = SimpleNamespace(id="workspace-id", timezone="Africa/Cairo")
-        gate.patient = SimpleNamespace(id="patient-id")
+        gate.patient = SimpleNamespace(id="patient-id", preferred_language="ar")
         gate.now = datetime(2026, 12, 14, 20, 0, tzinfo=UTC)
         gate.catalog = {
             "service": {"service_abc": service},
@@ -117,6 +117,7 @@ class ScopeResetContractTests(unittest.TestCase):
         quote = result["data"]["quotes"][0]
         self.assertEqual(quote["package_coverage"], "covered")
         self.assertIsNone(quote["price_minor"])
+        self.assertEqual(result["customer_visible"]["facts"], [])
 
     def test_uncovered_quote_returns_only_the_verified_standalone_price(self):
         gate = self._quote_gate()
@@ -133,6 +134,7 @@ class ScopeResetContractTests(unittest.TestCase):
         quote = result["data"]["quotes"][0]
         self.assertEqual(quote["package_coverage"], "not_covered")
         self.assertEqual(quote["price_minor"], 12500)
+        self.assertEqual(result["customer_visible"]["facts"], [{"label": "Test service", "value": "125 جنيه"}])
 
     def test_booking_execution_cannot_assign_packages_or_consume_pulse(self):
         source = inspect.getsource(Gate.execute_proposal)

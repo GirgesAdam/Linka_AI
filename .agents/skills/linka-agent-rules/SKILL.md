@@ -48,13 +48,13 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Staff has the conversation | HF-03, HF-14, HF-15, CH-04 in section D2, CH-07 to CH-09 | It comes back by itself 48 hours after the last contact, but not an unanswered medical request or complaint: BL-A30 |
 | Another patient, clinic or source of truth | CORE-06, RD-04, LT-22, KN-10, KN-11, IN-02, IN-08 | |
 | Success, failure, repeat, retry | CORE-05, CORE-07, BK-11, BK-12, UX-05, UX-08, EX-05 to EX-08, WA-04 | An answer of the model with a wrong form gets one second try, then reception: BL-A27 |
-| Wording and language | UX-01 to UX-10, SEM-08 | Language: PHASE3_PILOT_MATRIX section 3. Form of address: BL-A26, which replaced the neutral form of 14 December. The first name in a reply: BL-A32 |
+| Wording and language | UX-01 to UX-10, SEM-08 | Language: PHASE3_PILOT_MATRIX section 3. Form of address: BL-A26, which replaced the neutral form of 14 December. The first name in a reply: BL-A32. The model writes numbers itself and code checks them: BL-A34 |
 | Voice, images, files | Section F1 | BL-A09. Outside the text pilot: DECISION_LOG, 22 December |
 | Limits of the model | MOD-01 to MOD-07, sections 17 and I10 | |
 
 ## Check the current expectation
 
-`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A33 have no row yet. To find a case, from the repository root:
+`docs/agent-v3/traceability_scope_reset.csv` lists the acceptance cases. `expected_ar` is what v1.7 asked for. Where they differ, `text_expectation` and `amendment_refs` win (ACCEPTANCE_PLAN, Batch 1 text inventory). BL-A13 to BL-A34 have no row yet. To find a case, from the repository root:
 
 ```bash
 python -X utf8 - "طبيب" <<'PY'

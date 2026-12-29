@@ -13,6 +13,7 @@ from app.agent_v3.reply import (
     WEEKDAYS,
     ConfirmationButton,
     TrustedConfirmation,
+    _money,
     eligible,
     epoch_key,
     sent_with_handoff,
@@ -872,7 +873,19 @@ class Gate:
                         has_active_package_offer=has_offer,
                     )
                 )
-        return envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()), summary=NOT_A_FREE_TIME)
+        result = envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()), summary=NOT_A_FREE_TIME)
+        if settings.agent_v3_model_writes_numbers:
+            # The amount as a customer reads it, so that the model copies it and divides nothing.
+            pounds = "EGP" if self.patient.preferred_language == "en" else "جنيه"
+            result["customer_visible"]["facts"] = [
+                dict(
+                    label=" - ".join(filter(None, [quote["service_name"], quote["device_ref"] and self._name("device", quote["device_ref"])]))[:80],
+                    value=f"{_money(quote['price_minor'])} {pounds}",
+                )
+                for quote in quotes[:10]
+                if quote["price_minor"] is not None and quote["currency"] == "EGP"
+            ]
+        return result
 
     def _named_doctor_refusal(self, doctor, branch, service, args):
         """DR-01: a doctor who never does the service must not read as a busy one."""

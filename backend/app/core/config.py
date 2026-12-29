@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     agent_v3_proposal_ttl_hours: int = Field(default=24, ge=1, le=168)
     # Owner decision 2026-12-15 (BL-A14): booking task details live 48h.
     agent_v3_task_ttl_hours: int = Field(default=48, ge=1, le=168)
+    # Owner decision 2026-12-29 (BL-A34): the model writes numbers in its own sentences and code
+    # checks each one. False brings back prompt v3.24, where every number is a placeholder.
+    agent_v3_model_writes_numbers: bool = True
 
     # Agent V2 is a frozen reference. This flag only lets offline reference
     # tooling call V2 directly; no production path reads it and V2 never falls back.

@@ -475,3 +475,11 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - **From an hour to an hour** (11 conversations of 83, all booked in the end). No field could hold a range, so Muse sent "after" and the list was too wide, or sent the first hour alone. `find_availability` now takes `kind=between`, and the end is the last start (BL-A33).
 - **Not measured on Muse:** whether it sends `between`, and the whole price list to its end. **No run is approved.** For the reader of the next run: look at every customer who gives two hours, and at one who gives a single hour and must not become a range.
 - The other findings of the run (85 to 89 in the owner's log) stay as they are, by the owner's rules for a fix.
+
+## The model writes the numbers (29 December 2026)
+
+- Branch `claude/natural-numbers`, on top of `claude/digit-names-size-and-ranges` (#449). Prompt v3.25, and v3.24 stays in the file for the way back (`AGENT_V3_MODEL_WRITES_NUMBERS=false`). Decision: BL-A34.
+- What a number is checked against is built from the results of the turn by `_evidence`. A new tool or a new field that a customer may hear as a number has to be added there, or the reply is refused.
+- `quote_services` now fills `customer_visible.facts` with the readable amount, so that the model does not divide `price_minor`. The contract already had the field.
+- **Not measured on Muse:** everything about how it writes. For the reader of the next run: count refused numbers (`grounding_regeneration` with a reason that starts with the number), look at each one for a right number that was refused, and read every price against the clinic. A wrong price that reached a customer, or handoffs because of right numbers, is the reason to switch back.
+- **No run is approved.**

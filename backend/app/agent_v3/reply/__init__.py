@@ -15,7 +15,10 @@ from sqlalchemy import select
 
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import CLAIM_KINDS, Claim
+from app.agent_v3.reply import numbers
+from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
+from app.services.booking import resolve_timezone
 from app.services.requested_time import resolve_requested_date
 
 _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
@@ -482,6 +485,35 @@ def _device_names(db, workspace) -> dict:
 
     devices = db.scalars(select(ClinicLaserDevice).where(ClinicLaserDevice.workspace_id == workspace.id))
     return {ref("device", device): device.name for device in devices}
+
+
+def _service_names(db, workspace) -> dict:
+    from app.models.service import Service
+
+    return {ref("service", row): row.name for row in db.scalars(select(Service).where(Service.workspace_id == workspace.id))}
+
+
+def _names_that_tell_apart(db, workspace, lookups) -> list[str]:
+    """For each lookup of free times, the names of the service, doctor or branch that the others do not share."""
+    from app.models.branch import Branch
+    from app.models.doctor import Doctor
+    from app.models.staff import Staff
+
+    asked = [[args.get(key) for key in ("service_ref", "doctor_ref", "branch_ref")] for args in lookups]
+    if all(one == asked[0] for one in asked):
+        return [""] * len(asked)
+    names = _service_names(db, workspace) | {
+        ref("branch", row): row.name for row in db.scalars(select(Branch).where(Branch.workspace_id == workspace.id))
+    } | {
+        ref("doctor", doctor): f"{staff.first_name} {staff.last_name}"
+        for doctor, staff in db.execute(
+            select(Doctor, Staff).join(Staff, Doctor.staff_id == Staff.id).where(Doctor.workspace_id == workspace.id)
+        )
+    }
+    differ = [len(set(column)) > 1 for column in zip(*asked, strict=True)]
+    return [
+        " ".join(names.get(key, "") for key, tells in zip(one, differ, strict=True) if key and tells) or "*" for one in asked
+    ]
 
 
 def _with_proposal_terms(requests, terms):
@@ -1049,7 +1081,8 @@ def _claim_problem(claim, requests) -> str:
     elif claim.kind == "window" and name == "find_availability" and result["outcome"] != "ok":
         held += ". It holds no free times: follow its own summary"
     elif claim.kind == "window" and name == "find_availability" and (result.get("data") or {}).get("exact_slot"):
-        held += ". It holds one exact time: use {{date}} and {{time}}"
+        held += ". It holds one exact time: "
+        held += "write its day and hour yourself" if settings.agent_v3_model_writes_numbers else "use {{date}} and {{time}}"
     elif claim.kind == "window" and name == "find_availability":
         held += ". Lookups shown together may differ only in their days"
     elif claim.kind in {"price", "total"} and name == "quote_services" and result["outcome"] == "ok":
@@ -1127,8 +1160,8 @@ def _saved_names(db, workspace, holding="", *more):
         )
 
 
-def _holds_a_value(db, workspace, text):
-    """Whether text for a customer holds a number or a currency that no claim put there.
+def _without_names(db, workspace, text):
+    """The text with a blank for every name of the clinic that may hold a digit, at the same length.
 
     A name that the clinic saved may hold a digit. Its Latin word with a digit («CO2», «4D») is a
     name wherever it stands, because a customer hears the short form. A number with a unit
@@ -1136,9 +1169,7 @@ def _holds_a_value(db, workspace, text):
     begins or ends with a number never excuses it: «6 جلسات» can be a count and «6 أكتوبر» a date.
     A package of a patient is no name here, because it often says how many sessions it has.
     """
-    if not _UNGROUNDED_VALUE.search(text):
-        return False
-    text = text.translate(_ASCII_DIGITS).casefold()
+    text = text.translate(_ASCII_DIGITS)
     names = set()
     for name in _saved_names(db, workspace):
         name = name.translate(_ASCII_DIGITS).casefold()
@@ -1148,8 +1179,120 @@ def _holds_a_value(db, workspace, text):
             names.add(name)
     for name in sorted(names, key=len, reverse=True):
         # An Arabic article or preposition may stand right before a name, and nothing right after it.
-        text = re.sub(rf"(?<![0-9a-z]){re.escape(name)}(?!\w)", " ", text)
-    return bool(_UNGROUNDED_VALUE.search(text))
+        text = re.sub(
+            rf"(?<![0-9a-z]){re.escape(name)}(?!\w)", lambda match: " " * len(match[0]), text, flags=re.IGNORECASE
+        )
+    return text
+
+
+def _holds_a_value(db, workspace, text):
+    """Whether text for a customer holds a number or a currency that no claim put there."""
+    return bool(_UNGROUNDED_VALUE.search(text) and _UNGROUNDED_VALUE.search(_without_names(db, workspace, text)))
+
+
+def _evidence(requests, db, *, workspace, conversation, patient, now):
+    """Every number that the results of this turn hold, for the check of what the model wrote itself.
+
+    What code writes as a block (free times, addresses, opening hours, the clinic's own text) is
+    left to its claim, except the hours inside a free window.
+    """
+    devices = _device_names(db, workspace)
+    services = _service_names(db, workspace)
+    balances = _balances_are_local(db, workspace)
+    local = now.astimezone(resolve_timezone(workspace, None))
+    lookups = [args for name, args, _result in requests if name == "find_availability"]
+    whose = iter(_names_that_tell_apart(db, workspace, lookups))
+    known = numbers.Evidence(
+        today=local.date(),
+        services=tuple(services.values()),
+    )
+
+    def label(service, device):
+        return f"{service} ({device})" if device else service
+
+    def says_enough(coverage, line, lines):
+        """BL-A16: a covered service has no price, and in a list the price of a package owner has the note of {{price}}."""
+        return coverage != "covered" and (
+            coverage != "unknown" or len(lines) == 1 or not line.get("customer_has_package", True)
+        )
+
+    def visit(appointment):
+        """A visit that is cancelled, moved or over is left to {{appointments}}, which says so."""
+        day, start = date.fromisoformat(appointment["local_date"]), numbers.minutes_of(appointment["local_start"])
+        if appointment["status"] in _COMING_STATUS and (day.isoformat(), start) >= (local.date().isoformat(), local.hour * 60):
+            known.visits.append((day, start, " + ".join(item["service_name"] for item in appointment["services"])))
+
+    def packages(rows):
+        for row in rows if balances else ():
+            known.titles.add(row["name"])
+            if row["status"] == "active":
+                known.sessions.append(numbers.Fact(f"{row['name']} {row['service_name']}", row["sessions_remaining"]))
+            if row["expires_on"]:
+                known.dates.add(date.fromisoformat(row["expires_on"]))
+
+    for name, args, result in requests:
+        data = result.get("data") or {}
+        if name == "find_availability":
+            who = next(whose)
+            known.lookups.add(who)
+            if data.get("timezone") and (result["outcome"] == "ok" or _found_nothing_free(result)):
+                known.hours |= numbers.asked_hours(args.get("requested_time"))
+                first, last = _days_checked(args, result, now)
+                known.looked |= {first + timedelta(days=ahead) for ahead in range((last - first).days + 1)}
+            if slot := data.get("exact_slot"):
+                day, start = date.fromisoformat(slot["local_date"]), numbers.minutes_of(slot["local_start"])
+                known.moments.append((day, start, start + slot["duration_minutes"], who))
+                of = label(services.get(slot["service_ref"], ""), devices.get(slot["device_ref"]))
+                known.minutes.append(numbers.Fact(of, slot["duration_minutes"]))
+            for window in data.get("dynamic_windows") or []:
+                start, end = (numbers.minutes_of(window[key]) for key in ("start_local", "end_local"))
+                known.moments.append((date.fromisoformat(window["local_date"]), start, end, who))
+        elif result["outcome"] != "ok":
+            continue
+        elif name == "quote_services":
+            quotes = data.get("quotes") or []
+            for quote in quotes:
+                of = label(quote["service_name"], devices.get(quote["device_ref"]))
+                known.minutes.append(numbers.Fact(of, quote["duration_minutes"]))
+                if says_enough(quote["package_coverage"], quote, quotes) and quote["currency"] == "EGP" and quote["price_minor"] is not None:
+                    known.prices.append(numbers.Fact(of, quote["price_minor"]))
+            if len({quote["service_ref"] for quote in quotes}) == len(quotes) > 1:
+                known.summed.append(frozenset(fact.label for fact in known.minutes[-len(quotes) :]))
+        elif name == "plan_booking":
+            proposal = _proposal_for_plan_result(db, workspace, conversation, patient, result)
+            if proposal is None:
+                continue
+            terms = proposal.terms
+            lines = terms.get("items") or [terms]
+            day, start = date.fromisoformat(terms["local_date"]), numbers.minutes_of(terms["local_time"])
+            known.moments.append((day, start, start + terms["duration_minutes"], ""))
+            known.minutes += [
+                numbers.Fact(label(line["service_name"], line.get("device_name")), line["duration_minutes"]) for line in lines
+            ]
+            if len(lines) > 1:
+                known.summed.append(frozenset(fact.label for fact in known.minutes[-len(lines) :]))
+            known.prices += [
+                numbers.Fact(label(line["service_name"], line.get("device_name")), line["price_minor"])
+                for line in lines if says_enough(line["coverage"], line, lines)
+            ]
+        elif name == "list_appointments":
+            for appointment in data.get("appointments") or []:
+                visit(appointment)
+        elif name == "get_customer_context":
+            for appointment in data.get("upcoming_appointments") or []:
+                visit(appointment)
+            packages(data.get("packages") or [])
+        elif name == "get_package_status":
+            packages(data.get("packages") or [])
+            known.pulses += [
+                numbers.Fact(row["device_name"], row["remaining_pulses"])
+                for row in (data.get("pulse_balances") or [] if balances else ())
+            ]
+            for offer in data.get("offers") or []:
+                of = label(offer["service_name"], devices.get(offer["device_ref"]))
+                if offer["currency"] == "EGP":
+                    known.offers.append(numbers.Fact(of, offer["price_minor"], offer["sessions_count"]))
+    return known
 
 
 def _as_shown(quotes, shown):
@@ -1250,10 +1393,11 @@ def _filled(text, replacements, apart):
     return _PLACEHOLDER.sub(value, text)
 
 
-def render_reply(reply, requests, db, *, workspace, conversation, patient, inbound, now, problems=None):
-    """Validate typed claims and render every value; model free text may contain no raw values.
+def render_reply(reply, requests, db, *, workspace, conversation, patient, inbound, now, problems=None, said=()):
+    """Validate typed claims and render every value, and check every number that the model wrote.
 
     None means that the reply was refused. ``problems`` then gets one line that names the cause.
+    ``said`` holds what the customer wrote about the current request, the newest message last.
     """
 
     def refuse(problem):
@@ -1385,10 +1529,19 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         return refuse("The text holds a broken placeholder.")
     if _has_system_word(db, workspace, reply.text):
         return refuse("The text holds a word with an underscore. A customer never reads such a word: write it in plain words.")
-    if _holds_a_value(db, workspace, free_text):
+    text = reply.text
+    if settings.agent_v3_model_writes_numbers:
+        written = _PLACEHOLDER.sub(lambda match: " " * len(match[0]), text)
+        written = _without_names(db, workspace, written.replace(workspace.name, " " * len(workspace.name)))
+        if facts or _UNGROUNDED_VALUE.search(written) or numbers.SPELLED_HOUR.search(written):
+            known = _evidence(facts, db, workspace=workspace, conversation=conversation, patient=patient, now=now)
+            if wrong := numbers.problem(written, known, said, names_from=text):
+                return refuse(wrong)
+            if patient.preferred_language != "en":
+                text = numbers.as_written_here(text, written)
+    elif _holds_a_value(db, workspace, free_text):
         return refuse("The text holds a digit or a currency outside a placeholder.")
 
-    text = reply.text
     for sentence in _SESSION_END.values():
         if sentence in replacements.get(_PLACEHOLDERS["window"], ""):
             text = _once(text, sentence)
