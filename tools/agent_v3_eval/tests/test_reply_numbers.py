@@ -37,8 +37,8 @@ TWO = turn(
 )
 AREAS = turn(prices=[Fact(UNDERARM, 55000), Fact(BOTH_AREAS, 110000)], summed=[frozenset({UNDERARM, BOTH_AREAS})])
 DEVICES = turn(prices=[Fact(f"{UNDERARM} (Candela)", 55000), Fact(f"{UNDERARM} (Soprano)", 70000)])
-SLOT = turn(moments=[(SUNDAY, 780, 840)], dates={SUNDAY})
-WINDOWS = turn(moments=[(SUNDAY, 660, 1065), (MONDAY, 1080, 1320)], dates={SUNDAY, MONDAY})
+SLOT = turn(moments=[(SUNDAY, 780, 840)], looked={SUNDAY})
+WINDOWS = turn(moments=[(SUNDAY, 660, 1065), (MONDAY, 1080, 1320)], looked={SUNDAY, MONDAY})
 PACKAGE = turn(sessions=[Fact("باقة إبط ليزر", 3)], dates={date(2027, 3, 1)})
 OFFER = turn(prices=[Fact(UNDERARM, 55000)], offers=[Fact(UNDERARM, 270000, 6)])
 OFFERS = turn(
@@ -86,7 +86,14 @@ HOLDS = [
     (OFFERS, "باقة 5 جلسات بـ 7000 جنيه وباقة 10 جلسات بـ 12000 جنيه"),
     (OFFERS, "7000 جنيه لـ 5 جلسات، و12000 جنيه لـ 10 جلسات"),
     (OFFERS, "فاضل لك 3 جلسات"),
+    (TWO, "الاتنين بـ 3800 جنيه (هيدرافيشل 1800 + كربون 2000)"),
+    (DEVICES, "ليزر الإبط بـ 550 جنيه على Candela و700 جنيه على Soprano"),
     (VISIT, "ميعادك الأحد 3/1 الساعة 8 بالليل"),
+    (ONE, "الجلسة بتاخد ساعة، وسعرها 1800 ج"),
+    (TWO, "الحساب كله 3800 جنيه"),
+    (AREAS, "الإبط 550 جنيه، والإبط والبكيني 1100 جنيه، يعني 1650 جنيه للاتنين"),
+    (PACKAGE, "الجلسات المتبقية: 3، لحد March 1, 2027"),
+    (NOTHING, "آسفين إنك استنيتي نص ساعة"),  # Nothing about a session.
     (WINDOWS, "الأحد 11 الصبح أو الاتنين 6 بالليل"),
     (WINDOWS, "يوم 4 الساعة 6 بالليل فاضي"),
 ]
@@ -120,6 +127,11 @@ FAILS = [
     (OFFER, "الجلسة بـ 2700 جنيه"),
     # A service that this turn did not price, on either side of the number and by its short name.
     (ONE, "1800 جنيه للبوتوكس"),
+    (ONE, "الجلسة بتاخد ساعة ونص"),
+    (ONE, "الجلسة بتاخد نص ساعة"),
+    (OFFER, "باقة الوجه الكامل 6 جلسات بـ 2700 جنيه"),
+    (SLOT, "الأحد 10 يناير الساعة 1 الضهر"),
+    (NOTHING, "الخميس 14 يناير تحبي الساعة كام؟"),  # Not the coming one, and nobody looked it up.
     (ONE, "تنظيف البشرة بـ 1800 جنيه"),
     (ONE, "ليزر الإبط بـ 1800 جنيه"),
     (ONE, "البوتوكس بياخد 60 دقيقة"),
@@ -130,6 +142,7 @@ FAILS = [
     (OFFERS, "الجلسة بـ 7000 جنيه، وعندنا باقة 5 جلسات"),
     (OFFERS, "فاضل لك 5 جلسات"),
     (OFFERS, "فاضل لك 5 جلسات، والباقة الجديدة بـ 7000 جنيه"),
+    (TWO, "الكربون بـ 2000 جنيه وبياخد 60 دقيقة، والهيدرافيشل بـ 1800 جنيه"),
     # A booked visit is no free time, and the end of a window is no start.
     (VISIT, "الأحد الساعة 8 بالليل فاضية"),
     (WINDOWS, "الأحد الساعة 5:45 فاضية"),
@@ -151,9 +164,12 @@ SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
     (NOTHING, ["بعد ستة"], "بعد 6 في مدينة نصر", True),
     (NOTHING, ["el sa3a 1 fadya?"], "الساعة 3 في مدينة نصر", False),  # The 3 of "sa3a" is a letter.
     (NOTHING, ["mn 12 le 3"], "من 12 لـ 3", True),
+    (NOTHING, ["بعد 6"], "بعد 6 الصبح", False),
     (SLOT, ["ينفع 3؟"], "الأحد الساعة 3 مش فاضية", True),
     # The turn looked times up, so an hour of an older message is not enough.
     (SLOT, ["ينفع 3؟", "طب الساعة 1؟"], "الأحد الساعة 3 فاضية", False),
+    # What the customer asked for stays with the day that was looked up.
+    (SLOT, ["ينفع الأحد 3؟"], "الاتنين الساعة 3 فاضية", False),
     (VISIT, ["عايزة بعد 6", "مدينة نصر"], "بعد الساعة 6 في مدينة نصر", True),
     (ONE, ["شفته بـ 1999"], "الإعلان 1999 جنيه لسه شغال", False),
     (ONE, ["في خصم 20%؟"], "أيوه في خصم 20%", False),
@@ -183,7 +199,9 @@ class ReplyNumbersTests(unittest.TestCase):
         self.assertEqual(asked_hours(None), set())
         self.assertEqual(asked_hours({"kind": "after", "anchor": exact}), {780})
         self.assertEqual(asked_hours({"kind": "between", "start": exact, "end": {**exact, "hour": 4}}), {780, 960})
-        self.assertEqual(asked_hours({**exact, "period": "unspecified"}), {60, 780})
+        # No clinic is open at one at night. Nine can be both.
+        self.assertEqual(asked_hours({**exact, "period": "unspecified"}), {780})
+        self.assertEqual(asked_hours({**exact, "hour": 9, "period": "unspecified"}), {540, 1260})
 
     def test_the_digits_follow_the_language_and_a_name_keeps_its_own(self):
         text = "جلسة CO2 بـ 1800 جنيه\nPrice 1800"

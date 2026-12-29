@@ -22,7 +22,7 @@ _CURRENCY = r"(?:جني[هة](?:ات)?|ج\.\s?م\.?|ج(?![\w\u064b-\u0652])|EGP\
 _ANY_CURRENCY = re.compile(r"جني[هة]|ج\.\s?م|دولار|يورو|ريال|\b(?:EGP|USD|EUR|GBP|SAR)\b|[$€£]", re.IGNORECASE)
 _UNITS = (
     ("percent", r"[%٪]|(?:في ال|بال)م(?:[يئ]|ائ|اي)[ةه]|percent\b"),
-    ("minutes", r"دقيق[ةه]|دقايق|دقائق|min(?:ute)?s?\b"),
+    ("minutes", r"دقيق[ةه]|دقايق|دقائق|د(?!\w)|min(?:ute)?s?\b"),
     ("hours", r"ساع[ةه](?!\w)|ساعات|hours?\b"),
     ("sessions", r"جلس[ةه]|جلسات|sessions?\b"),
     ("pulses", r"نبض[ةه]|نبضات|pulses?\b"),
@@ -38,6 +38,16 @@ _DATES = (
     re.compile(r"(?<![\d/])(?P<d>\d{1,2})/(?P<m>\d{1,2})(?:/(?P<y>\d{4}|\d{2}))?(?![\d/])"),
     re.compile(r"(?<!\d)(?P<d>\d{1,2})-(?P<m>\d{1,2})-(?P<y>\d{4})(?!\d)"),
     re.compile(rf"(?<!\d)(?P<d>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:{_MONTH})(?!\w)(?:\s+(?P<y>\d{{4}}))?", re.IGNORECASE),
+    re.compile(rf"(?<!\w)(?:{_MONTH})\s+(?P<d>\d{{1,2}})(?!\d)(?:,?\s+(?P<y>\d{{4}}))?", re.IGNORECASE),
+)
+# A length as people say it. «ساعة» alone is one only after "takes" or "its length".
+_SPELLED_LENGTHS = tuple(
+    (re.compile(rf"(?<!\w)ب?(?:{words})(?!\w)"), minutes)
+    for words, minutes in (
+        (r"ساع[ةه]\s+و\s?نص", 90), (r"ساع[ةه]\s+و\s?ربع", 75), (r"ساع[ةه]\s+[إا]لا\s?ربع", 45), ("ساعتين", 120),
+        (r"نصف?\s+ساع[ةه]", 30), (r"ربع\s+ساع[ةه]", 15), (r"(?:تلت|ثلث)\s+ساع[ةه]", 20), (r"ساع[ةه]\s+(?:كامل[ةه]|واحد[ةه])", 60),
+        (r"(?:مد[ةت]\w*|\w{0,4}خد\w*)\s+(?:حوالي\s+)?ساع[ةه]", 60),
+    )
 )
 _PART = r"\s*و\s?نص(?:ف)?|\s*و\s?ربع|\s*و\s?(?:تلت|ثلث)|\s*[إا]لا\s?ربع|\s*[إا]لا\s?(?:تلت|ثلث)|\s+w\s?nos+|\s+w\s?rob3|\s+ella\s?rob3"
 _PERIOD = (
@@ -73,7 +83,7 @@ _HOUR_CUE = re.compile(
 )
 # Before the end of a range, or the hour when a session is over.
 _RANGE_CUE = re.compile(
-    r"(?:(?<!\w)(?:و|ل)?(?:لـ?|لحد|لغاي[ةه]|[إا]لى|to|till|until|\w{0,3}خلص\w*(?:\s+على)?)|[-–])\s*(?:الساع[ةه]\s*)?$", re.IGNORECASE
+    r"(?:(?<!\w)(?:و|ل)?(?:لـ?|لحد|لغاي[ةه]|[إا]لى|to|till|until|by|\w{0,3}خلص\w*(?:\s+على)?)|[-–])\s*(?:الساع[ةه]\s*)?$", re.IGNORECASE
 )
 _NEXT_HOUR = re.compile(r"\s*(?:و|[أا]و|ولا|or|and|[-–])\s*(?:الساع[ةه]\s*)?$", re.IGNORECASE)
 # "after 3 weeks" and "from 4 branches" are no hours.
@@ -83,8 +93,11 @@ _COUNTED = re.compile(
 )
 # Words with which our own reply says that a number covers several services at once.
 _TOGETHER = re.compile(
-    r"[إا]جمالي|مجموع|مع بعض|على بعض|الاتنين|التلات[ةه]|كلهم|الزيار[ةه]|total|together|both|the visit", re.IGNORECASE
+    r"[إا]جمالي|مجموع|مع بعض|على بعض|(?:ال|لل)(?:اتنين|تلات[ةه]|خدمتين|منطقتين|جلستين)|كله|زيار[ةه]"
+    r"|total|together|both|the visit",
+    re.IGNORECASE,
 )
+_NOON = re.compile(r"(?:بعد|قبل)\s+ال[ضظ]هر")
 _FREE = re.compile(r"فاضي|متاح|\bfree\b|available", re.IGNORECASE)
 _COMMA = re.compile(r"[،,](?!\d)")
 _SENTENCE_END = re.compile(r"\n|[؟?!؛;]|\.(?!\d)")
@@ -119,6 +132,7 @@ class Evidence:
     moments: list[tuple[date, int, int]] = field(default_factory=list)  # Free: a start, and an end that is no start.
     visits: list[tuple[date, int]] = field(default_factory=list)  # Booked already, so no proof of a free time.
     dates: set[date] = field(default_factory=set)
+    looked: set[date] = field(default_factory=set)  # The days that a lookup of this turn covered.
     hours: set[int] = field(default_factory=set)  # Asked for in a lookup of this turn, so they have no day.
     services: tuple[str, ...] = ()  # Every service of the clinic.
 
@@ -187,6 +201,12 @@ def _read(text: str, today: date, spelled: str, *, any_hour=False) -> list[_Foun
     for pattern in _DATES:
         for match in list(pattern.finditer(text)):
             take("date", _written_date(match, today), *match.span())
+    for match in list(re.finditer(r"جلسات[^\d\n.،]{0,20}:\s*(\d+)(?![\d/:]|\s?(?:جني|EGP))", text)):
+        take("sessions", float(match[1]), *match.span())
+    for pattern, minutes in _SPELLED_LENGTHS:
+        for match in list(pattern.finditer(text)):
+            if not re.search(r"\d\s*$", text[: match.start()]):
+                take("minutes", minutes, *match.span())
     for match in list(re.finditer(rf"(?:EGP|(?-i:L\.?E\.?))\s?({_NUMBER})|({_NUMBER})\s?{_CURRENCY}", text, re.IGNORECASE)):
         take("amount", _minor(match[1] or match[2]), *match.span())
     for kind, unit in _UNITS:
@@ -267,6 +287,11 @@ def _named(text: str, labels: Iterable[str], services: Iterable[str] = (), stran
             telling[label] = [word for word in words if all(in_names[form] < 3 for form in _forms(word))]
             if not telling[label] and label in strangers:
                 del every[label], telling[label]
+    ours = [set(words) for label, words in telling.items() if label not in strangers]
+    shared = set.intersection(*ours) if len(ours) > 1 else set()
+    if all(words - shared for words in ours):  # One service on two devices: only the device tells.
+        for label in telling.keys() - strangers:
+            telling[label] = [word for word in telling[label] if word not in shared]
     said = [_forms(word) for word in _words(text)]
 
     def hit(words):
@@ -300,60 +325,72 @@ def _sentence(text, one):
     return starts, stop
 
 
-def _scopes(text, one, others, says):
+def _scopes(text, one, others, names_first):
     """The pieces of a text whose words can belong to a number, the nearest first.
 
-    ``others`` are the numbers of its kind, and ``says`` tells whether a piece names something. A
-    sentence puts its names before its numbers or after them, and the first number shows which.
+    ``others`` are the numbers of its kind. A sentence puts its names before its numbers or after them.
     """
     starts, stop = _sentence(text, one)
     start = starts[-1]
     inside = [other for other in others if start <= other.start < stop]
-    if says(text[start : inside[0].start]):
+    if names_first:
         right = one.start
         for left in [*(other.end for other in reversed(inside) if other.start < one.start), start]:
             yield from reversed(_COMMA.split(text[left:right]))  # A number without a name has the one before it.
             right = left
     else:
         after = min([stop, *(other.start for other in inside if other.start > one.start)])
-        yield from _COMMA.split(text[one.end : after])
+        yield _COMMA.split(text[one.end : after])[0]
     for left, right in reversed(list(zip(starts, starts[1:], strict=False))):
         yield text[left:right]
 
 
 def _own_words(text, one, others):
-    """The words between the number before this one and this one, in its own sentence."""
-    starts, _stop = _sentence(text, one)
-    left = max([starts[-1], *(other.end for other in others if other.start < one.start)])
-    return text[starts[-1] : one.start], text[left : one.start]
+    """The pieces of its sentence up to a number, the last of them, and the words right after it."""
+    starts, stop = _sentence(text, one)
+    cuts = [other for other in others if starts[-1] <= other.start < one.start]
+    pieces = [
+        text[left:right]
+        for left, right in zip(
+            [starts[-1], *(other.end for other in cuts)], [*(other.start for other in cuts), one.start], strict=True
+        )
+    ]
+    after = min([stop, *(other.start for other in others if other.start > one.start)])
+    return pieces, pieces[-1], _COMMA.split(text[one.end : after])[0]
 
 
-def _belongs(text, one, others, facts, evidence, together=None) -> str | None:
-    """None when a value is the one of what is named beside it, and else what is wrong.
+def _strangers(labels, evidence):
+    """The services of the clinic that these labels are not about."""
+    return {name for name in evidence.services if not any(name in label for label in labels)}
+
+
+def _belongs(text, one, others, facts, evidence, together, names_first) -> str | None:
+    """None when a value is the one of what is named beside it, and else what is wrong. An empty text
+    means that nothing is named and that this turn holds no other value.
 
     ``together`` counts what several named services have in common: their sum, or their longest.
     """
     if not facts:
         return "no result of this turn holds it"
     labels = {fact.label for fact in facts}
-    strangers = {name for name in evidence.services if not any(name in label for label in labels)}
+    strangers = _strangers(labels, evidence)
 
     def names(part):
         return _named(part, labels, evidence.services, strangers)
 
     if together is not None:
-        sentence, own = _own_words(text, one, others)
-        said_so = _TOGETHER.search(own)
-        named = names(own) or (names(sentence) if said_so else set())
+        pieces, own, after = _own_words(text, one, others)
+        said_so = _TOGETHER.search(own) or _TOGETHER.search(after)
+        named = names(own) or (set().union(*map(names, pieces)) if said_so else set())
         for of in evidence.summed:
             if (len(named) > 1 and named <= of) or (said_so and not named):
                 if one.value == together([fact.value for fact in facts if fact.label in (named or of)]):
                     return None
-    named = next(filter(None, map(names, _scopes(text, one, others, names))), set())
+    named = next(filter(None, map(names, _scopes(text, one, others, names_first))), set())
     if stranger := next(iter(sorted(named & strangers)), None):
         return f"no result of this turn holds it for {stranger}"
     if not named:
-        return None if {fact.value for fact in facts} == {one.value} else "it is not clear what it belongs to"
+        return "" if {fact.value for fact in facts} == {one.value} else "it is not clear what it belongs to"
     if all(any(fact.label == label and fact.value == one.value for fact in facts) for label in named):
         return None
     return f"a result of this turn holds another value for {', '.join(sorted(named))}"
@@ -371,12 +408,13 @@ def _is_offer(text, price, sessions, found, evidence) -> bool:
     if not offers:
         return False
     labels = {fact.label for fact in evidence.offers}
-    named = _named(_COMMA.split(text[: right.end])[-1], labels, evidence.services)
+    strangers = _strangers(labels, evidence)
+    named = _named(_COMMA.split(_SENTENCE_END.split(text[: right.end])[-1])[-1], labels, evidence.services, strangers)
     return not named or any(fact.label in named for fact in offers)
 
 
 def _known_days(evidence):
-    return {day for day, *_times in [*evidence.moments, *evidence.visits]} | evidence.dates
+    return {day for day, *_times in [*evidence.moments, *evidence.visits]} | evidence.dates | evidence.looked
 
 
 def _days(text, found, evidence):
@@ -387,10 +425,18 @@ def _days(text, found, evidence):
     for one in found:
         if one.kind == "day" and (dates := {day for day in known | near if day.day == one.value}):
             named.append((one.start, one.end, dates))
+    other_day = named or any(
+        re.search(rf"(?<!\w)(?:و|ل|ب)?(?:{words})(?!\w)", text) for words, _weekday in _DAY_WORDS[3:]
+    )
     for words, weekday in _DAY_WORDS:
         for match in re.finditer(rf"(?<!\w)(?:و|ل|ب)?(?:{words})(?!\w)", text, re.IGNORECASE):
             count = _ALSO_A_COUNT.search(match[0]) and not match[0].endswith("اء")
-            if count and not text[: match.start()].rstrip().endswith("يوم") and not _LOOKS_LIKE_A_DAY.match(text[match.end() :]):
+            after = text[match.end() :]
+            if count and not (
+                text[: match.start()].rstrip().endswith("يوم")
+                or _LOOKS_LIKE_A_DAY.match(after)
+                or (other_day and not re.match(r"\s*(?:مع|على) بعض", after))
+            ):
                 continue
             dates = {day for day in known if day.weekday() == weekday}
             named.append((*match.span(), dates or {day for day in near if day.weekday() == weekday}))
@@ -427,7 +473,12 @@ def asked_hours(requested_time) -> set[int]:
         return set().union(*map(asked_hours, requested_time.values()))
     hour, minute = requested_time["hour"], requested_time.get("minute") or 0
     halves = {"am": {hour % 12}, "pm": {hour % 12 + 12}}.get(requested_time.get("period"), {hour % 12, hour % 12 + 12})
-    return {half * 60 + minute for half in ({hour} if hour > 12 else halves)}
+    return _likely({half * 60 + minute for half in ({hour} if hour > 12 else halves)})
+
+
+def _likely(hours):
+    """Of two halves of the day, only the later one for an hour from 12 to 6: no clinic is open at 3 at night."""
+    return {hour for hour in hours if len(hours) == 1 or hour >= 7 * 60}
 
 
 def said_by_customer(texts: Iterable[str], today: date) -> tuple[set[int], set[date]]:
@@ -438,7 +489,7 @@ def said_by_customer(texts: Iterable[str], today: date) -> tuple[set[int], set[d
     for text in texts:
         for one in _read(_ARABIZI.sub(" ", text.translate(_DIGITS)), today, spelled, any_hour=True):
             if one.kind == "hour":
-                hours |= one.value
+                hours |= _likely(one.value)
             elif one.kind == "date" and one.value:
                 dates.add(one.value)
     return hours, dates
@@ -464,6 +515,11 @@ def problem(text: str, evidence: Evidence, said: Iterable[str] = (), names_from:
         said_hours, _ = said_by_customer(said[-1:], evidence.today)
     hours = said_hours | evidence.hours
     days = _days(text, found, evidence)
+    # «الضهر» is a time here, and the back in the name of a laser session.
+    named_in = _NOON.sub(lambda match: " " * len(match[0]), named_in)
+    for one in found:
+        if one.kind == "hour":
+            named_in = named_in[: one.start] + " " * (one.end - one.start) + named_in[one.end :]
     rest = text
     for one in found:
         rest = rest[: one.start] + " " * (one.end - one.start) + rest[one.end :]
@@ -473,32 +529,64 @@ def problem(text: str, evidence: Evidence, said: Iterable[str] = (), names_from:
     for one in found:
         same = [other for other in found if other.kind == one.kind]
         wrong = None
-        if one.kind == "amount":
-            offered = any(_is_offer(text, one, other, found, evidence) for other in found if other.kind == "sessions")
-            wrong = None if offered else _belongs(named_in, one, same, evidence.prices, evidence, sum)
-            if wrong:
-                wrong += (
-                    ". Name the service beside its own price, or show several prices with {{price}} and their sum with "
-                    "{{total}}. Say the price of a package offer together with its sessions. Never repeat an amount "
-                    "that the customer named"
-                )
-        elif one.kind == "minutes":
-            wrong = _belongs(named_in, one, same, evidence.minutes, evidence, max)
-        elif one.kind == "sessions":
-            offered = any(_is_offer(text, other, one, found, evidence) for other in found if other.kind == "amount")
-            wrong = None if offered else _belongs(named_in, one, same, evidence.sessions, evidence)
-        elif one.kind == "pulses":
-            wrong = _belongs(named_in, one, same, evidence.pulses, evidence)
+        if one.kind in {"amount", "minutes", "sessions", "pulses"}:
+            wrong = _owned(text, named_in, one, same, found, evidence)
         elif one.kind in {"date", "day"}:
             wrong = _date_problem(one, days, evidence, said_dates)
         elif one.kind == "hour":
-            if not one.value & hours and not _hour_holds(text, one, _day_beside(text, one, days, same), evidence):
+            day = _day_beside(text, one, days, same)
+            repeated = one.value & hours and (day is None or not evidence.looked or day & (evidence.looked | said_dates))
+            if not repeated and not _hour_holds(text, one, day, evidence):
                 wrong = "no result of this turn holds this hour for the day named beside it"
         else:
             wrong = "no result of this turn holds it. Say it in another way, or leave it out"
         if wrong:
             return f"«{one.text.strip()}»: {wrong}."
     return None
+
+
+def _owned(text, named_in, one, same, found, evidence) -> str | None:
+    """What is wrong with an amount, a length or a count, read in the way that suits its whole sentence."""
+    kind = one.kind
+    if kind == "minutes" and not evidence.minutes and not re.search(r"\d", one.text):
+        return None  # "Half an hour" in a turn that read no session length is about something else.
+    facts, together = {
+        "amount": (evidence.prices, sum),
+        "minutes": (evidence.minutes, max),
+        "sessions": (evidence.sessions, None),
+        "pulses": (evidence.pulses, None),
+    }[kind]
+
+    def wrong(other, names_first):
+        if kind == "amount" and any(_is_offer(text, other, count, found, evidence) for count in found if count.kind == "sessions"):
+            return None
+        if kind == "sessions" and (
+            any(_is_offer(text, price, other, found, evidence) for price in found if price.kind == "amount")
+            or (other.value == 1 and not evidence.sessions)  # «1 جلسة» beside the price of one.
+        ):
+            return None
+        return _belongs(named_in, other, same, facts, evidence, together, names_first)
+
+    # Its sentence puts every name before its number, or every name after it. Only one of the two has to fit.
+    starts, stop = _sentence(text, one)
+    inside = [other for other in same if starts[-1] <= other.start < stop]
+    before, after = ([wrong(other, way) for other in inside] for way in (True, False))
+    # A number that seems alone on one side is not, when the other side gives it to something else.
+    before, after = (
+        [there if here == "" and there else here for here, there in zip(way, other, strict=True)]
+        for way, other in ((before, after), (after, before))
+    )
+    if not any(before) or not any(after):
+        return None
+    at = inside.index(one)
+    reason = before[at] or after[at]
+    if reason and kind == "amount":
+        reason += (
+            ". Name the service beside its own price, or show several prices with {{price}}, their sum with {{total}} and "
+            "one service on several devices with {{device_options}}. Say the price of a package offer together with its "
+            "sessions. Never repeat an amount that the customer named"
+        )
+    return reason
 
 
 def _hour_holds(text, one, day, evidence) -> bool:
@@ -528,8 +616,10 @@ def _date_problem(one, days, evidence, said) -> str | None:
     weekdays = {day.weekday() for dates in beside for day in dates}
     if weekdays and one.value.weekday() not in weekdays:
         return f"it is a {one.value:%A}, and another day is named beside it"
-    # context.now lists the next 14 days with their weekdays, and the backend wrote that list.
-    if one.value in known or (one.value in near and weekdays):
+    # context.now lists the coming days with their weekdays, and the backend wrote that list. A turn
+    # that looked days up says only those.
+    coming = {evidence.today + timedelta(days=ahead) for ahead in range(7)}
+    if one.value in known or (one.value in coming and weekdays and not evidence.looked):
         return None
     return "it is not a date of a result of this turn"
 

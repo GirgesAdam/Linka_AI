@@ -487,6 +487,12 @@ def _device_names(db, workspace) -> dict:
     return {ref("device", device): device.name for device in devices}
 
 
+def _service_names(db, workspace) -> dict:
+    from app.models.service import Service
+
+    return {ref("service", row): row.name for row in db.scalars(select(Service).where(Service.workspace_id == workspace.id))}
+
+
 def _with_proposal_terms(requests, terms):
     """A service in the shown proposal has the price and coverage of that proposal.
 
@@ -1118,13 +1124,13 @@ def _has_system_word(db, workspace, text):
     return bool(_SYSTEM_WORD.search(text))
 
 
-def _saved_names(db, workspace, holding="", *more, only_services=False):
+def _saved_names(db, workspace, holding="", *more):
     """What this clinic calls its services, branches and devices, and the names in these columns too."""
     from app.models.branch import Branch
     from app.models.clinic_inventory import ClinicLaserDevice
     from app.models.service import Service
 
-    for named in (Service.name,) if only_services else (Service.name, Branch.name, ClinicLaserDevice.name, *more):
+    for named in (Service.name, Branch.name, ClinicLaserDevice.name, *more):
         yield from db.scalars(
             select(named).where(named.class_.workspace_id == workspace.id, named.contains(holding, autoescape=True))
         )
@@ -1166,12 +1172,13 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
     What code writes as a block (free times, addresses, opening hours, the clinic's own text) is
     left to its claim, except the hours inside a free window.
     """
+    devices = _device_names(db, workspace)
+    services = _service_names(db, workspace)
+    balances = _balances_are_local(db, workspace)
     known = numbers.Evidence(
         today=now.astimezone(resolve_timezone(workspace, None)).date(),
-        services=tuple(_saved_names(db, workspace, only_services=True)),
+        services=tuple(services.values()),
     )
-    devices = _device_names(db, workspace)
-    balances = _balances_are_local(db, workspace)
 
     def label(service, device):
         return f"{service} ({device})" if device else service
@@ -1193,10 +1200,12 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
             if data.get("timezone") and (result["outcome"] == "ok" or _found_nothing_free(result)):
                 known.hours |= numbers.asked_hours(args.get("requested_time"))
                 first, last = _days_checked(args, result, now)
-                known.dates |= {first + timedelta(days=ahead) for ahead in range((last - first).days + 1)}
+                known.looked |= {first + timedelta(days=ahead) for ahead in range((last - first).days + 1)}
             if slot := data.get("exact_slot"):
                 day, start = date.fromisoformat(slot["local_date"]), numbers.minutes_of(slot["local_start"])
                 known.moments.append((day, start, start + slot["duration_minutes"]))
+                of = label(services.get(slot["service_ref"], ""), devices.get(slot["device_ref"]))
+                known.minutes.append(numbers.Fact(of, slot["duration_minutes"]))
             for window in data.get("dynamic_windows") or []:
                 start, end = (numbers.minutes_of(window[key]) for key in ("start_local", "end_local"))
                 known.moments.append((date.fromisoformat(window["local_date"]), start, end))
