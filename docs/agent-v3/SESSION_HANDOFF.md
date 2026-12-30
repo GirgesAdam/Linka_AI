@@ -520,9 +520,23 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - Run 52684648673 stopped at one fault for all 12 customers: the model never called a tool. DECISION_LOG has both causes. L65 to L76 are still untried for what they were written for: prices, savings, amounts in words and hours.
 - Branch `claude/reply-is-a-choice`: the reply is a call (`reply_to_customer`) and no form is forced, and a reply without words gets the second try. Prompt v3.25, the contract and the business rules are the same.
 - First numbers at Baidu, for short answers without any tool: 2.8 s for a request at the median and 10.1 s at p95, 86% of the input cached, and 93% of the output was reasoning. One answer reached the 2,048 limit while it thought.
-- **Next run, suggested to the owner:** `first_two` (P01 and P06), about 10 requests, before the 12. What it shows in `model_answers[].items`:
+- The run after it was `live_customers_7` again (below), and not `first_two`: its messages are fixed, and the owner wants each customer played live. What a run shows in `model_answers[].items`:
   - `function_call:` with a clinic tool in the first answer of each customer: the first cause was right.
   - `function_call:reply_to_customer` first, with a promise or an invented fact: the form was not the cause. Look next at the model or the provider.
   - `message` and `reply_not_json` often: the model does not take the reply as a call.
   - `reply_without_words` in `refused`: it still writes empty texts, and now they are seen.
+- **No run is approved.**
+
+## After the second DeepSeek run (30 December 2026)
+
+- Run 52744182252: 6 of 12 booked, 6 at reception, no critical failure. DECISION_LOG has the four causes. Branch `claude/right-answers-reach-the-customer`. Prompt v3.25 is the same.
+- Where: `CLAIM_TOOLS`, `only_source`, `_plain_reply` and `_used_all_its_room` in the gateway, `_at_their_results` in the reply. A new claim kind needs its tools in `CLAIM_TOOLS`, and a test fails without them.
+- A whole reply took 12.7 s at the median and 33.2 s at most. Thinking was 70% of the output.
+- For the reader of the next run:
+  - Count `reply_not_json`, `form_corrections` and `grounding_retries`. They were 9, 8 and 6 in 32 turns.
+  - In `usage`, `used_all_its_room` marks an answer at the limit. The request after it should have no `reasoning_tokens`. If it fails instead, the provider does not take a turn that stops thinking.
+  - Read each reply that has `message` in `items` and was sent. A plan of the model, or a promise with nothing behind it, must not be among them.
+  - Read each booking whose details stand at the end: do they repeat what the text says already?
+- Known and left: the `answers` of a handoff can name the wrong result too, and then the fact is left out without a word. Not seen yet.
+- Still untried: the changed price (L70), the nearer branch (L67), the whole price list (L74), weeks between sessions (L71), "when will I be done" (L65).
 - **No run is approved.**
