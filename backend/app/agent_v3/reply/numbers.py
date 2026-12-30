@@ -651,7 +651,7 @@ def headings(pieces: list[str], names: Iterable[str], today: date, known: Iterab
             if count:
                 whole.add(name)
         if any(re.fullmatch(rf"\W*[ولب]?(?:{words})\W*", rest) for words, _weekday in _DAY_WORDS):
-            rest = f"يوم {rest}"  # Alone over a list, «التلات:» is the day and not "the three".
+            rest = re.sub(r"^\W*", "يوم ", rest)  # Alone over a list, «التلات:» is the day and not "the three".
         found = _read(rest, today, SPELLED_HOUR.pattern)
         dates = {day for _start, _end, one in _days(rest, found, known) for day in one}
         for one in found:  # «15 أكتوبر» is a day, and not the branch «6 أكتوبر».
