@@ -823,14 +823,21 @@ class OpenRouterGatewayTests(unittest.TestCase):
         class Waiting:
             status_code = 200
 
-            def iter_bytes(self):
-                yield from [b" "] * 1_000
+            def __init__(self, byte):
+                self.byte, self.read = byte, 0
 
-        clock = iter(range(0, 100_000, 25))
-        with patch("app.agent_v3.model_gateway.time.monotonic", lambda: next(clock)):
-            outcome, _posted, gateway = self._post(Waiting())
-        self.assertEqual((outcome, gateway.spend_guard.unresolved_count), ("timeout", 1))
-        self.assertEqual(gateway.drain_usage_records()[0]["http_status"], 200)
+            def iter_bytes(self):
+                for self.read in range(1, 1_000):
+                    yield self.byte
+
+        # Each byte takes 25 seconds. An answer that has begun may take twice as long, and no more.
+        for byte, read in ((b" ", 3), (b"{", 5)):
+            with self.subTest(byte=byte):
+                clock, slow = iter(range(0, 100_000, 25)), Waiting(byte)
+                with patch("app.agent_v3.model_gateway.time.monotonic", lambda clock=clock: next(clock)):
+                    outcome, _posted, gateway = self._post(slow)
+                self.assertEqual((outcome, gateway.spend_guard.unresolved_count, slow.read), ("timeout", 1, read))
+                self.assertEqual(gateway.drain_usage_records()[0]["http_status"], 200)
 
     def test_an_answer_that_ends_late_is_still_used_and_paid(self):
         body = json.dumps(response()).encode()

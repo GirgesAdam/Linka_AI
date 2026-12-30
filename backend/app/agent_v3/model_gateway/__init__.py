@@ -947,11 +947,12 @@ class OpenRouterGateway:
                 ) as response:
                     http_status = response.status_code
                     # The timeout of httpx is for one read, and blank bytes can keep a waiting
-                    # request alive without end. An answer that has begun is read to its end,
-                    # because it holds the charge.
+                    # request alive without end. An answer that has begun gets the same time
+                    # again, because it holds the charge.
                     for chunk in response.iter_bytes():
                         body += chunk
-                        if time.monotonic() - started > self.timeout_seconds and not body.strip():
+                        allowed = self.timeout_seconds * (2 if body.strip() else 1)
+                        if time.monotonic() - started > allowed:
                             raise httpx.ReadTimeout("No answer came in time.")
                 data = json.loads(body)
             # OpenRouter can also report a failed provider inside an answer with status 200.
