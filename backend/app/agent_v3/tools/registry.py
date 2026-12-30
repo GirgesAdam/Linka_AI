@@ -20,7 +20,7 @@ from app.agent_v3.reply import (
 )
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.branch_facts import branch_contact, branch_week
-from app.agent_v3.tools.clinic_info import find_sections
+from app.agent_v3.tools.clinic_info import find_sections, services_with_text
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.agent_v3.tools.staff_text import NEEDS_RECEPTION, SUPPORT_LABELS, without_references
 from app.core.config import settings
@@ -136,6 +136,8 @@ IMPORTED_VISIT_PREFIX = "historical:"
 
 # RD-16: said beside the facts it is about, because an hour was offered from them alone.
 NOT_A_FREE_TIME = "This does not show any free day or hour. Only find_availability does."
+# A summary holds 1200 characters.
+MAX_LISTED_SERVICES = 600
 
 
 def envelope(data, outcome="ok", *, error_code=None, error_message=None, summary=None):
@@ -590,14 +592,14 @@ class Gate:
         matches.sort(key=lambda m: (len(m["name"]), m["name"]))
         if topic == "doctors" and not matches:
             return self._doctors_by_service(query, limit)
-        texts = self._clinic_text(query, topic)
+        texts, held_back = self._clinic_text(query, topic)
         # Keep room for the approved text when many catalog names match.
         matches = matches[: max(1, limit - len(texts))]
         for match in matches:
             if match["kind"] == "doctor":
                 match["summary"] = self._doctor_summary(match["ref"])
         doctors = any(match["kind"] == "doctor" for match in matches)
-        return envelope(dict(items=(matches + texts)[:limit]), summary=NOT_A_FREE_TIME if doctors else None)
+        return envelope(dict(items=(matches + texts)[:limit]), summary=NOT_A_FREE_TIME if doctors else held_back)
 
     def _doctors_by_service(self, query, limit):
         """KN-09: every doctor who takes bookings for the named service, in name order and never ranked."""
@@ -637,14 +639,15 @@ class Gate:
         return envelope(dict(items=items), summary=summary)
 
     def _clinic_text(self, query, topic):
+        """The clinic's own text for this query, and what to say about text that it could not reach."""
         if topic not in (None, "general", "policies", "services"):
-            return []
+            return [], None
         content = read_runtime_knowledge_text(self.db, workspace_id=self.workspace.id)
         if not content:
-            return []
+            return [], None
         # Inactive services are included so that their text is never general text.
         names = self.db.scalars(select(Service.name).where(Service.workspace_id == self.workspace.id)).all()
-        return [
+        found = [
             dict(
                 ref="info_" + hashlib.sha256(f"{section.heading}\n{section.body}".encode()).hexdigest()[:16],
                 kind="clinic_info",
@@ -653,6 +656,19 @@ class Gate:
             )
             for section in find_sections(content, names, query)
         ]
+        active = {row.name for row in self.catalog["service"].values()}
+        theirs = [] if found else sorted(active.intersection(services_with_text(content, names, query)))
+        if not theirs:
+            return found, None
+        # An empty result would read as "the clinic has no such text".
+        listed = ", ".join(theirs)
+        if len(listed) > MAX_LISTED_SERVICES:
+            listed = "some of those in context.catalog"
+        return found, (
+            "No general clinic text matches. The text of a service was not searched, because the query has no"
+            f" exact service name. Services that have their own text: {listed}. If the question is about one of"
+            " them, search again with its exact name."
+        )
 
     def _doctor_summary(self, key, searched=()):
         """Specialization, branches and offered services only: no biography, contact or ranking."""

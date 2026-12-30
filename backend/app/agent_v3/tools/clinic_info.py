@@ -112,6 +112,17 @@ def _opposite_timing(query_words, heading_words):
     )
 
 
+def services_with_text(content, names, query):
+    """The services whose own text this query cannot reach, because it names no service exactly.
+
+    Empty when the query names one: then that service's text was searched, and nothing was held back.
+    """
+    if _named_services(query, names):
+        return []
+    owned = {name for section in _sections(content, names) for name in section.services}
+    return [name for name in names if _normalize(name) in owned]
+
+
 def find_sections(content, names, query):
     """The best matching sections; several only when they match equally well.
 
