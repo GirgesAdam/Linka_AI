@@ -1499,6 +1499,10 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
 
     proposal_placeholder = "{{proposal}}"
     if reply.proposal_ref is not None:
+        if plan is not None and proposal_placeholder not in reply.text:
+            # The reply names the plan, so only the place of its details was forgotten. The end of the
+            # text is where they stand. The press on their button still decides.
+            reply = replace(reply, text=f"{reply.text.rstrip()}\n\n{proposal_placeholder}")
         if plan is None or reply.text.count(proposal_placeholder) != 1:
             return refuse("proposal_ref needs a plan_booking of this turn that succeeded, and {{proposal}} once in the text.")
         proposal = _proposal_for_ref(
