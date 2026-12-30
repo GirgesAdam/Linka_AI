@@ -72,15 +72,13 @@ CLAIM_TOOLS = {
     "appointments": frozenset({"list_appointments"}),
 }
 # Results with a fact of their own that reads like this one: what an offer costs beside what a session
-# costs, or when a booked visit is beside when a time is free.
+# costs, or what the clinic's text says about either.
 _READS_LIKE = {
-    **dict.fromkeys(("price", "total"), frozenset({"get_package_status", "search_clinic_knowledge"})),
+    **dict.fromkeys(("price", "total", "coverage"), frozenset({"get_package_status", "search_clinic_knowledge"})),
     "duration": frozenset({"search_clinic_knowledge"}),
-    **dict.fromkeys(
-        ("date", "time", "branch", "doctor", "device"),
-        frozenset({"list_appointments", "get_customer_context", "search_clinic_knowledge"}),
-    ),
 }
+# A visit that is booked already has these too, and many results may speak of one.
+_OF_A_VISIT = frozenset({"date", "time", "branch", "doctor", "device"})
 
 
 def only_source(kind: str, ran: list[str]) -> int | None:
@@ -90,7 +88,7 @@ def only_source(kind: str, ran: list[str]) -> int | None:
     reads like it, is a doubt.
     """
     holding = [index for index, name in enumerate(ran) if name in CLAIM_TOOLS.get(kind, ())]
-    if len(holding) != 1 or _READS_LIKE.get(kind, frozenset()).intersection(ran):
+    if kind in _OF_A_VISIT or len(holding) != 1 or _READS_LIKE.get(kind, frozenset()).intersection(ran):
         return None
     return holding[0]
 
@@ -785,14 +783,17 @@ class OpenRouterGateway:
         """The reply that stands in plain text, when nothing about it is in doubt.
 
         A placeholder shows that it is a reply and not a bare promise. The model thinks in English, so
-        only a text that is mostly Arabic is read, and any other one is asked for again. Each placeholder
+        a text with a line that is mostly Latin is asked for again. Each placeholder
         must have one result of the turn that can hold it. The checks of a reply are the same for this one.
         """
         kinds = list(dict.fromkeys(_PLACEHOLDER.findall(text)))
-        written = _PLACEHOLDER.sub("", text)
         if not kinds or _MARKUP.search(text) or len(self._ran) != len(results):
             return None
-        if len(re.findall(r"[\u0621-\u064a]", written)) <= len(re.findall(r"[A-Za-z]", written)):
+        lines = [
+            (len(re.findall(r"[\u0621-\u064a]", line)), len(re.findall(r"[A-Za-z]", line)))
+            for line in _PLACEHOLDER.sub("", text).splitlines()
+        ]
+        if not any(arabic for arabic, _latin in lines) or any(latin > arabic for arabic, latin in lines):
             return None
         proposal_ref, claims = None, []
         for kind in kinds:
@@ -809,8 +810,9 @@ class OpenRouterGateway:
             proposal_ref = proposal.get("proposal_ref") if planned.get("outcome") == "ok" else None
             if not proposal_ref:
                 return None
-        # A lookup without a proposal leaves a booking open, and only Reply.update can say which one.
-        if "find_availability" in self._ran and proposal_ref is None:
+        # A lookup without a proposal leaves a booking open, and only Reply.update can say which one. A
+        # plan that the text does not show would leave the customer without its button.
+        if proposal_ref is None and {"find_availability", "plan_booking"}.intersection(self._ran):
             return None
         return Reply(text, tuple(claims), None, proposal_ref)
 
@@ -948,6 +950,13 @@ class OpenRouterGateway:
         used = (self._extract_usage(data) or {}).get("output_tokens") or 0
         return used >= self.max_output_tokens
 
+    @classmethod
+    def _broke_off(cls, data: dict[str, Any], reason: str | None) -> bool:
+        """Whether a refused answer stopped in the middle: it does not parse, or a call has a name and nothing more."""
+        calls = (cls._choice(data).get("message") or {}).get("tool_calls") or []
+        blank = any(cls._name_of(call) and cls._arguments_of(call["function"]) == "{}" for call in calls)
+        return reason in _BROKEN_OFF or blank
+
     def _cut_off(self, data: dict[str, Any]) -> bool:
         """Whether the provider says that the answer stopped at the output limit."""
         return self._choice(data).get("finish_reason") == "length"
@@ -975,7 +984,7 @@ class OpenRouterGateway:
             # Nothing of the answer was used. It is asked for once more in a turn, when it was cut,
             # or when the model can correct its form. The second request has its own reservation, so the
             # ceiling holds.
-            cut = self._cut_off(data) or (refused.reason in _BROKEN_OFF and self._used_all_its_room(data))
+            cut = self._cut_off(data) or (self._used_all_its_room(data) and self._broke_off(data, refused.reason))
             correct = refused.correction is not None and not cut
             if self._asked_again or not (correct or cut):
                 raise

@@ -1084,6 +1084,9 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual(sent[1]["messages"], sent[0]["messages"])
         self.assertEqual(sent[1]["reasoning"], {"effort": "none"})
         self.assertEqual([row["used_all_its_room"] for row in gateway.drain_usage_records()], [True, False])
+        for blank in (tool_call(REPLY_CALL, ""), tool_call("find_availability", "")):
+            sent = self._ask(response(blank, usage=full), response())[1]
+            self.assertEqual(sent[1]["reasoning"], {"effort": "none"})
         # A whole answer keeps its own correction, and a good one is used.
         wrong = {**self._wrong(), "usage": full}
         self.assertIn("requested_date", self._correction(self._ask(wrong, response())[1]))
@@ -1133,6 +1136,8 @@ class OpenRouterGatewayTests(unittest.TestCase):
             ("a call written as text", '<｜DSML｜ invoke name="reply_to_customer">{{price}}</｜DSML｜ invoke>', [quote]),
             ("thinking", "</think>السعر {{price}}", [quote]),
             ("a plan in English", "The quote is ready. I will give {{price}} and ask.", [quote]),
+            ("a plan in English before it", "I will answer now.\n\nأسعار الجلسات عندنا لحضرتك:\n{{price}}\nتحبي ميعاد؟", [quote]),
+            ("the booking would have no button", "تمام، الجلسة {{coverage}} واضغطي على الزر", [plan]),
             ("the price of an offer reads like it", "الباقة بـ {{price}}", [("get_package_status", ok), quote]),
             ("the hour of a visit reads like it", "ميعادك {{time}}", [("list_appointments", ok), plan]),
             ("broken JSON", '{"text": "السعر {{price}}"', [quote]),
