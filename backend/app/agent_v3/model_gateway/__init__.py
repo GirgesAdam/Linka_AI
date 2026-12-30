@@ -59,6 +59,47 @@ CLAIM_KINDS = (
     "packages", "duration", "branch_info", "branch_hours", "total",
 )
 
+# The tools whose result can hold each fact. booking_confirmed is not here: only a press leads to it.
+CLAIM_TOOLS = {
+    **dict.fromkeys(("price", "coverage"), frozenset({"quote_services", "plan_booking"})),
+    **dict.fromkeys(("total", "duration"), frozenset({"quote_services"})),
+    **dict.fromkeys(("date", "time"), frozenset({"find_availability", "plan_booking"})),
+    **dict.fromkeys(("window", "clarification"), frozenset({"find_availability"})),
+    "device_options": frozenset({"find_availability", "quote_services"}),
+    **dict.fromkeys(("branch", "doctor", "device"), frozenset({"plan_booking"})),
+    **dict.fromkeys(("clinic_info", "branch_info", "branch_hours"), frozenset({"search_clinic_knowledge"})),
+    **dict.fromkeys(("packages", "package_offers", "pulse_balances"), frozenset({"get_package_status"})),
+    "appointments": frozenset({"list_appointments"}),
+}
+# Results with a fact of their own that reads like this one: what an offer costs beside what a session
+# costs, or when a booked visit is beside when a time is free.
+_READS_LIKE = {
+    **dict.fromkeys(("price", "total"), frozenset({"get_package_status", "search_clinic_knowledge"})),
+    "duration": frozenset({"search_clinic_knowledge"}),
+    **dict.fromkeys(
+        ("date", "time", "branch", "doctor", "device"),
+        frozenset({"list_appointments", "get_customer_context", "search_clinic_knowledge"}),
+    ),
+}
+
+
+def only_source(kind: str, ran: list[str]) -> int | None:
+    """The one result of the turn that can hold this fact, or None when the turn leaves a doubt.
+
+    ``ran`` names the tool of each result. A second result that can hold it, or one with a fact that
+    reads like it, is a doubt.
+    """
+    holding = [index for index, name in enumerate(ran) if name in CLAIM_TOOLS.get(kind, ())]
+    if len(holding) != 1 or _READS_LIKE.get(kind, frozenset()).intersection(ran):
+        return None
+    return holding[0]
+
+
+def holds_no_claim(tool: str) -> bool:
+    """Whether no claim can ever come from this tool, so that a claim on its result was counted wrong."""
+    return not any(tool in tools for tools in CLAIM_TOOLS.values())
+
+
 INSTRUCTIONS = """You are Linka, the smart assistant of the clinic in context.clinic_name. You answer its customers and prepare their bookings, only with the tools you are given and only on the record of the customer who writes.
 
 What always holds:

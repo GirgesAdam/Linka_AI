@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from app.agent_v3.context import ref
-from app.agent_v3.model_gateway import CLAIM_KINDS, Claim
+from app.agent_v3.model_gateway import CLAIM_KINDS, Claim, holds_no_claim, only_source
 from app.agent_v3.reply import numbers
 from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
@@ -1131,6 +1131,28 @@ def _one_name(reply):
     )
 
 
+def _at_their_results(reply, requests):
+    """The reply with each claim at the result that can hold its fact.
+
+    The model counts the results, and may count wrong. A claim that names a result from which no claim
+    can come, such as get_customer_context, moves to the one result of the turn that can hold its fact.
+    When the turn leaves a doubt, or another claim names that result already, nothing moves and the
+    claim is refused as before.
+    """
+    ran = [name for name, _args, _result in requests]
+    claims = list(reply.claims)
+    for index, claim in enumerate(claims):
+        if not isinstance(claim, Claim) or type(claim.source) is not int or not 0 <= claim.source < len(requests):
+            continue
+        source = only_source(claim.kind, ran) if holds_no_claim(ran[claim.source]) else None
+        if source is None or any(
+            isinstance(other, Claim) and (other.kind, other.source) == (claim.kind, source) for other in claims
+        ):
+            continue
+        claims[index] = replace(claim, source=source)
+    return replace(reply, claims=tuple(claims))
+
+
 def _has_system_word(db, workspace, text):
     """Whether text for a customer holds a word that only a system writes, such as service_name.
 
@@ -1406,7 +1428,7 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
 
     if not isinstance(reply.text, str) or not isinstance(reply.claims, tuple):
         return refuse("The reply has no text or no list of claims.")
-    reply = _one_name(reply)
+    reply = _at_their_results(_one_name(reply), requests)
     replacements = {}
     apart = {}  # The facts that stand once for each of their claims, in the same order.
     proposal_to_display = None

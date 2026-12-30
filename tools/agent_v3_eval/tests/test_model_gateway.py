@@ -1138,6 +1138,8 @@ class OpenRouterGatewayTests(unittest.TestCase):
         tools = model_gateway.CLAIM_TOOLS
         self.assertEqual(set(tools), set(CLAIM_KINDS) - {"booking_confirmed"})
         self.assertTrue(all(names and names <= SUPPORTED_TOOL_NAMES for names in tools.values()))
+        self.assertTrue(model_gateway.holds_no_claim("get_customer_context"))
+        self.assertFalse(any(map(model_gateway.holds_no_claim, set().union(*tools.values()))))
 
     def test_a_second_cut_answer_ends_the_turn(self):
         outcome, sent, _gateway = self._ask(self._cut(), self._cut(), response())

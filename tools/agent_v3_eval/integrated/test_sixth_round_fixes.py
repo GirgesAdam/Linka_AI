@@ -22,6 +22,10 @@ from tools.agent_v3_eval.integrated.test_second_try import (  # noqa: F401
     called,
     ran,
 )
+from tools.agent_v3_eval.integrated.test_stated_facts import (  # noqa: F401
+    customer,
+    status_call,
+)
 from tools.agent_v3_eval.integrated.test_w1 import (
     PRICE,
     PRICE_TEMPLATE,
@@ -42,12 +46,10 @@ def shown(results):
 # ------------------------------------------------------------- a claim that names the wrong result
 
 
-@pytest.mark.parametrize("source", [0, 2])
-def test_a_claim_is_read_from_the_one_result_that_can_hold_it(booking_chat, source):
+def test_a_claim_is_read_from_the_one_result_that_can_hold_it(booking_chat):
     """The model counted wrong. Only one result of the turn is a quote, so the price is not in doubt."""
     h = booking_chat
-    steps = [READ_CUSTOMER, h.quote, with_args(availability(h, None), requested_date="2026-12-17")]
-    assert h.send("بكام؟", *steps, Reply(PRICE_TEMPLATE, claims("price", source))) == "ok"
+    assert h.send("بكام؟", READ_CUSTOMER, h.quote, Reply(PRICE_TEMPLATE, claims("price", 0))) == "ok"
     assert h.sink.messages == [PRICE]
     assert "grounding_regeneration" not in [call["name"] for call in h.run.calls]
 
@@ -63,6 +65,27 @@ def test_two_results_that_could_hold_it_are_never_chosen_between(booking_chat):
     h = booking_chat
     reason = refusal_reason(h, READ_CUSTOMER, h.quote, h.quote, Reply(PRICE_TEMPLATE, claims("price", 0)))
     assert "Claim price has no value in result 0" in reason
+
+
+def test_a_result_with_facts_of_its_own_was_named_on_purpose(booking_chat):
+    """The model may have meant what that result holds, so its claim is not moved to another one."""
+    h = booking_chat
+    times = with_args(availability(h, None), requested_date="2026-12-17")
+    reason = refusal_reason(h, times, h.quote, Reply(PRICE_TEMPLATE, claims("price", 0)))
+    assert "in result 0 (find_availability" in reason
+
+
+def test_the_price_of_a_session_never_stands_for_the_price_of_a_package(customer):  # noqa: F811
+    h = customer
+    steps = [READ_CUSTOMER, status_call(), h.quote]
+    reason = refusal_reason(h, *steps, Reply("الباقة بـ {{price}}", claims("price", 0)))
+    assert "in result 0 (get_customer_context" in reason
+
+
+def test_a_free_time_never_stands_for_the_booked_visit(booking_chat):
+    h = booking_chat
+    visit = Reply("ميعادك {{date}} الساعة {{time}}", (*claims("date", 0), *claims("time", 0)))
+    assert "Claim date has no value in result 0" in refusal_reason(h, READ_CUSTOMER, availability(h, AT_EIGHT), visit)
 
 
 def test_a_result_that_a_claim_already_names_is_not_shown_twice(booking_chat):
