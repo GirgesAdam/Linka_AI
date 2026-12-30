@@ -18,7 +18,7 @@
 |---|---|
 | OWNER_SCOPE_AMENDMENT_2026-12-14.md | Controlling BL-A02–BL-A12 scope decisions and reception package-assignment gap. |
 | V3_TOOL_SURFACE_TARGET_13.json | Reference inventory for the owner-approved 13 Agent tools; not imported by runtime. |
-| V3_TOOL_CONTRACTS.json | Active 13-tool runtime contract candidate. Approved for the Muse text pilot only. |
+| V3_TOOL_CONTRACTS.json | Active 13-tool runtime contract candidate. Approved for the text pilot only. |
 | V3_TOOL_CONTRACTS.md | Implemented tool boundaries, price/package rules and compatibility limits. |
 | traceability_scope_reset.csv | Scope-aware crosswalk and new acceptance cases; original 318-row traceability.csv remains historical. |
 | PHASE3_PILOT_MATRIX.md | The 24-case pilot target. Runs offline. The owner dispatches a live run of 22. |
@@ -27,10 +27,10 @@
 
 ## Actual implementation state
 
-Main has the 13-tool contract, schema loader, MuseGateway and registry, reception package assignment, multi-service booking on one appointment with one common doctor, independent devices per service, and isolated trusted confirmation. Booking accepts no package or billing selection and writes no package, Pulse or financial usage. Existing appointment lifecycle changes go to reception.
+Main has the 13-tool contract, schema loader, model gateway and registry, reception package assignment, multi-service booking on one appointment with one common doctor, independent devices per service, and isolated trusted confirmation. Booking accepts no package or billing selection and writes no package, Pulse or financial usage. Existing appointment lifecycle changes go to reception.
 
 The acceptance runner, graders and scorer use the 13-tool contract, and all 24 pilot cases replay offline in CI. Voice Path B is not implemented. See [the evaluation workspace](../../tools/agent_v3_eval/README.md).
 
 ## Safety
 
-The one approved provider use is the 22-conversation Muse text pilot, dispatched by the owner with a ceiling. No Voice Transcribe call, other provider call or spend, WhatsApp send, production appointment/financial operation, deployment, secret change, clinic activation, W3 or 600-case benchmark is authorized by the current candidate. Request a separate owner gate after offline acceptance and human review.
+The one approved provider use is the text pilot on DeepSeek V4.1 Flash through OpenRouter (BL-A35), dispatched by the owner with a ceiling. No Voice Transcribe call, other provider call or spend, WhatsApp send, production appointment/financial operation, deployment, secret change, clinic activation, W3 or 600-case benchmark is authorized by the current candidate. Request a separate owner gate after offline acceptance and human review.

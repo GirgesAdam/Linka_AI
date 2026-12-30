@@ -14,7 +14,7 @@ from app.agent_v3.model_gateway import (
     Claim,
     FakeModel,
     Gateway,
-    MuseGateway,
+    OpenRouterGateway,
     Reply,
 )
 from app.agent_v3.records import Run, summarize
@@ -365,10 +365,10 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
         raise ValueError("Isolated test sink and aware timestamp required")
     if type(model) is FakeModel:
         pass
-    elif type(model) is MuseGateway:
+    elif type(model) is OpenRouterGateway:
         model.assert_isolated_eval_environment()
     else:
-        raise ValueError("Only FakeModel or the guarded MuseGateway is supported")
+        raise ValueError("Only FakeModel or the guarded OpenRouterGateway is supported")
     if db.new or db.dirty or db.deleted:
         raise ValueError("Persist inputs first")
     started = monotonic()

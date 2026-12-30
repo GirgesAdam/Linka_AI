@@ -1,15 +1,14 @@
-"""Hard per-request spend reservations for the integrated Muse pilot."""
+"""Hard per-request spend reservations for the integrated pilot."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
+from app.agent_v3.model_gateway import MAX_INPUT_PRICE, MAX_OUTPUT_PRICE
+
 MAX_CEILING_USD = Decimal("4.50")
 DEFAULT_MAX_REQUESTS = 240
-DEFAULT_INPUT_USD_PER_MILLION = Decimal("0.07")
-DEFAULT_CACHED_INPUT_USD_PER_MILLION = Decimal("0.002")
-DEFAULT_OUTPUT_USD_PER_MILLION = Decimal("0.35")
 
 
 class SpendGuardError(RuntimeError):
@@ -33,24 +32,22 @@ class _ReservationState:
 
 
 class SpendGuard:
-    """Reserve worst-case cost before each request; settle only verified usage."""
+    """Reserve the worst cost before each request; settle what the provider charged for it.
+
+    Providers have different prices that change, so no rate is written here. The request itself
+    names the highest price that it accepts, and that price is the worst case.
+    """
 
     def __init__(
         self,
         ceiling_usd: str | Decimal,
         *,
-        input_usd_per_million: str | Decimal = DEFAULT_INPUT_USD_PER_MILLION,
-        cached_input_usd_per_million: str | Decimal = DEFAULT_CACHED_INPUT_USD_PER_MILLION,
-        output_usd_per_million: str | Decimal = DEFAULT_OUTPUT_USD_PER_MILLION,
         max_requests: int = DEFAULT_MAX_REQUESTS,
     ) -> None:
         try:
             self.ceiling_usd = Decimal(str(ceiling_usd))
-            self.input_rate = Decimal(str(input_usd_per_million))
-            self.cached_input_rate = Decimal(str(cached_input_usd_per_million))
-            self.output_rate = Decimal(str(output_usd_per_million))
         except (InvalidOperation, ValueError) as exc:
-            raise SpendGuardError("invalid_budget", "Spend ceiling and rates must be decimals.") from exc
+            raise SpendGuardError("invalid_budget", "The spend ceiling must be a decimal.") from exc
 
         if (
             not self.ceiling_usd.is_finite()
@@ -60,9 +57,6 @@ class SpendGuard:
                 "invalid_ceiling",
                 f"Spend ceiling must be greater than zero and no more than {MAX_CEILING_USD}.",
             )
-        rates = (self.input_rate, self.cached_input_rate, self.output_rate)
-        if any(not rate.is_finite() or rate < 0 for rate in rates):
-            raise SpendGuardError("invalid_rates", "Token rates must be finite and non-negative.")
         if isinstance(max_requests, bool) or not isinstance(max_requests, int) or max_requests < 1:
             raise SpendGuardError("invalid_request_limit", "The request limit must be a positive integer.")
         self.max_requests = max_requests
@@ -78,20 +72,10 @@ class SpendGuard:
             raise SpendGuardError("invalid_usage", f"Usage field {key} must be a non-negative integer.")
         return value
 
-    def _cost(self, input_tokens: int, cached_input_tokens: int, output_tokens: int) -> Decimal:
-        uncached = input_tokens - cached_input_tokens
-        return (
-            Decimal(uncached) * self.input_rate
-            + Decimal(cached_input_tokens) * self.cached_input_rate
-            + Decimal(output_tokens) * self.output_rate
-        ) / Decimal(1_000_000)
-
-    def _worst_case_cost(self, input_tokens: int, output_tokens: int) -> Decimal:
+    @staticmethod
+    def _worst_case_cost(input_tokens: int, output_tokens: int) -> Decimal:
         # Worst case assumes no cached input.
-        return (
-            Decimal(input_tokens) * self.input_rate
-            + Decimal(output_tokens) * self.output_rate
-        ) / Decimal(1_000_000)
+        return (input_tokens * MAX_INPUT_PRICE + output_tokens * MAX_OUTPUT_PRICE) / 1_000_000
 
     @property
     def unresolved_count(self) -> int:
@@ -142,7 +126,7 @@ class SpendGuard:
         )
         return BudgetReservation(reservation_id, worst_case)
 
-    def settle(self, reservation_id: str, usage: dict) -> Decimal:
+    def settle(self, reservation_id: str, usage: dict, billed_usd: Decimal) -> Decimal:
         state = self._reservations.get(reservation_id)
         if state is None:
             raise SpendGuardError("unknown_reservation", "The spend reservation does not exist.")
@@ -170,15 +154,17 @@ class SpendGuard:
                 "Actual token usage exceeded the request reservation.",
             )
 
-        actual = self._cost(input_tokens, cached_tokens, output_tokens)
-        if actual > state.reserved_cost_usd:
+        if not isinstance(billed_usd, Decimal) or not billed_usd.is_finite() or billed_usd < 0:
+            state.unresolved_reason = "invalid_cost"
+            raise SpendGuardError("invalid_usage", "The billed cost must be a non-negative decimal.")
+        if billed_usd > state.reserved_cost_usd:
             state.unresolved_reason = "actual_cost_exceeded_reservation"
             raise SpendGuardError(
                 "actual_cost_exceeded_reservation",
                 "Actual request cost exceeded its worst-case reservation.",
             )
 
-        self._settled_cost_usd += actual
+        self._settled_cost_usd += billed_usd
         self._settled_usage.append(
             {
                 "reservation_id": reservation_id,
@@ -190,7 +176,7 @@ class SpendGuard:
         del self._reservations[reservation_id]
         if self._settled_cost_usd + self.reserved_cost_usd > self.ceiling_usd:
             raise SpendGuardError("ceiling_breached", "Settled cost exceeded the approved ceiling.")
-        return actual
+        return billed_usd
 
     def mark_unresolved(self, reservation_id: str, reason_code: str) -> None:
         state = self._reservations.get(reservation_id)

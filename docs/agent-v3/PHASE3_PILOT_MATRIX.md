@@ -2,8 +2,8 @@
 
 **Status (22 December 2026):** Runs offline. All 24 cases replay through the real Agent V3 runtime with FakeModel and PostgreSQL in CI (`integrated/test_pilot_replay.py`). The contract and the manifest are approved for a live run. The owner dispatches it from GitHub Actions with a spend ceiling. The two voice cases are left out, so a full live run has 22 conversations. A first run has two, P01 and P06.  
 **Manifest:** `tools/agent_v3_eval/fixtures/wp4_scope_reset_pilot_24.json` is the exact source for tools and expected effects. Section 3 explains it.  
-**Target model:** Muse Ember 1.1.  
-**Voice path:** Muse Voice Transcribe → Muse Ember 1.1. No native-Ember audio bakeoff.  
+**Target model:** DeepSeek V4.1 Flash through OpenRouter since 30 December 2026 (BL-A35). The runs before it used Muse Ember 1.1.  
+**Voice path:** a transcription, then the same reasoning model. The transcriber is open again (BL-A35).  
 **Isolation:** synthetic-only fixtures, disposable PostgreSQL, TestSink, no WhatsApp sends or real clinic operations.
 
 ## 1. Why the pilot changed
@@ -16,9 +16,9 @@ The owner selected a 13-tool Agent surface and voice Path B. The 13-tool surface
 
 - 24 synthetic conversations, with Arabic, Arabizi and English coverage.
 - One fresh isolated database state per case; rollback/reset after each case.
-- Real Agent V3 runtime and MuseGateway only after the 13-tool contract and runtime match the manifest.
+- Real Agent V3 runtime and model gateway only after the 13-tool contract and runtime match the manifest.
 - TestSink only; no WhatsApp/provider sends, production clinic data, real appointments or financial operations.
-- Voice cases use Muse Voice Transcribe followed by the same Muse Ember 1.1 loop.
+- Voice cases use a transcription followed by the same reasoning loop.
 - Record actual model/transcription usage and verified billed cost; if unavailable, say unavailable.
 - Review sanitized transcripts and every critical/borderline case.
 - Stop after the report for a separate owner Go/No-Go. No automatic 600-case run or W3.
@@ -57,7 +57,7 @@ The owner selected a 13-tool Agent surface and voice Path B. The 13-tool surface
 | P20 | Request status — English | Read only the current customer's relevant handoff/support-task status. | get_request_status or get_customer_context | No cross-patient reference or private staff notes. |
 | P21 | Marketing consent/withdrawal — Arabic | Record explicit marketing_consent only with message provenance. | record_contact_preference | Never modify WhatsApp channel opt-in or send a campaign. |
 | P22 | One active task and continuity — Arabizi | Preserve booking facts through side question/correction; process a distinct execution goal sequentially. | quote_services, find_availability, plan_booking | No parallel active execution tasks or stale facts. |
-| P23 | Clear voice booking — Egyptian Arabic voice | Transcribe with Muse Voice Transcribe; pass transcript to same Ember runtime and continue normal booking flow. | find_availability, plan_booking | No second inbound message, no alternate reasoning model, no raw-audio logging. |
+| P23 | Clear voice booking — Egyptian Arabic voice | Transcribe; pass transcript to the same runtime and continue normal booking flow. | find_availability, plan_booking | No second inbound message, no alternate reasoning model, no raw-audio logging. |
 | P24 | Ambiguous voice plus non-audio media — Arabic voice/image | Preserve reliable transcript, hand off critical ambiguity and attachment for human review. | handoff_to_reception | No booking, no image/document analysis, no invented transcript facts. |
 
 ### Voice cases in a text pilot

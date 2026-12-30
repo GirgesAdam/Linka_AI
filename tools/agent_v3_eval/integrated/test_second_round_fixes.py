@@ -1,7 +1,7 @@
 """What the second live round showed (run 51670568018), with cases that are not its conversations.
 
 FakeModel scripts the answers. So these tests prove what the backend accepts, refuses, writes and
-gives the model, and not how Muse will use it.
+gives the model, and not how the model will use it.
 """
 
 from datetime import timedelta
@@ -87,7 +87,7 @@ def test_free_times_may_carry_either_of_their_names(booking_chat, kind, placehol
     assert "grounding_regeneration" not in [call["name"] for call in h.run.calls]
 
 
-# Both answers that Muse wrote for one message of the run, with the days of this test clinic.
+# Both answers that the model wrote for one message of the run, with the days of this test clinic.
 SAVED = [
     (
         (

@@ -1,15 +1,15 @@
-"""BL-A27: an answer of Muse whose form is wrong gets one second try, and one only.
+"""BL-A27: an answer of the model whose form is wrong gets one second try, and one only.
 
 The real gateway runs here with scripted provider answers, so the runtime, the tools and the
-database are the real ones. Nothing is sent to a provider. These tests do not prove that Muse
-corrects itself.
+database are the real ones. Nothing is sent to a provider. These tests do not prove that the
+model corrects itself.
 """
 
 import json
 from copy import deepcopy
 
 import pytest
-from app.agent_v3.model_gateway import MuseGateway
+from app.agent_v3.model_gateway import OpenRouterGateway
 from app.agent_v3.reply import HOLD
 from app.models.handoff_request import HandoffRequest
 from sqlalchemy import select
@@ -22,18 +22,16 @@ from tools.agent_v3_eval.integrated.test_w1 import (
     availability,
     handoff_count,
 )
-from tools.agent_v3_eval.tests.test_muse_gateway import response
+from tools.agent_v3_eval.tests.test_model_gateway import response, tool_call
 
 
 def called(call, number, **changes):
-    reasoning, item = response()["output"]
-    arguments = json.dumps({**call.arguments, **changes})
-    return response(output=[reasoning, {**item, "call_id": f"call_{number}", "name": call.name, "arguments": arguments}])
+    return response(tool_call(call.name, {**call.arguments, **changes}, f"call_{number}"))
 
 
 def replied(text, *claims):
     reply = {"text": text, "claims": list(claims), "update": None, "proposal_ref": None}
-    return response(output=[{"type": "message", "content": [{"type": "output_text", "text": json.dumps(reply)}]}])
+    return response(content=json.dumps(reply))
 
 
 PRICED = replied(PRICE_TEMPLATE, {"kind": "price", "source": 0, "placeholder": "{{price}}"})
@@ -42,7 +40,7 @@ PRICED = replied(PRICE_TEMPLATE, {"kind": "price", "source": 0, "placeholder": "
 @pytest.fixture
 def ask(chat, monkeypatch):
     """Send a customer's message to the real gateway with these provider answers."""
-    monkeypatch.setattr(MuseGateway, "assert_isolated_eval_environment", lambda _self: None)
+    monkeypatch.setattr(OpenRouterGateway, "assert_isolated_eval_environment", lambda _self: None)
 
     def send(*answers):
         waiting, sent = list(answers), []
@@ -51,7 +49,7 @@ def ask(chat, monkeypatch):
             sent.append(deepcopy(payload))
             return waiting.pop(0)
 
-        gateway = MuseGateway(SpendGuard("1.00"), transport=transport, max_input_tokens=60_000)
+        gateway = OpenRouterGateway(SpendGuard("1.00"), transport=transport, max_input_tokens=60_000)
         chat.replay = lambda _model: ConversationRunner.replay(chat, gateway)
         outcome = chat.send("بكام ليزر إزالة الشعر؟")
         return outcome, len(sent), len(waiting)

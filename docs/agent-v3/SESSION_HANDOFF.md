@@ -506,3 +506,11 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - The check does not read an amount in words («بخمسمية»). Read every reply for one, above all in L70 and L73.
 - The way back is `AGENT_V3_MODEL_WRITES_NUMBERS=false`. A wrong price that reached a customer, or handoffs because of right numbers, is the reason to use it.
 - "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it. A repeated service is there with another customer and another question.
+
+## DeepSeek through OpenRouter in place of Muse (30 December 2026)
+
+- Branch `claude/deepseek-openrouter`, on top of #452. BL-A35 has the decision and DECISION_LOG the prices. Prompt, tools and business rules are the same.
+- The key is `OPENROUTER_API_KEY`, a secret of the GitHub Environment `muse-eval`. The owner adds it. The old `META_MODEL_API_KEY` is read by nothing.
+- The report of a run names the `provider` and the charge of every request, and `providers` sums them. A failed request keeps the words of OpenRouter in `provider_message`.
+- **Not known before the first live call:** whether the cheapest provider really does tool calls beside the reply schema; whether it accepts the schema as it is (it has a pattern and minimums); how long DeepSeek thinks at effort `low` inside 2,048 output tokens; how often it asks for several tools at once; how much of the input is cached; how fast it is (the limit of one request is 60 seconds now, 20 before); and how it writes Egyptian Arabic. Two providers of one model can also answer differently, so compare runs by provider.
+- First run: `first_two` (P01 and P06). It takes about 10 requests. **No run is approved.** The 12 customers of #452 come after it.

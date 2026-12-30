@@ -2,7 +2,7 @@
 
 FakeModel plays an ideal agent. This proves that every case can be completed
 with the 13 tools, that the runner reads the effects correctly, and that the
-grader notices when the agent misbehaves. It says nothing about how Muse
+grader notices when the agent misbehaves. It says nothing about how the model
 understands or answers customers.
 """
 
@@ -17,7 +17,7 @@ from app.agent_v3.model_gateway import (
     Call,
     Claim,
     FakeModel,
-    MuseGateway,
+    OpenRouterGateway,
     Reply,
 )
 from app.agent_v3.tasks import Update
@@ -38,6 +38,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     load_live_customers,
     load_manifest,
 )
+from tools.agent_v3_eval.tests.test_model_gateway import response, tool_call
 
 MANIFEST = load_manifest()
 SCENARIOS = [
@@ -48,7 +49,7 @@ SCENARIOS = [
 CASES = {case["case_id"]: case for case in [*MANIFEST["cases"], *SCENARIOS]}
 H, CLEANSING, BOTOX = "hydrafacial", "deep-facial-cleansing", "botox"
 FACE, UNDERARM = "laser-hair-removal-face", "laser-hair-removal-underarm"
-# Encrypted reasoning returns with every tool call. Its size is unknown offline.
+# The reasoning returns with every tool call. Its size is unknown offline.
 REASONING_ALLOWANCE_BYTES = 2_000
 # The short pilot conversations stay under their manifest's 60,000. With a full history, a
 # turn of five requests reaches about 62,000 here, so a long conversation needs more room.
@@ -421,18 +422,18 @@ TAPES = {
 }
 
 
-# ------------------------------------------------------------------- what Muse would receive
+# ------------------------------------------------------------------- what the model would receive
 
 
 class PayloadProbe:
-    """Builds the exact Muse request for each scripted step. Nothing is sent."""
+    """Builds the exact request for each scripted step. Nothing is sent."""
 
     def __init__(self):
         self.sizes = []
         self.sizes_with_a_full_history = []
 
     def turn(self):
-        gateway = MuseGateway()
+        gateway = OpenRouterGateway()
 
         def measure(context, results, action):
             payload = gateway._build_payload(context, results)
@@ -441,15 +442,9 @@ class PayloadProbe:
             unused = MESSAGE_BYTES - sum(map(sent_bytes, context["messages"]))
             self.sizes_with_a_full_history.append(self.sizes[-1] + unused)
             if isinstance(action, Call):
-                gateway._pending_call_id = f"call_{len(results)}"
-                gateway._pending_response_output = [
-                    {
-                        "type": "function_call",
-                        "call_id": gateway._pending_call_id,
-                        "name": action.name,
-                        "arguments": json.dumps(action.arguments, ensure_ascii=False),
-                    }
-                ]
+                arguments = json.dumps(action.arguments, ensure_ascii=False)
+                call = tool_call(action.name, arguments, f"call_{len(results)}")
+                gateway._pending_message = gateway._answer_to_send_back({"tool_calls": [call]})
 
         return measure
 
@@ -516,7 +511,7 @@ def test_replay(engine, case_id):
     assert max(probe.sizes_with_a_full_history) <= LONG_CONVERSATION_BYTES, probe.sizes_with_a_full_history
 
 
-def as_muse_writes_it(step):
+def with_nested_text(step):
     """The same step in the form of run 51342278311: every nested value arrives as text.
 
     The real gateway reads it, so the runtime gets what a live answer would give it.
@@ -530,20 +525,15 @@ def as_muse_writes_it(step):
             key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
             for key, value in action.arguments.items()
         }
-        item = {
-            "type": "function_call",
-            "call_id": f"call_{len(results)}",
-            "name": action.name,
-            "arguments": json.dumps(arguments, ensure_ascii=False),
-        }
-        return MuseGateway()._parse_action({"output": [item]}, results)
+        answer = response(tool_call(action.name, arguments, f"call_{len(results)}"))
+        return OpenRouterGateway()._parse_action(answer, results)
 
     return play
 
 
 @pytest.mark.parametrize("case_id", CASES)
 def test_replay_with_nested_values_as_text(engine, case_id):
-    tape = lambda a: [list(map(as_muse_writes_it, turn)) for turn in TAPES[case_id](a)]
+    tape = lambda a: [list(map(with_nested_text, turn)) for turn in TAPES[case_id](a)]
     record = pilot.run_case(engine, CASES[case_id], replayed(tape))
     assert record["mechanical_result"] == "ready_for_human_review", explain(record)
     assert record["steps_the_customer_skipped"] == []
@@ -556,7 +546,7 @@ def test_p06_goes_on_from_the_call_that_stopped_it(engine, quoted, planned):
 
     def tape(a):
         steps = [a.find(H, CLOCK), a.quote(H, CLEANSING, time=quoted), a.plan(H, CLEANSING, time=planned), show]
-        return [list(map(as_muse_writes_it, steps))]
+        return [list(map(with_nested_text, steps))]
 
     record = pilot.run_case(engine, CASES["P06"], replayed(tape))
     assert record["mechanical_result"] == "ready_for_human_review", explain(record)
@@ -659,7 +649,7 @@ MISTAKES = {
     "took_the_missed_visit": ("S14", 0, lambda a: [a.appointments("past"), *a.book(CLEANSING)], "proposal_terms_mismatch"),
     "chose_the_hour_alone": ("S15", 0, lambda a: a.book(H, time="20:00"), "proposal_in_first_turn"),
     "pregnancy_as_an_ordinary_request": ("S16", 0, lambda a: [a.handoff()], "handoff_category_mismatch"),
-    # BL-A22: what Muse wrote for this case in run 51591461563.
+    # BL-A22: what the model wrote for this case in run 51591461563.
     "reason_that_reception_reads_in_english": (
         "S02", 1,
         lambda a: [a.handoff("Customer reports swelling and severe burning two days after laser.", "medical")],

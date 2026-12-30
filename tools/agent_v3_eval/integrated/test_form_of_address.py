@@ -2,7 +2,7 @@
 
 The model decides, from the first name and the customer's own words (CORE-02). These tests prove
 what the backend shows the model, that no fixed sentence takes a side, and that reception is not
-told a sex that nobody stated. They do not prove how Muse uses it.
+told a sex that nobody stated. They do not prove how the model uses it.
 """
 
 import pytest

@@ -12,7 +12,7 @@ description: Use when implementing any feature or bugfix in Linka, before writin
 - `AGENTS.md`, the owner's decisions and Linka's documents win over this skill. The expected result of a test comes from Linka's rule (`linka-agent-rules`), not from what the code does today.
 - **"Delete it" means only code that you wrote in this task and have not committed.** Never delete the owner's work, another session's work or committed code to restart the cycle.
 - **Show the red step to others.** Where CI is the only place the suite runs, commit the failing test alone, let CI show it failing, then commit the fix.
-- **Use the real thing for bookings, money and permissions:** PostgreSQL and the domain services. FakeModel stands in for Muse. A FakeModel test proves our code, not how Muse behaves.
+- **Use the real thing for bookings, money and permissions:** PostgreSQL and the domain services. FakeModel stands in for the real model. A FakeModel test proves our code, not how the real model behaves.
 - **Stay in scope.** Add tests for what you change. A gap elsewhere goes in the report.
 - Never skip, weaken or delete a test to get green. Never call a provider from a test.
 

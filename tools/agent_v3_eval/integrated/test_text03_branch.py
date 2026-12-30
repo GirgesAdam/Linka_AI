@@ -1,7 +1,7 @@
 """TEXT-03: branch resolution from the last attended visit (OD-18, OD-23, BL I5).
 
 G-T24 to G-T28 and H-T25 to H-T28. FakeModel scripts the wording. These tests
-prove what the backend supplies and refuses, not how Muse interprets a message.
+prove what the backend supplies and refuses, not how the model interprets a message.
 """
 
 from datetime import timedelta

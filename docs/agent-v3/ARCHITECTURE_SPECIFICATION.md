@@ -5,9 +5,9 @@
 
 ## 1. Architecture summary
 
-Linka Agent V3 is one reasoning agent using Muse Ember 1.1. The model interprets customer language and selects among a small, typed tool surface. Deterministic backend services own identity, tenant scope, branch/service/device/doctor eligibility, price, availability, package coverage facts, authorization, transactions and audit.
+Linka Agent V3 is one reasoning agent using DeepSeek V4.1 Flash through OpenRouter (BL-A35, which replaced Muse Ember 1.1). The model interprets customer language and selects among a small, typed tool surface. Deterministic backend services own identity, tenant scope, branch/service/device/doctor eligibility, price, availability, package coverage facts, authorization, transactions and audit.
 
-Do not add sub-agents, another reasoning model or a GPT fallback. Muse Voice Transcribe is used only to transcribe voice notes; its transcript is passed to the same Muse Ember 1.1 reasoning loop.
+Do not add sub-agents, another reasoning model or a GPT fallback. OpenRouter may send a request to another provider of this same model, and never to another model. A transcriber is used only for voice notes, and its transcript is passed to the same reasoning loop. Which transcriber is open again since BL-A35.
 
 V2 remains frozen. V3 imports no V2 runtime or agent helpers. Runtime remains disabled by default and clinic allow-list remains empty unless separately authorized.
 
@@ -69,7 +69,7 @@ Approved appointment confirmations and reminders remain in the existing template
 
 ### 3.5 Voice, task and resources
 
-- Voice path B is selected: Muse Voice Transcribe → Muse Ember 1.1.
+- Voice path B is selected: a transcription, then the same reasoning model. The transcriber is open again since BL-A35.
 - Attach transcript and processing metadata to the original inbound message. Do not create a second message or bypass ordering/idempotency.
 - Transcript is untrusted customer content. Apply the same identity, grounding, ambiguity, approval and ownership controls as typed text.
 - Critical transcription ambiguity means clarification or handoff, never execution.
@@ -108,9 +108,9 @@ Remove from the Agent-facing contract: plan_reschedule, plan_service_change, pla
 ## 5. Runtime data flow
 
 1. Inbound text or voice note is stored under the original message identity and deduplicated.
-2. For voice, the channel adapter transcribes through Muse Voice Transcribe and attaches the transcript to the same message.
+2. For voice, the channel adapter transcribes the voice note and attaches the transcript to the same message.
 3. Context builder loads verified patient, recent messages, one active task, current catalog references and relevant outbound-template context.
-4. Muse Ember 1.1 interprets the request and may call only the approved 13 tools.
+4. The model interprets the request and may call only the approved 13 tools.
 5. Tool gate validates schema, risk tier, current refs, workspace/patient identity and conversation ownership.
 6. Deterministic services resolve service/device/doctor/branch, per-service quotes/coverage and complete multi-service availability.
 7. plan_booking persists proposal/display lifecycle only; it does not reserve a slot or entitlement.
@@ -129,7 +129,7 @@ Implement both staff-only paths. Validate workspace/patient, exact service/devic
 
 ## 7. Evaluation and acceptance
 
-- Keep domain/PostgreSQL tests, FakeModel runtime tests, integrated Muse tests and human transcript review separate.
+- Keep domain/PostgreSQL tests, FakeModel runtime tests, integrated tests with the real model and human transcript review separate.
 - Use traceability_scope_reset.csv for the new scope classification of the 318 source cases plus BL-A02–BL-A12 acceptance additions.
 - The revised integrated target is the 24-case synthetic pilot in PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json.
 - The old 90-case plan, old 8-tool 24-case fixture and 600-case benchmark are not current dispatch targets. The 600 benchmark remains No-Go unless separately reopened.
@@ -139,7 +139,7 @@ Critical failures include unauthorized/partial booking, no-common-doctor split, 
 
 ## 8. Architecture decisions
 
-- One Agent and one reasoning model: Muse Ember 1.1. No sub-agents and no fallback.
+- One Agent and one reasoning model: DeepSeek V4.1 Flash (BL-A35). No sub-agents and no fallback.
 - Deterministic services own business decisions; model language understanding never overrides backend rules.
 - Proposal-gated booking only; appointment execution is atomic and idempotent.
 - One active task per conversation; no long-term model memory.

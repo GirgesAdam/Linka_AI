@@ -1,7 +1,7 @@
 """What the model sees of a long conversation, and what an old message can never do.
 
 FakeModel scripts the answers. These tests prove what the backend shows the model
-and refuses. They do not prove how Muse uses a longer history.
+and refuses. They do not prove how the model uses a longer history.
 """
 
 import json

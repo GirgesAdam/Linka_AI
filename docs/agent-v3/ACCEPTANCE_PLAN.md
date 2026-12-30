@@ -9,16 +9,16 @@ Keep four evidence layers separate:
 
 1. **Domain and database tests:** deterministic backend behavior, eligibility, common-doctor selection, atomicity, idempotency, tenant isolation and financial side-effect checks on isolated PostgreSQL.
 2. **Runtime contract tests:** FakeModel replays the exact 13-tool surface, strict arguments/results, approval binding, grounding, handoff, one-active-task behavior and blocked legacy tools.
-3. **Integrated Muse evaluation:** revised 24-case synthetic pilot against the amended runtime, Muse Ember 1.1 and TestSink only. This is a separate paid/provider gate and requires explicit owner dispatch/spend authorization.
+3. **Integrated evaluation with the real model:** revised 24-case synthetic pilot against the amended runtime, DeepSeek V4.1 Flash through OpenRouter (BL-A35) and TestSink only. This is a separate paid/provider gate and requires explicit owner dispatch/spend authorization.
 4. **Human review:** sanitized transcripts and selected voice transcripts reviewed for Egyptian Arabic, English, clarity, focused questions, price/coverage truth, refusal, handoff and no unsupported success claims.
 
-A scripted simulator or FakeModel result is not integrated Muse evidence. Evidence from a different candidate SHA cannot be combined into a single release pass.
+A scripted simulator or FakeModel result is not evidence about the real model, and a run on Muse Ember 1.1, before 30 December 2026, is not evidence about DeepSeek. Evidence from a different candidate SHA cannot be combined into a single release pass.
 
 ## 2. Current evidence and blockers
 
 - The four-request Muse compatibility probe and historical ten-conversation smoke remain historical evidence. They do not prove the amended 13-tool contract or Path B.
 - W1/W2 tests use FakeModel and TestSink. W2 is a single-service/single-appointment vertical slice.
-- Main includes the exact 13-tool active contract, schema loader, MuseGateway and registry handlers. See STATUS.md for current failures. As before, the old integrated W2 runner remains historical and fail-closed.
+- Main includes the exact 13-tool active contract, schema loader, model gateway and registry handlers. See STATUS.md for current failures. As before, the old integrated W2 runner remains historical and fail-closed.
 - The old `wp4_integrated_pilot_24.json` and #388/#389 assumptions still encode earlier package auto-use/coverage behavior and the old eight-tool runtime. Do not dispatch them. The new `wp4_scope_reset_pilot_24.json` is preparation-only and is not yet consumed by a compatible runner.
 - The 318-row traceability.csv is the immutable source baseline for the previous scorer. The revised scope-aware crosswalk is traceability_scope_reset.csv. The scorer requires exactly 318 rows and loads tool references separately. Defer scorer migration to TEXT-06.
 - No Muse or Voice Transcribe provider call or spend has been made for the WP-13 candidate. The pilot authorization was approved on 22 December 2026 and the first run (51182944401) measured nothing because the gateway refused every answer. The second (51192097032, two conversations) stopped on our own code again. No deployment, clinic activation, W3 or 600-case benchmark is authorized.
@@ -56,7 +56,7 @@ A scripted simulator or FakeModel result is not integrated Muse evidence. Eviden
 
 ### Voice, task and resource behavior
 
-- Voice Path B only: Muse Voice Transcribe → Muse Ember 1.1. Same original inbound message, same identity and ordering.
+- Voice Path B only: a transcription, then the same reasoning model. The transcriber is open again since BL-A35. Same original inbound message, same identity and ordering.
 - Critical transcript ambiguity: no plan/execute; clarify or hand off.
 - Images, video, documents and stickers: handoff, no AI content analysis.
 - One active execution task per conversation. Side questions and corrections preserve valid facts; distinct execution goals run sequentially.
@@ -124,7 +124,7 @@ T33 and MD-T02 were blocking gaps per DECISION_LOG.md (21 Dec) and are covered s
 
 ## 6. Revised integrated pilot
 
-The current target is the 24-case synthetic matrix in PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json. It exposes all 13 target tools on every Muse turn, while each scenario declares required and forbidden calls.
+The current target is the 24-case synthetic matrix in PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json. It exposes all 13 target tools on every model turn, while each scenario declares required and forbidden calls.
 
 The old 90-conversation matrix and the old eight-tool wp4_integrated_pilot_24.json are not dispatch targets. The 600-conversation benchmark remains No-Go unless separately reopened by the owner.
 

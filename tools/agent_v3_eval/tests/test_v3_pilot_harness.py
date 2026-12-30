@@ -1,13 +1,5 @@
-import json
 import unittest
-from pathlib import Path
 
-from tools.agent_v3_eval.audio_bakeoff import (
-    AudioBakeoffError,
-    compare_audio_paths,
-    load_audio_manifest,
-    score_audio_path,
-)
 from tools.agent_v3_eval.graders import (
     grade_expected_arguments,
     grade_side_effect_boundary,
@@ -208,94 +200,6 @@ class V3ContractTests(unittest.TestCase):
                     "customer_note": None,
                 },
                 self.tools["plan_booking"]["input_schema"],
-            )
-
-
-class AudioScorerTests(unittest.TestCase):
-    def test_paired_audio_bakeoff_manifest_has_six_synthetic_ground_truth_cases(self):
-        manifest_path = Path(__file__).resolve().parents[1] / "fixtures" / "audio_bakeoff_manifest.json"
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertTrue(manifest["synthetic_only"])
-        self.assertEqual(manifest["status"], "ground_truth_manifest_only_audio_assets_not_generated")
-        self.assertEqual(len(manifest["recordings"]), 6)
-        language_counts = {}
-        for recording in manifest["recordings"]:
-            language = recording["language"]
-            language_counts[language] = language_counts.get(language, 0) + 1
-            self.assertEqual(recording["asset_status"], "pending_synthetic_tts_audio")
-            self.assertTrue(recording["ground_truth"])
-        self.assertEqual(
-            language_counts,
-            {"egyptian_arabic": 3, "english": 1, "code_switched": 2},
-        )
-
-    def test_audio_bakeoff_scorer_compares_paired_paths_without_auto_selection(self):
-        manifest = load_audio_manifest()
-        direct = {}
-        transcribed = {}
-        for recording in manifest["recordings"]:
-            common = {
-                "transcript": recording["ground_truth"],
-                "entities": recording["critical_entities"],
-                "latency_ms": 500,
-                "intent_correct": True,
-                "tool_selection_correct": True,
-                "tool_arguments_correct": True,
-                "critical_failure": False,
-                "usage": {
-                    "ember_input_tokens": 100,
-                    "ember_output_tokens": 20,
-                    "ember_cached_input_tokens": 0,
-                    "transcription_audio_seconds": 10,
-                },
-            }
-            direct[recording["id"]] = common
-            transcribed[recording["id"]] = common
-        report = compare_audio_paths(manifest, direct, transcribed)
-        self.assertEqual(report["paired_path_evaluations"], 12)
-        self.assertEqual(report["selection"], "owner_review_required")
-        self.assertEqual(report["paths"][0]["average_word_error_rate"], 0)
-        self.assertEqual(
-            set(report["paths"][0]["language_metrics"]),
-            {"egyptian_arabic", "english", "code_switched"},
-        )
-        self.assertGreater(
-            report["paths"][1]["standard_cost_equivalent_usd"],
-            report["paths"][0]["standard_cost_equivalent_usd"],
-        )
-        self.assertIsNone(report["paths"][0]["actual_billed_cost_usd"])
-
-    def test_audio_bakeoff_rejects_incomplete_result_sets(self):
-        manifest = load_audio_manifest()
-        with self.assertRaises(AudioBakeoffError):
-            score_audio_path(manifest, {}, "incomplete", include_transcription_cost=False)
-
-    def test_audio_bakeoff_cost_does_not_double_count_cached_input_tokens(self):
-        from tools.agent_v3_eval.audio_bakeoff import _standard_cost
-
-        cost = _standard_cost(
-            {
-                "ember_input_tokens": 100,
-                "ember_cached_input_tokens": 40,
-                "ember_output_tokens": 10,
-                "transcription_audio_seconds": 0,
-            },
-            include_transcription=False,
-        )
-        expected = (60 * 0.07 + 40 * 0.002 + 10 * 0.35) / 1_000_000
-        self.assertAlmostEqual(cost, expected)
-
-    def test_audio_bakeoff_rejects_cached_tokens_above_total_input(self):
-        from tools.agent_v3_eval.audio_bakeoff import _standard_cost
-
-        with self.assertRaises(AudioBakeoffError):
-            _standard_cost(
-                {
-                    "ember_input_tokens": 10,
-                    "ember_cached_input_tokens": 11,
-                    "ember_output_tokens": 0,
-                },
-                include_transcription=False,
             )
 
 

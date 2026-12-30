@@ -1,7 +1,7 @@
 """TEXT-03: scenarios the backend already refuses or hands to reception.
 
 T29, G-T23, I15-T15 and V3-SCOPE-20. FakeModel scripts the wording. These tests
-prove which facts and writes are out of reach, not how Muse explains it.
+prove which facts and writes are out of reach, not how the model explains it.
 """
 
 import json

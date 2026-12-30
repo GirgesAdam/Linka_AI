@@ -2,11 +2,11 @@
 
 **Status:** WP-13 implementation candidate committed on `feat/v3-wp13-13-tool-runtime-2026-12-14`; CI/review pending.  
 **Authority:** `OWNER_SCOPE_AMENDMENT_2026-12-14.md` and `BL_AMENDMENTS.md`.  
-**Runtime model:** one Muse Ember 1.1 reasoning loop. Voice Path B is Muse Voice Transcribe → the same Ember runtime.
+**Runtime model:** one reasoning loop on DeepSeek V4.1 Flash through OpenRouter (BL-A35). Voice Path B is a transcription, then the same loop.
 
 ## 1. Implemented tool surface
 
-The active `V3_TOOL_CONTRACTS.json`, production schema loader, MuseGateway and registry now agree on exactly these 13 tools:
+The active `V3_TOOL_CONTRACTS.json`, production schema loader, model gateway and registry now agree on exactly these 13 tools:
 
 | Group | Tool | Purpose and authority |
 |---|---|---|
@@ -77,8 +77,8 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 ## 5. Authorization and compatibility
 
 - The contract contains exactly 13 unique names; the schema loader rejects any other inventory.
-- MuseGateway exposes those 13 tools. `pilot_authorization` approves all 13 for the integrated Muse text pilot only (owner decision, 22 December 2026). The gateway still refuses every request outside the protected workflow. Voice Transcribe is not authorized.
+- The model gateway exposes those 13 tools. `pilot_authorization` approves all 13 for the integrated text pilot only (owner decision, 22 December 2026; the model since 30 December is DeepSeek, BL-A35). The gateway still refuses every request outside the protected workflow. Voice Transcribe is not authorized.
 - `wp4_integrated_pilot_24.json` is a historical 8-tool file that no code reads. The runner, graders and offline replay use `wp4_scope_reset_pilot_24.json`.
 - A live run needs `pilot_authorization` for all 13 names, `live_api_authorized: true` and a voice choice in the manifest. These are committed. It also needs a dispatch of the protected workflow by the owner and an explicit spend ceiling. The gateway writes null for a nullable argument that the model omits, as the contract text allows. It also reads an object or a list that arrives as JSON text, then validates it like any other value. A missing required value or an unknown property is refused. To withdraw the approval, set the status back to `pending_owner_authorization` and empty the list.
-- `acceptance_runner` in the JSON still reads `pending_wp_acceptance`. It is left as is on purpose: the historical ten-case smoke script reads it and stays blocked by it.
+- `acceptance_runner` in the JSON still reads `pending_wp_acceptance`. The historical ten-case smoke script read it. That script is gone since BL-A35, and no code reads it now.
 - WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE and WP-VOICE remain separate implementation packages. No production data, WhatsApp send, deployment or clinic activation is permitted.

@@ -1,7 +1,7 @@
 """What the third live round showed (run 52046986199), with cases that are not its conversations.
 
 FakeModel scripts the answers. So these tests prove what the backend accepts, refuses, writes and
-gives the model, and not how Muse will use it.
+gives the model, and not how the model will use it.
 """
 
 import pytest

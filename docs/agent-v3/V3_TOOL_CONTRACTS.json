@@ -3,8 +3,8 @@
   "title": "Linka Agent V3 — Tool Contracts",
   "version": "0.4.0-scope-reset",
   "status": "scope_reset_implementation_candidate",
-  "architecture_approval": "Owner-approved Agent V3 scope reset dated 2026-12-14. This contract is an implementation candidate. The owner approved it on 2026-12-22 for the integrated Muse pilot only; no production operation is authorized.",
-  "scope": "Strict model-facing input and result JSON Schemas for exactly the 13 owner-approved Agent V3 tools. Runtime-aligned implementation candidate; the owner dispatches and funds every Muse run separately. Voice Transcribe is not authorized.",
+  "architecture_approval": "Owner-approved Agent V3 scope reset dated 2026-12-14. This contract is an implementation candidate. The owner approved it on 2026-12-22 for the integrated pilot only; no production operation is authorized.",
+  "scope": "Strict model-facing input and result JSON Schemas for exactly the 13 owner-approved Agent V3 tools. Runtime-aligned implementation candidate; the owner dispatches and funds every run separately. Voice Transcribe is not authorized.",
   "invariants": [
     "No workspace, patient, user, conversation or raw database UUID is accepted from the model; verified identity is injected by the runtime.",
     "Entity refs are short opaque references from the current verified context and are resolved inside tenant/patient scope.",
@@ -4768,7 +4768,7 @@
       "record_contact_preference",
       "search_clinic_knowledge"
     ],
-    "note": "Owner decision, 2026-12-22. It covers the synthetic text pilot in .github/workflows/agent-v3-integrated-pilot.yml and nothing else. It starts no run and spends nothing: the owner dispatches each run and names its ceiling. MuseGateway refuses every request outside that workflow. Voice Transcribe, W3, deployment and clinic activation stay unauthorized."
+    "note": "Owner decision, 2026-12-22. It covers the synthetic text pilot in .github/workflows/agent-v3-integrated-pilot.yml and nothing else. It starts no run and spends nothing: the owner dispatches each run and names its ceiling. The model gateway refuses every request outside that workflow. Since 2026-12-30 the model of the pilot is DeepSeek V4.1 Flash through OpenRouter (BL-A35). Voice Transcribe, W3, deployment and clinic activation stay unauthorized."
   },
   "acceptance_runner": {
     "status": "pending_wp_acceptance",

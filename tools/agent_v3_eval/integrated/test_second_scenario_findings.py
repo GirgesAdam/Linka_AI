@@ -1,15 +1,14 @@
-"""Findings of the second set of customer scenarios (Muse run 51606446523).
+"""Findings of the second set of customer scenarios (run 51606446523).
 
 The backend filters doctors by service (KN-09) and writes the line of each visit, so
-these tests measure both completely. How Muse reacts to an instruction is not measured.
+these tests measure both completely. How the model reacts to an instruction is not measured.
 """
 
-import json
 from datetime import timedelta
 
 import pytest
 from app.agent_v3.context import ref
-from app.agent_v3.model_gateway import INSTRUCTIONS, Claim, MuseGateway, Reply
+from app.agent_v3.model_gateway import INSTRUCTIONS, Claim, OpenRouterGateway, Reply
 from app.models.doctor import Doctor
 from app.models.doctor_service import DoctorService
 from app.models.service import Service
@@ -32,6 +31,7 @@ from tools.agent_v3_eval.integrated.test_wp13_behavior import (
     _appointment,
     _confirm,
 )
+from tools.agent_v3_eval.tests.test_model_gateway import response, tool_call
 
 VISITS = Reply("{{appointments}}", (Claim("appointments", 0, "{{appointments}}"),))
 
@@ -77,13 +77,7 @@ def test_the_saved_searches_of_the_run_now_answer(booking_chat):
         {"query": "تنظيف بشرة عميق", "topic": "doctors", "limit": 10},
     ]
     for arguments in saved:
-        item = {
-            "type": "function_call",
-            "call_id": "call_1",
-            "name": "search_clinic_knowledge",
-            "arguments": json.dumps(arguments, ensure_ascii=False),
-        }
-        call = MuseGateway()._parse_action({"output": [item]}, [])
+        call = OpenRouterGateway()._parse_action(response(tool_call("search_clinic_knowledge", arguments)), [])
         result = gate(h).execute(call)
         assert {row["name"] for row in result["data"]["items"]} == {"مريم حسن", "هالة مصطفى"}
 

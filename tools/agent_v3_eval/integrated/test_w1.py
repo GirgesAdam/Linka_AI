@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from app.agent_v3.context import ref
-from app.agent_v3.model_gateway import Call, Claim, FakeModel, MuseGateway, Reply
+from app.agent_v3.model_gateway import Call, Claim, FakeModel, OpenRouterGateway, Reply
 from app.agent_v3.records import Run
 from app.agent_v3.reply import HOLD
 from app.agent_v3.runtime import MAX_STEPS
@@ -402,9 +402,9 @@ def test_context_and_appointments(chat):
     )
 
 
-def test_muse_disabled():
+def test_the_model_is_disabled():
     with pytest.raises(RuntimeError, match="disabled"):
-        MuseGateway().step({}, [])
+        OpenRouterGateway().step({}, [])
 
 
 def test_realistic_split_shift(chat):
