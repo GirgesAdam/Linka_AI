@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from app.agent_v3 import model_gateway
 from app.agent_v3.model_gateway import (
     _REPLY_SCHEMA,
     CLAIM_KINDS,
@@ -1058,10 +1059,85 @@ class OpenRouterGatewayTests(unittest.TestCase):
         guard = SpendGuard("0.10")
         action, sent, gateway = self._ask(self._cut(), response(), guard=guard)
         self.assertEqual(action.name, "get_customer_context")
-        # The same question, and nothing of the cut answer.
+        # The same question, and nothing of the cut answer. Its thinking took the room of the reply.
+        self.assertEqual([payload.pop("reasoning") for payload in sent], [{"effort": "low"}, {"effort": "none"}])
         self.assertEqual(sent[0], sent[1])
         self.assertEqual((guard.snapshot()["settled_requests"], guard.unresolved_count), (2, 0))
         self.assertEqual([row["cut_off"] for row in gateway.drain_usage_records()], [True, False])
+
+    def test_the_rest_of_the_turn_stays_without_thinking(self):
+        """A turn has one second try, so another answer that thinks to the limit would end it."""
+        answers, sent = [self._cut(), response(), response(reply_call())], []
+        gateway = self.make_gateway(lambda payload: sent.append(deepcopy(payload)) or answers.pop(0))
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            gateway.step({"language": "ar"}, [])
+            gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+        self.assertEqual([payload["reasoning"]["effort"] for payload in sent], ["low", "none", "none"])
+
+    def test_an_answer_that_used_all_its_room_was_cut_whatever_the_provider_says(self):
+        """The arguments stop in the middle, and the finish reason is the one of a whole call."""
+        gateway = self.make_gateway(FakeTransport())
+        full = {**USED, "completion_tokens": gateway.max_output_tokens, "total_tokens": 100 + gateway.max_output_tokens}
+        broken = response(tool_call(REPLY_CALL, '{"text": "عندنا جلسات كتير'), usage=full)
+        action, sent, gateway = self._ask(broken, response())
+        self.assertEqual((action.name, gateway.form_corrected), ("get_customer_context", False))
+        self.assertEqual(sent[1]["messages"], sent[0]["messages"])
+        self.assertEqual(sent[1]["reasoning"], {"effort": "none"})
+        whole = response(reply_call("تمام"), usage=full)
+        outcome, sent, _gateway = self._ask(whole, response())
+        self.assertEqual((outcome.text, len(sent)), ("تمام", 1))
+
+    def test_a_correction_of_the_form_still_thinks(self):
+        _action, sent, _gateway = self._ask(self._wrong(), response())
+        self.assertEqual([payload["reasoning"] for payload in sent], [{"effort": "low"}] * 2)
+
+    def _after(self, content, *ran):
+        """What the gateway reads from this text after these calls and their outcomes."""
+        gateway = self.make_gateway(FakeTransport())
+        gateway._ran = [name for name, _result in ran]
+        return gateway._parse_action(response(content=content), [result for _name, result in ran])
+
+    def test_plain_text_with_a_placeholder_is_a_reply(self):
+        """Run 52744182252: 7 of 106 answers were whole replies that no call carried."""
+        ok = {"outcome": "ok"}
+        planned = {"outcome": "ok", "data": {"proposal": {"proposal_ref": "proposal_a"}}}
+        context, quote = ("get_customer_context", ok), ("quote_services", ok)
+        reply = self._after("السعر {{price}}\n\nتحبي تحجزي؟", context, quote)
+        self.assertEqual(reply.text, "السعر {{price}}\n\nتحبي تحجزي؟")
+        self.assertEqual([(c.kind, c.source, c.placeholder) for c in reply.claims], [("price", 1, "{{price}}")])
+        self.assertEqual((reply.update, reply.proposal_ref), (None, None))
+        both = self._after("{{package_offers}}\n{{price}}", quote, ("get_package_status", ok))
+        self.assertEqual({(c.kind, c.source) for c in both.claims}, {("package_offers", 1), ("price", 0)})
+        reply = self._after("تمام:\n{{proposal}}", ("find_availability", ok), quote, ("plan_booking", planned))
+        self.assertEqual((reply.claims, reply.proposal_ref), ((), "proposal_a"))
+
+    def test_other_plain_text_is_no_reply(self):
+        ok = {"outcome": "ok"}
+        planned = {"outcome": "ok", "data": {"proposal": {"proposal_ref": "proposal_a"}}}
+        quote, plan = ("quote_services", ok), ("plan_booking", planned)
+        for why, content, ran in (
+            ("a promise", "لحظة أشوف لك السعر", [quote]),
+            ("nothing was looked up", "السعر {{price}}", []),
+            ("two results could hold it", "السعر {{price}}", [quote, quote]),
+            ("no result can hold it", "{{appointments}}", [quote]),
+            ("no such fact", "{{refund}}", [quote]),
+            ("only a press says it", "{{booking_confirmed}}", [("execute_proposal", ok)]),
+            ("the open booking would be lost", "{{window}}", [("find_availability", ok)]),
+            ("two plans", "{{proposal}}", [plan, plan]),
+            ("the plan was refused", "{{proposal}}", [("plan_booking", {"outcome": "conflict", "data": None})]),
+            ("a call written as text", '<｜DSML｜ invoke name="reply_to_customer">{{price}}</｜DSML｜ invoke>', [quote]),
+            ("thinking", "</think>السعر {{price}}", [quote]),
+            ("broken JSON", '{"text": "السعر {{price}}"', [quote]),
+            ("a block of code", "```\nالسعر {{price}}\n```", [quote]),
+        ):
+            with self.subTest(why=why), self.assertRaises(GatewayError) as raised:
+                self._after(content, *ran)
+            self.assertEqual(raised.exception.reason, "reply_not_json")
+
+    def test_every_claim_has_the_tools_that_can_hold_it(self):
+        tools = model_gateway.CLAIM_TOOLS
+        self.assertEqual(set(tools), set(CLAIM_KINDS) - {"booking_confirmed"})
+        self.assertTrue(all(names and names <= SUPPORTED_TOOL_NAMES for names in tools.values()))
 
     def test_a_second_cut_answer_ends_the_turn(self):
         outcome, sent, _gateway = self._ask(self._cut(), self._cut(), response())
