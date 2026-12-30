@@ -372,6 +372,30 @@ class OpenRouterGatewayTests(unittest.TestCase):
         later = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}] * 2)["messages"]
         self.assertEqual(sum("calls_not_run" in str(message["content"]) for message in later[1:]), 2)
 
+    def test_the_note_about_other_calls_keeps_a_made_up_name_out(self):
+        transport = FakeTransport(response(tool_call(), tool_call("سارة", call_id="call_2")))
+        gateway = self.make_gateway(transport)
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            gateway.step({"language": "ar"}, [])
+            gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+        said = json.loads(transport.payloads[1]["messages"][-1]["content"])["context"]["calls_not_run"]
+        self.assertEqual(
+            said, "Only the first tool call of your last answer ran. The rest did not. Call what is still needed again."
+        )
+
+    def test_a_handoff_before_other_calls_is_asked_for_again(self):
+        """It ends the turn, so a complaint beside it would be recorded nowhere."""
+        handoff = tool_call(
+            "handoff_to_reception",
+            {"category": "customer_request", "reason": "r", "summary": "s", "missing_information": []},
+        )
+        complaint = tool_call("create_support_request", call_id="call_2")
+        action, sent, _gateway = self._ask(response(handoff, complaint), response())
+        self.assertEqual(action.name, "get_customer_context")
+        self.assertIn("handoff_to_reception ends the turn", self._correction(sent))
+        action, sent, _gateway = self._ask(response(handoff))
+        self.assertEqual((action.name, len(sent)), ("handoff_to_reception", 1))
+
     def test_a_call_with_blank_arguments_has_none(self):
         """A tool without parameters is often called like this over Chat Completions."""
         for blank in ("", "  ", None):
@@ -807,6 +831,20 @@ class OpenRouterGatewayTests(unittest.TestCase):
             outcome, _posted, gateway = self._post(Waiting())
         self.assertEqual((outcome, gateway.spend_guard.unresolved_count), ("timeout", 1))
         self.assertEqual(gateway.drain_usage_records()[0]["http_status"], 200)
+
+    def test_an_answer_that_ends_late_is_still_used_and_paid(self):
+        body = json.dumps(response()).encode()
+
+        class Late:
+            status_code = 200
+
+            def iter_bytes(self):
+                yield from (b"  ", body[:50], body[50:])
+
+        clock = iter(range(0, 1_000, 40))
+        with patch("app.agent_v3.model_gateway.time.monotonic", lambda: next(clock)):
+            action, _posted, gateway = self._post(Late())
+        self.assertEqual((action.name, gateway.spend_guard.unresolved_count), ("get_customer_context", 0))
 
     def test_an_error_inside_the_answer_is_kept_too(self):
         failed = response(finish="error")

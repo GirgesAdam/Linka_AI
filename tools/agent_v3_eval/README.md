@@ -96,7 +96,7 @@ The report is written and uploaded in every case below, with the cases that ran 
 - Ceiling: each request reserves its worst case first (60,000 input and 2,048 output tokens, about $0.0051 at the highest prices that a request accepts). When that no longer fits, the request is not sent and the run stops with `budget_guard`. The conversation it interrupted is not evidence about the model.
 - A critical failure stops the run after that conversation.
 - Two conversations in a row with a gateway error stop it with `repeated_gateway_errors`. Run `first_two` after any change to the gateway, prompt or contract.
-- A provider error or a timeout (60 seconds) leaves a request with unknown cost, so the run stops.
+- A provider error, or no answer after about 60 seconds, leaves a request with unknown cost, so the run stops.
 - GitHub "Re-run jobs" is refused. Start a new run instead.
 
 ## Model, provider and cost

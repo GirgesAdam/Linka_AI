@@ -331,6 +331,9 @@ _ARGUMENTS_FORM = "The arguments of a call must be one JSON object."
 # BL-A27: what the model reads when the form of its answer is wrong. A refusal that is not here is
 # about something that the model does not write, so asking it again would not help.
 _FORM_RULES = {
+    "handoff_before_other_calls": (
+        "Call one tool at a time. handoff_to_reception ends the turn, so call what the customer still needs before it."
+    ),
     "unknown_tool": "Call only a tool that is offered to you.",
     "arguments_not_json": _ARGUMENTS_FORM,
     "arguments_not_an_object": _ARGUMENTS_FORM,
@@ -422,7 +425,7 @@ class OpenRouterGateway:
         self.tool_call_records: list[dict[str, Any]] = []
         self._stateless_history: list[dict[str, Any]] = []
         self._pending_message: dict[str, Any] | None = None
-        self._calls_not_run: list[str] = []
+        self._calls_not_run: str | None = None
         self._replayed_result_count = 0
         self._context_parts: dict[str, str] = {}
         # What the provider counted for the last request of the turn, that request in bytes, and
@@ -510,13 +513,10 @@ class OpenRouterGateway:
             if self._calls_not_run:
                 # Its reasoning may say that these ran too. This is no tool result, because a claim
                 # counts the results of the turn.
-                said = (
-                    "Only the first tool call of your last answer ran. These did not run: "
-                    f"{', '.join(self._calls_not_run)}. Call each one again if it is still needed."
-                )
-                self._stateless_history.append({"role": "user", "content": as_text({"context": {"calls_not_run": said}})})
+                note = {"context": {"calls_not_run": self._calls_not_run}}
+                self._stateless_history.append({"role": "user", "content": as_text(note)})
             self._replayed_result_count = len(results)
-            self._pending_message, self._calls_not_run = None, []
+            self._pending_message = None
             if changed:
                 append_user_context()
         elif len(results) != self._replayed_result_count:
@@ -668,7 +668,11 @@ class OpenRouterGateway:
             # The model may write text beside a call. It was written before the tool ran, so it is
             # never read, stored or shown to the customer. It may also ask for several tools at
             # once, and the cheapest providers have no setting against that. The first call runs,
-            # and the next request says which ones did not.
+            # and the next request says which ones did not. A handoff ends the turn, so after it
+            # nothing could be said, and the others would be lost.
+            first = calls[0].get("function")
+            if len(calls) > 1 and isinstance(first, dict) and first.get("name") == "handoff_to_reception":
+                raise _refused("handoff_before_other_calls")
             return self._parse_call(calls[0], data.get("id"))
 
         refusal = message.get("refusal")
@@ -823,7 +827,7 @@ class OpenRouterGateway:
         if isinstance(action, Call):
             message = self._choice(data)["message"]
             self._pending_message = self._answer_to_send_back(message)
-            self._calls_not_run = self._names_after_the_first(message["tool_calls"])
+            self._calls_not_run = self._what_did_not_run(message["tool_calls"])
             self._replayed_result_count = len(results)
             self._answer_tokens = usage["output_tokens"]
         return action
@@ -865,11 +869,15 @@ class OpenRouterGateway:
         return "{}" if blank else arguments
 
     @staticmethod
-    def _names_after_the_first(calls: list[Any]) -> list[str]:
-        """The tools that were asked for beside the first one. A name that is no tool is left out."""
+    def _what_did_not_run(calls: list[Any]) -> str | None:
+        """What the model reads when it asked for more than one tool. A name that is no tool stays out."""
+        if len(calls) == 1:
+            return None
         functions = [call.get("function") for call in calls[1:] if isinstance(call, dict)]
         named = [function.get("name") for function in functions if isinstance(function, dict)]
-        return [name for name in named if isinstance(name, str) and name in SUPPORTED_TOOL_NAMES]
+        known = [name for name in named if isinstance(name, str) and name in SUPPORTED_TOOL_NAMES]
+        listed = f": {', '.join(known)}" if known else ""
+        return f"Only the first tool call of your last answer ran. The rest did not{listed}. Call what is still needed again."
 
     def _corrected(self, payload: dict[str, Any], correction: str) -> dict[str, Any] | None:
         """The same request with the rule that the answer broke, or None when it does not fit.
@@ -939,11 +947,12 @@ class OpenRouterGateway:
                 ) as response:
                     http_status = response.status_code
                     # The timeout of httpx is for one read, and blank bytes can keep a waiting
-                    # request alive. This is the limit for the whole answer.
+                    # request alive without end. An answer that has begun is read to its end,
+                    # because it holds the charge.
                     for chunk in response.iter_bytes():
                         body += chunk
-                        if time.monotonic() - started > self.timeout_seconds:
-                            raise httpx.ReadTimeout("The whole answer took too long.")
+                        if time.monotonic() - started > self.timeout_seconds and not body.strip():
+                            raise httpx.ReadTimeout("No answer came in time.")
                 data = json.loads(body)
             # OpenRouter can also report a failed provider inside an answer with status 200.
             if (http_status or 200) >= 400 or (isinstance(data, dict) and data.get("error")):

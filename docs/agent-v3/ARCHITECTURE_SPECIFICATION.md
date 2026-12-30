@@ -103,7 +103,7 @@ Remove from the Agent-facing contract: plan_reschedule, plan_service_change, pla
 - All writes are idempotent, tenant/patient scoped, approval-bound where applicable and recheck staff ownership immediately before mutation.
 - Unknown/removed tools fail closed and route to reception where appropriate.
 
-**Runtime compatibility note:** V3_TOOL_CONTRACTS.json currently remains the old 18-tool runtime-loaded draft because schema_validation.load_contracts and MuseGateway still expect it. Do not reduce that file alone. WP-13 must update the active JSON, loader, gateway, registry, tests and runner in one implementation PR. V3_TOOL_SURFACE_TARGET_13.json is not imported by runtime.
+**Runtime compatibility note:** V3_TOOL_CONTRACTS.json currently remains the old 18-tool runtime-loaded draft because schema_validation.load_contracts and the model gateway still expect it. Do not reduce that file alone. WP-13 must update the active JSON, loader, gateway, registry, tests and runner in one implementation PR. V3_TOOL_SURFACE_TARGET_13.json is not imported by runtime.
 
 ## 5. Runtime data flow
 

@@ -2,7 +2,7 @@
 
 **22 Dec 2026:** TEXT-01/02 merged, TEXT-03 authorized, before Voice. Merged history in STATUS.md. G1 required before G2.
 **Controlling scope:** OWNER_SCOPE_AMENDMENT_2026-12-14.md and BL_AMENDMENTS.md.  
-**Rule:** one Agent V3 reasoning loop, Muse Ember 1.1 only; Voice Transcribe is a separate transcription step.
+**Rule:** one Agent V3 reasoning loop, DeepSeek V4.1 Flash through OpenRouter only (BL-A35); transcription is a separate transcription step.
 
 ## WP-SCOPE — documentation and target contracts
 
@@ -24,7 +24,7 @@ Deliverables:
 
 **Dependency:** WP-SCOPE merged.  
 **Status:** #391 and #392 incorporated via #378.
-**Current code reality:** the active JSON contract, exact-name schema loader, MuseGateway and registry have been updated to the 13-tool surface. All 13 names have registry handlers, including the five previously missing customer/package/support/consent/attendance handlers. The integrated runner was migrated in WP-ACCEPTANCE and stays blocked for live use.
+**Current code reality:** the active JSON contract, exact-name schema loader, model gateway and registry have been updated to the 13-tool surface. All 13 names have registry handlers, including the five previously missing customer/package/support/consent/attendance handlers. The integrated runner was migrated in WP-ACCEPTANCE and stays blocked for live use.
 
 ### Tool inventory
 
@@ -40,7 +40,7 @@ Remove from the model-facing contract: plan_reschedule, plan_service_change, pla
 
 ### Required contract/runtime changes
 
-1. **Implemented on main:** active JSON contract is exactly 13 tools; schema loader enforces the exact allow-list; MuseGateway exposes 13 tools and works only inside the approved pilot workflow; registry contains all 13 handlers and risk tiers. Contract/runtime tests have been added; see STATUS.md for current evidence.
+1. **Implemented on main:** active JSON contract is exactly 13 tools; schema loader enforces the exact allow-list; the model gateway exposes 13 tools and works only inside the approved pilot workflow; registry contains all 13 handlers and risk tiers. Contract/runtime tests have been added; see STATUS.md for current evidence.
 2. Remove coverage_choice and package_ref from plan_booking inputs. The model cannot choose cash, an existing package or Pulse.
 3. quote_services must return backend-verified per-service package coverage and the correct customer-display price. A covered item has no standalone amount due in the booking proposal. An uncovered item shows the verified service price. Unknown eligibility never becomes a coverage claim. Package offer prices are shown only after the customer asks.
 4. Keep get_package_status read-only. It may answer explicit questions about owned packages, remaining sessions, expiry/status, service/device applicability, package offers, Pulse balances/packs and read-only refund/settlement estimates when asked.
@@ -119,8 +119,8 @@ Extend the W2 single-service vertical slice. Preserve up to five service items u
 
 ## WP-VOICE — selected Path B
 
-- Retrieve and transcribe incoming voice notes with Muse Voice Transcribe.
-- Pass the transcript to the same Muse Ember 1.1 Agent/tool loop.
+- Retrieve and transcribe incoming voice notes. The transcriber is open again (BL-A35).
+- Pass the transcript to the same Agent/tool loop.
 - Attach transcript/metadata to the original inbound message; do not create a second customer message or bypass idempotency/order.
 - Treat transcript as untrusted text. Critical ambiguity in service, device, date, time or approval means clarification/handoff, never a write.
 - Apply the same tenant, identity, task, grounding, approval and ownership checks as typed messages.
@@ -136,7 +136,7 @@ Extend the W2 single-service vertical slice. Preserve up to five service items u
 - Add the new BL-A02–BL-A12 cases, especially price/coverage disclosure, no entitlement writes, one common doctor, no split booking, reception package assignment, lifecycle handoff, Path B and one active task.
 - Replace the old 24-case pilot assumptions with the 13-tool 24-case target in PHASE3_PILOT_MATRIX.md and wp4_scope_reset_pilot_24.json.
 - Keep wp4_integrated_pilot_24.json as historical W2 evidence. It is not a valid dispatch manifest for the amended scope. Its runner is in git history.
-- Run FakeModel/PostgreSQL tests first. Paid Muse/Voice Transcribe calls require separate owner authorization, environment protection, reviewer, spend ceiling and synthetic-only checks.
+- Run FakeModel/PostgreSQL tests first. Paid model or transcription calls require separate owner authorization, environment protection, reviewer, spend ceiling and synthetic-only checks.
 
 ## Release gates
 
@@ -144,6 +144,6 @@ Extend the W2 single-service vertical slice. Preserve up to five service items u
 2. WP-13, WP-RECEPTION-PACKAGE, WP-MULTI-SERVICE, WP-AGENT-PERMISSIONS and WP-VOICE implemented in separate reviewable PRs with tests.
 3. Acceptance and pilot artifacts match the implemented 13-tool revision.
 4. Offline PostgreSQL and FakeModel tests pass on one exact candidate SHA.
-5. Owner separately authorizes any integrated Muse/Voice Transcribe dispatch and spend.
+5. Owner separately authorizes any integrated model or transcription dispatch and spend.
 6. Owner reviews report and transcripts, then separately decides Go/No-Go for W3.
 7. No production merge, deployment, clinic allow-list or V2 removal without separate authorization.
