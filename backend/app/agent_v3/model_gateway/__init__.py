@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -362,6 +363,10 @@ _FORM_RULES = {
     "reply_not_json": _REPLY_FORM,
     "reply_keys": _REPLY_FORM,
     "reply_types": "In a reply, text is a string and claims is a list.",
+    "reply_without_words": (
+        "The text of a reply is all that the customer reads, and yours had no words. Write the answer in it. "
+        "When you still need a fact for it, call the tool that gives it first."
+    ),
     "claim_keys": "Each claim holds kind, source and placeholder, and nothing else.",
     "claim_format": "In a claim, kind is a name from the schema and placeholder is written like {{price}}.",
     "claim_without_a_tool_result": (
@@ -788,6 +793,9 @@ class OpenRouterGateway:
             raise _refused("reply_keys")
         if not isinstance(payload["text"], str) or not isinstance(payload["claims"], list):
             raise _refused("reply_types")
+        # Neither spaces, punctuation nor invisible marks say anything. A lone emoji does.
+        if all(unicodedata.category(character)[0] in "CPZ" for character in payload["text"]):
+            raise _refused("reply_without_words")
 
         claims: list[Claim] = []
         for raw_claim in payload["claims"]:
