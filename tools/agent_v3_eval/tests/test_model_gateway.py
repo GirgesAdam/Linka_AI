@@ -1106,8 +1106,9 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual(reply.text, "السعر {{price}}\n\nتحبي تحجزي؟")
         self.assertEqual([(c.kind, c.source, c.placeholder) for c in reply.claims], [("price", 1, "{{price}}")])
         self.assertEqual((reply.update, reply.proposal_ref), (None, None))
-        both = self._after("{{package_offers}}\n{{price}}", quote, ("get_package_status", ok))
-        self.assertEqual({(c.kind, c.source) for c in both.claims}, {("package_offers", 1), ("price", 0)})
+        both = self._after("العروض:\n{{package_offers}}\n{{branch_hours}}", ("search_clinic_knowledge", ok), ("get_package_status", ok))
+        self.assertEqual({(c.kind, c.source) for c in both.claims}, {("package_offers", 1), ("branch_hours", 0)})
+        self.assertEqual(self._after("السعر:\n{{price}}\nلجلسة CO2", quote).claims[0].source, 0)
         reply = self._after("تمام:\n{{proposal}}", ("find_availability", ok), quote, ("plan_booking", planned))
         self.assertEqual((reply.claims, reply.proposal_ref), ((), "proposal_a"))
 
@@ -1127,12 +1128,24 @@ class OpenRouterGatewayTests(unittest.TestCase):
             ("the plan was refused", "{{proposal}}", [("plan_booking", {"outcome": "conflict", "data": None})]),
             ("a call written as text", '<｜DSML｜ invoke name="reply_to_customer">{{price}}</｜DSML｜ invoke>', [quote]),
             ("thinking", "</think>السعر {{price}}", [quote]),
+            ("a plan in English", "The quote is ready. I will give {{price}} and ask.", [quote]),
+            ("the price of an offer reads like it", "الباقة بـ {{price}}", [("get_package_status", ok), quote]),
+            ("the hour of a visit reads like it", "ميعادك {{time}}", [("list_appointments", ok), plan]),
             ("broken JSON", '{"text": "السعر {{price}}"', [quote]),
             ("a block of code", "```\nالسعر {{price}}\n```", [quote]),
         ):
             with self.subTest(why=why), self.assertRaises(GatewayError) as raised:
                 self._after(content, *ran)
             self.assertEqual(raised.exception.reason, "reply_not_json")
+
+    def test_plain_text_that_used_all_its_room_is_no_reply(self):
+        """It may stop in the middle of a sentence, and nothing in plain text shows that."""
+        gateway = self.make_gateway(FakeTransport())
+        gateway._ran = ["quote_services"]
+        full = {**USED, "completion_tokens": gateway.max_output_tokens, "total_tokens": 100 + gateway.max_output_tokens}
+        with self.assertRaises(GatewayError) as raised:
+            gateway._parse_action(response(content="السعر {{price}}\nولو حابة تعرفي عن الباق", usage=full), [{"outcome": "ok"}])
+        self.assertEqual(raised.exception.reason, "reply_not_json")
 
     def test_every_claim_has_the_tools_that_can_hold_it(self):
         tools = model_gateway.CLAIM_TOOLS

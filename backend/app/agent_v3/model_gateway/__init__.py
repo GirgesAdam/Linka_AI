@@ -390,6 +390,10 @@ def _came_as_text(sent: Any, read: Any) -> bool:
 _REPLY_FORM = f"A reply is one call of {REPLY_CALL} with text, claims, update and proposal_ref, and nothing else."
 # A model that writes its JSON as text often puts it in a block of Markdown.
 _CODE_FENCE = re.compile(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", re.DOTALL)
+# A reply that came as plain text. A customer's reply holds no markup, so a call written as text, a
+# block of code or the end of a thought is none.
+_PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
+_MARKUP = re.compile(r"[<>`]|^\s*[\[{](?!\{)")
 _ARGUMENTS_FORM = "The arguments of a call must be one JSON object."
 # BL-A27: what the model reads when the form of its answer is wrong. A refusal that is not here is
 # about something that the model does not write, so asking it again would not help.
@@ -499,6 +503,8 @@ class OpenRouterGateway:
         self._pending_message: dict[str, Any] | None = None
         self._calls_not_run: str | None = None
         self._replayed_result_count = 0
+        # The tool of each result of the turn, in the same order.
+        self._ran: list[str] = []
         self._context_parts: dict[str, str] = {}
         # What the provider counted for the last request of the turn, that request in bytes, and
         # the tokens of the answer that goes back with the next one.
@@ -766,8 +772,44 @@ class OpenRouterGateway:
             fenced = _CODE_FENCE.fullmatch(content)
             payload = json.loads(fenced[1] if fenced else content)
         except (ValueError, RecursionError) as exc:
+            reply = None if self._used_all_its_room(data) else self._plain_reply(content, results)
+            if reply is not None:
+                return reply
             raise _refused("reply_not_json") from exc
         return self._parse_reply(payload, results)
+
+    def _plain_reply(self, text: str, results: list[dict]) -> Reply | None:
+        """The reply that stands in plain text, when nothing about it is in doubt.
+
+        A placeholder shows that it is a reply and not a bare promise. The model thinks in English, so
+        only a text that is mostly Arabic is read, and any other one is asked for again. Each placeholder
+        must have one result of the turn that can hold it. The checks of a reply are the same for this one.
+        """
+        kinds = list(dict.fromkeys(_PLACEHOLDER.findall(text)))
+        written = _PLACEHOLDER.sub("", text)
+        if not kinds or _MARKUP.search(text) or len(self._ran) != len(results):
+            return None
+        if len(re.findall(r"[\u0621-\u064a]", written)) <= len(re.findall(r"[A-Za-z]", written)):
+            return None
+        proposal_ref, claims = None, []
+        for kind in kinds:
+            if kind != "proposal":
+                source = only_source(kind, self._ran)
+                if source is None:
+                    return None
+                claims.append(Claim(kind, source, f"{{{{{kind}}}}}"))
+                continue
+            if self._ran.count("plan_booking") != 1:
+                return None
+            planned = results[self._ran.index("plan_booking")]
+            proposal = (planned.get("data") or {}).get("proposal") or {}
+            proposal_ref = proposal.get("proposal_ref") if planned.get("outcome") == "ok" else None
+            if not proposal_ref:
+                return None
+        # A lookup without a proposal leaves a booking open, and only Reply.update can say which one.
+        if "find_availability" in self._ran and proposal_ref is None:
+            return None
+        return Reply(text, tuple(claims), None, proposal_ref)
 
     @staticmethod
     def _choice(data: dict[str, Any]) -> dict[str, Any]:
@@ -898,6 +940,11 @@ class OpenRouterGateway:
             proposal_ref=proposal_ref,
         )
 
+    def _used_all_its_room(self, data: dict[str, Any]) -> bool:
+        """Whether an answer reached the output limit. A provider can end a cut one with an ordinary finish reason."""
+        used = (self._extract_usage(data) or {}).get("output_tokens") or 0
+        return used >= self.max_output_tokens
+
     def _cut_off(self, data: dict[str, Any]) -> bool:
         """Whether the answer stopped at the output limit, and not for another reason."""
         return self._choice(data).get("finish_reason") == "length"
@@ -942,6 +989,7 @@ class OpenRouterGateway:
             self._pending_message = self._answer_to_send_back({**message, "tool_calls": [used]})
             self._calls_not_run = self._what_did_not_run(others)
             self._replayed_result_count = len(results)
+            self._ran.append(action.name)
             self._answer_tokens = usage["output_tokens"]
         return action
 
