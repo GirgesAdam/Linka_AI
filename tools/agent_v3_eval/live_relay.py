@@ -250,7 +250,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     options = parser.parse_args()
-    if os.getenv("META_MODEL_API_KEY"):
+    if os.getenv("OPENROUTER_API_KEY"):
         raise RelayError("the_relay_must_not_hold_the_model_credential")
     branch = branch_name(os.environ["LIVE_ID"], int(os.environ["LIVE_LANE"]))
     remote = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"

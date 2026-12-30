@@ -2,9 +2,9 @@
 
 Each test starts the runner the way agent-v3-integrated-pilot.yml does: same
 environment, taken from the workflow file, same commands and a process without
-pytest. httpx.post is replaced and any non-local connection fails, so nothing
+pytest. httpx.stream is replaced and any non-local connection fails, so nothing
 can leave the machine. This proves the path from the gates to the report. It
-says nothing about Muse.
+says nothing about the model.
 """
 
 import json
@@ -29,18 +29,17 @@ WORKFLOW = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
 (JOB_NAME, JOB), = WORKFLOW["jobs"].items()
 STEPS = {step["name"]: step for step in JOB["steps"] if "name" in step}
 PREFLIGHT = STEPS["Offline pilot and contract preflight (no model credential)"]
-LIVE = STEPS["Run approved integrated Muse pilot and scan report"]
+LIVE = STEPS["Run approved integrated pilot and scan report"]
 FAKE_KEY = "synthetic-key-that-must-never-reach-a-report"
-USAGE = {"input_tokens": 10_000, "output_tokens": 200}
+USAGE = {"prompt_tokens": 10_000, "completion_tokens": 200, "total_tokens": 10_200, "cost": 0.00077}
 REQUEST_USD = Decimal("0.00077")
 
 # Every turn asks for the customer context, then answers. That is enough to walk
 # all 22 conversations through the real gateway, spend guard, runtime and report.
-# The tool call comes with a commentary message. Run 51182944401 stopped at the
-# first answer of every conversation because the earlier stub never did that. Every
-# second call comes without reasoning, which stopped P06 in run 51192097032.
+# The tool call comes with text beside it, and every second call without reasoning,
+# because a real model did both and an earlier stub did not (runs 51182944401 and 51192097032).
 STUBBED_RUN = """
-import json as codec, os, runpy, socket, sys
+import contextlib, json as codec, os, runpy, socket, sys
 import httpx
 
 connect = socket.socket.connect
@@ -51,36 +50,27 @@ def local_only(self, address):
 socket.socket.connect = local_only
 
 sent = []
-def post(url, *, headers, json, timeout):
-    assert url == "https://api.meta.ai/v1/responses"
-    assert headers["Authorization"] == "Bearer " + os.environ["META_MODEL_API_KEY"]
-    assert len(json["tools"]) == 13 and json["model"] == "muse-ember-1.1"
+def stream(method, url, *, headers, json, timeout):
+    assert url == "https://openrouter.ai/api/v1/chat/completions"
+    assert headers["Authorization"] == "Bearer " + os.environ["OPENROUTER_API_KEY"]
+    assert len(json["tools"]) == 13 and json["model"] == "deepseek/deepseek-v4.1-flash-1214"
+    assert json["provider"]["sort"] == "price"
     sent.append(1)
-    answered = json["input"][-1].get("type") == "function_call_output"
+    answered = json["messages"][-1]["role"] == "tool"
     text = {"text": "تمام.", "claims": [], "update": None, "proposal_ref": None}
-    call = {
-        "type": "function_call", "call_id": f"call_{len(sent)}", "name": "get_customer_context", "arguments": "{}",
+    name = "no_such_tool" if os.environ.get("REHEARSAL_UNUSABLE_ANSWER") else "get_customer_context"
+    call = {"id": f"call_{len(sent)}", "type": "function", "function": {"name": name, "arguments": "{}"}}
+    message = {"role": "assistant", "content": codec.dumps(text)} if answered else {
+        "role": "assistant", "content": "Checking.", "reasoning": "The customer greets.", "tool_calls": [call],
     }
-    output = (
-        [{"type": "message", "phase": "final_answer", "content": [
-            {"type": "output_text", "text": codec.dumps(text)},
-        ]}]
-        if answered
-        else [
-            {"type": "reasoning", "id": "rs", "summary": [], "encrypted_content": "opaque-reasoning"},
-            {"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "Checking."}]},
-            call,
-        ]
-    )
-    if os.environ.get("REHEARSAL_UNUSABLE_ANSWER"):
-        output.append(call)
-    elif not answered and len(sent) % 4 == 3:
-        output = output[1:]
-    return httpx.Response(200, json={
-        "id": f"resp_{len(sent)}", "model": json["model"], "status": "completed", "output": output,
+    if len(sent) % 4 == 3:
+        message.pop("reasoning", None)
+    return contextlib.nullcontext(httpx.Response(200, json={
+        "id": f"gen-{len(sent)}", "model": json["model"], "provider": "Rehearsal",
+        "choices": [{"index": 0, "finish_reason": "stop" if answered else "tool_calls", "message": message}],
         "usage": codec.loads(os.environ["REHEARSAL_USAGE"]),
-    })
-httpx.post = post
+    }))
+httpx.stream = stream
 
 script = sys.argv[1]
 sys.argv = sys.argv[1:]
@@ -95,8 +85,8 @@ def workflow_env(step, tmp_path, ceiling="1.00", scope="all_text"):
     """The environment that GitHub gives this step, on a dispatch by the owner from main."""
     values = {**JOB["env"], **step["env"]}
     filled_in_by_github = {
-        "META_MODEL_API_KEY": FAKE_KEY,
-        "MUSE_REPORT_PATH": str(tmp_path / "report.json"),
+        "OPENROUTER_API_KEY": FAKE_KEY,
+        "PILOT_REPORT_PATH": str(tmp_path / "report.json"),
         "SPEND_CEILING_USD": ceiling,
         "PILOT_SCOPE": scope,
         "LIVE_LANE": "1",
@@ -145,12 +135,12 @@ def read_report(tmp_path):
     return json.loads(body)
 
 
-def test_only_the_owner_can_start_a_workflow_that_reads_the_muse_key():
+def test_only_the_owner_can_start_a_workflow_that_reads_the_model_key():
     """The muse-eval environment has no required reviewer, so each workflow checks the actor."""
     found = []
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         body = path.read_text(encoding="utf-8")
-        if "META_MODEL_API_KEY }}" not in body and "muse-eval" not in body:
+        if "OPENROUTER_API_KEY }}" not in body and "muse-eval" not in body:
             continue
         found.append(path.name)
         workflow = yaml.safe_load(body)
@@ -165,7 +155,7 @@ def test_only_the_owner_can_start_a_workflow_that_reads_the_muse_key():
             ):
                 assert condition in job["if"], (path.name, condition)
             assert "||" not in job["if"], path.name
-    assert WORKFLOW_PATH.name in found and len(found) == 3
+    assert found == [WORKFLOW_PATH.name]
     confirmation = WORKFLOW[True]["workflow_dispatch"]["inputs"]["confirm_environment_protection"]["description"]
     assert "main branch only" in confirmation and "reviewer" not in confirmation
 
@@ -186,10 +176,10 @@ def test_the_approved_run_covers_22_conversations_and_writes_the_report(tmp_path
     assert [case["case_id"] for case in report["cases"] if case["mechanical_result"] == "not_run"] == ["P23", "P24"]
     answers = [answer for case in report["cases"] for answer in case.get("model_answers", [])]
     assert len(answers) == requests and not [answer for answer in answers if "refused" in answer]
-    call = ["message:commentary", "function_call:get_customer_context"]
+    call = ["message", "function_call:get_customer_context"]
     assert answers[0]["items"] == ["reasoning", *call]
     assert call in [answer["items"] for answer in answers]
-    # Every reply is kept as Muse wrote it. Run 51364255185 could not show why P06 was refused.
+    # Every reply is kept as the model wrote it. Run 51364255185 could not show why P06 was refused.
     replies = [answer["reply"] for answer in answers if "reply" in answer]
     assert replies and all(reply == {"text": "تمام.", "claims": [], "proposal_ref": None} for reply in replies)
     assert not [case["case_id"] for case in report["cases"] if case.get("gateway_errors")]
@@ -197,6 +187,15 @@ def test_the_approved_run_covers_22_conversations_and_writes_the_report(tmp_path
     assert spend["settled_requests"] == requests > 22
     assert Decimal(spend["actual_cost_usd"]) == requests * REQUEST_USD
     assert spend["unresolved_reservations"] == []
+    # The provider of every request, and what OpenRouter charged for it.
+    assert report["model"] == "deepseek/deepseek-v4.1-flash-1214"
+    assert report["providers"] == {
+        "Rehearsal": {
+            "requests": requests, "input_tokens": requests * 10_000, "cached_input_tokens": 0,
+            "output_tokens": requests * 200, "cost_usd": str(requests * REQUEST_USD),
+        }
+    }
+    assert Decimal(report["actual_billed_usd"]) == requests * REQUEST_USD
 
 
 def test_the_first_run_covers_two_conversations(tmp_path):
@@ -253,11 +252,9 @@ def test_two_conversations_without_a_usable_answer_stop_the_run(tmp_path):
     assert (report["status"], report["stopped"]) == ("stopped_for_review", "repeated_gateway_errors")
     # Each customer's message has its one correction (BL-A27), and both answers stay in the report.
     assert (report["conversation_count_run"], requests) == (2, 4)
-    kinds = ["reasoning", "message", "function_call", "function_call"]
     for case in report["cases"][:2]:
-        assert [answer["refused"] for answer in case["model_answers"]] == ["several_function_calls"] * 2
-        assert [[item["type"] for item in answer["output"]] for answer in case["model_answers"]] == [kinds] * 2
-    assert "opaque-reasoning" not in json.dumps(report)
+        assert [answer["refused"] for answer in case["model_answers"]] == ["unknown_tool"] * 2
+        assert [answer["output"]["content"] for answer in case["model_answers"]] == ["Checking."] * 2
 
 
 def test_a_reached_ceiling_stops_the_run_and_keeps_the_report(tmp_path):
@@ -280,7 +277,7 @@ def test_a_reached_ceiling_stops_the_run_and_keeps_the_report(tmp_path):
         {"GITHUB_ACTOR": "someone-else"},
         {"GITHUB_REF": "refs/heads/feature"},
         {"SPEND_CEILING_USD": "4.51"},
-        {"META_MODEL_API_KEY": ""},
+        {"OPENROUTER_API_KEY": ""},
         {"PILOT_SCOPE": "everything"},
     ],
     ids=lambda changed: next(iter(changed)),
@@ -298,7 +295,7 @@ RELAY = STEPS["Start the live relay (no model credential)"]
 
 
 def test_the_relay_and_the_model_key_never_share_a_step():
-    assert "META_MODEL_API_KEY" not in json.dumps(RELAY)
+    assert "OPENROUTER_API_KEY" not in json.dumps(RELAY)
     with_token = [name for name, step in STEPS.items() if "github.token" in json.dumps(step)]
     with_key = [name for name, step in STEPS.items() if "secrets." in json.dumps(step)]
     assert with_token == [RELAY["name"]] and with_key == [LIVE["name"]]
@@ -355,7 +352,7 @@ def play_the_customer(remote, tmp_path, seen, first_steps):
     ],
 )
 def test_a_live_lane_talks_to_its_customer_and_leaves_no_branch(tmp_path, scope, cases):
-    """The whole path without Muse: workflow command, relay, git branch, customer, report."""
+    """The whole path without a model: workflow command, relay, git branch, customer, report."""
     bare = tmp_path / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
     remote, folder, seen, failures = f"file://{bare}", tmp_path / "live", [], []

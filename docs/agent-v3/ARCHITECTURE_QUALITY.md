@@ -92,7 +92,7 @@ This document's earlier findings describe the previous W2/simulator design and a
 - Simulated package linkage or package reservation is not permitted Agent behavior. The Agent may report verified coverage but must not write PackageUsage/PulseUsage or any billing/financial state.
 - Historical doctor and workload ranking are superseded by the first common eligible/available doctor in stable backend order.
 - Reschedule, cancellation and existing-appointment service changes are reception-owned; proactive AI follow-up scheduling is removed.
-- Voice Path B is selected: Muse Voice Transcribe → Muse Ember 1.1. The old paired native-Ember audio bakeoff is retired.
+- Voice Path B is selected: a transcription, then the same reasoning model (BL-A35). The old paired native-Ember audio bakeoff is retired.
 - The current 8-tool W2 harness and #388/#389 pilot assumptions are not valid for the 13-tool target. Use the revised preparation-only 24-case matrix after implementation.
 
 Do not transfer any old simulator or FakeModel pass to the amended integrated runtime.

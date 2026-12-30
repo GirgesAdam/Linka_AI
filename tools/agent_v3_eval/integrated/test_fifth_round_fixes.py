@@ -1,7 +1,7 @@
 """What live run 52381277465 showed, with cases that are not its conversations.
 
 FakeModel and a scripted provider write the answers. So these tests prove what the backend accepts,
-refuses, finds and shows, and not how Muse will use it.
+refuses, finds and shows, and not how the model will use it.
 """
 
 import json
@@ -9,7 +9,7 @@ from datetime import UTC, datetime, time, timedelta
 
 import pytest
 from app.agent_v3.context import ref
-from app.agent_v3.model_gateway import MuseGateway, Reply
+from app.agent_v3.model_gateway import OpenRouterGateway, Reply
 from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour
 from sqlalchemy import select
@@ -108,7 +108,7 @@ def test_a_package_of_a_patient_is_not_a_name_of_the_clinic(booking_chat):
 def test_nine_prices_read_one_by_one_reach_the_customer(chat, monkeypatch):
     """The answer is the tenth request. The byte limit is set so that a few steps would reach it."""
     h = chat
-    monkeypatch.setattr(MuseGateway, "assert_isolated_eval_environment", lambda _self: None)
+    monkeypatch.setattr(OpenRouterGateway, "assert_isolated_eval_environment", lambda _self: None)
     services = h.db.scalars(
         select(Service)
         .filter_by(workspace_id=h.c.workspace_id, is_active=True, requires_laser_device=False)
@@ -127,12 +127,12 @@ def test_nine_prices_read_one_by_one_reach_the_customer(chat, monkeypatch):
     sizes = []
 
     def transport(payload):
-        sizes.append(MuseGateway._size(payload))
+        sizes.append(OpenRouterGateway._size(payload))
         if len(sizes) == 1:
             gateway.max_input_tokens = sizes[0] + 2_000
         return answers.pop(0)
 
-    gateway = MuseGateway(SpendGuard("1.00"), transport=transport, max_input_tokens=80_000)
+    gateway = OpenRouterGateway(SpendGuard("1.00"), transport=transport, max_input_tokens=80_000)
     h.replay = lambda _model: ConversationRunner.replay(h, gateway)
     assert h.send("ممكن قايمة الأسعار؟") == "ok"
     assert len(sizes) == 10 and sizes[-1] > gateway.max_input_tokens

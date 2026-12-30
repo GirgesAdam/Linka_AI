@@ -8,7 +8,7 @@ Read this plan together with [the controlling owner amendment](OWNER_SCOPE_AMEND
 
 The Business Logic v1.7 source under source/ remains unchanged. BL-A01 through BL-A30 in BL_AMENDMENTS.md and OWNER_SCOPE_AMENDMENT_2026-12-14.md are the controlling owner amendments for V3. Where earlier architecture exports, OD wording, Engineering Plan v1.0 or the previous 18-tool draft conflict with those amendments, the dated owner decisions control V3.
 
-The product remains one independent Agent V3 reasoning loop using Muse Ember 1.1 only. Do not add sub-agents, a GPT fallback or a second reasoning model. Incoming voice notes use Muse Voice Transcribe for speech-to-text, then the same Muse Ember 1.1 runtime. Unsupported non-audio media goes to reception.
+The product remains one independent Agent V3 reasoning loop using DeepSeek V4.1 Flash through OpenRouter only (BL-A35). Do not add sub-agents, a GPT fallback or a second reasoning model. Incoming voice notes are transcribed first, then go through the same runtime. The transcriber is open again (BL-A35). Unsupported non-audio media goes to reception.
 
 V2 remains frozen. The existing W1/W2 code is a disabled-by-default vertical slice, not production authorization and not proof that the amended scope is implemented.
 
@@ -51,7 +51,7 @@ Proactive follow-up creation is staff-owned. Remove schedule_follow_up from the 
 
 - Maintain at most one active execution task per conversation. Preserve valid booking facts across a side question or correction; process a separate execution request sequentially.
 - Keep natural-language information collection flexible; do not force a fixed question order.
-- Voice path is Muse Voice Transcribe → Muse Ember 1.1. The transcript is untrusted customer input and reuses the original inbound message identity, ordering, authorization and approval checks.
+- Voice path is a transcription, then the same reasoning model. The transcriber is open again (BL-A35). The transcript is untrusted customer input and reuses the original inbound message identity, ordering, authorization and approval checks.
 - Images, video, documents and stickers are handed to reception; the Agent does not analyze them.
 - Do not add room occupancy or dated/ad-hoc doctor-leave sources to this scope. Use weekly schedules, doctor/service eligibility, existing appointments, device/resource conflicts and availability blocks that the system can verify. If a required fact is unavailable, hand off; never infer availability.
 - Preserve the existing time decisions: branch/doctor closing time is the last allowed appointment start; an appointment may finish after closing. Resolve an unqualified 8 o'clock against verified branch hours; choose 20:00 when only the evening interpretation is valid, and clarify when both periods remain valid. Preserve an explicit AM/PM period.
@@ -71,7 +71,7 @@ The target surface is defined in V3_TOOL_SURFACE_TARGET_13.json:
 
 Remove these five from the model-facing Agent contract: plan_reschedule, plan_service_change, plan_cancellation, plan_package_purchase and schedule_follow_up. Their underlying staff/admin business services are not deleted.
 
-Implementation checkpoint: the WP-13 candidate has now updated the active V3_TOOL_CONTRACTS.json to exactly 13 tools, the exact-name schema loader, MuseGateway and the registry together. The target inventory JSON remains a reference document and is not imported by runtime. MuseGateway authorization is still pending and blocks all provider calls. The historical W2 integrated runner is explicitly fail-closed against this new contract.
+Implementation checkpoint: the WP-13 candidate has now updated the active V3_TOOL_CONTRACTS.json to exactly 13 tools, the exact-name schema loader, model gateway and the registry together. The target inventory JSON remains a reference document and is not imported by runtime. MuseGateway authorization is still pending and blocks all provider calls. The historical W2 integrated runner is explicitly fail-closed against this new contract.
 
 ## 4. Reception-owned package assignment
 

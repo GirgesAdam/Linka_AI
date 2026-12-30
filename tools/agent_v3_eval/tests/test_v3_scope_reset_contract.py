@@ -24,9 +24,9 @@ class ScopeResetContractTests(unittest.TestCase):
             self.assertTrue(callable(getattr(Gate, name, None)), name)
 
     def test_every_tool_input_schema_is_valid_for_strict_function_calling(self):
-        # MuseGateway sends every tool with strict=True. Strict function schemas
-        # need every object property listed as required (use null for "absent")
-        # and additionalProperties false, or the provider rejects the tool list.
+        # The gateway sends no strict flag, because the cheapest providers do not take it. The
+        # contract keeps the strict form, so a provider that enforces it can take it as it is:
+        # every object property is required (use null for "absent") and no other is allowed.
         def objects(schema, path):
             if isinstance(schema, dict):
                 if schema.get("type") == "object" and "properties" in schema:

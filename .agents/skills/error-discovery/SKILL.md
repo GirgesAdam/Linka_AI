@@ -13,7 +13,7 @@ Linka's documents decide what is right. Find the rule with `linka-agent-rules`. 
 
 ## 1. Check that the run measured something
 
-Read `status`, `stopped`, `scope`, `summary` and the `gateway_errors` of every case first. A conversation that ended at a refused answer, a ceiling or a provider error says nothing about how Muse understands customers. Count those apart and never report them as understanding failures or as passes.
+Read `status`, `stopped`, `scope`, `summary` and the `gateway_errors` of every case first. A conversation that ended at a refused answer, a ceiling or a provider error says nothing about how the model understands customers. Count those apart and never report them as understanding failures or as passes.
 
 `ready_for_human_review` only means that the mechanical checks matched. It is not a pass.
 

@@ -2,7 +2,7 @@
 
 TEXT-02 stays: any message retires the button and only a press on a current one books.
 These tests are about what the customer and reception are told, and about what the backend
-gives the model. FakeModel scripts the answers, so how Muse uses them is not measured here.
+gives the model. FakeModel scripts the answers, so how the model uses them is not measured here.
 """
 
 from datetime import datetime, timedelta

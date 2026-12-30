@@ -1,7 +1,7 @@
 """BL-A22: what reception reads about a customer is in Arabic and names the records.
 
 The backend takes the references out and writes its own reasons, so these tests measure
-that completely. The Arabic of a reason that Muse writes is measured only by a Muse run.
+that completely. The Arabic of a reason that the model writes is measured only by a live run.
 """
 
 from datetime import timedelta

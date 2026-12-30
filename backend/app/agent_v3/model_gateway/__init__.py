@@ -1,4 +1,4 @@
-"""Model gateway contracts and the guarded Muse Ember 1.1 Responses client."""
+"""Model gateway contracts and the guarded OpenRouter client for DeepSeek V4.1 Flash."""
 from __future__ import annotations
 
 import json
@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
 import httpx
@@ -24,14 +25,29 @@ from app.agent_v3.tools.schema_validation import (
 from app.core.config import settings
 
 PROMPT_VERSION = "v3.24-one-place-for-each-rule"
-MUSE_MODEL_ID = "muse-ember-1.1"
-MUSE_RESPONSES_URL = "https://api.meta.ai/v1/responses"
+MODEL_ID = "deepseek/deepseek-v4.1-flash-1214"
+# OpenRouter lists the same model under this second name, and an answer may carry either.
+MODEL_NAMES = frozenset({MODEL_ID, "deepseek/deepseek-v4.1-flash-20261214"})
+CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
+API_KEY_NAME = "OPENROUTER_API_KEY"
+# USD for a million tokens. No provider above these is used, so they are also the rates of the worst
+# case that the spend guard reserves.
+MAX_INPUT_PRICE = Decimal("0.075")
+MAX_OUTPUT_PRICE = Decimal("0.30")
+# The owner's rule of 30 December 2026: the lowest price first, while Linka is being tested. When
+# that provider fails, OpenRouter goes on to the next price. require_parameters leaves out a
+# provider that cannot do tool calls, the reply schema, the reasoning level or the output limit.
+PROVIDER_ROUTING = {
+    "sort": "price",
+    "require_parameters": True,
+    "max_price": {"prompt": float(MAX_INPUT_PRICE), "completion": float(MAX_OUTPUT_PRICE)},
+}
 # Only a gateway built without limits uses these two, and the pilot passes its own. Neither is
 # enough for a real turn: 85 of 209 answers in run 51670568018 were longer than 256 tokens.
 MAX_INPUT_TOKENS = 30_000
 MAX_OUTPUT_TOKENS = 256
 SUPPORTED_TOOL_NAMES = EXPECTED_TOOL_NAMES
-# The kind of a claim is the name inside its placeholder. Two names for one fact made Muse
+# The kind of a claim is the name inside its placeholder. Two names for one fact made the model
 # write a kind that did not exist.
 CLAIM_KINDS = (
     "price", "date", "time", "branch", "doctor", "device", "device_options", "coverage", "booking_confirmed",
@@ -291,11 +307,11 @@ class FakeModel:
         return []
 
 
-class MuseGatewayError(RuntimeError):
+class GatewayError(RuntimeError):
     def __init__(
         self, code: str, message: str | None = None, *, reason: str | None = None, correction: str | None = None
     ) -> None:
-        super().__init__(message or f"Muse gateway stopped safely: {code}.")
+        super().__init__(message or f"Model gateway stopped safely: {code}.")
         self.code = code
         self.reason = reason
         self.correction = correction
@@ -312,17 +328,17 @@ def _came_as_text(sent: Any, read: Any) -> bool:
 
 _REPLY_FORM = "A reply is one JSON object with text, claims, update and proposal_ref, and nothing else."
 _ARGUMENTS_FORM = "The arguments of a call must be one JSON object."
-# BL-A27: what Muse reads when the form of its answer is wrong. A refusal that is not here is
-# about something that Muse does not write, so asking it again would not help.
+# BL-A27: what the model reads when the form of its answer is wrong. A refusal that is not here is
+# about something that the model does not write, so asking it again would not help.
 _FORM_RULES = {
-    "several_function_calls": "Call one tool at a time.",
+    "handoff_before_other_calls": (
+        "Call one tool at a time. handoff_to_reception ends the turn, so call what the customer still needs before it."
+    ),
     "unknown_tool": "Call only a tool that is offered to you.",
     "arguments_not_json": _ARGUMENTS_FORM,
     "arguments_not_an_object": _ARGUMENTS_FORM,
     "arguments_do_not_match_the_contract": "The arguments must follow the schema of the tool.",
     "no_answer": "Answer with one tool call or one reply.",
-    "message_without_text": "Answer with one tool call or one reply.",
-    "several_messages": "Write one reply only.",
     "reply_not_json": _REPLY_FORM,
     "reply_keys": _REPLY_FORM,
     "reply_types": "In a reply, text is a string and claims is a list.",
@@ -339,10 +355,10 @@ _FORM_RULES = {
 }
 
 
-def _refused(reason: str, detail: str | None = None) -> MuseGatewayError:
+def _refused(reason: str, detail: str | None = None) -> GatewayError:
     """An answer that cannot be used. The reason and the detail are our own words, never model text."""
     rule = _FORM_RULES.get(reason)
-    return MuseGatewayError(
+    return GatewayError(
         "schema_failure", reason=reason, correction=" ".join(filter(None, [rule, detail])) if rule else None
     )
 
@@ -350,21 +366,22 @@ def _refused(reason: str, detail: str | None = None) -> MuseGatewayError:
 class SpendGuard(Protocol):
     def reserve(self, *, max_input_tokens: int, max_output_tokens: int) -> Any: ...
 
-    def settle(self, reservation_id: str, usage: dict) -> Any: ...
+    def settle(self, reservation_id: str, usage: dict, billed_usd: Decimal) -> Any: ...
 
     def mark_unresolved(self, reservation_id: str, reason_code: str) -> None: ...
 
 
-class MuseGateway:
-    """Real Responses API gateway, callable only by the protected eval workflow."""
+class OpenRouterGateway:
+    """Real Chat Completions gateway, callable only by the protected eval workflow."""
 
-    name = MUSE_MODEL_ID
+    name = MODEL_ID
+
     def __init__(
         self,
         spend_guard: SpendGuard | None = None,
         *,
         transport: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
-        timeout_seconds: float = 20.0,
+        timeout_seconds: float = 60.0,
         max_input_tokens: int = MAX_INPUT_TOKENS,
         max_output_tokens: int = MAX_OUTPUT_TOKENS,
     ) -> None:
@@ -390,22 +407,25 @@ class MuseGateway:
         self._contracts = {tool["name"]: tool for tool in contracts}
         missing = SUPPORTED_TOOL_NAMES - self._contracts.keys()
         if missing:
-            raise MuseGatewayError("registry_contract_missing")
+            raise GatewayError("registry_contract_missing")
         self._tools = [
             {
+                # No strict flag: the cheapest providers do not take it, and require_parameters could
+                # leave them out for it. _parse_call checks every argument against the contract.
                 "type": "function",
-                "name": name,
-                "description": self._contracts[name]["description"],
-                "parameters": self._contracts[name]["input_schema"],
-                "strict": True,
+                "function": {
+                    "name": name,
+                    "description": self._contracts[name]["description"],
+                    "parameters": self._contracts[name]["input_schema"],
+                },
             }
             for name in sorted(SUPPORTED_TOOL_NAMES)
         ]
         self._usage_records: list[dict[str, Any]] = []
         self.tool_call_records: list[dict[str, Any]] = []
         self._stateless_history: list[dict[str, Any]] = []
-        self._pending_response_output: list[dict[str, Any]] | None = None
-        self._pending_call_id: str | None = None
+        self._pending_message: dict[str, Any] | None = None
+        self._calls_not_run: str | None = None
         self._replayed_result_count = 0
         self._context_parts: dict[str, str] = {}
         # What the provider counted for the last request of the turn, that request in bytes, and
@@ -418,13 +438,13 @@ class MuseGateway:
 
     def is_isolated_eval_environment(self) -> bool:
         required_env = {
-            "LINKA_MUSE_EVAL": "1",
-            "LINKA_MUSE_ENVIRONMENT": "muse-eval",
-            "LINKA_MUSE_OWNER_APPROVED": "1",
-            "LINKA_MUSE_CONTRACTS_REVIEWED": "1",
-            "LINKA_MUSE_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
-            "LINKA_MUSE_LIVE_API_CONFIRMED": "1",
-            "LINKA_MUSE_SYNTHETIC_ONLY": "1",
+            "LINKA_EVAL_LIVE": "1",
+            "LINKA_EVAL_ENVIRONMENT": "muse-eval",
+            "LINKA_EVAL_OWNER_APPROVED": "1",
+            "LINKA_EVAL_CONTRACTS_REVIEWED": "1",
+            "LINKA_EVAL_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
+            "LINKA_EVAL_LIVE_API_CONFIRMED": "1",
+            "LINKA_EVAL_SYNTHETIC_ONLY": "1",
             "GITHUB_ACTIONS": "true",
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
@@ -432,7 +452,7 @@ class MuseGateway:
             "GITHUB_ACTOR": "GirgesAdam",
             "GITHUB_RUN_ATTEMPT": "1",
             "GITHUB_WORKFLOW": "Linka Agent V3 - Integrated Pilot",
-            "GITHUB_JOB": "run-integrated-muse-pilot",
+            "GITHUB_JOB": "run-integrated-pilot",
         }
         if any(os.getenv(key) != value for key, value in required_env.items()):
             return False
@@ -456,9 +476,9 @@ class MuseGateway:
 
     def assert_isolated_eval_environment(self) -> None:
         if not self.is_isolated_eval_environment():
-            raise MuseGatewayError(
+            raise GatewayError(
                 "isolated_eval_required",
-                "Muse is disabled outside the protected isolated muse-eval workflow.",
+                "The model is disabled outside the protected isolated evaluation workflow.",
             )
 
     def _prepare_stateless_input(self, context: dict, results: list[dict]) -> list[dict[str, Any]]:
@@ -472,62 +492,35 @@ class MuseGateway:
 
         def append_user_context() -> None:
             self._stateless_history.append(
-                {
-                    "role": "user",
-                    "content": [{"type": "input_text", "text": as_text({"context": changed})}],
-                }
+                {"role": "user", "content": as_text({"context": changed})}
             )
             self._context_parts = parts
 
         if not self._stateless_history:
             append_user_context()
             changed = {}
-        if self._pending_response_output is not None:
-            if (
-                self._pending_call_id is None
-                or len(results) != self._replayed_result_count + 1
-            ):
-                raise MuseGatewayError("stateless_replay_mismatch")
-            for item in self._pending_response_output:
-                if not isinstance(item, dict):
-                    continue
-                if item.get("type") == "reasoning" and item.get("encrypted_content"):
-                    reasoning_item = {
-                        "type": "reasoning",
-                        "summary": item.get("summary") or [],
-                        "encrypted_content": item["encrypted_content"],
-                    }
-                    if item.get("id"):
-                        reasoning_item["id"] = item["id"]
-                    self._stateless_history.append(reasoning_item)
-                elif item.get("type") == "function_call":
-                    self._stateless_history.append(
-                        {
-                            "type": "function_call",
-                            "call_id": item.get("call_id"),
-                            "name": item.get("name"),
-                            "arguments": item.get("arguments"),
-                        }
-                    )
-            self._stateless_history.append(
+        if self._pending_message is not None:
+            if len(results) != self._replayed_result_count + 1:
+                raise GatewayError("stateless_replay_mismatch")
+            self._stateless_history += [
+                self._pending_message,
                 {
-                    "type": "function_call_output",
-                    "call_id": self._pending_call_id,
-                    "output": json.dumps(
-                        results[-1],
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                        default=str,
-                    ),
-                }
-            )
+                    "role": "tool",
+                    "tool_call_id": self._pending_message["tool_calls"][0]["id"],
+                    "content": as_text(results[-1]),
+                },
+            ]
+            if self._calls_not_run:
+                # Its reasoning may say that these ran too. This is no tool result, because a claim
+                # counts the results of the turn.
+                note = {"context": {"calls_not_run": self._calls_not_run}}
+                self._stateless_history.append({"role": "user", "content": as_text(note)})
             self._replayed_result_count = len(results)
-            self._pending_response_output = None
-            self._pending_call_id = None
+            self._pending_message = None
             if changed:
                 append_user_context()
         elif len(results) != self._replayed_result_count:
-            raise MuseGatewayError("stateless_replay_mismatch")
+            raise GatewayError("stateless_replay_mismatch")
         elif changed:
             # Grounding regeneration supplies a new trusted context without a new tool result.
             append_user_context()
@@ -536,34 +529,30 @@ class MuseGateway:
     def _build_payload(self, context: dict, results: list[dict]) -> dict[str, Any]:
         return {
             "model": self.name,
-            "instructions": self._instructions,
-            "input": list(self._prepare_stateless_input(context, results)),
+            "messages": [
+                {"role": "system", "content": self._instructions},
+                *self._prepare_stateless_input(context, results),
+            ],
             "tools": self._tools,
             "tool_choice": "auto",
-            "parallel_tool_calls": False,
             "reasoning": {"effort": "low"},
-            "max_output_tokens": self.max_output_tokens,
-            "store": False,
-            "include": ["reasoning.encrypted_content"],
-            "text": {
-                "format": {
-                    "type": "json_schema",
-                    "name": "linka_agent_v3_reply",
-                    "strict": True,
-                    "schema": _REPLY_SCHEMA,
-                }
+            "max_tokens": self.max_output_tokens,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "linka_agent_v3_reply", "strict": True, "schema": _REPLY_SCHEMA},
             },
+            "provider": PROVIDER_ROUTING,
         }
 
     @staticmethod
-    def _extract_usage(data: dict[str, Any]) -> dict[str, int] | None:
+    def _extract_usage(data: dict[str, Any]) -> dict[str, int | None] | None:
         usage = data.get("usage")
         if not isinstance(usage, dict):
             return None
-        input_tokens = usage.get("input_tokens")
-        output_tokens = usage.get("output_tokens")
-        details = usage.get("input_tokens_details") or {}
-        cached_tokens = details.get("cached_tokens", 0) if isinstance(details, dict) else 0
+        input_tokens = usage.get("prompt_tokens")
+        output_tokens = usage.get("completion_tokens")
+        details = usage.get("prompt_tokens_details") or {}
+        cached_tokens = (details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
         values = (input_tokens, cached_tokens, output_tokens)
         if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in values):
             return None
@@ -574,9 +563,9 @@ class MuseGateway:
             or total_tokens != input_tokens + output_tokens
         ):
             return None
-        output_details = usage.get("output_tokens_details") or {}
+        output_details = usage.get("completion_tokens_details") or {}
         reasoning_tokens = (
-            output_details.get("reasoning_tokens", 0)
+            (output_details.get("reasoning_tokens") or 0)
             if isinstance(output_details, dict)
             else 0
         )
@@ -586,7 +575,8 @@ class MuseGateway:
             or reasoning_tokens < 0
             or reasoning_tokens > output_tokens
         ):
-            return None
+            # Providers count it in their own ways, and neither the charge nor the limits rest on it.
+            reasoning_tokens = None
         return {
             "input_tokens": input_tokens,
             "cached_input_tokens": cached_tokens,
@@ -594,6 +584,48 @@ class MuseGateway:
             "reasoning_tokens": reasoning_tokens,
             "total_tokens": input_tokens + output_tokens,
         }
+
+    @staticmethod
+    def _billed_usd(data: dict[str, Any]) -> Decimal | None:
+        """What OpenRouter charged for this request, or None when the answer does not say it."""
+        usage = data.get("usage")
+        cost = usage.get("cost") if isinstance(usage, dict) else None
+        # With a provider key of our own, the provider sends its own bill beside this cost.
+        if isinstance(cost, bool) or not isinstance(cost, (int, float, str)) or usage.get("is_byok"):
+            return None
+        try:
+            billed = Decimal(str(cost))
+        except InvalidOperation:
+            return None
+        return billed if billed.is_finite() and billed >= 0 else None
+
+    @staticmethod
+    def _served_by(data: dict[str, Any]) -> str | None:
+        """The provider that OpenRouter picked for this request."""
+        metadata = data.get("openrouter_metadata")
+        endpoints = metadata.get("endpoints") if isinstance(metadata, dict) else None
+        available = endpoints.get("available") if isinstance(endpoints, dict) else None
+        for endpoint in available if isinstance(available, list) else []:
+            if isinstance(endpoint, dict) and endpoint.get("selected") is True:
+                return endpoint.get("provider")
+        return data.get("provider")
+
+    @classmethod
+    def _provider_message(cls, data: Any) -> str | None:
+        """Why a request failed, in the words of OpenRouter or its provider, for the run report."""
+        error = (data.get("error") or cls._choice(data).get("error")) if isinstance(data, dict) else None
+        if not isinstance(error, dict):
+            return None
+        metadata = error.get("metadata")
+        metadata = metadata if isinstance(metadata, dict) else {}
+        said = {
+            "code": error.get("code"),
+            "message": error.get("message"),
+            "provider": metadata.get("provider_name"),
+            "raw": metadata.get("raw"),
+        }
+        kept = {key: value for key, value in said.items() if value is not None}
+        return json.dumps(kept, ensure_ascii=False, default=str)[:1000]
 
     def _record_unresolved(
         self,
@@ -603,6 +635,8 @@ class MuseGateway:
         latency_ms: int,
         regenerating: bool,
         form_correction: bool,
+        http_status: int | None,
+        provider_message: str | None,
     ) -> None:
         self._usage_records.append(
             {
@@ -617,79 +651,60 @@ class MuseGateway:
                 "form_correction": form_correction,
                 "status": "unresolved",
                 "failure_code": code,
+                "http_status": http_status,
+                "provider_message": provider_message,
             }
         )
 
     def _parse_action(self, data: dict[str, Any], results: list[dict]) -> Call | Reply:
         """Read one model answer. Every refusal names its own reason."""
-        output = data.get("output")
-        if not isinstance(output, list):
-            raise _refused("output_not_a_list")
+        message = self._choice(data).get("message")
+        if not isinstance(message, dict):
+            raise _refused("message_missing")
+        calls = message.get("tool_calls")
+        if calls:
+            if not isinstance(calls, list) or not isinstance(calls[0], dict):
+                raise _refused("call_not_an_object")
+            # The model may write text beside a call. It was written before the tool ran, so it is
+            # never read, stored or shown to the customer. It may also ask for several tools at
+            # once, and the cheapest providers have no setting against that. The first call runs,
+            # and the next request says which ones did not. A handoff ends the turn, so after it
+            # nothing could be said, and the others would be lost.
+            first = calls[0].get("function")
+            if len(calls) > 1 and isinstance(first, dict) and first.get("name") == "handoff_to_reception":
+                raise _refused("handoff_before_other_calls")
+            return self._parse_call(calls[0], data.get("id"))
 
-        function_calls = [item for item in output if isinstance(item, dict) and item.get("type") == "function_call"]
-        messages = [item for item in output if isinstance(item, dict) and item.get("type") == "message"]
-        if len(function_calls) > 1:
-            raise _refused("several_function_calls")
-        if function_calls:
-            # Muse may write a message beside a tool call. It was written before the
-            # tool ran, so it is never read, stored or shown to the customer.
-            return self._parse_call(function_calls[0], output, data.get("id"))
-
-        # An intermediate "commentary" message is not the answer either.
-        messages = [item for item in messages if item.get("phase") != "commentary"]
-        if not messages:
-            raise _refused("no_answer")
-        if len(messages) > 1:
-            raise _refused("several_messages")
-        content = messages[0].get("content")
-        if not isinstance(content, list):
-            raise _refused("message_content_not_a_list")
-        refusal = next(
-            (
-                part.get("refusal")
-                for part in content
-                if isinstance(part, dict)
-                and part.get("type") == "refusal"
-                and isinstance(part.get("refusal"), str)
-            ),
-            None,
-        )
-        if refusal:
+        refusal = message.get("refusal")
+        if isinstance(refusal, str) and refusal:
             return Reply(refusal)
-
-        output_text = next(
-            (
-                part.get("text")
-                for part in content
-                if isinstance(part, dict)
-                and part.get("type") == "output_text"
-                and isinstance(part.get("text"), str)
-            ),
-            None,
-        )
-        if output_text is None:
-            raise _refused("message_without_text")
+        content = message.get("content")
+        if content is None or content == "":
+            raise _refused("no_answer")
+        if not isinstance(content, str):
+            raise _refused("content_not_text")
         try:
-            payload = json.loads(output_text)
-        except (TypeError, json.JSONDecodeError) as exc:
+            payload = json.loads(content)
+        except (ValueError, RecursionError) as exc:
             raise _refused("reply_not_json") from exc
         return self._parse_reply(payload, results)
 
-    def _parse_call(self, item: dict[str, Any], output: list[Any], request_id: Any) -> Call:
-        name = item.get("name")
-        call_id = item.get("call_id")
+    @staticmethod
+    def _choice(data: dict[str, Any]) -> dict[str, Any]:
+        choices = data.get("choices")
+        return choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+
+    def _parse_call(self, item: dict[str, Any], request_id: Any) -> Call:
+        function = item.get("function")
+        if not isinstance(function, dict):
+            raise _refused("call_not_an_object")
+        name = function.get("name")
+        call_id = item.get("id")
         if not isinstance(name, str) or name not in SUPPORTED_TOOL_NAMES:
             raise _refused("unknown_tool")
         if not isinstance(call_id, str) or not call_id:
             raise _refused("call_id_missing")
-        # Muse may call a tool without reasoning first. Then there is nothing to send
-        # back. Reasoning that came without its encrypted form would be lost, so it is refused.
-        reasoning = [other for other in output if isinstance(other, dict) and other.get("type") == "reasoning"]
-        if reasoning and not any(
-            isinstance(other.get("encrypted_content"), str) and other["encrypted_content"] for other in reasoning
-        ):
-            raise _refused("encrypted_reasoning_missing")
-        raw_arguments = item.get("arguments")
+        raw_arguments = self._arguments_of(function)
         try:
             arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
         except (ValueError, RecursionError) as exc:
@@ -697,8 +712,8 @@ class MuseGateway:
         if not isinstance(arguments, dict):
             raise _refused("arguments_not_an_object")
         schema = self._contracts[name]["input_schema"]
-        # Muse may omit an unknown value, as the contract allows, or write a nested object
-        # as text. Strict mode guides its arguments but does not guarantee their form.
+        # The model may omit an unknown value, as the contract allows, or write a nested object
+        # as text. The schema guides its arguments but does not guarantee their form.
         sent = arguments
         arguments = normalize_arguments(sent, schema)
         try:
@@ -771,39 +786,35 @@ class MuseGateway:
             proposal_ref=proposal_ref,
         )
 
-    def _cut_off(self, data: dict[str, Any], usage: dict[str, int]) -> bool:
+    def _cut_off(self, data: dict[str, Any]) -> bool:
         """Whether the answer stopped at the output limit, and not for another reason."""
-        details = data.get("incomplete_details")
-        reason = details.get("reason") if isinstance(details, dict) else None
-        return data.get("status") == "incomplete" and (
-            reason == "max_output_tokens" or (reason is None and usage["output_tokens"] >= self.max_output_tokens)
-        )
+        return self._choice(data).get("finish_reason") == "length"
 
     def step(self, context: dict, results: list[dict]) -> Call | Reply:
         self.assert_isolated_eval_environment()
         if not self.contracts_approved:
-            raise MuseGatewayError("contracts_not_approved")
+            raise GatewayError("contracts_not_approved")
         if self.spend_guard is None:
-            raise MuseGatewayError("spend_guard_required")
-        api_key = os.getenv("META_MODEL_API_KEY")
+            raise GatewayError("spend_guard_required")
+        api_key = os.getenv(API_KEY_NAME)
         if self._transport is None and not api_key:
-            raise MuseGatewayError("missing_api_key")
+            raise GatewayError("missing_api_key")
 
         payload = self._build_payload(context, results)
         if self._input_bound(payload) > self.max_input_tokens:
-            raise MuseGatewayError("input_limit_exceeded")
+            raise GatewayError("input_limit_exceeded")
 
         regenerating = bool(context.get("grounding_rejection_reason"))
         data, usage = self._send(payload, api_key, regenerating)
         self._measured, self._answer_tokens = (usage["input_tokens"], self._size(payload)), 0
         try:
             action = self._read_answer(data, results)
-        except MuseGatewayError as refused:
+        except GatewayError as refused:
             # Nothing of the answer was used. It is asked for once more in a turn, when it was cut,
-            # since the same question usually gets a shorter one, or when Muse can correct its form.
+            # since the same question usually gets a shorter one, or when the model can correct its form.
             # The second request has its own reservation, so the ceiling holds.
             correct = refused.correction is not None
-            if self._asked_again or not (correct or self._cut_off(data, usage)):
+            if self._asked_again or not (correct or self._cut_off(data)):
                 raise
             if correct:
                 # BL-A27: never beside another second try, a refused reply included.
@@ -814,16 +825,59 @@ class MuseGateway:
             data, usage = self._send(payload, api_key, regenerating, form_correction=correct)
             action = self._read_answer(data, results)
         if isinstance(action, Call):
-            self._pending_response_output = data["output"]
-            self._pending_call_id = action.call_id
+            message = self._choice(data)["message"]
+            self._pending_message = self._answer_to_send_back(message)
+            self._calls_not_run = self._what_did_not_run(message["tool_calls"])
             self._replayed_result_count = len(results)
             self._answer_tokens = usage["output_tokens"]
         return action
 
     def _read_answer(self, data: dict[str, Any], results: list[dict]) -> Call | Reply:
-        if data.get("status") != "completed":
-            raise MuseGatewayError("provider_incomplete")
+        if self._choice(data).get("finish_reason") not in ("stop", "tool_calls"):
+            raise GatewayError("provider_incomplete")
         return self._parse_action(data, results)
+
+    @staticmethod
+    def _answer_to_send_back(message: dict[str, Any]) -> dict[str, Any]:
+        """The call that ran, with the reasoning before it, which DeepSeek wants back unchanged."""
+        call = message["tool_calls"][0]
+        arguments = OpenRouterGateway._arguments_of(call["function"])
+        sent = {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": call["id"],
+                    "type": "function",
+                    "function": {
+                        "name": call["function"]["name"],
+                        "arguments": arguments if isinstance(arguments, str) else json.dumps(arguments),
+                    },
+                }
+            ],
+        }
+        for key in ("reasoning_details", "reasoning"):
+            if message.get(key):
+                return {**sent, key: message[key]}
+        return sent
+
+    @staticmethod
+    def _arguments_of(function: dict[str, Any]) -> Any:
+        """The arguments as they came. Some providers leave them blank for a tool that takes none."""
+        arguments = function.get("arguments")
+        blank = arguments is None or (isinstance(arguments, str) and not arguments.strip())
+        return "{}" if blank else arguments
+
+    @staticmethod
+    def _what_did_not_run(calls: list[Any]) -> str | None:
+        """What the model reads when it asked for more than one tool. A name that is no tool stays out."""
+        if len(calls) == 1:
+            return None
+        functions = [call.get("function") for call in calls[1:] if isinstance(call, dict)]
+        named = [function.get("name") for function in functions if isinstance(function, dict)]
+        known = [name for name in named if isinstance(name, str) and name in SUPPORTED_TOOL_NAMES]
+        listed = f": {', '.join(known)}" if known else ""
+        return f"Only the first tool call of your last answer ran. The rest did not{listed}. Call what is still needed again."
 
     def _corrected(self, payload: dict[str, Any], correction: str) -> dict[str, Any] | None:
         """The same request with the rule that the answer broke, or None when it does not fit.
@@ -831,8 +885,7 @@ class MuseGateway:
         The rule is not kept for the requests after it, where the newest answer is a good one.
         """
         text = json.dumps({"context": {"form_rejection_reason": correction}}, ensure_ascii=False)
-        said = {"role": "user", "content": [{"type": "input_text", "text": text}]}
-        corrected = {**payload, "input": [*payload["input"], said]}
+        corrected = {**payload, "messages": [*payload["messages"], {"role": "user", "content": text}]}
         return corrected if self._input_bound(corrected) <= self.max_input_tokens else None
 
     @staticmethod
@@ -844,7 +897,7 @@ class MuseGateway:
         """The most tokens that this request can have.
 
         A turn only adds to what it sent, and the provider counted that. So only what is new counts
-        in bytes, and the answer that goes back counts twice, because its reasoning is encrypted.
+        in bytes, with the tokens of the answer that goes back added once more as a margin.
         """
         size = self._size(payload)
         if self._measured is None:
@@ -862,13 +915,16 @@ class MuseGateway:
                 max_output_tokens=self.max_output_tokens,
             )
         except Exception as exc:
-            raise MuseGatewayError("budget_guard") from exc
+            raise GatewayError("budget_guard") from exc
+
+        http_status, data = None, None
 
         def unresolved(code: str, latency_ms: int) -> None:
             self.spend_guard.mark_unresolved(reservation.reservation_id, code)
             self._record_unresolved(
                 reservation, code=code, latency_ms=latency_ms,
                 regenerating=regenerating, form_correction=form_correction,
+                http_status=http_status, provider_message=self._provider_message(data),
             )
 
         started = time.monotonic()
@@ -876,46 +932,60 @@ class MuseGateway:
             if self._transport is not None:
                 data = self._transport(payload)
             else:
-                response = httpx.post(
-                    MUSE_RESPONSES_URL,
+                body = bytearray()
+                with httpx.stream(
+                    "POST",
+                    CHAT_COMPLETIONS_URL,
                     headers={
                         "Authorization": f"Bearer {api_key}",
                         "Content-Type": "application/json",
+                        # The answer then names the provider that served it.
+                        "X-OpenRouter-Metadata": "enabled",
                     },
                     json=payload,
                     timeout=self.timeout_seconds,
-                )
-                if response.status_code >= 400:
-                    raise MuseGatewayError("provider_error")
-                data = response.json()
+                ) as response:
+                    http_status = response.status_code
+                    # The timeout of httpx is for one read, and blank bytes can keep a waiting
+                    # request alive without end. An answer that has begun gets the same time
+                    # again, because it holds the charge.
+                    for chunk in response.iter_bytes():
+                        body += chunk
+                        allowed = self.timeout_seconds * (2 if body.strip() else 1)
+                        if time.monotonic() - started > allowed:
+                            raise httpx.ReadTimeout("No answer came in time.")
+                data = json.loads(body)
+            # OpenRouter can also report a failed provider inside an answer with status 200.
+            if (http_status or 200) >= 400 or (isinstance(data, dict) and data.get("error")):
+                raise GatewayError("provider_error")
             latency_ms = int((time.monotonic() - started) * 1000)
         except httpx.TimeoutException as exc:
             latency_ms = int((time.monotonic() - started) * 1000)
             unresolved("timeout", latency_ms)
-            raise MuseGatewayError("timeout") from exc
-        except MuseGatewayError:
+            raise GatewayError("timeout") from exc
+        except GatewayError:
             latency_ms = int((time.monotonic() - started) * 1000)
             unresolved("provider_error", latency_ms)
             raise
         except Exception as exc:
             latency_ms = int((time.monotonic() - started) * 1000)
             unresolved("provider_error", latency_ms)
-            raise MuseGatewayError("provider_error") from exc
+            raise GatewayError("provider_error") from exc
 
         if not isinstance(data, dict):
             unresolved("invalid_response", latency_ms)
-            raise MuseGatewayError("provider_error")
+            raise GatewayError("provider_error")
 
-        usage = self._extract_usage(data)
-        if usage is None:
+        usage, billed = self._extract_usage(data), self._billed_usd(data)
+        if usage is None or billed is None:
             unresolved("usage_missing", latency_ms)
-            raise MuseGatewayError("usage_missing")
+            raise GatewayError("usage_missing")
 
         try:
-            actual_cost = self.spend_guard.settle(reservation.reservation_id, usage)
+            actual_cost = self.spend_guard.settle(reservation.reservation_id, usage, billed)
         except Exception as exc:
             unresolved("settlement_failure", latency_ms)
-            raise MuseGatewayError("budget_guard") from exc
+            raise GatewayError("budget_guard") from exc
 
         response_model = data.get("model")
         self._usage_records.append(
@@ -923,6 +993,7 @@ class MuseGateway:
                 "model": self.name,
                 "prompt_version": self.prompt_version,
                 "response_model": response_model,
+                "provider": self._served_by(data),
                 "usage": usage,
                 "cost_usd": str(actual_cost),
                 "reserved_cost_usd": str(reservation.reserved_cost_usd),
@@ -931,12 +1002,13 @@ class MuseGateway:
                 "latency_ms": latency_ms,
                 "grounding_regeneration": regenerating,
                 "form_correction": form_correction,
-                "cut_off": self._cut_off(data, usage),
+                "cut_off": self._cut_off(data),
+                "provider_message": self._provider_message(data),
                 "status": "settled",
             }
         )
-        if response_model != self.name:
-            raise MuseGatewayError("provider_model_mismatch")
+        if response_model not in MODEL_NAMES:
+            raise GatewayError("provider_model_mismatch")
         return data, usage
 
     def drain_usage_records(self) -> list[dict[str, Any]]:

@@ -18,8 +18,8 @@ description: Use when about to claim Linka work is complete, fixed, passing or d
 | Claim | Proof in Linka | Not proof |
 | --- | --- | --- |
 | "CI is green" | Every check run on the head commit finished with success | One job, or an earlier commit |
-| "The Agent handles this" | A pilot conversation with Muse, read by a person | FakeModel, a replay, unit tests |
-| "Muse understood" | The model's own answer in the report | The final reply looks right |
+| "The Agent handles this" | A pilot conversation with the real model, read by a person | FakeModel, a replay, unit tests |
+| "The model understood" | The model's own answer in the report | The final reply looks right |
 | "The booking works" | The appointment rows before and after | The reply says it is booked |
 | "It is deployed" | The deployment record for that commit | The pull request is merged |
 

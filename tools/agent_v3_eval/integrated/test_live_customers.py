@@ -2,7 +2,7 @@
 
 FakeModel plays the Agent and a list plays the customer. This proves that the clinic
 moves with the clock, that its work is never counted as the Agent's, and that the facts
-of a card can be met. It says nothing about how Muse holds a long conversation.
+of a card can be met. It says nothing about how the model holds a long conversation.
 """
 
 import json
@@ -613,7 +613,7 @@ def test_two_services_that_no_doctor_does(engine):  # noqa: F811
 def test_a_cancelled_visit_and_a_new_one(engine):  # noqa: F811
     def asked_if_done(agent):
         def look(context, results):
-            # Muse handed this over a second time, because nothing said that it was finished.
+            # The model handed this over a second time, because nothing said that it was finished.
             assert context["closed_request"]["reason"] == "العميلة عايزة تلغي ميعاد الهيدرافيشل"
             assert [item["text"] for item in context["messages"] if item.get("from") == "reception"] == [
                 "أهلًا بحضرتك، تم إلغاء الميعاد زي ما طلبتي."
@@ -638,7 +638,7 @@ def test_a_cancelled_visit_and_a_new_one(engine):  # noqa: F811
 
 
 def test_a_request_that_reception_left_comes_back_after_two_weeks(engine):  # noqa: F811
-    """What L28 met on Muse: a second handoff that nobody answered, and then two weeks."""
+    """What L28 met live: a second handoff that nobody answered, and then two weeks."""
     def books(agent):
         def look(context, results):
             assert context["closed_request"]["finished"] is False

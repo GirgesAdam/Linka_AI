@@ -13,6 +13,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from datetime import time as clock
 
+from app.agent_v3.model_gateway import API_KEY_NAME
 from app.models.crm_task import CRMTask
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
@@ -358,7 +359,7 @@ def lane_cards(cards: list[dict], lane: int, lanes: int) -> list[dict]:
 
 
 def mailbox_from_environment() -> Mailbox:
-    return Mailbox(os.environ["LIVE_FOLDER"], secret=os.getenv("META_MODEL_API_KEY", ""))
+    return Mailbox(os.environ["LIVE_FOLDER"], secret=os.getenv(API_KEY_NAME, ""))
 
 
 def run_cards(

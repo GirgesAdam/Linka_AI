@@ -87,31 +87,37 @@ Several messages in a row are saved together and answered once. The live WhatsAp
 
 Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.
 
-The approval opens nothing else. MuseGateway checks the workflow, actor, branch, first attempt, local database and test settings before every request, and no application code creates it. `test_the_approved_contract_opens_only_the_pilot_workflow` changes each condition in turn.
+The approval opens nothing else. OpenRouterGateway checks the workflow, actor, branch, first attempt, local database and test settings before every request, and no application code creates it. `test_the_approved_contract_opens_only_the_pilot_workflow` changes each condition in turn.
 
 ## When a live run stops early
 
 The report is written and uploaded in every case below, with the cases that ran and the ones that did not.
 
-- Ceiling: each request reserves its worst case first (60,000 input and 1,024 output tokens, about $0.0046 at the recorded rates). When that no longer fits, the request is not sent and the run stops with `budget_guard`. The conversation it interrupted is not evidence about the model.
+- Ceiling: each request reserves its worst case first (60,000 input and 2,048 output tokens, about $0.0051 at the highest prices that a request accepts). When that no longer fits, the request is not sent and the run stops with `budget_guard`. The conversation it interrupted is not evidence about the model.
 - A critical failure stops the run after that conversation.
 - Two conversations in a row with a gateway error stop it with `repeated_gateway_errors`. Run `first_two` after any change to the gateway, prompt or contract.
-- A provider error or a timeout (20 seconds) leaves a request with unknown cost, so the run stops.
+- A provider error, or no answer after about 60 seconds, leaves a request with unknown cost, so the run stops.
 - GitHub "Re-run jobs" is refused. Start a new run instead.
+
+## Model, provider and cost
+
+Every request goes to `deepseek/deepseek-v4.1-flash-1214` on OpenRouter with `provider.sort: price`, so the cheapest provider that supports the whole request gets it, and the next one only when it fails. `max_price` leaves out every provider above $0.075 input or $0.30 output for a million tokens. When none is left, the request fails and the run stops: read the prices again and change `MAX_INPUT_PRICE` and `MAX_OUTPUT_PRICE` in the gateway.
+
+`usage` in the report has the `provider` and `cost_usd` of each request, as OpenRouter reported them, and `providers` sums them. A failed request has `http_status` and `provider_message`. The key is `OPENROUTER_API_KEY`, a secret of the `muse-eval` environment, whose name is older than the model. A credit limit on the key itself is a second ceiling outside our code.
 
 ## Refused answers
 
-`model_answers` in the report lists the kinds of item in every answer, such as `message:commentary` beside `function_call:quote_services`. A refused answer also has its own reason in `refused` and the full output, with only the length of the encrypted reasoning. The runner keeps these, not the gateway, so only synthetic conversations are ever saved.
+`model_answers` in the report lists what every answer held, such as `message` beside `function_call:quote_services`. When there are several calls, the first one ran and `calls_not_run` keeps the others. A refused answer also has its own reason in `refused` and the full message. The runner keeps these, not the gateway, so only synthetic conversations are ever saved.
 
 A reply that the backend refused is another thing: the gateway could read it, and a number, a claim or a placeholder in it did not hold. Each turn lists every such reply in `refused_replies`, with its text and reason, and `summary` of a live lane counts them all. The reason of a refused number starts with the number in «». A turn that has one and whose `outcome` is not `ok` or `handoff` ended at reception because of it: one refusal is enough when the gateway had used the second try already (BL-A27).
 
 ## Request limits
 
-The manifest sets 60,000 input bytes and 1,024 output tokens per request. The gateway defaults (30,000 and 256) are too small for a booking: tools, instructions and schema take about 24,000 bytes before any conversation. `test_default_gateway_limit_is_too_small_for_a_booking` pins this. The live customers have 80,000 input bytes: with a full history, a turn of five requests reaches about 62,000 in the replay. The defaults need a separate change before any live channel use.
+The manifest sets 60,000 input bytes and 2,048 output tokens per request. The gateway defaults (30,000 and 256) are too small for a booking: tools, instructions and schema take about 24,000 bytes before any conversation. `test_default_gateway_limit_is_too_small_for_a_booking` pins this. The live customers have 80,000 input bytes: with a full history, a turn of five requests reaches about 62,000 in the replay. The defaults need a separate change before any live channel use.
 
 ## Historical files
 
-These describe the earlier 18-tool simulator and stay blocked: `scripted_backend.py`, `pilot_context.py`, `scenario_catalog.py`, `audio_bakeoff.py`, `muse_text_smoke.py` and its workflow, `fixtures/wp4_integrated_pilot_24.json` and `fixtures/pilot_prompts.json`.
+These describe the earlier 18-tool simulator and stay blocked: `scripted_backend.py`, `pilot_context.py`, `scenario_catalog.py`, `fixtures/wp4_integrated_pilot_24.json` and `fixtures/pilot_prompts.json`.
 
 WP-ACCEPTANCE closed the 75 offline tests that were skipped with that simulator. Twelve run again. The rest tested only the simulator and were removed, because the real runtime has its own tests on PostgreSQL:
 
@@ -127,6 +133,6 @@ WP-ACCEPTANCE closed the 75 offline tests that were skipped with that simulator.
 ## Rules
 
 - Synthetic data only. No WhatsApp send, clinic write, deployment or production data.
-- Muse Ember 1.1 is the only reasoning model. Voice is Muse Voice Transcribe, then the same model.
+- DeepSeek V4.1 Flash through OpenRouter is the only reasoning model (BL-A35). No transcriber is chosen for voice.
 - Reception owns package, Pulse and financial writes. The Agent books one appointment with one common doctor or hands off the whole request.
 - Every provider call and its spend need separate explicit owner authorization.

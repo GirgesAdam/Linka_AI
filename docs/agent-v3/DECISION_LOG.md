@@ -275,3 +275,14 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 
 - #451 is merged (898abaac), and its effect on Muse is not measured. The owner asked for new customers: «جهّز عملاء جداد». L65 to L76 are written for it. No run of them is approved, and it needs its own yes with a ceiling.
 - No business rule and no Agent code changed. The report of a run now keeps the reason of every refused reply.
+
+## 2026-12-30 — DeepSeek through OpenRouter, and no Muse
+
+- The owner chose `deepseek/deepseek-v4.1-flash-1214` on OpenRouter in place of Muse, always at the provider with the lowest price while testing, and then said not to keep Muse at all: BL-A35.
+- Prices read on 30 December, for a million tokens (input, cached input, output): Baidu $0.015, $0.0003, $0.06, shown as 90% off; PrimaLabs $0.03, $0.018, $0.15; ModelRun $0.035, $0.001, $0.22. They change within days, so no price of a provider is written in the code.
+- In four saved live runs (572 requests on Muse) 91% of the input was cached and the output was 2.5% of it. With those tokens a run of 12 conversations costs about $0.005 at Baidu, $0.015 at ModelRun, $0.035 at PrimaLabs and $0.026 on Muse. Without any caching it is $0.026 at Baidu. So sorting by the listed price gives the lowest real cost today. If Baidu's discount ends, it would pick PrimaLabs, where ModelRun is cheaper for us because of its cached price. The difference is about two cents a run, and the report shows it.
+- Caching needs the same provider again. A fixed order by price gives that as long as the cheapest one answers. OpenRouter's documents do not say whether its own stickiness also works beside `sort`.
+- The spend ceiling stays a real ceiling: a request names the highest price that it accepts, that price is reserved before it, and what OpenRouter reports as charged is settled after it. A charge that is missing, or above the reservation, stops the run.
+- `parallel_tool_calls` and strict tool schemas are not sent, because Baidu does not list them and the request would go past it to a dearer provider.
+- The Muse client, its key, its rates, the compatibility probe, the text smoke, their two workflows and the audio comparison of two Muse paths are removed. The GitHub Environment keeps its name, `muse-eval`: it is a setting of the repository with its own protection, and a new one would start without it.
+- One PR, on top of #452. Merge keeps its own gate. No run is approved.

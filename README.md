@@ -68,7 +68,7 @@ The intended Agent experience uses verified clinic capabilities instead of gener
 - appointment and patient history, plus explicit attendance confirmation;
 - read-only customer package/Pulse information and per-service package-coverage facts;
 - non-medical support requests, request-status lookup and reception handoff;
-- voice-note transcription through Muse Voice Transcribe followed by the same Muse Ember 1.1 reasoning agent;
+- voice-note transcription followed by the same reasoning agent;
 - multi-turn continuity with one active execution task per conversation.
 
 The Agent does **not** select billing methods, assign/consume package or Pulse entitlements, purchase packages, collect payments, issue refunds or settle accounts. Reception owns those operations. If a multi-service request has no single common eligible/available doctor, the Agent hands off the complete request; it does not split the visit or create consecutive appointments. Rescheduling, cancellation and changes to existing appointments are reception-owned. Proactive follow-ups are staff-owned; approved appointment reminders/confirmations continue through the existing template automation. Images, video, documents and stickers are handed to reception.

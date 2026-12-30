@@ -16,7 +16,7 @@ Read `tools/agent_v3_eval/README.md`, `docs/agent-v3/ACCEPTANCE_PLAN.md`, the ma
 ## What to check
 
 **Evidence**
-- Is each layer in ACCEPTANCE_PLAN section 1 kept apart? A FakeModel pass is not evidence about Muse.
+- Is each layer in ACCEPTANCE_PLAN section 1 kept apart? A FakeModel pass is not evidence about the real model.
 - Does every claim name the revision it was measured on? Evidence from two revisions is not one pass.
 - Do counts leave out conversations that did not run or were cut short?
 

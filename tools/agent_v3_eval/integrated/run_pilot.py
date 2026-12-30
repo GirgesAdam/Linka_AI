@@ -25,10 +25,12 @@ from uuid import uuid4
 
 from app.agent_v3 import runtime
 from app.agent_v3.model_gateway import (
-    MUSE_MODEL_ID,
+    API_KEY_NAME,
+    MODEL_ID,
+    PROVIDER_ROUTING,
     SUPPORTED_TOOL_NAMES,
-    MuseGateway,
-    MuseGatewayError,
+    GatewayError,
+    OpenRouterGateway,
     Reply,
     current_prompt,
 )
@@ -74,7 +76,7 @@ from tools.agent_v3_eval.pilot_manifest import (
 )
 
 REPORT_VERSION = "wp4-scope-reset-pilot-report-v1.0"
-REPORT_PATH = Path(os.getenv("MUSE_REPORT_PATH", "artifacts/agent_v3_integrated_pilot.json"))
+REPORT_PATH = Path(os.getenv("PILOT_REPORT_PATH", "artifacts/agent_v3_integrated_pilot.json"))
 WORKSPACE_SLUG = "w1-a"
 # The owner picks one in the workflow. A new setup starts with two conversations.
 SCOPES = {
@@ -143,13 +145,13 @@ def validate_isolated_database() -> None:
 
 def validate_live_gate() -> None:
     required = {
-        "LINKA_MUSE_EVAL": "1",
-        "LINKA_MUSE_ENVIRONMENT": "muse-eval",
-        "LINKA_MUSE_OWNER_APPROVED": "1",
-        "LINKA_MUSE_CONTRACTS_REVIEWED": "1",
-        "LINKA_MUSE_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
-        "LINKA_MUSE_LIVE_API_CONFIRMED": "1",
-        "LINKA_MUSE_SYNTHETIC_ONLY": "1",
+        "LINKA_EVAL_LIVE": "1",
+        "LINKA_EVAL_ENVIRONMENT": "muse-eval",
+        "LINKA_EVAL_OWNER_APPROVED": "1",
+        "LINKA_EVAL_CONTRACTS_REVIEWED": "1",
+        "LINKA_EVAL_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
+        "LINKA_EVAL_LIVE_API_CONFIRMED": "1",
+        "LINKA_EVAL_SYNTHETIC_ONLY": "1",
         "GITHUB_ACTIONS": "true",
         "GITHUB_REF": "refs/heads/main",
         "GITHUB_EVENT_NAME": "workflow_dispatch",
@@ -157,11 +159,11 @@ def validate_live_gate() -> None:
         "GITHUB_ACTOR": "GirgesAdam",
         "GITHUB_RUN_ATTEMPT": "1",
         "GITHUB_WORKFLOW": "Linka Agent V3 - Integrated Pilot",
-        "GITHUB_JOB": "run-integrated-muse-pilot",
+        "GITHUB_JOB": "run-integrated-pilot",
     }
     if any(os.getenv(key) != value for key, value in required.items()):
         raise PilotError("protected_manual_workflow_required")
-    if not os.getenv("META_MODEL_API_KEY", "").strip():
+    if not os.getenv(API_KEY_NAME, "").strip():
         raise PilotError("missing_model_credential")
     if not os.getenv("SPEND_CEILING_USD", "").strip():
         raise PilotError("explicit_spend_ceiling_required")
@@ -211,31 +213,21 @@ def require_authorization(manifest: dict) -> dict:
 # ---------------------------------------------------------------------- conversation
 
 
-def describe_items(output: object) -> list[str]:
-    """The kinds of item in one model answer, in order, such as message:commentary."""
-    if not isinstance(output, list):
-        return [type(output).__name__]
-    kinds = []
-    for item in output:
-        item = item if isinstance(item, dict) else {"type": type(item).__name__}
-        detail = item.get("phase") or item.get("name")
-        kinds.append(f"{item.get('type')}:{detail}" if detail else str(item.get("type")))
+def describe_items(message: object) -> list[str]:
+    """What one model answer holds, such as reasoning and function_call:quote_services."""
+    if not isinstance(message, dict):
+        return [type(message).__name__]
+    kinds = ["reasoning"] if message.get("reasoning") or message.get("reasoning_details") else []
+    if message.get("content"):
+        kinds.append("message")
+    calls = message.get("tool_calls")
+    for call in calls if isinstance(calls, list) else []:
+        function = call.get("function") if isinstance(call, dict) else None
+        kinds.append(f"function_call:{function.get('name') if isinstance(function, dict) else None}")
     return kinds
 
 
-def without_opaque_reasoning(output: object) -> object:
-    """The answer as it came, with the length of the encrypted reasoning in place of its text."""
-    if not isinstance(output, list):
-        return output
-    return [
-        {**item, "encrypted_content": f"<{len(str(item['encrypted_content']))} characters>"}
-        if isinstance(item, dict) and item.get("encrypted_content")
-        else item
-        for item in output
-    ]
-
-
-def watch_gateway(gateway: MuseGateway, conversation: Conversation) -> MuseGateway:
+def watch_gateway(gateway: OpenRouterGateway, conversation: Conversation) -> OpenRouterGateway:
     """Keep what the runtime hides: error codes, the shape of every answer and each refused answer.
 
     This lives in the runner, so only synthetic pilot conversations are ever kept.
@@ -245,11 +237,11 @@ def watch_gateway(gateway: MuseGateway, conversation: Conversation) -> MuseGatew
     def watched_step(context, results):
         try:
             action = step(context, results)
-        except MuseGatewayError as exc:
+        except GatewayError as exc:
             conversation.gateway_errors.append(exc.code)
             raise
         if isinstance(action, Reply) and conversation.model_answers:
-            # As Muse wrote it, also when the runtime refuses it afterwards.
+            # As the model wrote it, also when the runtime refuses it afterwards.
             conversation.model_answers[-1]["reply"] = {
                 "text": action.text,
                 "claims": [asdict(claim) for claim in action.claims],
@@ -258,13 +250,16 @@ def watch_gateway(gateway: MuseGateway, conversation: Conversation) -> MuseGatew
         return action
 
     def watched_parse(data, results):
-        output = data.get("output")
-        answer = {"turn": len(conversation.turns) + 1, "items": describe_items(output)}
+        message = gateway._choice(data).get("message")
+        answer = {"turn": len(conversation.turns) + 1, "items": describe_items(message)}
+        calls = message.get("tool_calls") if isinstance(message, dict) else None
+        if isinstance(calls, list) and len(calls) > 1:
+            answer["calls_not_run"] = calls[1:]
         conversation.model_answers.append(answer)
         try:
             return parse(data, results)
-        except MuseGatewayError as exc:
-            answer.update(refused=exc.reason or exc.code, output=without_opaque_reasoning(output))
+        except GatewayError as exc:
+            answer.update(refused=exc.reason or exc.code, output=message)
             raise
 
     gateway.step, gateway._parse_action = watched_step, watched_parse
@@ -290,9 +285,9 @@ def refused_replies() -> Iterator[list[dict]]:
         yield refused
 
 
-def muse_factory(spend_guard: SpendGuard, limits: dict) -> ModelFactory:
-    def build(conversation: Conversation) -> MuseGateway:
-        gateway = MuseGateway(
+def gateway_factory(spend_guard: SpendGuard, limits: dict) -> ModelFactory:
+    def build(conversation: Conversation) -> OpenRouterGateway:
+        gateway = OpenRouterGateway(
             spend_guard,
             max_input_tokens=limits["max_input_tokens_per_request"],
             max_output_tokens=limits["max_output_tokens_per_request"],
@@ -651,9 +646,24 @@ def run_cases(
     }
 
 
+def by_provider(cases: list[dict]) -> dict[str, dict]:
+    """Which provider served how many requests, with its tokens and what it cost."""
+    totals: dict[str, dict] = {}
+    for row in (row for case in cases for row in case.get("usage", []) if row["status"] == "settled"):
+        total = totals.setdefault(
+            str(row["provider"]),
+            {"requests": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0, "cost_usd": Decimal(0)},
+        )
+        total["requests"] += 1
+        total["cost_usd"] += Decimal(row["cost_usd"])
+        for name in ("input_tokens", "cached_input_tokens", "output_tokens"):
+            total[name] += row["usage"][name]
+    return {name: {**total, "cost_usd": str(total["cost_usd"])} for name, total in totals.items()}
+
+
 def write_report(report: dict) -> Path:
     body = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False, default=str)
-    api_key = os.getenv("META_MODEL_API_KEY", "")
+    api_key = os.getenv(API_KEY_NAME, "")
     if api_key and api_key in body:
         raise PilotError("report_contains_api_credential")
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -696,15 +706,15 @@ def run_live(manifest: dict) -> int:
     settings.agent_runtime_mode = "v3"
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     base = {
-        "model": MUSE_MODEL_ID,
+        "model": MODEL_ID,
+        "provider_routing": PROVIDER_ROUTING,
         "prompt_version": current_prompt()[0],
         "workflow_run_id": os.getenv("GITHUB_RUN_ID"),
         "workflow_commit_sha": os.getenv("GITHUB_SHA"),
         "workflow_actor": os.getenv("GITHUB_ACTOR"),
         "tool_contract_version": contracts.get("version"),
         "limits": limits,
-        "actual_billed_usd": None,
-        "cost_verification": "The provider invoice is not verified. This is a standard-rate estimate.",
+        "cost_verification": "The sum of what OpenRouter reported as charged for each request.",
     }
     try:
         with Session(engine) as db:
@@ -717,7 +727,7 @@ def run_live(manifest: dict) -> int:
                 engine,
                 cards,
                 Conversation,
-                muse_factory(spend_guard, limits),
+                gateway_factory(spend_guard, limits),
                 mailbox,
                 spend_guard=spend_guard,
                 broken=STOPPING_GATEWAY_ERRORS,
@@ -729,7 +739,7 @@ def run_live(manifest: dict) -> int:
             report = run_cases(
                 engine,
                 manifest,
-                muse_factory(spend_guard, limits),
+                gateway_factory(spend_guard, limits),
                 scope=os.environ["PILOT_SCOPE"],
                 spend_guard=spend_guard,
             )
@@ -743,8 +753,9 @@ def run_live(manifest: dict) -> int:
     report.update(
         base,
         spend=spend,
-        estimated_standard_rate_cost_usd=spend["actual_cost_usd"],
-        estimated_cost_per_conversation_usd=(
+        providers=by_provider(report.get("cases", [])),
+        actual_billed_usd=spend["actual_cost_usd"],
+        cost_per_conversation_usd=(
             str(Decimal(spend["actual_cost_usd"]) / conversations) if conversations else None
         ),
     )

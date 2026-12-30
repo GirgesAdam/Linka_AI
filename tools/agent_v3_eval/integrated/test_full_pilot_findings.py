@@ -2,7 +2,7 @@
 
 Each test states the general rule, with cases that are not the ones that failed.
 FakeModel scripts the answers, so these tests prove what the backend shows the
-model and the customer. They do not prove how Muse uses it.
+model and the customer. They do not prove how the model uses it.
 """
 
 import json

@@ -1,7 +1,7 @@
 """Owner answers of 24 December 2026 (BL-A17 to BL-A21, and BL-A31 in place of BL-A19).
 
 FakeModel scripts the wording. These tests prove what the backend supplies, writes
-and refuses. They do not prove how Muse uses it.
+and refuses. They do not prove how the model uses it.
 """
 
 from datetime import date

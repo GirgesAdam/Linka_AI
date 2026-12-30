@@ -67,7 +67,7 @@ MOD-04 sets the order: contract, tool clarity and context first, and an honest v
 
 1. **Data:** show the fact clearly, in the entry it belongs to.
 2. **Code or contract:** let code do what is certain (compare, count, record, resolve dates), or give the model a field for what it cannot express.
-3. **Instructions, last.** Their effect on Muse cannot be tested for free, and each one can change every other reply. Replace or shorten a sentence before adding one, and do not pile up conditions for one model or one test sentence. A product rule never lives in the instructions alone: the backend enforces it (Business Logic, section I10). Raise `PROMPT_VERSION` when they change.
+3. **Instructions, last.** Their effect on the model cannot be tested for free, and each one can change every other reply. Replace or shorten a sentence before adding one, and do not pile up conditions for one model or one test sentence. A product rule never lives in the instructions alone: the backend enforces it (Business Logic, section I10). Raise `PROMPT_VERSION` when they change.
 
 The contract, `V3_TOOL_CONTRACTS.md`, the registry, the instructions and the FakeModel replays describe the same behavior. Change them together.
 
@@ -104,7 +104,7 @@ One cause per change and one commit per change, so that one can be reverted alon
 ## 5. Try it for free, then keep or revert
 
 1. **Write a failing test for the rule first** (`test-driven-development`), with cases that are not the failed conversation. Commit the tests alone and let CI show them failing, then commit the fix. The test stays, so the failure cannot come back unseen.
-2. **Replay the saved answers** that touch the change, with the old code and then with the new code. The report keeps the full `output` of a refused answer, and accepted calls in `tool_calls` after they were normalized. Pass them through `MuseGateway._parse_action` or the contract validation, and compare. Check the baseline first: the old code must give the same result as the saved run, or the difference must be explained by a change made since. There is no command yet that replays a whole saved run, so say which answers were replayed.
+2. **Replay the saved answers** that touch the change, with the old code and then with the new code. The report keeps the full `output` of a refused answer, and accepted calls in `tool_calls` after they were normalized. Pass them through `OpenRouterGateway._parse_action` or the contract validation, and compare. Check the baseline first: the old code must give the same result as the saved run, or the difference must be explained by a change made since. A run before 30 December 2026 holds answers of Muse in another envelope: replay its `tool_calls` and reply texts, not its raw `output`. There is no command yet that replays a whole saved run, so say which answers were replayed.
 3. **Run the offline suites.** They need the backend dependencies, and the second needs the disposable `linka_w1_test` database. CI runs both on every pull request, so use its result when they cannot run locally.
 
    ```bash
@@ -124,7 +124,7 @@ One cause per change and one commit per change, so that one can be reverted alon
 | The target improved and nothing is worse | Keep |
 | The free test cannot show it | Keep it on the branch, marked **not measured** |
 
-**What the free tests cannot show.** FakeModel follows a script, and a replay plays old answers through today's code. Neither says how Muse reacts to new instructions, new context or a new field. After an answer that changed, the rest of that conversation is unmeasured: the later answers and customer messages were written with the old one in view. Never call such a change "fixed".
+**What the free tests cannot show.** FakeModel follows a script, and a replay plays old answers through today's code. Neither says how the model reacts to new instructions, new context or a new field. After an answer that changed, the rest of that conversation is unmeasured: the later answers and customer messages were written with the old one in view. Never call such a change "fixed".
 
 To measure it, propose one run to the owner and wait. State the scope (`first_two` before `all_text`, always after a change to the gateway, instructions or contract), the expected cost, the ceiling, and the result that would mean revert. After the run, fill in every Result and Verdict against the prediction. One run is one sample: say so when a result is close.
 
@@ -140,6 +140,6 @@ Check every claim with `verification-before-completion` first. For each change: 
 | "A small word check would catch it" | Forbidden. Fix the data, the field or the rule |
 | "The failed case passes now, done" | Look at the ones that worked before, and at the next step of this one |
 | "I'll fix these five together" | One change each, or you cannot tell what broke |
-| "The replay passed, so Muse will do it" | The script did it. Mark it not measured |
+| "The replay passed, so the model will do it" | The script did it. Mark it not measured |
 | "All tests pass, no review needed" | Review every time (step 5) |
 | "A quick paid run will tell" | Finish every free test, then ask |

@@ -4,7 +4,9 @@ import inspect
 import json
 import sys
 import unittest
+from contextlib import nullcontext
 from copy import deepcopy
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,11 +15,14 @@ from app.agent_v3.model_gateway import (
     _REPLY_SCHEMA,
     CLAIM_KINDS,
     INSTRUCTIONS,
-    MUSE_MODEL_ID,
+    MAX_INPUT_PRICE,
+    MAX_OUTPUT_PRICE,
+    MODEL_ID,
+    MODEL_NAMES,
     SUPPORTED_TOOL_NAMES,
     Call,
-    MuseGateway,
-    MuseGatewayError,
+    GatewayError,
+    OpenRouterGateway,
     Reply,
 )
 from app.agent_v3.tools.schema_validation import load_contracts
@@ -30,99 +35,54 @@ from tools.agent_v3_eval.pilot_manifest import load_manifest
 PILOT_INPUT_LIMIT = load_manifest()["limits"]["max_input_tokens_per_request"]
 
 
-def response(*, output=None, usage=None, model=MUSE_MODEL_ID, status="completed"):
+USED = {
+    "prompt_tokens": 100,
+    "completion_tokens": 30,
+    "total_tokens": 130,
+    "prompt_tokens_details": {"cached_tokens": 10},
+    "cost": 0.000003,
+}
+REASONING = [{"type": "reasoning.text", "text": "synthetic reasoning", "format": "unknown", "index": 0}]
+
+
+def tool_call(name="get_customer_context", arguments="{}", call_id="call_synthetic_001"):
+    """One call as an answer holds it. Arguments travel as JSON text."""
+    text = arguments if isinstance(arguments, str) else json.dumps(arguments)
+    return {"id": call_id, "type": "function", "index": 0, "function": {"name": name, "arguments": text}}
+
+
+def response(*calls, content=None, usage=None, model=MODEL_ID, finish=None, **message):
+    """A Chat Completions answer of OpenRouter: these calls, or this text, or one call by default."""
+    if not calls and content is None and not message:
+        calls = (tool_call(),)
+    said = {"role": "assistant", "content": content, "refusal": None, "reasoning": "synthetic reasoning",
+            "reasoning_details": deepcopy(REASONING), **message}
+    if calls:
+        said["tool_calls"] = list(calls)
     return {
-        "id": "resp_synthetic_001",
+        "id": "gen-synthetic-001",
+        "object": "chat.completion",
         "model": model,
-        "status": status,
-        "usage": usage
-        if usage is not None
-        else {
-            "input_tokens": 100,
-            "output_tokens": 30,
-            "total_tokens": 130,
-            "input_tokens_details": {"cached_tokens": 10},
-        },
-        "output": output
-        if output is not None
-        else [
-            {
-                "type": "reasoning",
-                "id": "rs_synthetic_001",
-                "summary": [],
-                "encrypted_content": "synthetic-encrypted-reasoning",
-            },
-            {
-                "id": "fc_synthetic_001",
-                "type": "function_call",
-                "call_id": "call_synthetic_001",
-                "name": "get_customer_context",
-                "arguments": "{}",
-            }
-        ],
+        "provider": "Cheapest",
+        "choices": [{"index": 0, "finish_reason": finish or ("tool_calls" if calls else "stop"), "message": said}],
+        "usage": usage if usage is not None else USED,
     }
 
 
-# The answer that stopped P06, as the report of run 51342278311 holds it. The report
-# keeps only the length of the encrypted reasoning, so a placeholder stands in here.
-REFUSED_IN_RUN_51342278311 = [
-    {
-        "type": "reasoning",
-        "id": "rs_6b2bcae0ef0c808d1d1f450c:rs_537b5bd7-5048-4cfb-859c-30c24d23c5dd",
-        "encrypted_content": "synthetic-encrypted-reasoning",
-        "summary": [],
-        "status": "completed",
-    },
-    {
-        "type": "message",
-        "id": "rs_34fb666b-7c97-4717-93b0-dc9cf888998e",
-        "role": "assistant",
-        "content": [
-            {
-                "type": "output_text",
-                "text": (
-                    "سأتحقق من توفر موعدك لخدمتَي الهيدرافيشل وتنظيف البشرة العميق "
-                    "في فرع مدينة نصر يوم الخميس."
-                ),
-                "annotations": [],
-                "logprobs": [],
-            }
-        ],
-        "phase": "commentary",
-        "status": "completed",
-    },
-    {
-        "type": "function_call",
-        "id": "fc_2055af8e-624d-4e21-b372-55cbd12cef3e",
-        "call_id": "call_2055af8e-624d-4e21-b372-55cbd12cef3e",
-        "name": "find_availability",
-        "arguments": (
-            r'{"service_ref":"service_aa063c44c468f7b2","branch_ref":"branch_0a8d50378b42abc8",'
-            r'"device_ref":null,"doctor_ref":null,"requested_date":"2026-12-31",'
-            r'"requested_time":"{\"kind\": \"exact\", \"hour\": 6, \"minute\": 0, \"period\": \"pm\"}",'
-            r'"date_range":null,"package_device_declined":null}'
-        ),
-        "status": "completed",
-    },
-]
-
-# The call of run 52046986199 that ended a booking, as Muse wrote it. The date is text inside text.
-REFUSED_IN_RUN_52046986199 = [
-    REFUSED_IN_RUN_51342278311[0],
-    {
-        "type": "function_call",
-        "id": "fc_a9cd0a80-8b1c-48ff-b24e-0977883e7720",
-        "call_id": "call_a9cd0a80-8b1c-48ff-b24e-0977883e7720",
-        "name": "find_availability",
-        "arguments": (
-            r'{"service_ref":"service_0f85319ff6dae294","branch_ref":"branch_8bc5c63f52328d5e",'
-            r'"device_ref":null,"doctor_ref":null,"requested_date":"\"2026-12-27\"",'
-            r'"requested_time":"{\"kind\": \"exact\", \"hour\": 6, \"minute\": 0, \"period\": \"unspecified\"}",'
-            r'"date_range":null,"package_device_declined":null}'
-        ),
-        "status": "completed",
-    },
-]
+# The arguments that stopped P06 in run 51342278311, as the model of that day wrote them.
+REFUSED_IN_RUN_51342278311 = (
+    r'{"service_ref":"service_aa063c44c468f7b2","branch_ref":"branch_0a8d50378b42abc8",'
+    r'"device_ref":null,"doctor_ref":null,"requested_date":"2026-12-31",'
+    r'"requested_time":"{\"kind\": \"exact\", \"hour\": 6, \"minute\": 0, \"period\": \"pm\"}",'
+    r'"date_range":null,"package_device_declined":null}'
+)
+# The call of run 52046986199 that ended a booking. The date is text inside text.
+REFUSED_IN_RUN_52046986199 = (
+    r'{"service_ref":"service_0f85319ff6dae294","branch_ref":"branch_8bc5c63f52328d5e",'
+    r'"device_ref":null,"doctor_ref":null,"requested_date":"\"2026-12-27\"",'
+    r'"requested_time":"{\"kind\": \"exact\", \"hour\": 6, \"minute\": 0, \"period\": \"unspecified\"}",'
+    r'"date_range":null,"package_device_declined":null}'
+)
 
 
 class FakeTransport:
@@ -138,7 +98,7 @@ class FakeTransport:
         return self.result
 
 
-class MuseGatewayTests(unittest.TestCase):
+class OpenRouterGatewayTests(unittest.TestCase):
     def make_gateway(self, transport, guard=None, *, contract_status="approved_for_phase3"):
         document = load_contracts()
         document["pilot_authorization"] = {
@@ -150,7 +110,7 @@ class MuseGatewayTests(unittest.TestCase):
             ),
         }
         with patch("app.agent_v3.model_gateway.load_contracts", return_value=document):
-            gateway = MuseGateway(
+            gateway = OpenRouterGateway(
                 guard or SpendGuard("0.10"),
                 transport=transport,
                 max_input_tokens=PILOT_INPUT_LIMIT,
@@ -163,7 +123,7 @@ class MuseGatewayTests(unittest.TestCase):
         approved = sorted(SUPPORTED_TOOL_NAMES)
         self.assertEqual(document["pilot_authorization"]["status"], "approved_for_phase3")
         self.assertEqual(document["pilot_authorization"]["approved_tools"], approved)
-        self.assertTrue(MuseGateway().contracts_approved)
+        self.assertTrue(OpenRouterGateway().contracts_approved)
         blocked = {
             "plan_reschedule", "plan_service_change", "plan_cancellation",
             "plan_package_purchase", "schedule_follow_up",
@@ -178,7 +138,7 @@ class MuseGatewayTests(unittest.TestCase):
                 "app.agent_v3.model_gateway.load_contracts",
                 return_value={**document, "pilot_authorization": authorization},
             ):
-                return MuseGateway(
+                return OpenRouterGateway(
                     SpendGuard("0.10"), transport=FakeTransport(), max_input_tokens=PILOT_INPUT_LIMIT
                 )
 
@@ -203,13 +163,12 @@ class MuseGatewayTests(unittest.TestCase):
                 pilot_authorization={"status": "approved_for_phase3", "approved_tools": invalid}
             ).contracts_approved)
 
-        offered = {tool["name"] for tool in gateway._build_payload({"language": "ar"}, [])["tools"]}
+        offered = {tool["function"]["name"] for tool in gateway._build_payload({"language": "ar"}, [])["tools"]}
         self.assertTrue(blocked.isdisjoint(offered))
         for name in sorted(blocked):
             with self.subTest(blocked=name):
-                result = response()
-                result["output"][-1]["name"] = name
-                with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
+                result = response(tool_call(name))
+                with self.assertRaisesRegex(GatewayError, "schema_failure"):
                     gateway._parse_action(result, [])
                 self.assertEqual(gateway.drain_tool_call_records(), [])
 
@@ -217,22 +176,43 @@ class MuseGatewayTests(unittest.TestCase):
         gateway = self.make_gateway(FakeTransport())
         payload = gateway._build_payload({"language": "ar"}, [])
 
-        self.assertEqual(
-            {tool["name"] for tool in payload["tools"]},
-            set(SUPPORTED_TOOL_NAMES),
-        )
+        self.assertEqual({tool["function"]["name"] for tool in payload["tools"]}, set(SUPPORTED_TOOL_NAMES))
         self.assertEqual(len(payload["tools"]), 13)
-        self.assertTrue(all(tool["strict"] is True for tool in payload["tools"]))
-        self.assertFalse(payload["store"])
-        self.assertFalse(payload["parallel_tool_calls"])
-        self.assertEqual(payload["model"], MUSE_MODEL_ID)
+        self.assertEqual(payload["model"], MODEL_ID)
+        self.assertEqual(payload["reasoning"], {"effort": "low"})
+        self.assertEqual(payload["max_tokens"], gateway.max_output_tokens)
+        self.assertEqual([message["role"] for message in payload["messages"]], ["system", "user"])
+        self.assertEqual(payload["messages"][0]["content"], gateway._instructions)
+
+    def test_the_cheapest_provider_that_can_do_the_job_is_asked_for(self):
+        """The owner's rule of 30 December 2026, and nothing that would leave the cheapest one out."""
+        payload = self.make_gateway(FakeTransport())._build_payload({"language": "ar"}, [])
+        self.assertEqual(
+            payload["provider"],
+            {"sort": "price", "require_parameters": True, "max_price": {"prompt": 0.075, "completion": 0.3}},
+        )
+        # require_parameters drops a provider that lacks one of these. Baidu, the cheapest on that
+        # day, lists all of them. It lists neither parallel_tool_calls nor strict tool schemas.
+        settings_of_the_model = set(payload) - {"model", "messages", "provider"}
+        self.assertEqual(
+            settings_of_the_model, {"tools", "tool_choice", "reasoning", "max_tokens", "response_format"}
+        )
+        self.assertFalse([tool for tool in payload["tools"] if "strict" in tool["function"]])
+
+    def test_the_worst_case_is_the_highest_price_that_a_request_accepts(self):
+        payload = self.make_gateway(FakeTransport())._build_payload({"language": "ar"}, [])
+        accepted = payload["provider"]["max_price"]
+        self.assertEqual(Decimal(str(accepted["prompt"])), MAX_INPUT_PRICE)
+        self.assertEqual(Decimal(str(accepted["completion"])), MAX_OUTPUT_PRICE)
+        worst = SpendGuard("1.00").reserve(max_input_tokens=1_000_000, max_output_tokens=1_000_000)
+        self.assertEqual(worst.reserved_cost_usd, MAX_INPUT_PRICE + MAX_OUTPUT_PRICE)
 
     def test_real_step_is_blocked_outside_protected_workflow_before_transport(self):
         transport = FakeTransport()
         guard = SpendGuard("0.10")
         gateway = self.make_gateway(transport, guard)
 
-        with self.assertRaises(MuseGatewayError) as raised:
+        with self.assertRaises(GatewayError) as raised:
             gateway.step({"language": "ar"}, [])
 
         self.assertEqual(raised.exception.code, "isolated_eval_required")
@@ -242,13 +222,13 @@ class MuseGatewayTests(unittest.TestCase):
     def test_the_approved_contract_opens_only_the_pilot_workflow(self):
         """Every condition of the protected run is needed. Production meets none of them."""
         workflow = {
-            "LINKA_MUSE_EVAL": "1",
-            "LINKA_MUSE_ENVIRONMENT": "muse-eval",
-            "LINKA_MUSE_OWNER_APPROVED": "1",
-            "LINKA_MUSE_CONTRACTS_REVIEWED": "1",
-            "LINKA_MUSE_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
-            "LINKA_MUSE_LIVE_API_CONFIRMED": "1",
-            "LINKA_MUSE_SYNTHETIC_ONLY": "1",
+            "LINKA_EVAL_LIVE": "1",
+            "LINKA_EVAL_ENVIRONMENT": "muse-eval",
+            "LINKA_EVAL_OWNER_APPROVED": "1",
+            "LINKA_EVAL_CONTRACTS_REVIEWED": "1",
+            "LINKA_EVAL_ENVIRONMENT_PROTECTION_CONFIRMED": "1",
+            "LINKA_EVAL_LIVE_API_CONFIRMED": "1",
+            "LINKA_EVAL_SYNTHETIC_ONLY": "1",
             "GITHUB_ACTIONS": "true",
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
@@ -256,7 +236,7 @@ class MuseGatewayTests(unittest.TestCase):
             "GITHUB_ACTOR": "GirgesAdam",
             "GITHUB_RUN_ATTEMPT": "1",
             "GITHUB_WORKFLOW": "Linka Agent V3 - Integrated Pilot",
-            "GITHUB_JOB": "run-integrated-muse-pilot",
+            "GITHUB_JOB": "run-integrated-pilot",
         }
         local = {
             "environment": "test",
@@ -267,17 +247,17 @@ class MuseGatewayTests(unittest.TestCase):
 
         def opens(env, configured):
             transport, guard = FakeTransport(), SpendGuard("0.10")
-            gateway = MuseGateway(guard, transport=transport, max_input_tokens=PILOT_INPUT_LIMIT)
+            gateway = OpenRouterGateway(guard, transport=transport, max_input_tokens=PILOT_INPUT_LIMIT)
             self.assertTrue(gateway.contracts_approved)
             with (
-                patch.dict("os.environ", {**env, "META_MODEL_API_KEY": "synthetic"}, clear=True),
+                patch.dict("os.environ", {**env, "OPENROUTER_API_KEY": "synthetic"}, clear=True),
                 patch.dict(sys.modules),
                 patch.multiple(settings, **configured),
             ):
                 sys.modules.pop("pytest", None)  # The gateway also refuses to run under pytest.
                 try:
                     gateway.step({"language": "ar"}, [])
-                except MuseGatewayError as exc:
+                except GatewayError as exc:
                     self.assertEqual(exc.code, "isolated_eval_required")
                     self.assertEqual(transport.payloads, [])
                     self.assertEqual(guard.snapshot()["reserved_cost_usd"], "0")
@@ -299,14 +279,14 @@ class MuseGatewayTests(unittest.TestCase):
                 self.assertFalse(opens(workflow, {**local, key: value}))
         self.assertFalse(opens({}, production))
 
-    def test_no_application_code_creates_the_muse_gateway(self):
-        """Only the evaluation runner does, so a deployed service has no Muse client to call."""
-        application = Path(inspect.getfile(MuseGateway)).parents[2]
+    def test_no_application_code_creates_the_gateway(self):
+        """Only the evaluation runner does, so a deployed service has no model client to call."""
+        application = Path(inspect.getfile(OpenRouterGateway)).parents[2]
         self.assertEqual(application.name, "app")
         creators = [
             str(path.relative_to(application))
             for path in application.rglob("*.py")
-            if "MuseGateway(" in path.read_text(encoding="utf-8")
+            if "OpenRouterGateway(" in path.read_text(encoding="utf-8")
         ]
         self.assertEqual(creators, [])
 
@@ -320,7 +300,7 @@ class MuseGatewayTests(unittest.TestCase):
         )
         with (
             patch.object(gateway, "assert_isolated_eval_environment"),
-            self.assertRaisesRegex(MuseGatewayError, "contracts_not_approved"),
+            self.assertRaisesRegex(GatewayError, "contracts_not_approved"),
         ):
             gateway.step({"language": "ar"}, [])
 
@@ -339,118 +319,164 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(len(transport.payloads), 1)
         payload = transport.payloads[0]
         self.assertEqual(payload["tool_choice"], "auto")
-        self.assertEqual(payload["text"]["format"]["type"], "json_schema")
+        self.assertEqual(payload["response_format"]["type"], "json_schema")
+        self.assertEqual(payload["response_format"]["json_schema"]["schema"], _REPLY_SCHEMA)
         self.assertEqual(guard.unresolved_count, 0)
         self.assertEqual(guard.snapshot()["settled_requests"], 1)
         usage = gateway.drain_usage_records()
         self.assertEqual(usage[0]["status"], "settled")
         self.assertEqual(usage[0]["usage"]["input_tokens"], 100)
         self.assertEqual(usage[0]["usage"]["output_tokens"], 30)
+        self.assertEqual((usage[0]["provider"], usage[0]["cost_usd"]), ("Cheapest", "0.000003"))
+        self.assertEqual(guard.snapshot()["actual_cost_usd"], "0.000003")
         calls = gateway.drain_tool_call_records()
         self.assertEqual(calls[0]["name"], "get_customer_context")
         self.assertEqual(calls[0]["arguments"], {})
 
-    def test_a_message_beside_a_tool_call_is_accepted_and_never_used(self):
-        """Muse may write commentary, or a first answer, before the tool has run."""
+    def test_text_beside_a_tool_call_is_accepted_and_never_used(self):
+        """The model may write a note, or a first answer, before the tool has run."""
         early_answer = json.dumps({"text": "Booked!", "claims": [], "update": None, "proposal_ref": None})
-        for message in (
-            {"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "Checking."}]},
-            {"type": "message", "content": [{"type": "output_text", "text": early_answer}]},
-        ):
-            for position in (0, 1, 2):
-                with self.subTest(phase=message.get("phase"), position=position):
-                    first = response()
-                    first["output"].insert(position, message)
-                    transport = FakeTransport(first)
-                    gateway = self.make_gateway(transport)
-                    with patch.object(gateway, "assert_isolated_eval_environment"):
-                        action = gateway.step({"language": "ar"}, [])
-                        self.assertIsInstance(action, Call)
-                        self.assertEqual((action.name, action.arguments), ("get_customer_context", {}))
-                        gateway.step({"language": "ar"}, [{"outcome": "ok"}])
-                    # The next request replays the call and its result, not the early text.
-                    replay = json.dumps(transport.payloads[1]["input"], ensure_ascii=False)
-                    self.assertNotIn("Booked!", replay)
-                    self.assertNotIn("Checking.", replay)
+        for text in ("Checking.", early_answer):
+            with self.subTest(text=text):
+                transport = FakeTransport(response(tool_call(), content=text))
+                gateway = self.make_gateway(transport)
+                with patch.object(gateway, "assert_isolated_eval_environment"):
+                    action = gateway.step({"language": "ar"}, [])
+                    self.assertIsInstance(action, Call)
+                    self.assertEqual((action.name, action.arguments), ("get_customer_context", {}))
+                    gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+                # The next request replays the call and its result, not the early text.
+                replay = json.dumps(transport.payloads[1]["messages"][1:], ensure_ascii=False)
+                self.assertNotIn("Booked!", replay)
+                self.assertNotIn("Checking.", replay)
 
-    def test_commentary_is_not_the_answer(self):
-        def message(text, **extra):
-            reply = {"text": text, "claims": [], "update": None, "proposal_ref": None}
-            return {"type": "message", "content": [{"type": "output_text", "text": json.dumps(reply)}], **extra}
-
-        gateway = self.make_gateway(FakeTransport())
-        output = [message("Working on it", phase="commentary"), message("Hello", phase="final_answer")]
-        self.assertEqual(gateway._parse_action({"output": output}, []).text, "Hello")
-        with self.assertRaises(MuseGatewayError) as raised:
-            gateway._parse_action({"output": output[:1]}, [])
-        self.assertEqual(raised.exception.reason, "no_answer")
-
-    def test_a_call_without_any_reasoning_is_accepted_and_replayed(self):
-        """Run 51192097032 stopped here: a plain search with no reasoning item and 0 reasoning tokens."""
-        call = response()["output"][-1]
-        gateway = self.make_gateway(FakeTransport(response(output=[call])))
+    def test_the_first_of_several_calls_runs_and_the_model_hears_what_did_not(self):
+        """The cheapest providers have no setting for one call at a time."""
+        first = tool_call("search_clinic_knowledge", {"query": "all", "topic": "hours", "limit": 5}, "call_1")
+        others = tool_call("create_support_request", call_id="call_2"), tool_call("سارة", call_id="call_3")
+        transport = FakeTransport(response(first, *others))
+        gateway = self.make_gateway(transport)
         with patch.object(gateway, "assert_isolated_eval_environment"):
             action = gateway.step({"language": "ar"}, [])
-        self.assertEqual((action.name, action.call_id), ("get_customer_context", call["call_id"]))
-        replay = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}])["input"]
-        self.assertEqual([item.get("type") for item in replay[1:]], ["function_call", "function_call_output"])
+            gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+        self.assertEqual((action.name, action.call_id), ("search_clinic_knowledge", "call_1"))
+        self.assertFalse(gateway.form_corrected)
+        *_, said, result, told = transport.payloads[1]["messages"]
+        self.assertEqual([call["id"] for call in said["tool_calls"]], ["call_1"])
+        self.assertEqual((result["role"], result["tool_call_id"]), ("tool", "call_1"))
+        # A note and not a second result, because a claim counts the results of the turn.
+        self.assertEqual(told["role"], "user")
+        self.assertIn("create_support_request", json.loads(told["content"])["context"]["calls_not_run"])
+        self.assertNotIn("سارة", told["content"])
+        # The last answer had one call, so nothing more is said after it.
+        later = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}] * 2)["messages"]
+        self.assertEqual(sum("calls_not_run" in str(message["content"]) for message in later[1:]), 2)
+
+    def test_the_note_about_other_calls_keeps_a_made_up_name_out(self):
+        transport = FakeTransport(response(tool_call(), tool_call("سارة", call_id="call_2")))
+        gateway = self.make_gateway(transport)
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            gateway.step({"language": "ar"}, [])
+            gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+        said = json.loads(transport.payloads[1]["messages"][-1]["content"])["context"]["calls_not_run"]
+        self.assertEqual(
+            said, "Only the first tool call of your last answer ran. The rest did not. Call what is still needed again."
+        )
+
+    def test_a_handoff_before_other_calls_is_asked_for_again(self):
+        """It ends the turn, so a complaint beside it would be recorded nowhere."""
+        handoff = tool_call(
+            "handoff_to_reception",
+            {"category": "customer_request", "reason": "r", "summary": "s", "missing_information": []},
+        )
+        complaint = tool_call("create_support_request", call_id="call_2")
+        action, sent, _gateway = self._ask(response(handoff, complaint), response())
+        self.assertEqual(action.name, "get_customer_context")
+        self.assertIn("handoff_to_reception ends the turn", self._correction(sent))
+        action, sent, _gateway = self._ask(response(handoff))
+        self.assertEqual((action.name, len(sent)), ("handoff_to_reception", 1))
+
+    def test_a_call_with_blank_arguments_has_none(self):
+        """A tool without parameters is often called like this over Chat Completions."""
+        for blank in ("", "  ", None):
+            call = tool_call()
+            call["function"]["arguments"] = blank
+            transport = FakeTransport(response(call))
+            gateway = self.make_gateway(transport)
+            with patch.object(gateway, "assert_isolated_eval_environment"):
+                self.assertEqual(gateway.step({"language": "ar"}, []).arguments, {})
+                gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+            said = transport.payloads[1]["messages"][2]
+            self.assertEqual(json.loads(said["tool_calls"][0]["function"]["arguments"]), {})
+        with self.assertRaises(GatewayError) as raised:
+            self._arguments("quote_services", "")
+        self.assertEqual(raised.exception.reason, "arguments_do_not_match_the_contract")
+
+    def test_a_call_without_any_reasoning_is_accepted_and_replayed(self):
+        gateway = self.make_gateway(FakeTransport(response(tool_call(), reasoning=None, reasoning_details=None)))
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            action = gateway.step({"language": "ar"}, [])
+        self.assertEqual((action.name, action.call_id), ("get_customer_context", "call_synthetic_001"))
+        said, result = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}])["messages"][2:]
+        self.assertEqual(set(said), {"role", "content", "tool_calls"})
+        self.assertEqual(result, {"role": "tool", "tool_call_id": "call_synthetic_001", "content": '{"outcome":"ok"}'})
 
     def test_the_instructions_name_what_the_runtime_sends(self):
         for name in ("context.catalog", "catalog.search_only", "context.now", "context.unconfirmed_booking", "context.earlier_messages_left_out", "grounding_rejection_reason", "form_rejection_reason", "Reply.update"):
             self.assertIn(name, INSTRUCTIONS)
         self.assertNotIn("grounding_regeneration", INSTRUCTIONS)
 
-    def test_the_request_asks_for_the_encrypted_reasoning_that_a_call_needs(self):
-        payload = self.make_gateway(FakeTransport())._build_payload({"language": "ar"}, [])
-        self.assertEqual(payload["include"], ["reasoning.encrypted_content"])
-
     def test_every_refused_answer_names_its_own_reason(self):
-        reasoning, call = response()["output"]
+        call = tool_call()
 
         def answer(payload):
-            text = payload if isinstance(payload, str) else json.dumps(payload)
-            return [{"type": "message", "content": [{"type": "output_text", "text": text}]}]
+            return response(content=payload if isinstance(payload, str) else json.dumps(payload))
+
+        def changed(**function):
+            return response({**call, "function": {**call["function"], **function}})
 
         reply = {"text": "Hi", "claims": [], "update": None, "proposal_ref": None}
         claim = {"kind": "price", "source": 0, "placeholder": "{{price}}"}
-        refused = {
-            "output_not_a_list": None,
-            "several_function_calls": [reasoning, call, {**call, "call_id": "call_2"}],
-            "unknown_tool": [reasoning, {**call, "name": "plan_cancellation"}],
-            "call_id_missing": [reasoning, {**call, "call_id": ""}],
-            "encrypted_reasoning_missing": [{**reasoning, "encrypted_content": None}, call],
-            "arguments_not_json": [reasoning, {**call, "arguments": "{"}],
-            "arguments_not_an_object": [reasoning, {**call, "arguments": "[]"}],
-            "arguments_do_not_match_the_contract": [reasoning, {**call, "arguments": '{"workspace_id": "x"}'}],
-            "no_answer": [reasoning],
-            "several_messages": answer(reply) * 2,
-            "message_content_not_a_list": [{"type": "message", "content": "Hi"}],
-            "message_without_text": [{"type": "message", "content": []}],
-            "reply_not_json": answer("Hi"),
-            "reply_keys": answer({"text": "Hi"}),
-            "reply_types": answer({**reply, "text": None}),
-            "claim_keys": answer({**reply, "claims": [{"kind": "price"}]}),
-            "claim_format": answer({**reply, "claims": [{**claim, "placeholder": "price"}]}),
-            "claim_without_a_tool_result": answer({**reply, "claims": [claim]}),
-            "task_update": answer({**reply, "update": {"goal": "refund"}}),
-            "proposal_ref": answer({**reply, "proposal_ref": " "}),
-        }
-        for reason, output in refused.items():
+        for reason, data in (
+            ("message_missing", {}),
+            ("message_missing", {"choices": []}),
+            ("message_missing", {"choices": [{"message": None}]}),
+            ("call_not_an_object", response(tool_calls="get_customer_context")),
+            ("call_not_an_object", response("get_customer_context")),
+            ("call_not_an_object", response({"id": "call_1"})),
+            ("unknown_tool", changed(name="plan_cancellation")),
+            ("call_id_missing", response({**call, "id": ""})),
+            ("arguments_not_json", changed(arguments="{")),
+            ("arguments_not_an_object", changed(arguments="[]")),
+            ("arguments_do_not_match_the_contract", changed(arguments='{"workspace_id": "x"}')),
+            ("no_answer", response(content="")),
+            ("content_not_text", response(content=[{"type": "text", "text": "Hi"}])),
+            ("reply_not_json", answer("Hi")),
+            ("reply_keys", answer({"text": "Hi"})),
+            ("reply_types", answer({**reply, "text": None})),
+            ("claim_keys", answer({**reply, "claims": [{"kind": "price"}]})),
+            ("claim_format", answer({**reply, "claims": [{**claim, "placeholder": "price"}]})),
+            ("claim_without_a_tool_result", answer({**reply, "claims": [claim]})),
+            ("task_update", answer({**reply, "update": {"goal": "refund"}})),
+            ("proposal_ref", answer({**reply, "proposal_ref": " "})),
+        ):
             with self.subTest(reason=reason):
                 gateway = self.make_gateway(FakeTransport())
-                with self.assertRaises(MuseGatewayError) as raised:
-                    gateway._parse_action({"output": output}, [])
+                with self.assertRaises(GatewayError) as raised:
+                    gateway._parse_action(data, [])
                 self.assertEqual((raised.exception.code, raised.exception.reason), ("schema_failure", reason))
                 self.assertEqual(gateway.drain_tool_call_records(), [])
+
+    def test_a_refusal_of_the_model_is_the_reply(self):
+        gateway = self.make_gateway(FakeTransport())
+        self.assertEqual(gateway._parse_action(response(refusal="I cannot."), []), Reply("I cannot."))
 
     def test_an_omitted_unknown_value_becomes_null_and_nothing_else_is_repaired(self):
         """The contract says "null or omit" for a value the model does not know."""
         gateway = self.make_gateway(FakeTransport())
 
         def call(name, arguments):
-            output = response()["output"]
-            output[-1].update(name=name, arguments=json.dumps(arguments))
-            return gateway._parse_action({"output": output}, []).arguments
+            return gateway._parse_action(response(tool_call(name, arguments)), []).arguments
 
         self.assertEqual(
             call("quote_services", {"items": [{"service_ref": "service_a"}], "requested_date": "2026-12-31"}),
@@ -475,14 +501,14 @@ class MuseGatewayTests(unittest.TestCase):
             ("record_contact_preference", {"preference": "marketing_consent"}),
             ("quote_services", {"items": [{"service_ref": "service_a", "price_minor": 1}]}),
         ):
-            with self.subTest(tool=name, arguments=arguments), self.assertRaises(MuseGatewayError) as raised:
+            with self.subTest(tool=name, arguments=arguments), self.assertRaises(GatewayError) as raised:
                 call(name, arguments)
             self.assertEqual(raised.exception.reason, "arguments_do_not_match_the_contract")
 
     def test_the_booking_call_that_stopped_run_51342278311_is_read(self):
-        """Muse chose the right tool and values, but wrote the clock object as text."""
+        """The model chose the right tool and values, but wrote the clock object as text."""
         gateway = self.make_gateway(FakeTransport())
-        action = gateway._parse_action({"output": deepcopy(REFUSED_IN_RUN_51342278311)}, [])
+        action = gateway._parse_action(response(tool_call("find_availability", REFUSED_IN_RUN_51342278311)), [])
         self.assertEqual(action.name, "find_availability")
         self.assertEqual(
             action.arguments,
@@ -505,7 +531,7 @@ class MuseGatewayTests(unittest.TestCase):
     def test_the_booking_call_that_stopped_run_52046986199_is_read(self):
         """The same call with one more pair of quotes around the date."""
         gateway = self.make_gateway(FakeTransport())
-        action = gateway._parse_action({"output": deepcopy(REFUSED_IN_RUN_52046986199)}, [])
+        action = gateway._parse_action(response(tool_call("find_availability", REFUSED_IN_RUN_52046986199)), [])
         self.assertEqual(action.arguments["requested_date"], "2026-12-27")
         self.assertEqual(
             action.arguments["requested_time"], {"kind": "exact", "hour": 6, "minute": 0, "period": "unspecified"}
@@ -533,9 +559,7 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(self._arguments("find_availability", {**find, "date_range": inside})["date_range"], days)
 
     def _arguments(self, name, arguments):
-        output = response()["output"]
-        output[-1].update(name=name, arguments=json.dumps(arguments))
-        return self.make_gateway(FakeTransport())._parse_action({"output": output}, []).arguments
+        return self.make_gateway(FakeTransport())._parse_action(response(tool_call(name, arguments)), []).arguments
 
     def test_every_nested_argument_may_arrive_as_text(self):
         clock = {"kind": "exact", "hour": 6, "minute": 0, "period": "pm"}
@@ -612,9 +636,7 @@ class MuseGatewayTests(unittest.TestCase):
         ):
             with self.subTest(tool=name, arguments=arguments):
                 gateway = self.make_gateway(FakeTransport())
-                output = response()["output"]
-                output[-1].update(name=name, arguments=json.dumps(arguments))
-                gateway._parse_action({"output": output}, [])
+                gateway._parse_action(response(tool_call(name, arguments)), [])
                 (record,) = gateway.drain_tool_call_records()
                 self.assertEqual(record["read_from_text"], [expected] if expected else [])
 
@@ -677,7 +699,7 @@ class MuseGatewayTests(unittest.TestCase):
             )
         ]
         for name, others, field, text in refused:
-            with self.subTest(tool=name, field=field, text=text), self.assertRaises(MuseGatewayError) as raised:
+            with self.subTest(tool=name, field=field, text=text), self.assertRaises(GatewayError) as raised:
                 self._arguments(name, {**others, field: text})
             self.assertEqual(raised.exception.reason, "arguments_do_not_match_the_contract")
 
@@ -698,29 +720,12 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(at_six["requested_time"], "18:00")
 
     def test_malformed_tool_arguments_fail_closed_after_known_cost_is_settled(self):
-        transport = FakeTransport(
-            response(
-                output=[
-                    {
-                        "type": "reasoning",
-                        "id": "rs_bad",
-                        "summary": [],
-                        "encrypted_content": "synthetic-encrypted-reasoning",
-                    },
-                    {
-                        "type": "function_call",
-                        "call_id": "call_bad",
-                        "name": "get_customer_context",
-                        "arguments": json.dumps({"workspace_id": "forbidden"}),
-                    }
-                ]
-            )
-        )
+        transport = FakeTransport(response(tool_call("get_customer_context", {"workspace_id": "forbidden"})))
         guard = SpendGuard("0.10")
         gateway = self.make_gateway(transport, guard)
         with (
             patch.object(gateway, "assert_isolated_eval_environment"),
-            self.assertRaisesRegex(MuseGatewayError, "schema_failure"),
+            self.assertRaisesRegex(GatewayError, "schema_failure"),
         ):
             gateway.step({"language": "ar"}, [])
 
@@ -728,25 +733,152 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(guard.unresolved_count, 0)
         self.assertEqual(guard.snapshot()["settled_requests"], 2)
 
-    def test_usage_missing_or_inconsistent_leaves_unresolved_reservation(self):
-        bad_usage = {
-            "input_tokens": 100,
-            "output_tokens": 30,
-            "total_tokens": 999,
-            "input_tokens_details": {"cached_tokens": 10},
-        }
-        transport = FakeTransport(response(usage=bad_usage))
+    def test_usage_or_cost_that_is_missing_or_wrong_leaves_an_unresolved_reservation(self):
+        for changed in (
+            {"total_tokens": 999},
+            {"prompt_tokens": None},
+            {"cost": None},
+            {"cost": -0.1},
+            {"cost": float("nan")},
+            {"cost": "free"},
+            {"cost": True},
+            # The bill of a provider key of our own is not in the cost.
+            {"is_byok": True},
+        ):
+            with self.subTest(changed=changed):
+                transport = FakeTransport(response(usage={**USED, **changed}))
+                guard = SpendGuard("0.10")
+                gateway = self.make_gateway(transport, guard)
+                with (
+                    patch.object(gateway, "assert_isolated_eval_environment"),
+                    self.assertRaisesRegex(GatewayError, "usage_missing"),
+                ):
+                    gateway.step({"language": "ar"}, [])
+                self.assertEqual(guard.unresolved_count, 1)
+                with self.assertRaises(SpendGuardError):
+                    guard.reserve(max_input_tokens=100, max_output_tokens=100)
+
+    def test_a_charge_above_the_reservation_stops_the_run(self):
         guard = SpendGuard("0.10")
-        gateway = self.make_gateway(transport, guard)
+        gateway = self.make_gateway(FakeTransport(response(usage={**USED, "cost": 0.05})), guard)
         with (
             patch.object(gateway, "assert_isolated_eval_environment"),
-            self.assertRaisesRegex(MuseGatewayError, "usage_missing"),
+            self.assertRaisesRegex(GatewayError, "budget_guard"),
         ):
             gateway.step({"language": "ar"}, [])
+        self.assertEqual(guard.snapshot()["unresolved_reservations"][0]["reason"], "actual_cost_exceeded_reservation")
 
-        self.assertEqual(guard.unresolved_count, 1)
-        with self.assertRaises(SpendGuardError):
-            guard.reserve(max_input_tokens=100, max_output_tokens=100)
+    def test_a_doubtful_count_of_reasoning_tokens_does_not_stop_a_run(self):
+        action, _sent, gateway = self._ask(
+            response(usage={**USED, "completion_tokens_details": {"reasoning_tokens": 31}})
+        )
+        self.assertEqual(action.name, "get_customer_context")
+        (row,) = gateway.drain_usage_records()
+        self.assertEqual((row["status"], row["usage"]["reasoning_tokens"]), ("settled", None))
+
+    def test_the_provider_that_served_the_request_is_named(self):
+        available = [{"provider": "Baidu", "selected": False}, {"provider": "ModelRun", "selected": True}]
+        routed = {**response(), "openrouter_metadata": {"attempt": 2, "endpoints": {"available": available}}}
+        unnamed = response()
+        del unnamed["provider"]
+        for answer, provider in ((response(), "Cheapest"), (routed, "ModelRun"), (unnamed, None)):
+            _action, _sent, gateway = self._ask(answer)
+            self.assertEqual(gateway.drain_usage_records()[0]["provider"], provider)
+
+    def _post(self, *answers, key="synthetic-key"):
+        """One step over the real HTTP path, with httpx.stream replaced."""
+        waiting, posted = list(answers), []
+
+        def stream(method, url, **request):
+            posted.append((url, request))
+            self.assertEqual(method, "POST")
+            return nullcontext(waiting.pop(0))
+
+        gateway = self.make_gateway(None)
+        with (
+            patch.object(gateway, "assert_isolated_eval_environment"),
+            patch.dict("os.environ", {"OPENROUTER_API_KEY": key}),
+            patch("app.agent_v3.model_gateway.httpx.stream", stream),
+        ):
+            try:
+                outcome = gateway.step({"language": "ar"}, [])
+            except GatewayError as exc:
+                outcome = exc.code
+        return outcome, posted, gateway
+
+    def test_the_request_goes_to_openrouter_with_the_key_in_its_header_only(self):
+        action, ((url, request),), _gateway = self._post(httpx.Response(200, json=response()))
+        self.assertEqual(action.name, "get_customer_context")
+        self.assertEqual(url, "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(request["headers"]["Authorization"], "Bearer synthetic-key")
+        self.assertEqual(request["headers"]["X-OpenRouter-Metadata"], "enabled")
+        self.assertNotIn("synthetic-key", json.dumps(request["json"], ensure_ascii=False))
+
+    def test_a_missing_key_sends_and_reserves_nothing(self):
+        outcome, posted, gateway = self._post(key="")
+        self.assertEqual((outcome, posted), ("missing_api_key", []))
+        self.assertEqual(gateway.spend_guard.snapshot()["reserved_cost_usd"], "0")
+
+    def test_blank_bytes_do_not_keep_a_slow_request_alive(self):
+        class Waiting:
+            status_code = 200
+
+            def __init__(self, byte):
+                self.byte, self.read = byte, 0
+
+            def iter_bytes(self):
+                for self.read in range(1, 1_000):
+                    yield self.byte
+
+        # Each byte takes 25 seconds. An answer that has begun may take twice as long, and no more.
+        for byte, read in ((b" ", 3), (b"{", 5)):
+            with self.subTest(byte=byte):
+                clock, slow = iter(range(0, 100_000, 25)), Waiting(byte)
+                with patch("app.agent_v3.model_gateway.time.monotonic", lambda clock=clock: next(clock)):
+                    outcome, _posted, gateway = self._post(slow)
+                self.assertEqual((outcome, gateway.spend_guard.unresolved_count, slow.read), ("timeout", 1, read))
+                self.assertEqual(gateway.drain_usage_records()[0]["http_status"], 200)
+
+    def test_an_answer_that_ends_late_is_still_used_and_paid(self):
+        body = json.dumps(response()).encode()
+
+        class Late:
+            status_code = 200
+
+            def iter_bytes(self):
+                yield from (b"  ", body[:50], body[50:])
+
+        clock = iter(range(0, 1_000, 40))
+        with patch("app.agent_v3.model_gateway.time.monotonic", lambda: next(clock)):
+            action, _posted, gateway = self._post(Late())
+        self.assertEqual((action.name, gateway.spend_guard.unresolved_count), ("get_customer_context", 0))
+
+    def test_an_error_inside_the_answer_is_kept_too(self):
+        failed = response(finish="error")
+        failed["choices"][0]["error"] = {"code": 502, "message": "Upstream failed"}
+        outcome, _sent, gateway = self._ask(failed)
+        (row,) = gateway.drain_usage_records()
+        self.assertEqual((outcome, row["status"]), ("provider_incomplete", "settled"))
+        self.assertIn("Upstream failed", row["provider_message"])
+
+    def test_a_failed_request_keeps_the_reason_of_the_provider_for_the_report(self):
+        """Without it, a first run on another provider would say only that something failed."""
+        error = {"code": 404, "message": "No endpoints found", "metadata": {"provider_name": "Baidu", "raw": "bad schema"}}
+        for answer, status, said in (
+            (httpx.Response(404, json={"error": error, "user_id": "user_private"}), 404, "bad schema"),
+            (httpx.Response(200, json={"error": error}), 200, "No endpoints found"),
+            (httpx.Response(502, text="<html>"), 502, None),
+        ):
+            with self.subTest(status=status):
+                outcome, _posted, gateway = self._post(answer)
+                self.assertEqual((outcome, gateway.spend_guard.unresolved_count), ("provider_error", 1))
+                (row,) = gateway.drain_usage_records()
+                self.assertEqual(row["http_status"], status)
+                if said is None:
+                    self.assertIsNone(row["provider_message"])
+                else:
+                    self.assertIn(said, row["provider_message"])
+                    self.assertNotIn("user_private", row["provider_message"])
 
     def test_timeout_is_unresolved_and_does_not_retry(self):
         transport = FakeTransport(error=httpx.TimeoutException("synthetic timeout"))
@@ -754,7 +886,7 @@ class MuseGatewayTests(unittest.TestCase):
         gateway = self.make_gateway(transport, guard)
         with (
             patch.object(gateway, "assert_isolated_eval_environment"),
-            self.assertRaisesRegex(MuseGatewayError, "timeout"),
+            self.assertRaisesRegex(GatewayError, "timeout"),
         ):
             gateway.step({"language": "ar"}, [])
 
@@ -765,27 +897,28 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertNotIn("synthetic timeout", json.dumps(record))
 
     def test_provider_model_mismatch_and_incomplete_response_are_rejected(self):
-        for model, status, expected in [
-            ("unexpected-model", "completed", "provider_model_mismatch"),
-            (MUSE_MODEL_ID, "incomplete", "provider_incomplete"),
+        for name in MODEL_NAMES:
+            self.assertIsInstance(self._ask(response(model=name))[0], Call)
+        for model, finish, expected in [
+            ("unexpected-model", None, "provider_model_mismatch"),
+            (MODEL_ID, "error", "provider_incomplete"),
         ]:
             with self.subTest(expected=expected):
                 guard = SpendGuard("0.10")
                 gateway = self.make_gateway(
-                    FakeTransport(response(model=model, status=status)),
+                    FakeTransport(response(model=model, finish=finish)),
                     guard,
                 )
                 with (
                     patch.object(gateway, "assert_isolated_eval_environment"),
-                    self.assertRaisesRegex(MuseGatewayError, expected),
+                    self.assertRaisesRegex(GatewayError, expected),
                 ):
                     gateway.step({"language": "ar"}, [])
                 self.assertEqual(guard.unresolved_count, 0)
                 self.assertEqual(guard.snapshot()["settled_requests"], 1)
 
-    def _cut(self, output_tokens=256, **details):
-        usage = {"input_tokens": 100, "output_tokens": output_tokens, "total_tokens": 100 + output_tokens}
-        return {**response(status="incomplete", usage=usage), **details}
+    def _cut(self):
+        return response(content='{"text": "', finish="length")
 
     def _ask(self, *answers, guard=None):
         """The outcome of one step, and what was sent for it."""
@@ -799,19 +932,18 @@ class MuseGatewayTests(unittest.TestCase):
         with patch.object(gateway, "assert_isolated_eval_environment"):
             try:
                 outcome = gateway.step({"language": "ar"}, [])
-            except MuseGatewayError as exc:
+            except GatewayError as exc:
                 outcome = exc.code
         return outcome, sent, gateway
 
     def test_an_answer_cut_at_the_limit_is_asked_for_once_more(self):
-        for cut in (self._cut(), self._cut(output_tokens=90, incomplete_details={"reason": "max_output_tokens"})):
-            guard = SpendGuard("0.10")
-            action, sent, gateway = self._ask(cut, response(), guard=guard)
-            self.assertEqual(action.name, "get_customer_context")
-            # The same question, and nothing of the cut answer.
-            self.assertEqual(sent[0], sent[1])
-            self.assertEqual((guard.snapshot()["settled_requests"], guard.unresolved_count), (2, 0))
-            self.assertEqual([row["cut_off"] for row in gateway.drain_usage_records()], [True, False])
+        guard = SpendGuard("0.10")
+        action, sent, gateway = self._ask(self._cut(), response(), guard=guard)
+        self.assertEqual(action.name, "get_customer_context")
+        # The same question, and nothing of the cut answer.
+        self.assertEqual(sent[0], sent[1])
+        self.assertEqual((guard.snapshot()["settled_requests"], guard.unresolved_count), (2, 0))
+        self.assertEqual([row["cut_off"] for row in gateway.drain_usage_records()], [True, False])
 
     def test_a_second_cut_answer_ends_the_turn(self):
         outcome, sent, _gateway = self._ask(self._cut(), self._cut(), response())
@@ -822,12 +954,11 @@ class MuseGatewayTests(unittest.TestCase):
         gateway = self.make_gateway(lambda _payload: again.pop(0))
         with patch.object(gateway, "assert_isolated_eval_environment"):
             gateway.step({"language": "ar"}, [])
-            with self.assertRaisesRegex(MuseGatewayError, "provider_incomplete"):
+            with self.assertRaisesRegex(GatewayError, "provider_incomplete"):
                 gateway.step({"language": "ar"}, [{"outcome": "ok"}])
 
     def test_an_answer_stopped_for_another_reason_is_not_repeated(self):
-        filtered = self._cut(incomplete_details={"reason": "content_filter"})
-        for stopped in (filtered, response(status="incomplete"), response(status="failed")):
+        for stopped in (response(finish="content_filter"), response(finish="error"), {**response(), "choices": []}):
             outcome, sent, _gateway = self._ask(stopped, response())
             self.assertEqual((outcome, len(sent)), ("provider_incomplete", 1))
 
@@ -842,20 +973,19 @@ class MuseGatewayTests(unittest.TestCase):
     def _wrong(self, name="find_availability", **arguments):
         """A call whose form the contract refuses."""
         sent = arguments or {"service_ref": "service_a", "requested_date": "بكرة يا نورا"}
-        reasoning, call = response()["output"]
-        return response(output=[reasoning, {**call, "name": name, "arguments": json.dumps(sent)}])
+        return response(tool_call(name, sent))
 
     @staticmethod
     def _correction(sent):
         """What the second request adds to the first."""
-        first, second = (payload["input"] for payload in sent)
+        first, second = (payload["messages"] for payload in sent)
         assert second[:-1] == first
-        assert {**sent[0], "input": None} == {**sent[1], "input": None}
-        (part,) = second[-1]["content"]
-        return json.loads(part["text"])["context"]["form_rejection_reason"]
+        assert {**sent[0], "messages": None} == {**sent[1], "messages": None}
+        assert second[-1]["role"] == "user"
+        return json.loads(second[-1]["content"])["context"]["form_rejection_reason"]
 
     def test_an_answer_with_a_wrong_form_is_asked_for_once_more(self):
-        """BL-A27. Muse reads the field and the rule, and nothing of the refused answer."""
+        """BL-A27. The model reads the field and the rule, and nothing of the refused answer."""
         guard = SpendGuard("0.10")
         action, sent, gateway = self._ask(self._wrong(), response(), guard=guard)
         self.assertEqual(action.name, "get_customer_context")
@@ -863,7 +993,7 @@ class MuseGatewayTests(unittest.TestCase):
         for part in ("find_availability", "requested_date", "YYYY-MM-DD"):
             self.assertIn(part, said)
         for private in ("بكرة", "نورا", "service_a"):
-            self.assertNotIn(private, json.dumps(sent[1]["input"], ensure_ascii=False))
+            self.assertNotIn(private, json.dumps(sent[1]["messages"], ensure_ascii=False))
         self.assertEqual((guard.snapshot()["settled_requests"], guard.unresolved_count), (2, 0))
         self.assertEqual([row["form_correction"] for row in gateway.drain_usage_records()], [False, True])
         self.assertEqual([call["name"] for call in gateway.drain_tool_call_records()], ["get_customer_context"])
@@ -875,8 +1005,7 @@ class MuseGatewayTests(unittest.TestCase):
             said = self._correction(sent)
             self.assertIn(name, said)
             self.assertFalse("0100" in said or "سارة" in said, said)
-        reasoning, call = response()["output"]
-        made_up = response(output=[reasoning, {**call, "name": "book_for_sara"}])
+        made_up = response(tool_call("book_for_sara"))
         self.assertNotIn("sara", self._correction(self._ask(made_up, response())[1]))
 
     def test_a_second_wrong_form_ends_the_turn(self):
@@ -885,23 +1014,18 @@ class MuseGatewayTests(unittest.TestCase):
         self.assertEqual(gateway.drain_tool_call_records(), [])
 
     def test_only_what_the_model_wrote_is_asked_for_again(self):
-        reasoning, call = response()["output"]
-        text = [{"type": "message", "content": [{"type": "output_text", "text": "Hi"}]}]
-        for output, requests in (
-            ([reasoning, call, {**call, "call_id": "call_2"}], 2),
-            ([reasoning], 2),
-            (text, 2),
-            (text * 2, 2),
-            ([{"type": "message", "content": []}], 2),
-            ([reasoning, {**call, "arguments": "{"}], 2),
-            # The provider writes these, so asking Muse again says nothing to it.
-            (None, 1),
-            ([reasoning, {**call, "call_id": ""}], 1),
-            ([{**reasoning, "encrypted_content": None}, call], 1),
-            ([{"type": "message", "content": "Hi"}], 1),
+        call = tool_call()
+        for bad, requests in (
+            (response(tool_call("plan_cancellation")), 2),
+            (response(tool_call(arguments="{")), 2),
+            (response(content=""), 2),
+            (response(content="Hi"), 2),
+            # The provider writes these, so asking the model again says nothing to it.
+            (response({**call, "id": ""}), 1),
+            (response("get_customer_context"), 1),
+            (response(content=[{"type": "text", "text": "Hi"}]), 1),
         ):
-            with self.subTest(output=str(output)[:60]):
-                bad = {**response(), "output": output}
+            with self.subTest(message=str(bad["choices"])[:160]):
                 self.assertEqual(len(self._ask(bad, bad, response())[1]), requests)
 
     def test_a_correction_never_comes_beside_another_second_try(self):
@@ -916,7 +1040,7 @@ class MuseGatewayTests(unittest.TestCase):
         for bad, requests in ((self._wrong(), 1), (self._cut(), 2)):
             transport = FakeTransport(bad)
             gateway = self.make_gateway(transport)
-            with patch.object(gateway, "assert_isolated_eval_environment"), self.assertRaises(MuseGatewayError):
+            with patch.object(gateway, "assert_isolated_eval_environment"), self.assertRaises(GatewayError):
                 gateway.step({"language": "ar", "grounding_rejection_reason": "why"}, [])
             self.assertEqual((len(transport.payloads), gateway.form_corrected), (requests, False))
 
@@ -940,7 +1064,7 @@ class MuseGatewayTests(unittest.TestCase):
             return self._wrong()
 
         gateway = self.make_gateway(transport)
-        with patch.object(gateway, "assert_isolated_eval_environment"), self.assertRaises(MuseGatewayError):
+        with patch.object(gateway, "assert_isolated_eval_environment"), self.assertRaises(GatewayError):
             gateway.step({"language": "ar"}, [])
         rows = gateway.drain_usage_records()
         self.assertEqual([(row["status"], row["form_correction"]) for row in rows], [("settled", False), ("unresolved", True)])
@@ -952,9 +1076,9 @@ class MuseGatewayTests(unittest.TestCase):
             gateway.step({"language": "ar"}, [])
             self.assertTrue(gateway.form_corrected)
             # The rule was for one request. The newest answer is now a good one.
-            later = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}])["input"]
+            later = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}])["messages"][1:]
             self.assertNotIn("form_rejection_reason", json.dumps(later))
-            with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
+            with self.assertRaisesRegex(GatewayError, "schema_failure"):
                 gateway.step({"language": "ar"}, [{"outcome": "ok"}])
 
     def test_a_correction_keeps_to_the_ceiling_and_to_the_input_limit(self):
@@ -965,12 +1089,12 @@ class MuseGatewayTests(unittest.TestCase):
         gateway = self.make_gateway(lambda payload: sent.append(payload) or self._wrong())
         payload = gateway._build_payload({"language": "ar"}, [])
         size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
-        full = {"input_tokens": size, "output_tokens": 30, "total_tokens": size + 30}
+        full = self._used(size)
         gateway = self.make_gateway(lambda payload: sent.append(payload) or {**self._wrong(), "usage": full})
         gateway.max_input_tokens = size + 10
         with (
             patch.object(gateway, "assert_isolated_eval_environment"),
-            self.assertRaisesRegex(MuseGatewayError, "schema_failure"),
+            self.assertRaisesRegex(GatewayError, "schema_failure"),
         ):
             gateway.step({"language": "ar"}, [])
         self.assertEqual(len(sent), 1)
@@ -986,7 +1110,7 @@ class MuseGatewayTests(unittest.TestCase):
     @staticmethod
     def _used(input_tokens, output_tokens=30):
         total = input_tokens + output_tokens
-        return {"input_tokens": input_tokens, "output_tokens": output_tokens, "total_tokens": total}
+        return {"prompt_tokens": input_tokens, "completion_tokens": output_tokens, "total_tokens": total, "cost": 0.0001}
 
     def test_what_was_sent_counts_as_the_provider_measured_it(self):
         """Bytes are several times the tokens. A turn of small steps is not stopped by them."""
@@ -1020,7 +1144,7 @@ class MuseGatewayTests(unittest.TestCase):
             # What is new is large by itself, or the turn was already near the limit.
             (self._used(100), "x" * limit, False),
             (self._used(limit - 2_000), "x" * 2_000, False),
-            # The answer goes back too, with reasoning that nobody can read here.
+            # The answer goes back too.
             (self._used(limit - 2_000, 1_900), "x", False),
             (self._used(limit - 2_000, 100), "x", True),
         ):
@@ -1030,7 +1154,7 @@ class MuseGatewayTests(unittest.TestCase):
             if reaches:
                 self._steps(gateway, {"outcome": "ok", "data": result})
             else:
-                with self.assertRaisesRegex(MuseGatewayError, "input_limit_exceeded"):
+                with self.assertRaisesRegex(GatewayError, "input_limit_exceeded"):
                     self._steps(gateway, {"outcome": "ok", "data": result})
             self.assertEqual(len(sent), 2 if reaches else 1)
 
@@ -1038,7 +1162,7 @@ class MuseGatewayTests(unittest.TestCase):
         sent = []
         gateway = self.make_gateway(lambda payload: sent.append(payload) or response())
         gateway.max_input_tokens = 1_000
-        with self.assertRaisesRegex(MuseGatewayError, "input_limit_exceeded"):
+        with self.assertRaisesRegex(GatewayError, "input_limit_exceeded"):
             self._steps(gateway)
         self.assertEqual(sent, [])
 
@@ -1065,8 +1189,8 @@ class MuseGatewayTests(unittest.TestCase):
             "update": None,
             "proposal_ref": None,
         }
-        with self.assertRaisesRegex(MuseGatewayError, "schema_failure"):
-            MuseGateway._parse_reply(invalid, [{"outcome": "ok"}])
+        with self.assertRaisesRegex(GatewayError, "schema_failure"):
+            OpenRouterGateway._parse_reply(invalid, [{"outcome": "ok"}])
 
     def test_reply_parser_returns_typed_reply(self):
         payload = {
@@ -1077,56 +1201,47 @@ class MuseGatewayTests(unittest.TestCase):
             "update": None,
             "proposal_ref": None,
         }
-        parsed = MuseGateway._parse_reply(payload, [{"outcome": "ok"}])
+        parsed = OpenRouterGateway._parse_reply(payload, [{"outcome": "ok"}])
         self.assertIsInstance(parsed, Reply)
         self.assertEqual(parsed.claims[0].source, 0)
 
 
-    def test_stateless_replay_resends_encrypted_reasoning_call_and_tool_output(self):
-        final_reply = {
-            "text": "أهلاً بحضرتك",
-            "claims": [],
-            "update": None,
-            "proposal_ref": None,
-        }
-        first = response()
-        second = response(
-            output=[
-                {
-                    "type": "message",
-                    "content": [
-                        {
-                            "type": "output_text",
-                            "text": json.dumps(final_reply, ensure_ascii=False),
-                        }
-                    ],
-                }
-            ],
-        )
-        transport = FakeTransport()
-        transport.responses = [first, second]
+    def test_the_reasoning_the_call_and_its_result_go_back(self):
+        """DeepSeek refuses a request with tools when its earlier reasoning is missing."""
+        final_reply = {"text": "أهلاً بحضرتك", "claims": [], "update": None, "proposal_ref": None}
+        for reasoning, key, value in (
+            ({}, "reasoning_details", REASONING),
+            ({"reasoning_details": None}, "reasoning", "synthetic reasoning"),
+        ):
+            with self.subTest(sent_back=key):
+                answers = [response(tool_call(), **reasoning), response(content=json.dumps(final_reply))]
+                sent, guard = [], SpendGuard("0.10")
+                gateway = self.make_gateway(lambda payload, sent=sent, answers=answers: sent.append(payload) or answers.pop(0), guard)
+                with patch.object(gateway, "assert_isolated_eval_environment"):
+                    self.assertEqual(gateway.step({"language": "ar"}, []).name, "get_customer_context")
+                    reply = gateway.step({"language": "ar"}, [{"outcome": "ok", "data": {"display_name": "Synthetic Patient"}}])
 
-        def sequence(payload):
-            transport.payloads.append(payload)
-            return transport.responses.pop(0)
-
-        guard = SpendGuard("0.10")
-        gateway = self.make_gateway(sequence, guard)
-        tool_result = {"outcome": "ok", "data": {"display_name": "Synthetic Patient"}}
-        with patch.object(gateway, "assert_isolated_eval_environment"):
-            action = gateway.step({"language": "ar"}, [])
-            self.assertEqual(action.name, "get_customer_context")
-            reply = gateway.step({"language": "ar"}, [tool_result])
-
-        self.assertIsInstance(reply, Reply)
-        self.assertEqual(len(transport.payloads), 2)
-        replay = transport.payloads[1]["input"]
-        self.assertTrue(any(item.get("type") == "reasoning" for item in replay))
-        self.assertTrue(any(item.get("type") == "function_call" for item in replay))
-        output_item = next(item for item in replay if item.get("type") == "function_call_output")
-        self.assertEqual(output_item["call_id"], "call_synthetic_001")
-        self.assertIn("Synthetic Patient", output_item["output"])
-        self.assertEqual(guard.snapshot()["settled_requests"], 2)
+                self.assertEqual(reply, Reply("أهلاً بحضرتك"))
+                self.assertEqual(sent[1]["messages"][:2], sent[0]["messages"])
+                said, result = sent[1]["messages"][2:]
+                self.assertEqual(said[key], value)
+                self.assertEqual(
+                    {name: said[name] for name in said if name != key},
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "call_synthetic_001",
+                                "type": "function",
+                                "function": {"name": "get_customer_context", "arguments": "{}"},
+                            }
+                        ],
+                    },
+                )
+                self.assertEqual((result["role"], result["tool_call_id"]), ("tool", "call_synthetic_001"))
+                self.assertIn("Synthetic Patient", result["content"])
+                self.assertEqual(guard.snapshot()["settled_requests"], 2)
 
     def test_request_count_cap_stops_before_an_extra_reservation(self):
         guard = SpendGuard("0.10", max_requests=1)
@@ -1134,6 +1249,7 @@ class MuseGatewayTests(unittest.TestCase):
         guard.settle(
             first.reservation_id,
             {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 10},
+            Decimal("0.000001"),
         )
         with self.assertRaises(SpendGuardError) as raised:
             guard.reserve(max_input_tokens=100, max_output_tokens=100)
@@ -1153,15 +1269,15 @@ class MuseGatewayTests(unittest.TestCase):
         first = gateway._build_payload(first_context, [])
         retry = gateway._build_payload(retry_context, [])
 
-        self.assertEqual(len(first["input"]), 1)
-        self.assertEqual(len(retry["input"]), 2)
-        retry_text = retry["input"][1]["content"][0]["text"]
+        self.assertEqual(len(first["messages"]), 2)
+        self.assertEqual(len(retry["messages"]), 3)
+        retry_text = retry["messages"][2]["content"]
         self.assertIn("grounding_rejection_reason", retry_text)
         self.assertIn("unsupported_claim", retry_text)
-        self.assertEqual(retry["input"][0], first["input"][0])
-        # The conversation is already in the first item. Only the change follows it.
+        self.assertEqual(retry["messages"][:2], first["messages"])
+        # The conversation is already in the first message. Only the change follows it.
         self.assertNotIn("customer request", retry_text)
-        self.assertEqual(len(gateway._build_payload(retry_context, [])["input"]), 2)
+        self.assertEqual(len(gateway._build_payload(retry_context, [])["messages"]), 3)
 
     def test_spend_guard_requires_an_explicit_ceiling(self):
         with self.assertRaises(TypeError):

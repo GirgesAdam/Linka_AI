@@ -25,14 +25,14 @@
     "plan_package_purchase",
     "schedule_follow_up"
   ],
-  "runtime": "Agent V3 13-tool runtime with TestSink. Offline replay uses FakeModel. A live run uses MuseGateway.",
+  "runtime": "Agent V3 13-tool runtime with TestSink. Offline replay uses FakeModel. A live run uses the model gateway.",
   "isolation": "One rolled back transaction per case on the disposable linka_w1_test database, with a new synthetic customer.",
   "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
   "live_api_authorized": true,
   "limits": {
     "max_requests": 480,
     "max_input_tokens_per_request": 60000,
-    "max_output_tokens_per_request": 1024
+    "max_output_tokens_per_request": 2048
   },
   "spend": {
     "default_ceiling_usd": "1.00",

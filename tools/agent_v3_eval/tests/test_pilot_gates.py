@@ -12,6 +12,7 @@ from unittest.mock import patch
 from tools.agent_v3_eval.integrated import run_pilot
 from tools.agent_v3_eval.integrated.spend_guard import MAX_CEILING_USD
 from tools.agent_v3_eval.pilot_manifest import load_manifest
+from tools.agent_v3_eval.tests.test_model_gateway import response, tool_call
 
 TOOLS = sorted(run_pilot.SUPPORTED_TOOL_NAMES)
 REFUSED_APPROVALS = {
@@ -34,7 +35,7 @@ class PilotGateTests(unittest.TestCase):
         output = io.StringIO()
         with (
             patch.object(sys, "argv", ["run_pilot", *flags]),
-            patch.object(run_pilot, "MuseGateway") as gateway,
+            patch.object(run_pilot, "OpenRouterGateway") as gateway,
             contextlib.redirect_stdout(output),
         ):
             try:
@@ -110,35 +111,58 @@ class PilotGateTests(unittest.TestCase):
         limits = self.manifest["limits"]
 
         conversation = SimpleNamespace(gateway_errors=[], model_answers=[], turns=[])
-        gateway = run_pilot.muse_factory(guard, limits)(conversation)
+        gateway = run_pilot.gateway_factory(guard, limits)(conversation)
         self.assertEqual(gateway.max_input_tokens, limits["max_input_tokens_per_request"])
         self.assertEqual(gateway.max_output_tokens, limits["max_output_tokens_per_request"])
         # The runtime accepts only the exact gateway type.
-        self.assertIs(type(gateway), run_pilot.MuseGateway)
-        with self.assertRaises(run_pilot.MuseGatewayError):
+        self.assertIs(type(gateway), run_pilot.OpenRouterGateway)
+        with self.assertRaises(run_pilot.GatewayError):
             gateway.step({}, [])
         self.assertEqual(conversation.gateway_errors, ["isolated_eval_required"])
         self.assertEqual(guard.snapshot()["settled_requests"], 0)
 
-    def test_a_refused_answer_is_kept_with_its_reason_and_without_the_reasoning(self):
+    def test_a_refused_answer_is_kept_whole_with_its_reason(self):
         conversation = SimpleNamespace(gateway_errors=[], model_answers=[], turns=[])
-        gateway = run_pilot.muse_factory(run_pilot.SpendGuard("1.00"), self.manifest["limits"])(conversation)
-        reasoning = {"type": "reasoning", "summary": [], "encrypted_content": "opaque" * 100}
-        call = {"type": "function_call", "call_id": "c1", "name": "get_customer_context", "arguments": "{}"}
-        said = {"type": "message", "phase": "commentary", "content": []}
+        gateway = run_pilot.gateway_factory(run_pilot.SpendGuard("1.00"), self.manifest["limits"])(conversation)
+        good, unknown = tool_call(), tool_call("plan_cancellation")
 
-        gateway._parse_action({"output": [reasoning, said, call]}, [])
-        with self.assertRaises(run_pilot.MuseGatewayError):
-            gateway._parse_action({"output": [reasoning, call, call]}, [])
+        gateway._parse_action(response(good, unknown, content="Checking."), [])
+        with self.assertRaises(run_pilot.GatewayError):
+            gateway._parse_action(response(unknown), [])
+        with self.assertRaises(run_pilot.GatewayError):
+            gateway._parse_action({"choices": []}, [])
 
-        used, refused = conversation.model_answers
+        used, refused, empty = conversation.model_answers
         self.assertEqual(used, {
-            "turn": 1, "items": ["reasoning", "message:commentary", "function_call:get_customer_context"],
+            "turn": 1,
+            "items": [
+                "reasoning", "message", "function_call:get_customer_context", "function_call:plan_cancellation",
+            ],
+            "calls_not_run": [unknown],
         })
-        self.assertEqual(refused["refused"], "several_function_calls")
-        self.assertEqual(refused["output"][1:], [call, call])
-        self.assertEqual(refused["output"][0]["encrypted_content"], "<600 characters>")
-        self.assertNotIn("opaque", json.dumps(conversation.model_answers))
+        self.assertEqual(refused["refused"], "unknown_tool")
+        self.assertEqual(refused["output"], response(unknown)["choices"][0]["message"])
+        self.assertEqual((empty["refused"], empty["output"]), ("message_missing", None))
+
+    def test_the_report_says_what_each_provider_served_and_cost(self):
+        def row(provider, cost, cached):
+            usage = {"input_tokens": 100, "cached_input_tokens": cached, "output_tokens": 10}
+            return {"status": "settled", "provider": provider, "cost_usd": cost, "usage": usage}
+
+        lost = {"status": "unresolved", "usage": None, "cost_usd": None}
+        cases = [
+            {"usage": [row("Baidu", "0.0001", 0), row("Baidu", "0.00002", 90)]},
+            {"usage": [row("ModelRun", "0.0003", 0), lost]},
+            {"case_id": "not run"},
+        ]
+        self.assertEqual(run_pilot.by_provider(cases), {
+            "Baidu": {
+                "requests": 2, "input_tokens": 200, "cached_input_tokens": 90, "output_tokens": 20, "cost_usd": "0.00012",
+            },
+            "ModelRun": {
+                "requests": 1, "input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 10, "cost_usd": "0.0003",
+            },
+        })
 
     def test_worst_case_request_fits_the_default_ceiling(self):
         limits, spend = self.manifest["limits"], self.manifest["spend"]

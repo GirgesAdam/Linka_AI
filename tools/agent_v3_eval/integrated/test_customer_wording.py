@@ -3,7 +3,7 @@
 Runs 51182944401 and 51192097032 stopped on differences between the backend and
 its own instructions. The older tapes used exact catalog names, HH:MM and one
 order of calls, so they never met them. FakeModel scripts the answers here too:
-these tests prove what the backend supplies and accepts, not how Muse understands.
+these tests prove what the backend supplies and accepts, not how the model understands.
 """
 
 from uuid import uuid4

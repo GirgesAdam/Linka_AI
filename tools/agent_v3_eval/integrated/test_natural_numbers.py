@@ -1,7 +1,7 @@
 """BL-A34: the model writes numbers in its own sentences, and code checks each one.
 
 FakeModel scripts the replies. So these tests prove which numbers the backend lets through and
-which it stops, and not how Muse will write.
+which it stops, and not how the model will write.
 """
 
 import hashlib
@@ -12,7 +12,7 @@ from app.agent_v3.model_gateway import (
     NUMBERS_INSTRUCTIONS,
     NUMBERS_PROMPT_VERSION,
     PROMPT_VERSION,
-    MuseGateway,
+    OpenRouterGateway,
     Reply,
     current_prompt,
 )
@@ -296,7 +296,7 @@ def test_the_switch_brings_the_old_way_back_whole(booking_chat, monkeypatch):
     assert h.send("بكام؟", h.quote, look, corrected) == "ok"
     assert h.sink.messages[-1] == "الجلسة بـ ١٥٠٠ جنيه"
     assert current_prompt() == (PROMPT_VERSION, INSTRUCTIONS)
-    assert MuseGateway().prompt_version == PROMPT_VERSION
+    assert OpenRouterGateway().prompt_version == PROMPT_VERSION
 
 
 def test_the_old_instructions_did_not_change():
@@ -308,7 +308,7 @@ def test_the_old_instructions_did_not_change():
 
 def test_the_new_instructions_ask_for_no_placeholder_that_a_sentence_replaced():
     assert current_prompt() == (NUMBERS_PROMPT_VERSION, NUMBERS_INSTRUCTIONS)
-    assert MuseGateway().prompt_version == NUMBERS_PROMPT_VERSION
+    assert OpenRouterGateway().prompt_version == NUMBERS_PROMPT_VERSION
     for gone in ("{{date}}", "{{time}}", "{{duration}}", "Never write a price"):
         assert gone not in NUMBERS_INSTRUCTIONS
     for kept in ("{{price}}", "{{total}}", "{{window}}", "{{proposal}}", "never an amount"):
