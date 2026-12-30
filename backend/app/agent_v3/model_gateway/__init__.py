@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -36,7 +37,7 @@ MAX_INPUT_PRICE = Decimal("0.075")
 MAX_OUTPUT_PRICE = Decimal("0.30")
 # The owner's rule of 30 December 2026: the lowest price first, while Linka is being tested. When
 # that provider fails, OpenRouter goes on to the next price. require_parameters leaves out a
-# provider that cannot do tool calls, the reply schema, the reasoning level or the output limit.
+# provider that cannot do tool calls, the reasoning level or the output limit.
 PROVIDER_ROUTING = {
     "sort": "price",
     "require_parameters": True,
@@ -47,6 +48,9 @@ PROVIDER_ROUTING = {
 MAX_INPUT_TOKENS = 30_000
 MAX_OUTPUT_TOKENS = 256
 SUPPORTED_TOOL_NAMES = EXPECTED_TOOL_NAMES
+# How the model hands over its reply. It is a way to write the answer and none of the clinic's tools:
+# the runtime never runs it, and the contract does not hold it.
+REPLY_CALL = "reply_to_customer"
 # The kind of a claim is the name inside its placeholder. Two names for one fact made the model
 # write a kind that did not exist.
 CLAIM_KINDS = (
@@ -243,6 +247,22 @@ _REPLY_SCHEMA = {
     "additionalProperties": False,
 }
 
+# The reply stands beside the tools as one more choice. Until 30 December 2026 the request forced its
+# form on every answer (response_format), and in run 52684648673 no answer of 45 held a tool call.
+_REPLY_TOOL = {
+    "type": "function",
+    "function": {
+        "name": REPLY_CALL,
+        "description": (
+            "Send your reply to the customer and end your turn. This is the JSON reply that the instructions "
+            "speak of, and not one of the clinic's tools: where they ask for no tool call, call only this. "
+            "Call it alone, when the results that you already have hold everything the reply needs. While you "
+            "still have to look something up, call that tool instead: nothing runs after the reply."
+        ),
+        "parameters": _REPLY_SCHEMA,
+    },
+}
+
 
 @dataclass(frozen=True)
 class Call:
@@ -326,7 +346,9 @@ def _came_as_text(sent: Any, read: Any) -> bool:
     return isinstance(sent, str) and sent != read
 
 
-_REPLY_FORM = "A reply is one JSON object with text, claims, update and proposal_ref, and nothing else."
+_REPLY_FORM = f"A reply is one call of {REPLY_CALL} with text, claims, update and proposal_ref, and nothing else."
+# A model that writes its JSON as text often puts it in a block of Markdown.
+_CODE_FENCE = re.compile(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", re.DOTALL)
 _ARGUMENTS_FORM = "The arguments of a call must be one JSON object."
 # BL-A27: what the model reads when the form of its answer is wrong. A refusal that is not here is
 # about something that the model does not write, so asking it again would not help.
@@ -334,14 +356,23 @@ _FORM_RULES = {
     "handoff_before_other_calls": (
         "Call one tool at a time. handoff_to_reception ends the turn, so call what the customer still needs before it."
     ),
+    "handoff_beside_a_reply": (
+        f"handoff_to_reception ends the turn, and nothing of a {REPLY_CALL} beside it is sent. Put what the customer "
+        "should still read from the results of this turn in answers of handoff_to_reception, and call only that."
+    ),
     "unknown_tool": "Call only a tool that is offered to you.",
     "arguments_not_json": _ARGUMENTS_FORM,
     "arguments_not_an_object": _ARGUMENTS_FORM,
     "arguments_do_not_match_the_contract": "The arguments must follow the schema of the tool.",
-    "no_answer": "Answer with one tool call or one reply.",
+    "no_answer": f"Answer with one tool call, or with one reply through {REPLY_CALL}.",
+    "several_replies": f"Send one reply and not several: call {REPLY_CALL} once, with everything in its text.",
     "reply_not_json": _REPLY_FORM,
     "reply_keys": _REPLY_FORM,
     "reply_types": "In a reply, text is a string and claims is a list.",
+    "reply_without_words": (
+        "The text of a reply is all that the customer reads, and yours had no words. Write the answer in it. "
+        "When you still need a fact for it, call the tool that gives it first."
+    ),
     "claim_keys": "Each claim holds kind, source and placeholder, and nothing else.",
     "claim_format": "In a claim, kind is a name from the schema and placeholder is written like {{price}}.",
     "claim_without_a_tool_result": (
@@ -420,7 +451,7 @@ class OpenRouterGateway:
                 },
             }
             for name in sorted(SUPPORTED_TOOL_NAMES)
-        ]
+        ] + [_REPLY_TOOL]
         self._usage_records: list[dict[str, Any]] = []
         self.tool_call_records: list[dict[str, Any]] = []
         self._stateless_history: list[dict[str, Any]] = []
@@ -534,13 +565,10 @@ class OpenRouterGateway:
                 *self._prepare_stateless_input(context, results),
             ],
             "tools": self._tools,
+            # Not "required", which DeepSeek refuses while it thinks.
             "tool_choice": "auto",
             "reasoning": {"effort": "low"},
             "max_tokens": self.max_output_tokens,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": "linka_agent_v3_reply", "strict": True, "schema": _REPLY_SCHEMA},
-            },
             "provider": PROVIDER_ROUTING,
         }
 
@@ -663,20 +691,30 @@ class OpenRouterGateway:
             raise _refused("message_missing")
         calls = message.get("tool_calls")
         if calls:
-            if not isinstance(calls, list) or not isinstance(calls[0], dict):
+            if not isinstance(calls, list):
                 raise _refused("call_not_an_object")
-            # The model may write text beside a call. It was written before the tool ran, so it is
-            # never read, stored or shown to the customer. It may also ask for several tools at
-            # once, and the cheapest providers have no setting against that. The first call runs,
-            # and the next request says which ones did not. A handoff ends the turn, so after it
-            # nothing could be said, and the others would be lost.
-            first = calls[0].get("function")
-            if len(calls) > 1 and isinstance(first, dict) and first.get("name") == "handoff_to_reception":
-                raise _refused("handoff_before_other_calls")
-            return self._parse_call(calls[0], data.get("id"))
+            # The model may write text or its reply beside a call. It was written before the tool
+            # ran, so it is never read, stored or shown to the customer. It may also ask for several
+            # tools at once, and the cheapest providers have no setting against that. The first call
+            # runs, and the next request says which ones did not. A handoff ends the turn, so after
+            # it nothing could be said, and the others would be lost.
+            used, others = self._used_call(calls)
+            if not isinstance(used, dict):
+                raise _refused("call_not_an_object")
+            if self._name_of(used) == REPLY_CALL:
+                if others:
+                    raise _refused("several_replies")
+                return self._parse_reply_call(used, results)
+            if self._name_of(used) == "handoff_to_reception" and others:
+                if any(self._name_of(call) != REPLY_CALL for call in others):
+                    raise _refused("handoff_before_other_calls")
+                # Before the first result the reply can hold no fact, so nothing is lost with it.
+                if results:
+                    raise _refused("handoff_beside_a_reply")
+            return self._parse_call(used, data.get("id"))
 
         refusal = message.get("refusal")
-        if isinstance(refusal, str) and refusal:
+        if isinstance(refusal, str) and self._has_words(refusal):
             return Reply(refusal)
         content = message.get("content")
         if content is None or content == "":
@@ -684,7 +722,8 @@ class OpenRouterGateway:
         if not isinstance(content, str):
             raise _refused("content_not_text")
         try:
-            payload = json.loads(content)
+            fenced = _CODE_FENCE.fullmatch(content)
+            payload = json.loads(fenced[1] if fenced else content)
         except (ValueError, RecursionError) as exc:
             raise _refused("reply_not_json") from exc
         return self._parse_reply(payload, results)
@@ -693,6 +732,36 @@ class OpenRouterGateway:
     def _choice(data: dict[str, Any]) -> dict[str, Any]:
         choices = data.get("choices")
         return choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+
+    @staticmethod
+    def _name_of(call: Any) -> Any:
+        function = call.get("function") if isinstance(call, dict) else None
+        return function.get("name") if isinstance(function, dict) else None
+
+    @classmethod
+    def _used_call(cls, calls: list[Any]) -> tuple[Any, list[Any]]:
+        """The one call that is used, and the others: the first tool, or the reply when it stands alone."""
+        used = next((index for index, call in enumerate(calls) if cls._name_of(call) != REPLY_CALL), 0)
+        return calls[used], calls[:used] + calls[used + 1 :]
+
+    @classmethod
+    def _parse_reply_call(cls, call: dict[str, Any], results: list[dict]) -> Reply:
+        arguments = cls._arguments_of(call["function"])
+        try:
+            payload = json.loads(arguments) if isinstance(arguments, str) else arguments
+        except (ValueError, RecursionError) as exc:
+            raise _refused("reply_not_json") from exc
+        # Nothing guarantees the form of arguments, so a list or an object written as text is read. A
+        # field that is left out is not filled in: a missing update is no decision to save nothing.
+        if isinstance(payload, dict) and set(payload) == set(_REPLY_SCHEMA["properties"]):
+            payload = normalize_arguments(payload, _REPLY_SCHEMA)
+        return cls._parse_reply(payload, results)
+
+    @staticmethod
+    def _has_words(text: str) -> bool:
+        """Whether a text says anything. Spaces, punctuation and invisible marks do not. An emoji does."""
+        kinds = map(unicodedata.category, text)
+        return any(kind[0] not in "PZ" and kind not in ("Cc", "Cf") for kind in kinds)
 
     def _parse_call(self, item: dict[str, Any], request_id: Any) -> Call:
         function = item.get("function")
@@ -742,6 +811,8 @@ class OpenRouterGateway:
             raise _refused("reply_keys")
         if not isinstance(payload["text"], str) or not isinstance(payload["claims"], list):
             raise _refused("reply_types")
+        if not OpenRouterGateway._has_words(payload["text"]):
+            raise _refused("reply_without_words")
 
         claims: list[Claim] = []
         for raw_claim in payload["claims"]:
@@ -826,8 +897,9 @@ class OpenRouterGateway:
             action = self._read_answer(data, results)
         if isinstance(action, Call):
             message = self._choice(data)["message"]
-            self._pending_message = self._answer_to_send_back(message)
-            self._calls_not_run = self._what_did_not_run(message["tool_calls"])
+            used, others = self._used_call(message["tool_calls"])
+            self._pending_message = self._answer_to_send_back({**message, "tool_calls": [used]})
+            self._calls_not_run = self._what_did_not_run(others)
             self._replayed_result_count = len(results)
             self._answer_tokens = usage["output_tokens"]
         return action
@@ -868,14 +940,13 @@ class OpenRouterGateway:
         blank = arguments is None or (isinstance(arguments, str) and not arguments.strip())
         return "{}" if blank else arguments
 
-    @staticmethod
-    def _what_did_not_run(calls: list[Any]) -> str | None:
-        """What the model reads when it asked for more than one tool. A name that is no tool stays out."""
-        if len(calls) == 1:
+    @classmethod
+    def _what_did_not_run(cls, others: list[Any]) -> str | None:
+        """What the model reads when it made more than one call. A name that is not offered stays out."""
+        if not others:
             return None
-        functions = [call.get("function") for call in calls[1:] if isinstance(call, dict)]
-        named = [function.get("name") for function in functions if isinstance(function, dict)]
-        known = [name for name in named if isinstance(name, str) and name in SUPPORTED_TOOL_NAMES]
+        offered = SUPPORTED_TOOL_NAMES | {REPLY_CALL}
+        known = [name for name in map(cls._name_of, others) if isinstance(name, str) and name in offered]
         listed = f": {', '.join(known)}" if known else ""
         return f"Only the first tool call of your last answer ran. The rest did not{listed}. Call what is still needed again."
 

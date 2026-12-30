@@ -286,3 +286,13 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - `parallel_tool_calls` and strict tool schemas are not sent, because Baidu does not list them and the request would go past it to a dearer provider.
 - The Muse client, its key, its rates, the compatibility probe, the text smoke, their two workflows and the audio comparison of two Muse paths are removed. The GitHub Environment keeps its name, `muse-eval`: it is a setting of the repository with its own protection, and a new one would start without it.
 - One PR, on top of #452. Merge keeps its own gate. No run is approved.
+
+## 2026-12-30 — The first DeepSeek run, and the reply as a choice
+
+- Run 52684648673 (`live_customers_7`, ceiling $1.00, one approval, now used) played L65 to L76: no booking, no critical failure, 45 requests at Baidu, $0.0024 charged. No answer held a tool call. 28 of 43 customer messages got an empty text that counted as a reply, and 11 got «لحظة أشوف لك» with nothing after it.
+- The owner asked for the fix of both causes: «جهّز الـ PR». Both are in the code, and the instructions are the same, letter for letter.
+- **First cause, likely and not proven:** each request offered the tools and forced the form of the reply (`response_format`) at the same time. In the one answer whose reasoning was kept, the model decided to call five tools and then wrote a reply. The documents of OpenRouter, DeepSeek and Baidu do not say what happens when both are sent. The request no longer forces a form, and the reply is one more call that the model can choose.
+- `tool_choice` stays `auto`. DeepSeek's own API refuses `required` while the model thinks. A reply that comes as JSON text is still read, and any other text gets the second try of BL-A27.
+- **Routing is the same.** Read on 30 December from OpenRouter's list: every provider under our highest price lists `tools` and `tool_choice`, Baidu first. One parameter less can only leave more providers in.
+- **Second cause, proven:** our code took an empty text for a reply. It is now a wrong form: one second try, then reception (BL-A27). In 415 saved Muse replies there is none.
+- Not measured: whether DeepSeek calls a tool now. One PR, no migration. Merge keeps its own gate. No run is approved.

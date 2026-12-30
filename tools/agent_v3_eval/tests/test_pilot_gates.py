@@ -12,7 +12,7 @@ from unittest.mock import patch
 from tools.agent_v3_eval.integrated import run_pilot
 from tools.agent_v3_eval.integrated.spend_guard import MAX_CEILING_USD
 from tools.agent_v3_eval.pilot_manifest import load_manifest
-from tools.agent_v3_eval.tests.test_model_gateway import response, tool_call
+from tools.agent_v3_eval.tests.test_model_gateway import reply_call, response, tool_call
 
 TOOLS = sorted(run_pilot.SUPPORTED_TOOL_NAMES)
 REFUSED_APPROVALS = {
@@ -143,6 +143,13 @@ class PilotGateTests(unittest.TestCase):
         self.assertEqual(refused["refused"], "unknown_tool")
         self.assertEqual(refused["output"], response(unknown)["choices"][0]["message"])
         self.assertEqual((empty["refused"], empty["output"]), ("message_missing", None))
+
+    def test_the_report_shows_a_reply_that_stood_before_the_call_that_ran(self):
+        conversation = SimpleNamespace(gateway_errors=[], model_answers=[], turns=[])
+        gateway = run_pilot.gateway_factory(run_pilot.SpendGuard("1.00"), self.manifest["limits"])(conversation)
+        early = reply_call("لحظة أشوف لك")
+        self.assertEqual(gateway._parse_action(response(early, tool_call()), []).name, "get_customer_context")
+        self.assertEqual(conversation.model_answers[0]["calls_not_run"], [early])
 
     def test_the_report_says_what_each_provider_served_and_cost(self):
         def row(provider, cost, cached):

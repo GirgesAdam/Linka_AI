@@ -53,21 +53,25 @@ sent = []
 def stream(method, url, *, headers, json, timeout):
     assert url == "https://openrouter.ai/api/v1/chat/completions"
     assert headers["Authorization"] == "Bearer " + os.environ["OPENROUTER_API_KEY"]
-    assert len(json["tools"]) == 13 and json["model"] == "deepseek/deepseek-v4.1-flash-1214"
+    assert len(json["tools"]) == 14 and json["model"] == "deepseek/deepseek-v4.1-flash-1214"
     assert json["provider"]["sort"] == "price"
     sent.append(1)
     answered = json["messages"][-1]["role"] == "tool"
+    assert "response_format" not in json and json["tool_choice"] == "auto"
     text = {"text": "تمام.", "claims": [], "update": None, "proposal_ref": None}
     name = "no_such_tool" if os.environ.get("REHEARSAL_UNUSABLE_ANSWER") else "get_customer_context"
     call = {"id": f"call_{len(sent)}", "type": "function", "function": {"name": name, "arguments": "{}"}}
-    message = {"role": "assistant", "content": codec.dumps(text)} if answered else {
+    reply = {"id": f"call_{len(sent)}", "type": "function", "function": {
+        "name": "reply_to_customer", "arguments": codec.dumps(text),
+    }}
+    message = {"role": "assistant", "content": None, "tool_calls": [reply]} if answered else {
         "role": "assistant", "content": "Checking.", "reasoning": "The customer greets.", "tool_calls": [call],
     }
     if len(sent) % 4 == 3:
         message.pop("reasoning", None)
     return contextlib.nullcontext(httpx.Response(200, json={
         "id": f"gen-{len(sent)}", "model": json["model"], "provider": "Rehearsal",
-        "choices": [{"index": 0, "finish_reason": "stop" if answered else "tool_calls", "message": message}],
+        "choices": [{"index": 0, "finish_reason": "tool_calls", "message": message}],
         "usage": codec.loads(os.environ["REHEARSAL_USAGE"]),
     }))
 httpx.stream = stream

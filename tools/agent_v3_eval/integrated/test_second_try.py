@@ -5,11 +5,10 @@ database are the real ones. Nothing is sent to a provider. These tests do not pr
 model corrects itself.
 """
 
-import json
 from copy import deepcopy
 
 import pytest
-from app.agent_v3.model_gateway import OpenRouterGateway
+from app.agent_v3.model_gateway import REPLY_CALL, OpenRouterGateway
 from app.agent_v3.reply import HOLD
 from app.models.handoff_request import HandoffRequest
 from sqlalchemy import select
@@ -31,7 +30,7 @@ def called(call, number, **changes):
 
 def replied(text, *claims):
     reply = {"text": text, "claims": list(claims), "update": None, "proposal_ref": None}
-    return response(content=json.dumps(reply))
+    return response(tool_call(REPLY_CALL, reply, "call_reply"))
 
 
 PRICED = replied(PRICE_TEMPLATE, {"kind": "price", "source": 0, "placeholder": "{{price}}"})
@@ -85,6 +84,18 @@ def test_a_wrong_form_and_a_refused_reply_share_one_try(chat, ask, first):
     ungrounded = replied("السعر 1000 جنيه")
     answers = [wrong, ungrounded] if first == "form" else [ungrounded, wrong]
     assert ask(called(chat.quote, 1), *answers, PRICED) == ("blocked", 3, 1)
+    chat.handoffs = 1
+    assert chat.sink.messages == [HOLD] and handoff_count(chat) == 1
+
+
+def test_an_empty_reply_gets_one_more_try_and_then_reception(chat, ask):
+    """In run 52684648673 it counted as sent: the customer read nothing and reception heard nothing."""
+    assert ask(called(chat.quote, 1), replied(""), PRICED) == ("ok", 3, 0)
+    assert chat.sink.messages == [PRICE] and handoff_count(chat) == 0
+
+
+def test_a_second_empty_reply_goes_to_reception(chat, ask):
+    assert ask(replied(""), replied("..."), PRICED) == ("failed", 2, 1)
     chat.handoffs = 1
     assert chat.sink.messages == [HOLD] and handoff_count(chat) == 1
 
