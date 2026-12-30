@@ -19,6 +19,7 @@ from app.agent_v3.model_gateway import (
     MAX_OUTPUT_PRICE,
     MODEL_ID,
     MODEL_NAMES,
+    REPLY_CALL,
     SUPPORTED_TOOL_NAMES,
     Call,
     GatewayError,
@@ -67,6 +68,11 @@ def response(*calls, content=None, usage=None, model=MODEL_ID, finish=None, **me
         "choices": [{"index": 0, "finish_reason": finish or ("tool_calls" if calls else "stop"), "message": said}],
         "usage": usage if usage is not None else USED,
     }
+
+
+def reply_call(text="أهلاً بحضرتك", call_id="call_reply", **changes):
+    """The reply to the customer, as the model writes it."""
+    return tool_call(REPLY_CALL, {"text": text, "claims": [], "update": None, "proposal_ref": None, **changes}, call_id)
 
 
 # The arguments that stopped P06 in run 51342278311, as the model of that day wrote them.
@@ -172,12 +178,15 @@ class OpenRouterGatewayTests(unittest.TestCase):
                     gateway._parse_action(result, [])
                 self.assertEqual(gateway.drain_tool_call_records(), [])
 
-    def test_payload_exposes_only_the_thirteen_scope_reset_tools(self):
+    def test_payload_exposes_the_thirteen_scope_reset_tools_and_the_reply(self):
         gateway = self.make_gateway(FakeTransport())
         payload = gateway._build_payload({"language": "ar"}, [])
 
-        self.assertEqual({tool["function"]["name"] for tool in payload["tools"]}, set(SUPPORTED_TOOL_NAMES))
-        self.assertEqual(len(payload["tools"]), 13)
+        self.assertEqual(
+            [tool["function"]["name"] for tool in payload["tools"]], [*sorted(SUPPORTED_TOOL_NAMES), REPLY_CALL]
+        )
+        self.assertEqual(len(SUPPORTED_TOOL_NAMES), 13)
+        self.assertNotIn(REPLY_CALL, SUPPORTED_TOOL_NAMES)
         self.assertEqual(payload["model"], MODEL_ID)
         self.assertEqual(payload["reasoning"], {"effort": "low"})
         self.assertEqual(payload["max_tokens"], gateway.max_output_tokens)
@@ -194,9 +203,7 @@ class OpenRouterGatewayTests(unittest.TestCase):
         # require_parameters drops a provider that lacks one of these. Baidu, the cheapest on that
         # day, lists all of them. It lists neither parallel_tool_calls nor strict tool schemas.
         settings_of_the_model = set(payload) - {"model", "messages", "provider"}
-        self.assertEqual(
-            settings_of_the_model, {"tools", "tool_choice", "reasoning", "max_tokens", "response_format"}
-        )
+        self.assertEqual(settings_of_the_model, {"tools", "tool_choice", "reasoning", "max_tokens"})
         self.assertFalse([tool for tool in payload["tools"] if "strict" in tool["function"]])
 
     def test_the_worst_case_is_the_highest_price_that_a_request_accepts(self):
@@ -318,9 +325,8 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual(action.arguments, {})
         self.assertEqual(len(transport.payloads), 1)
         payload = transport.payloads[0]
+        # Not "required": DeepSeek refuses that while it thinks.
         self.assertEqual(payload["tool_choice"], "auto")
-        self.assertEqual(payload["response_format"]["type"], "json_schema")
-        self.assertEqual(payload["response_format"]["json_schema"]["schema"], _REPLY_SCHEMA)
         self.assertEqual(guard.unresolved_count, 0)
         self.assertEqual(guard.snapshot()["settled_requests"], 1)
         usage = gateway.drain_usage_records()
@@ -396,6 +402,88 @@ class OpenRouterGatewayTests(unittest.TestCase):
         action, sent, _gateway = self._ask(response(handoff))
         self.assertEqual((action.name, len(sent)), ("handoff_to_reception", 1))
 
+    def test_no_form_is_forced_on_an_answer_that_may_need_a_tool(self):
+        """Run 52684648673: with a forced reply form beside the tools, 45 answers held no tool call."""
+        gateway = self.make_gateway(FakeTransport())
+        for results in ([], [{"outcome": "ok"}]):
+            if results:
+                gateway._pending_message = gateway._answer_to_send_back({"tool_calls": [tool_call()]})
+            payload = gateway._build_payload({"language": "ar"}, results)
+            self.assertNotIn("response_format", payload)
+            (reply,) = [tool["function"] for tool in payload["tools"] if tool["function"]["name"] == REPLY_CALL]
+            self.assertEqual(reply["parameters"], _REPLY_SCHEMA)
+
+    def test_the_reply_is_read_from_its_call_and_is_no_tool_call(self):
+        claim = {"kind": "price", "source": 0, "placeholder": "{{price}}"}
+        gateway = self.make_gateway(FakeTransport())
+        answer = response(reply_call("الأسعار {{price}}", claims=[claim]), content="ignored")
+        reply = gateway._parse_action(answer, [{"outcome": "ok"}])
+        self.assertEqual((reply.text, reply.claims[0].kind, reply.update), ("الأسعار {{price}}", "price", None))
+        self.assertEqual(gateway.drain_tool_call_records(), [])
+
+    def test_a_reply_call_gets_the_same_two_repairs_as_a_tool_call(self):
+        gateway = self.make_gateway(FakeTransport())
+        claim = {"kind": "price", "source": 0, "placeholder": "{{price}}"}
+        sent = {"text": "الأسعار {{price}}", "claims": json.dumps([claim])}
+        reply = gateway._parse_action(response(tool_call(REPLY_CALL, sent)), [{"outcome": "ok"}])
+        self.assertEqual((len(reply.claims), reply.update, reply.proposal_ref), (1, None, None))
+
+    def test_a_reply_without_its_call_is_still_read(self):
+        written = {"text": "أهلاً", "claims": [], "update": None, "proposal_ref": None}
+        gateway = self.make_gateway(FakeTransport())
+        self.assertEqual(gateway._parse_action(response(content=json.dumps(written)), []), Reply("أهلاً"))
+
+    def test_a_reply_beside_a_tool_call_was_written_too_early(self):
+        """It is not sent, and the model hears that, wherever it stands beside the tool."""
+        for calls in ((reply_call("لحظة أشوف لك"), tool_call()), (tool_call(), reply_call("لحظة أشوف لك"))):
+            with self.subTest(first=calls[0]["function"]["name"]):
+                transport = FakeTransport(response(*calls))
+                gateway = self.make_gateway(transport)
+                with patch.object(gateway, "assert_isolated_eval_environment"):
+                    action = gateway.step({"language": "ar"}, [])
+                    gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+                self.assertEqual((action.name, action.call_id), ("get_customer_context", "call_synthetic_001"))
+                self.assertFalse(gateway.form_corrected)
+                *_, said, result, told = transport.payloads[1]["messages"]
+                self.assertEqual([call["id"] for call in said["tool_calls"]], ["call_synthetic_001"])
+                self.assertEqual(result["tool_call_id"], "call_synthetic_001")
+                self.assertIn(REPLY_CALL, json.loads(told["content"])["context"]["calls_not_run"])
+                self.assertNotIn("لحظة", json.dumps(transport.payloads[1]["messages"], ensure_ascii=False))
+
+    def test_a_handoff_with_a_reply_beside_it_loses_nothing(self):
+        """The customer gets the text of the handoff, as when the model writes text beside it."""
+        handoff = tool_call(
+            "handoff_to_reception",
+            {"category": "customer_request", "reason": "r", "summary": "s", "missing_information": []},
+        )
+        for calls in ((handoff, reply_call()), (reply_call(), handoff)):
+            action, sent, _gateway = self._ask(response(*calls))
+            self.assertEqual((action.name, len(sent)), ("handoff_to_reception", 1))
+
+    def test_two_replies_in_one_answer_are_asked_for_again(self):
+        """Taking one would lose what the other says."""
+        two = response(reply_call("السعر كذا"), reply_call("والمدة كذا", "call_2"))
+        action, sent, _gateway = self._ask(two, response(reply_call()))
+        self.assertEqual(action, Reply("أهلاً بحضرتك"))
+        self.assertIn("one reply", self._correction(sent))
+
+    def test_a_reply_without_words_is_asked_for_again(self):
+        """Run 52684648673: 28 of 43 customer messages got an empty text that counted as a reply."""
+        for silent in ("", "  \n", "...", "؟", "\u200f"):
+            for bad in (response(reply_call(silent)), response(content=reply_call(silent)["function"]["arguments"])):
+                with self.subTest(text=silent, called="tool_calls" in str(bad)):
+                    action, sent, gateway = self._ask(bad, response(reply_call()))
+                    self.assertEqual((action, gateway.form_corrected), (Reply("أهلاً بحضرتك"), True))
+                    self.assertIn("call the tool", self._correction(sent))
+        # A second one ends the turn, and the runtime then goes to reception.
+        outcome, sent, _gateway = self._ask(response(reply_call("")), response(reply_call("")), response())
+        self.assertEqual((outcome, len(sent)), ("schema_failure", 2))
+
+    def test_a_short_reply_is_still_a_reply(self):
+        gateway = self.make_gateway(FakeTransport())
+        for text in ("تمام", "🌸", "{{proposal}}", "7"):
+            self.assertEqual(gateway._parse_action(response(reply_call(text)), []).text, text)
+
     def test_a_call_with_blank_arguments_has_none(self):
         """A tool without parameters is often called like this over Chat Completions."""
         for blank in ("", "  ", None):
@@ -459,6 +547,14 @@ class OpenRouterGatewayTests(unittest.TestCase):
             ("claim_without_a_tool_result", answer({**reply, "claims": [claim]})),
             ("task_update", answer({**reply, "update": {"goal": "refund"}})),
             ("proposal_ref", answer({**reply, "proposal_ref": " "})),
+            ("reply_without_words", answer({**reply, "text": ""})),
+            ("reply_without_words", response(reply_call("..."))),
+            ("reply_not_json", response(tool_call(REPLY_CALL, "{"))),
+            ("reply_keys", response(tool_call(REPLY_CALL, ""))),
+            ("reply_keys", response(reply_call(price="x"))),
+            ("claim_without_a_tool_result", response(reply_call(claims=[claim]))),
+            ("several_replies", response(reply_call(), reply_call())),
+            ("call_not_an_object", response(reply_call(), "get_customer_context")),
         ):
             with self.subTest(reason=reason):
                 gateway = self.make_gateway(FakeTransport())
