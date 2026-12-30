@@ -254,7 +254,7 @@ def watch_gateway(gateway: OpenRouterGateway, conversation: Conversation) -> Ope
         answer = {"turn": len(conversation.turns) + 1, "items": describe_items(message)}
         calls = message.get("tool_calls") if isinstance(message, dict) else None
         if isinstance(calls, list) and len(calls) > 1:
-            answer["calls_not_run"] = calls[1:]
+            answer["calls_not_run"] = gateway._used_call(calls)[1]
         conversation.model_answers.append(answer)
         try:
             return parse(data, results)
