@@ -59,6 +59,45 @@ CLAIM_KINDS = (
     "packages", "duration", "branch_info", "branch_hours", "total",
 )
 
+# The tools whose result can hold each fact. booking_confirmed is not here: only a press leads to it.
+CLAIM_TOOLS = {
+    **dict.fromkeys(("price", "coverage"), frozenset({"quote_services", "plan_booking"})),
+    **dict.fromkeys(("total", "duration"), frozenset({"quote_services"})),
+    **dict.fromkeys(("date", "time"), frozenset({"find_availability", "plan_booking"})),
+    **dict.fromkeys(("window", "clarification"), frozenset({"find_availability"})),
+    "device_options": frozenset({"find_availability", "quote_services"}),
+    **dict.fromkeys(("branch", "doctor", "device"), frozenset({"plan_booking"})),
+    **dict.fromkeys(("clinic_info", "branch_info", "branch_hours"), frozenset({"search_clinic_knowledge"})),
+    **dict.fromkeys(("packages", "package_offers", "pulse_balances"), frozenset({"get_package_status"})),
+    "appointments": frozenset({"list_appointments"}),
+}
+# Results with a fact of their own that reads like this one: what an offer costs beside what a session
+# costs, or what the clinic's text says about either.
+_READS_LIKE = {
+    **dict.fromkeys(("price", "total", "coverage"), frozenset({"get_package_status", "search_clinic_knowledge"})),
+    "duration": frozenset({"search_clinic_knowledge"}),
+}
+# A visit that is booked already has these too, and many results may speak of one.
+_OF_A_VISIT = frozenset({"date", "time", "branch", "doctor", "device"})
+
+
+def only_source(kind: str, ran: list[str]) -> int | None:
+    """The one result of the turn that can hold this fact, or None when the turn leaves a doubt.
+
+    ``ran`` names the tool of each result. A second result that can hold it, or one with a fact that
+    reads like it, is a doubt.
+    """
+    holding = [index for index, name in enumerate(ran) if name in CLAIM_TOOLS.get(kind, ())]
+    if kind in _OF_A_VISIT or len(holding) != 1 or _READS_LIKE.get(kind, frozenset()).intersection(ran):
+        return None
+    return holding[0]
+
+
+def holds_no_claim(tool: str) -> bool:
+    """Whether no claim can ever come from this tool, so that a claim on its result was counted wrong."""
+    return not any(tool in tools for tools in CLAIM_TOOLS.values())
+
+
 INSTRUCTIONS = """You are Linka, the smart assistant of the clinic in context.clinic_name. You answer its customers and prepare their bookings, only with the tools you are given and only on the record of the customer who writes.
 
 What always holds:
@@ -349,6 +388,12 @@ def _came_as_text(sent: Any, read: Any) -> bool:
 _REPLY_FORM = f"A reply is one call of {REPLY_CALL} with text, claims, update and proposal_ref, and nothing else."
 # A model that writes its JSON as text often puts it in a block of Markdown.
 _CODE_FENCE = re.compile(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", re.DOTALL)
+# A reply that came as plain text. A customer's reply holds no markup, so a call written as text, a
+# block of code or the end of a thought is none.
+_PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
+_MARKUP = re.compile(r"[<>`]|^\s*[\[{](?!\{)")
+# What an answer that stopped in the middle looks like. A whole one with a wrong form is not among them.
+_BROKEN_OFF = frozenset({"no_answer", "arguments_not_json", "reply_not_json"})
 _ARGUMENTS_FORM = "The arguments of a call must be one JSON object."
 # BL-A27: what the model reads when the form of its answer is wrong. A refusal that is not here is
 # about something that the model does not write, so asking it again would not help.
@@ -458,12 +503,15 @@ class OpenRouterGateway:
         self._pending_message: dict[str, Any] | None = None
         self._calls_not_run: str | None = None
         self._replayed_result_count = 0
+        # The tool of each result of the turn, in the same order.
+        self._ran: list[str] = []
         self._context_parts: dict[str, str] = {}
         # What the provider counted for the last request of the turn, that request in bytes, and
         # the tokens of the answer that goes back with the next one.
         self._measured: tuple[int, int] | None = None
         self._answer_tokens = 0
         # A gateway serves one turn.
+        self._effort = "low"
         self._asked_again = False
         self.form_corrected = False
 
@@ -567,7 +615,7 @@ class OpenRouterGateway:
             "tools": self._tools,
             # Not "required", which DeepSeek refuses while it thinks.
             "tool_choice": "auto",
-            "reasoning": {"effort": "low"},
+            "reasoning": {"effort": self._effort},
             "max_tokens": self.max_output_tokens,
             "provider": PROVIDER_ROUTING,
         }
@@ -725,8 +773,48 @@ class OpenRouterGateway:
             fenced = _CODE_FENCE.fullmatch(content)
             payload = json.loads(fenced[1] if fenced else content)
         except (ValueError, RecursionError) as exc:
+            reply = None if self._used_all_its_room(data) else self._plain_reply(content, results)
+            if reply is not None:
+                return reply
             raise _refused("reply_not_json") from exc
         return self._parse_reply(payload, results)
+
+    def _plain_reply(self, text: str, results: list[dict]) -> Reply | None:
+        """The reply that stands in plain text, when nothing about it is in doubt.
+
+        A placeholder shows that it is a reply and not a bare promise. The model thinks in English, so
+        a text with a line that is mostly Latin is asked for again. Each placeholder
+        must have one result of the turn that can hold it. The checks of a reply are the same for this one.
+        """
+        kinds = list(dict.fromkeys(_PLACEHOLDER.findall(text)))
+        if not kinds or _MARKUP.search(text) or len(self._ran) != len(results):
+            return None
+        lines = [
+            (len(re.findall(r"[\u0621-\u064a]", line)), len(re.findall(r"[A-Za-z]", line)))
+            for line in _PLACEHOLDER.sub("", text).splitlines()
+        ]
+        if not any(arabic for arabic, _latin in lines) or any(latin > arabic for arabic, latin in lines):
+            return None
+        proposal_ref, claims = None, []
+        for kind in kinds:
+            if kind != "proposal":
+                source = only_source(kind, self._ran)
+                if source is None:
+                    return None
+                claims.append(Claim(kind, source, f"{{{{{kind}}}}}"))
+                continue
+            if self._ran.count("plan_booking") != 1:
+                return None
+            planned = results[self._ran.index("plan_booking")]
+            proposal = (planned.get("data") or {}).get("proposal") or {}
+            proposal_ref = proposal.get("proposal_ref") if planned.get("outcome") == "ok" else None
+            if not proposal_ref:
+                return None
+        # A lookup without a proposal leaves a booking open, and only Reply.update can say which one. A
+        # plan that the text does not show would leave the customer without its button.
+        if proposal_ref is None and {"find_availability", "plan_booking"}.intersection(self._ran):
+            return None
+        return Reply(text, tuple(claims), None, proposal_ref)
 
     @staticmethod
     def _choice(data: dict[str, Any]) -> dict[str, Any]:
@@ -857,8 +945,20 @@ class OpenRouterGateway:
             proposal_ref=proposal_ref,
         )
 
+    def _used_all_its_room(self, data: dict[str, Any]) -> bool:
+        """Whether an answer reached the output limit. A provider can end a cut one with an ordinary finish reason."""
+        used = (self._extract_usage(data) or {}).get("output_tokens") or 0
+        return used >= self.max_output_tokens
+
+    @classmethod
+    def _broke_off(cls, data: dict[str, Any], reason: str | None) -> bool:
+        """Whether a refused answer stopped in the middle: it does not parse, or a call has a name and nothing more."""
+        calls = (cls._choice(data).get("message") or {}).get("tool_calls") or []
+        blank = any(cls._name_of(call) and cls._arguments_of(call["function"]) == "{}" for call in calls)
+        return reason in _BROKEN_OFF or blank
+
     def _cut_off(self, data: dict[str, Any]) -> bool:
-        """Whether the answer stopped at the output limit, and not for another reason."""
+        """Whether the provider says that the answer stopped at the output limit."""
         return self._choice(data).get("finish_reason") == "length"
 
     def step(self, context: dict, results: list[dict]) -> Call | Reply:
@@ -882,11 +982,17 @@ class OpenRouterGateway:
             action = self._read_answer(data, results)
         except GatewayError as refused:
             # Nothing of the answer was used. It is asked for once more in a turn, when it was cut,
-            # since the same question usually gets a shorter one, or when the model can correct its form.
-            # The second request has its own reservation, so the ceiling holds.
-            correct = refused.correction is not None
-            if self._asked_again or not (correct or self._cut_off(data)):
+            # or when the model can correct its form. The second request has its own reservation, so the
+            # ceiling holds.
+            cut = self._cut_off(data) or (self._used_all_its_room(data) and self._broke_off(data, refused.reason))
+            correct = refused.correction is not None and not cut
+            if self._asked_again or not (correct or cut):
                 raise
+            if cut:
+                # Its thinking and its answer share one limit. Without the thinking, all of the room is
+                # the answer's. The turn has no other try, so what follows in it does not think either.
+                self._effort = "none"
+                payload = {**payload, "reasoning": {"effort": self._effort}}
             if correct:
                 # BL-A27: never beside another second try, a refused reply included.
                 payload = None if regenerating else self._corrected(payload, refused.correction)
@@ -901,6 +1007,7 @@ class OpenRouterGateway:
             self._pending_message = self._answer_to_send_back({**message, "tool_calls": [used]})
             self._calls_not_run = self._what_did_not_run(others)
             self._replayed_result_count = len(results)
+            self._ran.append(action.name)
             self._answer_tokens = usage["output_tokens"]
         return action
 
@@ -1074,6 +1181,7 @@ class OpenRouterGateway:
                 "grounding_regeneration": regenerating,
                 "form_correction": form_correction,
                 "cut_off": self._cut_off(data),
+                "used_all_its_room": self._used_all_its_room(data),
                 "provider_message": self._provider_message(data),
                 "status": "settled",
             }

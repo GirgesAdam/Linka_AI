@@ -292,7 +292,21 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - Run 52684648673 (`live_customers_7`, ceiling $1.00, one approval, now used) played L65 to L76: no booking, no critical failure, 45 requests at Baidu, $0.0024 charged. No answer held a tool call. 28 of 43 customer messages got an empty text that counted as a reply, and 11 got «لحظة أشوف لك» with nothing after it.
 - The owner asked for the fix of both causes: «جهّز الـ PR». Both are in the code, and the instructions are the same, letter for letter.
 - **First cause, likely and not proven:** each request offered the tools and forced the form of the reply (`response_format`) at the same time. In the one answer whose reasoning was kept, the model decided to call five tools and then wrote a reply. The documents of OpenRouter, DeepSeek and Baidu do not say what happens when both are sent. The request no longer forces a form, and the reply is one more call that the model can choose.
-- `tool_choice` stays `auto`. DeepSeek's own API refuses `required` while the model thinks. A reply that comes as JSON text is still read, and any other text gets the second try of BL-A27.
+- `tool_choice` stays `auto`. DeepSeek's own API refuses `required` while the model thinks. A reply that comes as JSON text is still read. Any other text gets the second try of BL-A27, except the plain replies of the next entry.
 - **Routing is the same.** Read on 30 December from OpenRouter's list: every provider under our highest price lists `tools` and `tool_choice`, Baidu first. One parameter less can only leave more providers in.
 - **Second cause, proven:** our code took an empty text for a reply. It is now a wrong form: one second try, then reception (BL-A27). In 415 saved Muse replies there is none.
 - Not measured: whether DeepSeek calls a tool now. One PR, no migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-30 — Right answers that never reached the customer
+
+- Run 52744182252 (`live_customers_7`, ceiling $1.00, one approval, now used) played L65 to L76 again on #454: 6 of 12 booked right, no critical failure, 109 requests, $0.0240 charged. The model asked the clinic's system in 11 of 12, and no reply was empty. That fits the cause named in #454 and does not prove it alone, because Baidu served none of these requests.
+- The other 6 went to reception, and none of them read a wrong fact. The owner asked for the fix: «جهّز الـ PR». Four changes, all in code. The instructions, the 13 tools and the business rules are the same.
+- **A claim at the wrong result** (4 conversations here, 2 on Muse). `get_customer_context` ran first and the claim named it, with the value in the result after it. The claim now moves when only one result can hold it.
+- **A booking reply without its details** (2 conversations here, 1 on Muse). The reply named the proposal and forgot `{{proposal}}`. The details are added at its end. A press still decides.
+- **A whole reply in plain text** (6 conversations, 8 answers). 7 of the 8 can be read without a doubt, and are. That saves a request and keeps the second try for a real mistake.
+- **Thinking that takes the room of the answer** (3 conversations in two runs). The second request thinks no more. An answer that breaks off with all its room used counts as cut, also when the provider calls it whole.
+- **BL-A27 is not changed.** A wrong form and a refused reply still share one second try. The code needs it less often.
+- **L71 stays as it is:** the clinic's text was searched with a short service name. Seen once, and the instructions ask for the exact name.
+- **Why dearer providers answered 48 requests.** All 77 later requests of a turn went to the provider of its first one. OpenRouter documents that: it keeps a conversation where its prompt is cached, and cached input costs a small part of the price. Its `price` sort also counts what a provider really charges, with its cache, and not only the listed price. The routing is not changed.
+- Not measured: how DeepSeek answers without thinking in the middle of a turn. Its documents do not say what a provider does with that. If one refuses it, the turn ends at reception, as a second cut answer does today.
+- One PR, no migration. Merge keeps its own gate. No run is approved.
