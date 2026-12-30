@@ -347,12 +347,18 @@ def _came_as_text(sent: Any, read: Any) -> bool:
 
 
 _REPLY_FORM = f"A reply is one call of {REPLY_CALL} with text, claims, update and proposal_ref, and nothing else."
+# A model that writes its JSON as text often puts it in a block of Markdown.
+_CODE_FENCE = re.compile(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", re.DOTALL)
 _ARGUMENTS_FORM = "The arguments of a call must be one JSON object."
 # BL-A27: what the model reads when the form of its answer is wrong. A refusal that is not here is
 # about something that the model does not write, so asking it again would not help.
 _FORM_RULES = {
     "handoff_before_other_calls": (
         "Call one tool at a time. handoff_to_reception ends the turn, so call what the customer still needs before it."
+    ),
+    "handoff_beside_a_reply": (
+        f"handoff_to_reception ends the turn, and nothing of a {REPLY_CALL} beside it is sent. Put what the customer "
+        "should still read from the results of this turn in answers of handoff_to_reception, and call only that."
     ),
     "unknown_tool": "Call only a tool that is offered to you.",
     "arguments_not_json": _ARGUMENTS_FORM,
@@ -699,14 +705,16 @@ class OpenRouterGateway:
                 if others:
                     raise _refused("several_replies")
                 return self._parse_reply_call(used, results)
-            if self._name_of(used) == "handoff_to_reception" and any(
-                self._name_of(call) != REPLY_CALL for call in others
-            ):
-                raise _refused("handoff_before_other_calls")
+            if self._name_of(used) == "handoff_to_reception" and others:
+                if any(self._name_of(call) != REPLY_CALL for call in others):
+                    raise _refused("handoff_before_other_calls")
+                # Before the first result the reply can hold no fact, so nothing is lost with it.
+                if results:
+                    raise _refused("handoff_beside_a_reply")
             return self._parse_call(used, data.get("id"))
 
         refusal = message.get("refusal")
-        if isinstance(refusal, str) and refusal:
+        if isinstance(refusal, str) and self._has_words(refusal):
             return Reply(refusal)
         content = message.get("content")
         if content is None or content == "":
@@ -714,7 +722,8 @@ class OpenRouterGateway:
         if not isinstance(content, str):
             raise _refused("content_not_text")
         try:
-            payload = json.loads(content)
+            fenced = _CODE_FENCE.fullmatch(content)
+            payload = json.loads(fenced[1] if fenced else content)
         except (ValueError, RecursionError) as exc:
             raise _refused("reply_not_json") from exc
         return self._parse_reply(payload, results)
@@ -742,8 +751,17 @@ class OpenRouterGateway:
             payload = json.loads(arguments) if isinstance(arguments, str) else arguments
         except (ValueError, RecursionError) as exc:
             raise _refused("reply_not_json") from exc
-        # The same two repairs as for every other call: nothing guarantees the form of arguments.
-        return cls._parse_reply(normalize_arguments(payload, _REPLY_SCHEMA), results)
+        # Nothing guarantees the form of arguments, so a list or an object written as text is read. A
+        # field that is left out is not filled in: a missing update is no decision to save nothing.
+        if isinstance(payload, dict) and set(payload) == set(_REPLY_SCHEMA["properties"]):
+            payload = normalize_arguments(payload, _REPLY_SCHEMA)
+        return cls._parse_reply(payload, results)
+
+    @staticmethod
+    def _has_words(text: str) -> bool:
+        """Whether a text says anything. Spaces, punctuation and invisible marks do not. An emoji does."""
+        kinds = map(unicodedata.category, text)
+        return any(kind[0] not in "PZ" and kind not in ("Cc", "Cf") for kind in kinds)
 
     def _parse_call(self, item: dict[str, Any], request_id: Any) -> Call:
         function = item.get("function")
@@ -793,8 +811,7 @@ class OpenRouterGateway:
             raise _refused("reply_keys")
         if not isinstance(payload["text"], str) or not isinstance(payload["claims"], list):
             raise _refused("reply_types")
-        # Neither spaces, punctuation nor invisible marks say anything. A lone emoji does.
-        if all(unicodedata.category(character)[0] in "CPZ" for character in payload["text"]):
+        if not OpenRouterGateway._has_words(payload["text"]):
             raise _refused("reply_without_words")
 
         claims: list[Claim] = []

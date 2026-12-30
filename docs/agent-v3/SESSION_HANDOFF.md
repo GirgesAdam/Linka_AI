@@ -514,3 +514,15 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - The report of a run names the `provider` and the charge of every request, and `providers` sums them. A failed request keeps the words of OpenRouter in `provider_message`.
 - **Not known before the first live call:** whether the cheapest provider really does tool calls beside the reply schema; whether it accepts the schema as it is (it has a pattern and minimums); how long DeepSeek thinks at effort `low` inside 2,048 output tokens; how often it asks for several tools at once; how much of the input is cached; how fast it is (the limit of one request is 60 seconds now, 20 before); and how it writes Egyptian Arabic. Two providers of one model can also answer differently, so compare runs by provider.
 - First run: `first_two` (P01 and P06). It takes about 10 requests. **No run is approved.** The 12 customers of #452 come after it.
+
+## After the first DeepSeek run (30 December 2026)
+
+- Run 52684648673 stopped at one fault for all 12 customers: the model never called a tool. DECISION_LOG has both causes. L65 to L76 are still untried for what they were written for: prices, savings, amounts in words and hours.
+- Branch `claude/reply-is-a-choice`: the reply is a call (`reply_to_customer`) and no form is forced, and a reply without words gets the second try. Prompt v3.25, the contract and the business rules are the same.
+- First numbers at Baidu, for short answers without any tool: 2.8 s for a request at the median and 10.1 s at p95, 86% of the input cached, and 93% of the output was reasoning. One answer reached the 2,048 limit while it thought.
+- **Next run, suggested to the owner:** `first_two` (P01 and P06), about 10 requests, before the 12. What it shows in `model_answers[].items`:
+  - `function_call:` with a clinic tool in the first answer of each customer: the first cause was right.
+  - `function_call:reply_to_customer` first, with a promise or an invented fact: the form was not the cause. Look next at the model or the provider.
+  - `message` and `reply_not_json` often: the model does not take the reply as a call.
+  - `reply_without_words` in `refused`: it still writes empty texts, and now they are seen.
+- **No run is approved.**

@@ -421,17 +421,30 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual((reply.text, reply.claims[0].kind, reply.update), ("الأسعار {{price}}", "price", None))
         self.assertEqual(gateway.drain_tool_call_records(), [])
 
-    def test_a_reply_call_gets_the_same_two_repairs_as_a_tool_call(self):
+    def test_a_list_or_an_object_in_a_reply_call_may_arrive_as_text(self):
         gateway = self.make_gateway(FakeTransport())
         claim = {"kind": "price", "source": 0, "placeholder": "{{price}}"}
-        sent = {"text": "الأسعار {{price}}", "claims": json.dumps([claim])}
-        reply = gateway._parse_action(response(tool_call(REPLY_CALL, sent)), [{"outcome": "ok"}])
-        self.assertEqual((len(reply.claims), reply.update, reply.proposal_ref), (1, None, None))
+        update = {"goal": "booking", "status": "open", "source": 0, "task_ref": None}
+        sent = reply_call("الأسعار {{price}}", claims=json.dumps([claim]), update=json.dumps(update))
+        reply = gateway._parse_action(response(sent), [{"outcome": "ok"}])
+        self.assertEqual((len(reply.claims), reply.update.status), (1, "open"))
+
+    def test_a_field_that_a_reply_leaves_out_is_asked_for(self):
+        """Filled in as null, a missing update would lose the open booking and nobody would see it."""
+        gateway = self.make_gateway(FakeTransport())
+        whole = json.loads(reply_call()["function"]["arguments"])
+        for field in whole:
+            left = {key: value for key, value in whole.items() if key != field}
+            with self.subTest(left_out=field), self.assertRaises(GatewayError) as raised:
+                gateway._parse_action(response(tool_call(REPLY_CALL, left)), [])
+            self.assertEqual(raised.exception.reason, "reply_keys")
 
     def test_a_reply_without_its_call_is_still_read(self):
         written = {"text": "أهلاً", "claims": [], "update": None, "proposal_ref": None}
         gateway = self.make_gateway(FakeTransport())
-        self.assertEqual(gateway._parse_action(response(content=json.dumps(written)), []), Reply("أهلاً"))
+        text = json.dumps(written)
+        for content in (text, f"```json\n{text}\n```", f"```\n{text}\n```\n"):
+            self.assertEqual(gateway._parse_action(response(content=content), []), Reply("أهلاً"))
 
     def test_a_reply_beside_a_tool_call_was_written_too_early(self):
         """It is not sent, and the model hears that, wherever it stands beside the tool."""
@@ -450,8 +463,8 @@ class OpenRouterGatewayTests(unittest.TestCase):
                 self.assertIn(REPLY_CALL, json.loads(told["content"])["context"]["calls_not_run"])
                 self.assertNotIn("لحظة", json.dumps(transport.payloads[1]["messages"], ensure_ascii=False))
 
-    def test_a_handoff_with_a_reply_beside_it_loses_nothing(self):
-        """The customer gets the text of the handoff, as when the model writes text beside it."""
+    def test_a_handoff_with_a_reply_beside_it_loses_no_fact(self):
+        """Only the handoff's own text and its answers reach the customer."""
         handoff = tool_call(
             "handoff_to_reception",
             {"category": "customer_request", "reason": "r", "summary": "s", "missing_information": []},
@@ -459,6 +472,11 @@ class OpenRouterGatewayTests(unittest.TestCase):
         for calls in ((handoff, reply_call()), (reply_call(), handoff)):
             action, sent, _gateway = self._ask(response(*calls))
             self.assertEqual((action.name, len(sent)), ("handoff_to_reception", 1))
+            # Once something was read, the reply can hold a verified price that nobody would get.
+            with self.assertRaises(GatewayError) as raised:
+                self.make_gateway(FakeTransport())._parse_action(response(*calls), [{"outcome": "ok"}])
+            self.assertEqual(raised.exception.reason, "handoff_beside_a_reply")
+            self.assertIn("answers of handoff_to_reception", raised.exception.correction)
 
     def test_two_replies_in_one_answer_are_asked_for_again(self):
         """Taking one would lose what the other says."""
@@ -481,7 +499,8 @@ class OpenRouterGatewayTests(unittest.TestCase):
 
     def test_a_short_reply_is_still_a_reply(self):
         gateway = self.make_gateway(FakeTransport())
-        for text in ("تمام", "🌸", "{{proposal}}", "7"):
+        # The last one is an emoji that is newer than the tables of this Python.
+        for text in ("تمام", "🌸", "{{proposal}}", "7", "\U0001faef"):
             self.assertEqual(gateway._parse_action(response(reply_call(text)), []).text, text)
 
     def test_a_call_with_blank_arguments_has_none(self):
@@ -566,6 +585,9 @@ class OpenRouterGatewayTests(unittest.TestCase):
     def test_a_refusal_of_the_model_is_the_reply(self):
         gateway = self.make_gateway(FakeTransport())
         self.assertEqual(gateway._parse_action(response(refusal="I cannot."), []), Reply("I cannot."))
+        with self.assertRaises(GatewayError) as raised:
+            gateway._parse_action(response(refusal=" "), [])
+        self.assertEqual(raised.exception.reason, "no_answer")
 
     def test_an_omitted_unknown_value_becomes_null_and_nothing_else_is_repaired(self):
         """The contract says "null or omit" for a value the model does not know."""
