@@ -499,6 +499,16 @@ def _branch_names(db, workspace) -> dict:
     return {ref("branch", row): row.name for row in db.scalars(select(Branch).where(Branch.workspace_id == workspace.id))}
 
 
+def _services_asked(requests) -> set:
+    """The services that this turn priced or planned."""
+    return {
+        item.get("service_ref")
+        for name, args, _result in requests
+        if name in {"quote_services", "plan_booking"}
+        for item in args.get("items") or args.get("service_items") or []
+    }
+
+
 def _names_that_tell_apart(db, workspace, lookups) -> list[str]:
     """For each lookup of free times, the names of the service, doctor or branch that the others do not share."""
     from app.models.doctor import Doctor
@@ -822,27 +832,23 @@ _LATER_DAYS = {"ar": "ونقدر نشوف كمان الأيام اللي بعد�
 
 
 def _windows_shown(claims, requests, db, workspace, language, now, text) -> tuple[list[str] | None, str | None]:
-    """The free times of these lookups as the reply places them, or None and what is wrong.
+    """The free times of these lookups for each {{window}} of the text, or None and what is wrong.
 
-    One {{window}} shows them all. With one for each lookup, or for each branch, every place gets its
-    own. Lookups may also differ in their branch, and then code writes the name of the branch over
-    its times, unless the text did it just before. So a time never stands without its branch, and
-    never under the name of another branch or day.
+    One {{window}} shows them all, and one for each lookup shows each its own. Lookups may also
+    differ in their branch. Then code writes the name of the branch over its times, unless the text
+    did it. So a time never stands without its branch, or under the name of another branch or day.
     """
 
     def asked(claim, *keys):
         return tuple(requests[claim.source][1].get(key) for key in keys)
 
-    def shown(some):
+    def listed(some):
         value, wrong = _windows_text(some, requests, language, now)
         return value, None if value else _claim_problem(wrong, requests)
 
-    def nearest(before, read):
-        """What the closest line above a place says with this reading, such as its branch."""
-        return next((said for line in reversed(before.split("\n")) if (said := read(line))), None)
-
     placeholder = _PLACEHOLDERS["window"]
-    pieces = text.split(placeholder)[:-1]
+    pieces = text.split(placeholder)
+    placed = len(pieces) - 1 == len(claims) > 1 and len({claim.source for claim in claims}) == len(claims)
     groups = {}
     if all(
         type(claim.source) is int and 0 <= claim.source < len(requests) and requests[claim.source][0] == "find_availability"
@@ -850,45 +856,43 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
     ) and len({asked(claim, "service_ref", "doctor_ref", "device_ref") for claim in claims}) == 1:
         for claim in claims:
             groups.setdefault(*asked(claim, "branch_ref"), []).append(claim)
-    branches = _branch_names(db, workspace) if max(len(groups), len(pieces)) > 1 else {}
+    branches = _branch_names(db, workspace) if placed or len(groups) > 1 else {}
     if len(groups) < 2 or not groups.keys() <= branches.keys():
-        value, wrong = shown(claims)
-        if len(claims) == 1 or value is None:  # One list, or lookups that no list can hold.
-            return None if value is None else [value], wrong
+        value, wrong = listed(claims)
+        if value is None:  # Lookups that no list can hold.
+            return None, wrong
+        if not placed:
+            return [value], None
 
-    units = list(groups.items())
-    if len(pieces) == len(claims) > len(units) and len({claim.source for claim in claims}) == len(claims):
-        units = [(*asked(claim, "branch_ref"), [claim]) for claim in claims]
-    values = []
-    for _branch, some in units:
-        value, wrong = shown(some)
+    texts = []
+    for some in [[claim] for claim in claims] if placed else groups.values():
+        value, wrong = listed(some)
         if value is None:
             return None, wrong
-        values.append(value)
-    today = now.astimezone(resolve_timezone(workspace, None)).date()
-    days = [set().union(*(_days_shown(*requests[claim.source][1:], now) for claim in some)) for _branch, some in units]
-    every_day = set().union(*days)
-    texts = []
-    for index, ((branch, some), value) in enumerate(zip(units, values, strict=True)):
-        name = branches.get(branch)
-        named = False
-        if len(units) == len(pieces) > 1:
-            before = pieces[index]
-            said = nearest(before, lambda line: numbers.names_in(line, branches.values()))
-            dates = nearest(before, lambda line: numbers.days_named(line, today, every_day))
-            if (name and said and name not in said) or (dates and not dates & days[index]):
+        texts.append(value)
+    if placed:
+        today = now.astimezone(resolve_timezone(workspace, None)).date()
+        days = [_days_shown(*requests[claim.source][1:], now) for claim in claims]
+        above = numbers.headings(pieces, branches.values(), today, set().union(*days))
+        for index, (claim, heading) in enumerate(zip(claims, above, strict=True)):
+            name = branches.get(*asked(claim, "branch_ref"))
+            if any(name and said and name not in said for said in heading.names) or any(
+                dates and not dates & days[index] for dates in heading.dates
+            ):
                 return None, (
-                    f"The free times of result {some[0].source} would stand under another branch or day."
+                    f"The free times of result {claim.source} would stand under another branch or day."
                     f" Write each {placeholder} under its own, and the claims in the same order."
                 )
-            named = numbers.names_in(before.rstrip().rsplit("\n", 1)[-1], branches.values()) == {name}
-        texts.append(f"{name}:\n{value}" if len(groups) > 1 and not named else value)
+            if len(groups) > 1 and heading.written != {name}:
+                texts[index] = f"{name}:\n{texts[index]}"
+    else:
+        texts = [f"{branches[branch]}:\n{value}" for branch, value in zip(groups, texts, strict=True)]
     for sentence in (_SESSION_END, _LATER_DAYS):
         sentence = sentence["en" if language == "en" else "ar"]
         last = max((index for index, value in enumerate(texts) if sentence in value), default=0)
         for index in range(last):
             texts[index] = "\n".join(line for line in texts[index].split("\n") if line != sentence)
-    return texts, None
+    return texts if placed else ["\n\n".join(texts)], None
 
 
 def _days_shown(args, result, now):
@@ -1547,9 +1551,9 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
                 texts, wrong = _windows_shown(same, facts, db, workspace, patient.preferred_language, now, reply.text)
                 if texts is None:
                     return refuse(wrong)
-                if reply.text.count(placeholder) == len(texts) > 1:
+                if len(texts) > 1:
                     apart[claim.kind] = texts
-                replacements[placeholder] = "\n\n".join(texts)
+                replacements[placeholder] = texts[0]
             continue
         if len(same) > 1 and claim.kind in _TOGETHER:
             if placeholder not in replacements:
@@ -1628,13 +1632,14 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         return refuse("One reply cannot confirm a booking and show another.")
 
     if settings.agent_v3_model_writes_numbers:
-        # The model wrote the price or the length itself and sent its claim as well. The claim is right
-        # and has nothing to fill, so it is left out. Each number in the text is still checked below.
-        today = now.astimezone(resolve_timezone(workspace, None)).date()
-        for placeholder in map(_PLACEHOLDERS.get, ("price", "total", "duration")):
-            value = replacements.get(placeholder)
-            if value and placeholder not in reply.text and numbers.says_the_fact(reply.text, value, today):
-                del replacements[placeholder]
+        # The model wrote the price itself and sent its claim as well. The claim is right and has nothing
+        # to fill, so it is left out. Each number in the text is still checked below. With prices of
+        # two services in the turn, the number could be the other one's.
+        price = replacements.get(_PLACEHOLDERS["price"])
+        if price and _PLACEHOLDERS["price"] not in reply.text and len(_services_asked(facts)) == 1:
+            today = now.astimezone(resolve_timezone(workspace, None)).date()
+            if numbers.says_the_price(reply.text, price, today):
+                del replacements[_PLACEHOLDERS["price"]]
 
     found = Counter(_PLACEHOLDER.findall(reply.text))
     expected = Counter(item[2:-2] for item in replacements)

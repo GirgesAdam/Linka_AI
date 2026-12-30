@@ -665,9 +665,9 @@ class Gate:
         if len(listed) > MAX_LISTED_SERVICES:
             listed = "some of those in context.catalog"
         return found, (
-            "No general clinic text matches. The text of a service was not searched, because the query has no"
-            f" exact service name. Services that have their own text: {listed}. If the question is about one of"
-            " them, search again with its exact name."
+            "No clinic text was found for these words. The text of a service is found only by its exact name."
+            f" Services that have their own text: {listed}. If the question is about one of them, search again"
+            " with its exact name. The text of one service never answers for another."
         )
 
     def _doctor_summary(self, key, searched=()):

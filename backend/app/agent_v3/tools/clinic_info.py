@@ -113,14 +113,20 @@ def _opposite_timing(query_words, heading_words):
 
 
 def services_with_text(content, names, query):
-    """The services whose own text this query cannot reach, because it names no service exactly.
+    """The services whose own text this query did not reach, because it does not have their exact name.
 
-    Empty when the query names one: then that service's text was searched, and nothing was held back.
+    A query that names a service with a text has searched it, so nothing was left out. One that names a
+    service without a text may mean a longer name, such as the same session for one area.
     """
-    if _named_services(query, names):
-        return []
+    wanted = _named_services(query, names)
     owned = {name for section in _sections(content, names) for name in section.services}
-    return [name for name in names if _normalize(name) in owned]
+    if wanted & owned:
+        return []
+    return [
+        name for name in names
+        if _normalize(name) in owned
+        and (not wanted or any(re.search(rf"(?<!\w){re.escape(one)}(?!\w)", _normalize(name)) for one in wanted))
+    ]
 
 
 def find_sections(content, names, query):

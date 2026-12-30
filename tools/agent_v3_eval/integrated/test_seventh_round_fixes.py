@@ -13,6 +13,7 @@ from app.agent_v3.reply import _SESSION_END, numbers
 from app.agent_v3.tools import registry
 from app.core.config import settings
 from app.models.branch import Branch
+from app.models.service import Service
 from app.models.working_hours import BranchWorkingHour
 from sqlalchemy import delete, select
 
@@ -72,6 +73,18 @@ def test_a_wrong_number_beside_the_right_one_is_still_refused(booking_chat):
 
 
 @pytest.mark.usefixtures("numbers_by_the_model")
+def test_the_same_price_of_another_service_does_not_stand_for_it(booking_chat):
+    """Both cost the same, so the number alone cannot say whose price the text gives."""
+    h = booking_chat
+    other = service(h, "hydrafacial")
+    other.price_minor = service(h, "laser-hair-removal").price_minor
+    h.db.commit()
+    quote = Call("quote_services", dict(**h.base, items=[h.item | {"service_ref": ref("service", other)}], **QUOTE_DEFAULTS))
+    reason = refusal_reason(h, h.quote, quote, Reply(PRICE_IN_WORDS, claims("price", 1)))
+    assert "Check: price" in reason
+
+
+@pytest.mark.usefixtures("numbers_by_the_model")
 def test_one_price_of_two_is_not_enough(booking_chat):
     h = booking_chat
     item = h.item | {"service_ref": _items(h, "hydrafacial")[0]["service_ref"]}
@@ -98,15 +111,14 @@ def test_the_clinics_own_text_is_never_replaced_by_other_words(knowing):  # noqa
     ("text", "value", "expected"),
     [
         ("الجلسة بـ 1,500 جنيه", "١٥٠٠ جنيه", True),
-        ("الجلسة بتاخد ساعة", "٦٠ دقيقة", True),
-        ("الجلسة 45 دقيقة", "٤٥ جنيه", False),
+        ("الجلسة بتاخد 45 دقيقة", "٤٥ جنيه", False),
+        ("الجلسة بتاخد 45 دقيقة", "٤٥ دقيقة", False),
         ("بوتوكس بـ 1500 جنيه", "- بوتوكس: ١٥٠٠ جنيه\n- فيلر: ١٥٠٠ جنيه", False),
-        ("ميعادك الساعة 3، ورصيدك:", "باقة: فاضل ٣ جلسات", False),
         ("تمام", "مغطاة بالباقة", False),
     ],
 )
-def test_only_a_value_that_is_one_number_can_be_said_by_the_text(text, value, expected):
-    assert numbers.says_the_fact(text, value, date(2026, 12, 14)) is expected
+def test_only_one_amount_can_be_said_by_the_text(text, value, expected):
+    assert numbers.says_the_price(text, value, date(2026, 12, 14)) is expected
 
 
 # ------------------------------------------------------------- free times of two branches or two days
@@ -185,7 +197,7 @@ def test_the_times_of_one_day_never_stand_under_another(two):
 
 def test_two_days_of_one_branch_never_stand_under_a_branch_that_was_not_looked_up(two):
     h = two
-    text = f"في {h.branch.name}:\n{WINDOW}\n\nوفي {h.other.name}:\n{WINDOW}"
+    text = f"في {h.branch.name}:\n{WINDOW}\n\nوفي التجمع:\n{WINDOW}"
     reason = refusal_reason(h, day(h, TUESDAY), day(h, SATURDAY), Reply(text, claims("window", 0, 1)))
     assert "would stand under another branch or day" in reason
 
@@ -198,16 +210,42 @@ def test_a_day_that_was_not_looked_up_never_heads_the_times_of_another(two):
 
 
 @pytest.mark.parametrize(
-    ("text", "expected"),
+    ("line", "said", "written"),
     [
-        ("والفرع التاني بعد 6:", set()),
-        ("وفي المعادي بعد 6:", {"المعادي"}),
-        ("في فرع ٦ أكتوبر:", {"6 أكتوبر"}),
-        ("في أكتوبر:", {"6 أكتوبر"}),
+        ("والفرع التاني بعد 6:", set(), set()),
+        ("يوم 15 أكتوبر:", set(), set()),
+        ("وفي المعادي بعد 6:", {"المعادي"}, {"المعادي"}),
+        ("في فرع ٦ أكتوبر:", {"6 أكتوبر"}, {"6 أكتوبر"}),
+        ("في المعادي الجديدة:", {"المعادي الجديدة"}, {"المعادي الجديدة"}),
+        ("في التجمع:", {"فرع التجمع الخامس"}, set()),
+        ("في التجمع الخامس:", {"فرع التجمع الخامس"}, {"فرع التجمع الخامس"}),
     ],
 )
-def test_an_hour_never_names_a_branch(text, expected):
-    assert numbers.names_in(text, ["المعادي", "6 أكتوبر"]) == expected
+def test_what_a_heading_says_about_the_branch(line, said, written):
+    names = ["المعادي", "المعادي الجديدة", "6 أكتوبر", "فرع التجمع الخامس"]
+    (heading,) = numbers.headings([f"{line}\n", ""], names, date(2026, 12, 14), [])
+    assert (heading.names[0], heading.written) == (said, written)
+
+
+def test_a_name_after_the_times_belongs_to_them(two):
+    h = two
+    calls = day(h, TUESDAY), h.there(TUESDAY)
+    crossed = f"{WINDOW} في {h.other.name}\n\n{WINDOW} في {h.branch.name}"
+    assert "would stand under another branch or day" in refusal_reason(h, *calls, Reply(crossed, claims("window", 0, 1)))
+
+
+def test_the_heading_of_a_day_stands_over_every_list_until_the_next(two):
+    h = two
+    text = f"يوم التلات:\n{h.branch.name}:\n{WINDOW}\n{h.other.name}:\n{WINDOW}"
+    reason = refusal_reason(h, day(h, TUESDAY), h.there(SATURDAY), Reply(text, claims("window", 0, 1)))
+    assert "would stand under another branch or day" in reason
+
+
+def test_two_places_never_share_four_lookups(two):
+    h = two
+    calls = day(h, TUESDAY), h.there(TUESDAY), day(h, SATURDAY), h.there(SATURDAY)
+    text = f"يوم التلات:\n{WINDOW}\n\nيوم السبت:\n{WINDOW}"
+    assert "Check: window" in refusal_reason(h, *calls, Reply(text, claims("window", 0, 1, 2, 3)))
 
 
 def test_two_days_in_two_branches_stand_under_their_branch(two):
@@ -251,7 +289,7 @@ def said(h, *args, **kwargs):
     return gate(h).execute(search(*args, **kwargs))["customer_visible"]["summary"]
 
 
-HELD_BACK = "The text of a service was not searched"
+HELD_BACK = "Services that have their own text"
 
 
 @pytest.mark.parametrize("topic", [None, "general", "policies", "services"])
@@ -274,6 +312,20 @@ def test_an_empty_search_says_which_services_have_text(knowing, topic):  # noqa:
 )
 def test_a_search_that_held_nothing_back_says_nothing(knowing, query, topic):  # noqa: F811
     assert HELD_BACK not in said(knowing, query, topic)
+
+
+def test_a_general_name_leads_to_the_text_of_its_longer_names(knowing):  # noqa: F811
+    """The query has the exact name of a service that has no text, and the text is under one area of it."""
+    h = knowing
+    whole = service(h, "laser-hair-removal").name
+    face = h.db.scalars(
+        select(Service.name).where(Service.workspace_id == h.c.workspace_id, Service.name.startswith(f"{whole} - "))
+    ).first()
+    h.write(f"{BOTOX}:\nتعالي من غير مكياج.\n\n{face}:\nواقي شمس كل يوم.")
+    assert items(h, f"{whole} بعد الجلسة", "general") == []
+    summary = said(h, f"{whole} بعد الجلسة", "general")
+    assert f"{HELD_BACK}: {face}." in summary and "never answers for another" in summary
+    assert HELD_BACK not in said(h, "تعليمات قبل هيدرافيشل", "general")
 
 
 def test_a_clinic_without_service_text_says_nothing(knowing):  # noqa: F811
