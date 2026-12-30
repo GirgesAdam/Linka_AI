@@ -227,6 +227,13 @@ def test_what_a_heading_says_about_the_branch(line, said, written):
     assert (heading.names[0], heading.written) == (said, written)
 
 
+@pytest.mark.parametrize("line", ["التلات:", "**والتلات**", "يوم التلات:", "الثلاثاء 15/12:"])
+def test_a_day_alone_over_a_list_is_its_day(line):
+    known = [date(2026, 12, 15), date(2026, 12, 21)]
+    (heading,) = numbers.headings([f"{line}\n", ""], [], date(2026, 12, 14), known)
+    assert heading.dates[0] == {date(2026, 12, 15)}
+
+
 def test_a_name_after_the_times_belongs_to_them(two):
     h = two
     calls = day(h, TUESDAY), h.there(TUESDAY)
