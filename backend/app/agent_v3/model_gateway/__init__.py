@@ -394,6 +394,8 @@ _CODE_FENCE = re.compile(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", re.DOTALL)
 # block of code or the end of a thought is none.
 _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 _MARKUP = re.compile(r"[<>`]|^\s*[\[{](?!\{)")
+# What an answer that stopped in the middle looks like. A whole one with a wrong form is not among them.
+_BROKEN_OFF = frozenset({"no_answer", "arguments_not_json", "reply_not_json"})
 _ARGUMENTS_FORM = "The arguments of a call must be one JSON object."
 # BL-A27: what the model reads when the form of its answer is wrong. A refusal that is not here is
 # about something that the model does not write, so asking it again would not help.
@@ -511,6 +513,7 @@ class OpenRouterGateway:
         self._measured: tuple[int, int] | None = None
         self._answer_tokens = 0
         # A gateway serves one turn.
+        self._effort = "low"
         self._asked_again = False
         self.form_corrected = False
 
@@ -614,7 +617,7 @@ class OpenRouterGateway:
             "tools": self._tools,
             # Not "required", which DeepSeek refuses while it thinks.
             "tool_choice": "auto",
-            "reasoning": {"effort": "low"},
+            "reasoning": {"effort": self._effort},
             "max_tokens": self.max_output_tokens,
             "provider": PROVIDER_ROUTING,
         }
@@ -946,7 +949,7 @@ class OpenRouterGateway:
         return used >= self.max_output_tokens
 
     def _cut_off(self, data: dict[str, Any]) -> bool:
-        """Whether the answer stopped at the output limit, and not for another reason."""
+        """Whether the provider says that the answer stopped at the output limit."""
         return self._choice(data).get("finish_reason") == "length"
 
     def step(self, context: dict, results: list[dict]) -> Call | Reply:
@@ -970,11 +973,17 @@ class OpenRouterGateway:
             action = self._read_answer(data, results)
         except GatewayError as refused:
             # Nothing of the answer was used. It is asked for once more in a turn, when it was cut,
-            # since the same question usually gets a shorter one, or when the model can correct its form.
-            # The second request has its own reservation, so the ceiling holds.
-            correct = refused.correction is not None
-            if self._asked_again or not (correct or self._cut_off(data)):
+            # or when the model can correct its form. The second request has its own reservation, so the
+            # ceiling holds.
+            cut = self._cut_off(data) or (refused.reason in _BROKEN_OFF and self._used_all_its_room(data))
+            correct = refused.correction is not None and not cut
+            if self._asked_again or not (correct or cut):
                 raise
+            if cut:
+                # Its thinking and its answer share one limit. Without the thinking, all of the room is
+                # the answer's. The turn has no other try, so what follows in it does not think either.
+                self._effort = "none"
+                payload = {**payload, "reasoning": {"effort": self._effort}}
             if correct:
                 # BL-A27: never beside another second try, a refused reply included.
                 payload = None if regenerating else self._corrected(payload, refused.correction)
@@ -1163,6 +1172,7 @@ class OpenRouterGateway:
                 "grounding_regeneration": regenerating,
                 "form_correction": form_correction,
                 "cut_off": self._cut_off(data),
+                "used_all_its_room": self._used_all_its_room(data),
                 "provider_message": self._provider_message(data),
                 "status": "settled",
             }

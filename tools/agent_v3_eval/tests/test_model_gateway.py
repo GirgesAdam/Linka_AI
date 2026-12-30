@@ -1083,6 +1083,10 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual((action.name, gateway.form_corrected), ("get_customer_context", False))
         self.assertEqual(sent[1]["messages"], sent[0]["messages"])
         self.assertEqual(sent[1]["reasoning"], {"effort": "none"})
+        self.assertEqual([row["used_all_its_room"] for row in gateway.drain_usage_records()], [True, False])
+        # A whole answer keeps its own correction, and a good one is used.
+        wrong = {**self._wrong(), "usage": full}
+        self.assertIn("requested_date", self._correction(self._ask(wrong, response())[1]))
         whole = response(reply_call("تمام"), usage=full)
         outcome, sent, _gateway = self._ask(whole, response())
         self.assertEqual((outcome.text, len(sent)), ("تمام", 1))
