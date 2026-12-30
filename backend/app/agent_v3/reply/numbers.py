@@ -622,6 +622,29 @@ def said_by_customer(texts: Iterable[str], today: date) -> tuple[set[int], set[d
     return hours, dates
 
 
+def days_named(text: str, today: date, known: Iterable[date]) -> set[date]:
+    """The dates that the days of a text can mean, those that are known before any other."""
+    text = text.translate(_DIGITS)
+    named = _days(text, _read(text, today, SPELLED_HOUR.pattern), Evidence(today=today, looked=set(known)))
+    return {day for _start, _end, dates in named for day in dates}
+
+
+def names_in(text: str, names: Iterable[str]) -> set[str]:
+    """Which of these names a text says, whole or by the word that tells one from the others.
+
+    A digit alone tells none of them: the 6 of «6 أكتوبر» is also an hour.
+    """
+    without = {name: re.sub(r"\d+", " ", name.translate(_DIGITS)) for name in names}
+    text = text.translate(_DIGITS)
+    said = _named(re.sub(r"\d+", " ", text), without.values())
+    shared = Counter(without.values())
+    return {
+        name for name, words in without.items()
+        if (words in said and shared[words] == 1)
+        or re.search(rf"(?<!\w)(?:و|ل|ب)?{re.escape(name.translate(_DIGITS))}(?!\w)", text)
+    }
+
+
 def says_the_fact(text: str, value: str, today: date) -> bool:
     """Whether a text says a verified value that is one number and its unit, such as a price or a length.
 

@@ -341,7 +341,7 @@ def test_nothing_free_with_someone_else_is_said_in_words(booking_chat):
     closed(h, 2)
     other = with_args(day(h, "2026-12-16"), service_ref=_items(h, "hydrafacial")[0]["service_ref"])
     reason = refusal_reason(h, day(h, "2026-12-17"), other, Reply("المتاح:\n{{window}}", claims("window", 0, 1)))
-    assert "may differ only in their days: say this one in words" in reason
+    assert "may differ only in their days or their branch: say this one in words" in reason
 
 
 def test_the_reason_says_how_to_write_one_exact_time(booking_chat):

@@ -4,10 +4,12 @@ FakeModel writes the answers. So these tests prove what the backend shows, finds
 how the model will write.
 """
 
+from datetime import date
+
 import pytest
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import Call, Claim, Reply
-from app.agent_v3.reply import _SESSION_END
+from app.agent_v3.reply import _SESSION_END, numbers
 from app.agent_v3.tools import registry
 from app.core.config import settings
 from app.models.branch import Branch
@@ -92,6 +94,21 @@ def test_the_clinics_own_text_is_never_replaced_by_other_words(knowing):  # noqa
     assert "Check: clinic_info" in reason
 
 
+@pytest.mark.parametrize(
+    ("text", "value", "expected"),
+    [
+        ("الجلسة بـ 1,500 جنيه", "١٥٠٠ جنيه", True),
+        ("الجلسة بتاخد ساعة", "٦٠ دقيقة", True),
+        ("الجلسة 45 دقيقة", "٤٥ جنيه", False),
+        ("بوتوكس بـ 1500 جنيه", "- بوتوكس: ١٥٠٠ جنيه\n- فيلر: ١٥٠٠ جنيه", False),
+        ("ميعادك الساعة 3، ورصيدك:", "باقة: فاضل ٣ جلسات", False),
+        ("تمام", "مغطاة بالباقة", False),
+    ],
+)
+def test_only_a_value_that_is_one_number_can_be_said_by_the_text(text, value, expected):
+    assert numbers.says_the_fact(text, value, date(2026, 12, 14)) is expected
+
+
 # ------------------------------------------------------------- free times of two branches or two days
 
 
@@ -164,6 +181,33 @@ def test_the_times_of_one_day_never_stand_under_another(two):
     text = f"يوم السبت:\n{WINDOW}\n\nويوم التلات:\n{WINDOW}"
     reason = refusal_reason(h, day(h, TUESDAY), day(h, SATURDAY), Reply(text, claims("window", 0, 1)))
     assert "would stand under another branch or day" in reason
+
+
+def test_two_days_of_one_branch_never_stand_under_a_branch_that_was_not_looked_up(two):
+    h = two
+    text = f"في {h.branch.name}:\n{WINDOW}\n\nوفي {h.other.name}:\n{WINDOW}"
+    reason = refusal_reason(h, day(h, TUESDAY), day(h, SATURDAY), Reply(text, claims("window", 0, 1)))
+    assert "would stand under another branch or day" in reason
+
+
+def test_a_day_that_was_not_looked_up_never_heads_the_times_of_another(two):
+    h = two
+    text = f"يوم التلات:\n{WINDOW}\n\nويوم الأحد:\n{WINDOW}"
+    reason = refusal_reason(h, day(h, TUESDAY), day(h, SATURDAY), Reply(text, claims("window", 0, 1)))
+    assert "would stand under another branch or day" in reason
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("والفرع التاني بعد 6:", set()),
+        ("وفي المعادي بعد 6:", {"المعادي"}),
+        ("في فرع ٦ أكتوبر:", {"6 أكتوبر"}),
+        ("في أكتوبر:", {"6 أكتوبر"}),
+    ],
+)
+def test_an_hour_never_names_a_branch(text, expected):
+    assert numbers.names_in(text, ["المعادي", "6 أكتوبر"]) == expected
 
 
 def test_two_days_in_two_branches_stand_under_their_branch(two):
