@@ -252,6 +252,9 @@ def watch_gateway(gateway: OpenRouterGateway, conversation: Conversation) -> Ope
     def watched_parse(data, results):
         message = gateway._choice(data).get("message")
         answer = {"turn": len(conversation.turns) + 1, "items": describe_items(message)}
+        calls = message.get("tool_calls") if isinstance(message, dict) else None
+        if isinstance(calls, list) and len(calls) > 1:
+            answer["calls_not_run"] = calls[1:]
         conversation.model_answers.append(answer)
         try:
             return parse(data, results)

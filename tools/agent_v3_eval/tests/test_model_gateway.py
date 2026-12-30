@@ -4,6 +4,7 @@ import inspect
 import json
 import sys
 import unittest
+from contextlib import nullcontext
 from copy import deepcopy
 from decimal import Decimal
 from pathlib import Path
@@ -349,19 +350,43 @@ class OpenRouterGatewayTests(unittest.TestCase):
                 self.assertNotIn("Booked!", replay)
                 self.assertNotIn("Checking.", replay)
 
-    def test_the_first_of_several_calls_runs_and_the_model_sees_only_that_one(self):
+    def test_the_first_of_several_calls_runs_and_the_model_hears_what_did_not(self):
         """The cheapest providers have no setting for one call at a time."""
         first = tool_call("search_clinic_knowledge", {"query": "all", "topic": "hours", "limit": 5}, "call_1")
-        transport = FakeTransport(response(first, tool_call(call_id="call_2")))
+        others = tool_call("create_support_request", call_id="call_2"), tool_call("سارة", call_id="call_3")
+        transport = FakeTransport(response(first, *others))
         gateway = self.make_gateway(transport)
         with patch.object(gateway, "assert_isolated_eval_environment"):
             action = gateway.step({"language": "ar"}, [])
             gateway.step({"language": "ar"}, [{"outcome": "ok"}])
         self.assertEqual((action.name, action.call_id), ("search_clinic_knowledge", "call_1"))
         self.assertFalse(gateway.form_corrected)
-        *_, said, result = transport.payloads[1]["messages"]
+        *_, said, result, told = transport.payloads[1]["messages"]
         self.assertEqual([call["id"] for call in said["tool_calls"]], ["call_1"])
         self.assertEqual((result["role"], result["tool_call_id"]), ("tool", "call_1"))
+        # A note and not a second result, because a claim counts the results of the turn.
+        self.assertEqual(told["role"], "user")
+        self.assertIn("create_support_request", json.loads(told["content"])["context"]["calls_not_run"])
+        self.assertNotIn("سارة", told["content"])
+        # The last answer had one call, so nothing more is said after it.
+        later = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}] * 2)["messages"]
+        self.assertEqual(sum("calls_not_run" in str(message["content"]) for message in later[1:]), 2)
+
+    def test_a_call_with_blank_arguments_has_none(self):
+        """A tool without parameters is often called like this over Chat Completions."""
+        for blank in ("", "  ", None):
+            call = tool_call()
+            call["function"]["arguments"] = blank
+            transport = FakeTransport(response(call))
+            gateway = self.make_gateway(transport)
+            with patch.object(gateway, "assert_isolated_eval_environment"):
+                self.assertEqual(gateway.step({"language": "ar"}, []).arguments, {})
+                gateway.step({"language": "ar"}, [{"outcome": "ok"}])
+            said = transport.payloads[1]["messages"][2]
+            self.assertEqual(json.loads(said["tool_calls"][0]["function"]["arguments"]), {})
+        with self.assertRaises(GatewayError) as raised:
+            self._arguments("quote_services", "")
+        self.assertEqual(raised.exception.reason, "arguments_do_not_match_the_contract")
 
     def test_a_call_without_any_reasoning_is_accepted_and_replayed(self):
         gateway = self.make_gateway(FakeTransport(response(tool_call(), reasoning=None, reasoning_details=None)))
@@ -719,6 +744,14 @@ class OpenRouterGatewayTests(unittest.TestCase):
             gateway.step({"language": "ar"}, [])
         self.assertEqual(guard.snapshot()["unresolved_reservations"][0]["reason"], "actual_cost_exceeded_reservation")
 
+    def test_a_doubtful_count_of_reasoning_tokens_does_not_stop_a_run(self):
+        action, _sent, gateway = self._ask(
+            response(usage={**USED, "completion_tokens_details": {"reasoning_tokens": 31}})
+        )
+        self.assertEqual(action.name, "get_customer_context")
+        (row,) = gateway.drain_usage_records()
+        self.assertEqual((row["status"], row["usage"]["reasoning_tokens"]), ("settled", None))
+
     def test_the_provider_that_served_the_request_is_named(self):
         available = [{"provider": "Baidu", "selected": False}, {"provider": "ModelRun", "selected": True}]
         routed = {**response(), "openrouter_metadata": {"attempt": 2, "endpoints": {"available": available}}}
@@ -729,18 +762,19 @@ class OpenRouterGatewayTests(unittest.TestCase):
             self.assertEqual(gateway.drain_usage_records()[0]["provider"], provider)
 
     def _post(self, *answers, key="synthetic-key"):
-        """One step over the real HTTP path, with httpx.post replaced."""
+        """One step over the real HTTP path, with httpx.stream replaced."""
         waiting, posted = list(answers), []
 
-        def post(url, **request):
+        def stream(method, url, **request):
             posted.append((url, request))
-            return waiting.pop(0)
+            self.assertEqual(method, "POST")
+            return nullcontext(waiting.pop(0))
 
         gateway = self.make_gateway(None)
         with (
             patch.object(gateway, "assert_isolated_eval_environment"),
             patch.dict("os.environ", {"OPENROUTER_API_KEY": key}),
-            patch("app.agent_v3.model_gateway.httpx.post", post),
+            patch("app.agent_v3.model_gateway.httpx.stream", stream),
         ):
             try:
                 outcome = gateway.step({"language": "ar"}, [])
@@ -760,6 +794,27 @@ class OpenRouterGatewayTests(unittest.TestCase):
         outcome, posted, gateway = self._post(key="")
         self.assertEqual((outcome, posted), ("missing_api_key", []))
         self.assertEqual(gateway.spend_guard.snapshot()["reserved_cost_usd"], "0")
+
+    def test_blank_bytes_do_not_keep_a_slow_request_alive(self):
+        class Waiting:
+            status_code = 200
+
+            def iter_bytes(self):
+                yield from [b" "] * 1_000
+
+        clock = iter(range(0, 100_000, 25))
+        with patch("app.agent_v3.model_gateway.time.monotonic", lambda: next(clock)):
+            outcome, _posted, gateway = self._post(Waiting())
+        self.assertEqual((outcome, gateway.spend_guard.unresolved_count), ("timeout", 1))
+        self.assertEqual(gateway.drain_usage_records()[0]["http_status"], 200)
+
+    def test_an_error_inside_the_answer_is_kept_too(self):
+        failed = response(finish="error")
+        failed["choices"][0]["error"] = {"code": 502, "message": "Upstream failed"}
+        outcome, _sent, gateway = self._ask(failed)
+        (row,) = gateway.drain_usage_records()
+        self.assertEqual((outcome, row["status"]), ("provider_incomplete", "settled"))
+        self.assertIn("Upstream failed", row["provider_message"])
 
     def test_a_failed_request_keeps_the_reason_of_the_provider_for_the_report(self):
         """Without it, a first run on another provider would say only that something failed."""

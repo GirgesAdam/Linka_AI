@@ -2,7 +2,7 @@
 
 Each test starts the runner the way agent-v3-integrated-pilot.yml does: same
 environment, taken from the workflow file, same commands and a process without
-pytest. httpx.post is replaced and any non-local connection fails, so nothing
+pytest. httpx.stream is replaced and any non-local connection fails, so nothing
 can leave the machine. This proves the path from the gates to the report. It
 says nothing about the model.
 """
@@ -39,7 +39,7 @@ REQUEST_USD = Decimal("0.00077")
 # The tool call comes with text beside it, and every second call without reasoning,
 # because a real model did both and an earlier stub did not (runs 51182944401 and 51192097032).
 STUBBED_RUN = """
-import json as codec, os, runpy, socket, sys
+import contextlib, json as codec, os, runpy, socket, sys
 import httpx
 
 connect = socket.socket.connect
@@ -50,7 +50,7 @@ def local_only(self, address):
 socket.socket.connect = local_only
 
 sent = []
-def post(url, *, headers, json, timeout):
+def stream(method, url, *, headers, json, timeout):
     assert url == "https://openrouter.ai/api/v1/chat/completions"
     assert headers["Authorization"] == "Bearer " + os.environ["OPENROUTER_API_KEY"]
     assert len(json["tools"]) == 13 and json["model"] == "deepseek/deepseek-v4.1-flash-1214"
@@ -65,12 +65,12 @@ def post(url, *, headers, json, timeout):
     }
     if len(sent) % 4 == 3:
         message.pop("reasoning", None)
-    return httpx.Response(200, json={
+    return contextlib.nullcontext(httpx.Response(200, json={
         "id": f"gen-{len(sent)}", "model": json["model"], "provider": "Rehearsal",
         "choices": [{"index": 0, "finish_reason": "stop" if answered else "tool_calls", "message": message}],
         "usage": codec.loads(os.environ["REHEARSAL_USAGE"]),
-    })
-httpx.post = post
+    }))
+httpx.stream = stream
 
 script = sys.argv[1]
 sys.argv = sys.argv[1:]

@@ -107,7 +107,7 @@ Every request goes to `deepseek/deepseek-v4.1-flash-1214` on OpenRouter with `pr
 
 ## Refused answers
 
-`model_answers` in the report lists what every answer held, such as `message` beside `function_call:quote_services`. When there are several calls, the first one ran. A refused answer also has its own reason in `refused` and the full message. The runner keeps these, not the gateway, so only synthetic conversations are ever saved.
+`model_answers` in the report lists what every answer held, such as `message` beside `function_call:quote_services`. When there are several calls, the first one ran and `calls_not_run` keeps the others. A refused answer also has its own reason in `refused` and the full message. The runner keeps these, not the gateway, so only synthetic conversations are ever saved.
 
 A reply that the backend refused is another thing: the gateway could read it, and a number, a claim or a placeholder in it did not hold. Each turn lists every such reply in `refused_replies`, with its text and reason, and `summary` of a live lane counts them all. The reason of a refused number starts with the number in «». A turn that has one and whose `outcome` is not `ok` or `handoff` ended at reception because of it: one refusal is enough when the gateway had used the second try already (BL-A27).
 

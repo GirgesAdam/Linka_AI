@@ -422,6 +422,7 @@ class OpenRouterGateway:
         self.tool_call_records: list[dict[str, Any]] = []
         self._stateless_history: list[dict[str, Any]] = []
         self._pending_message: dict[str, Any] | None = None
+        self._calls_not_run: list[str] = []
         self._replayed_result_count = 0
         self._context_parts: dict[str, str] = {}
         # What the provider counted for the last request of the turn, that request in bytes, and
@@ -506,8 +507,16 @@ class OpenRouterGateway:
                     "content": as_text(results[-1]),
                 },
             ]
+            if self._calls_not_run:
+                # Its reasoning may say that these ran too. This is no tool result, because a claim
+                # counts the results of the turn.
+                said = (
+                    "Only the first tool call of your last answer ran. These did not run: "
+                    f"{', '.join(self._calls_not_run)}. Call each one again if it is still needed."
+                )
+                self._stateless_history.append({"role": "user", "content": as_text({"context": {"calls_not_run": said}})})
             self._replayed_result_count = len(results)
-            self._pending_message = None
+            self._pending_message, self._calls_not_run = None, []
             if changed:
                 append_user_context()
         elif len(results) != self._replayed_result_count:
@@ -536,7 +545,7 @@ class OpenRouterGateway:
         }
 
     @staticmethod
-    def _extract_usage(data: dict[str, Any]) -> dict[str, int] | None:
+    def _extract_usage(data: dict[str, Any]) -> dict[str, int | None] | None:
         usage = data.get("usage")
         if not isinstance(usage, dict):
             return None
@@ -566,7 +575,8 @@ class OpenRouterGateway:
             or reasoning_tokens < 0
             or reasoning_tokens > output_tokens
         ):
-            return None
+            # Providers count it in their own ways, and neither the charge nor the limits rest on it.
+            reasoning_tokens = None
         return {
             "input_tokens": input_tokens,
             "cached_input_tokens": cached_tokens,
@@ -600,10 +610,10 @@ class OpenRouterGateway:
                 return endpoint.get("provider")
         return data.get("provider")
 
-    @staticmethod
-    def _provider_message(data: Any) -> str | None:
+    @classmethod
+    def _provider_message(cls, data: Any) -> str | None:
         """Why a request failed, in the words of OpenRouter or its provider, for the run report."""
-        error = data.get("error") if isinstance(data, dict) else None
+        error = (data.get("error") or cls._choice(data).get("error")) if isinstance(data, dict) else None
         if not isinstance(error, dict):
             return None
         metadata = error.get("metadata")
@@ -657,8 +667,8 @@ class OpenRouterGateway:
                 raise _refused("call_not_an_object")
             # The model may write text beside a call. It was written before the tool ran, so it is
             # never read, stored or shown to the customer. It may also ask for several tools at
-            # once, and the cheapest providers have no setting against that. The first call runs.
-            # The model then sees only that call with its result, and asks again for what it needs.
+            # once, and the cheapest providers have no setting against that. The first call runs,
+            # and the next request says which ones did not.
             return self._parse_call(calls[0], data.get("id"))
 
         refusal = message.get("refusal")
@@ -690,7 +700,7 @@ class OpenRouterGateway:
             raise _refused("unknown_tool")
         if not isinstance(call_id, str) or not call_id:
             raise _refused("call_id_missing")
-        raw_arguments = function.get("arguments")
+        raw_arguments = self._arguments_of(function)
         try:
             arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
         except (ValueError, RecursionError) as exc:
@@ -811,7 +821,9 @@ class OpenRouterGateway:
             data, usage = self._send(payload, api_key, regenerating, form_correction=correct)
             action = self._read_answer(data, results)
         if isinstance(action, Call):
-            self._pending_message = self._answer_to_send_back(self._choice(data)["message"])
+            message = self._choice(data)["message"]
+            self._pending_message = self._answer_to_send_back(message)
+            self._calls_not_run = self._names_after_the_first(message["tool_calls"])
             self._replayed_result_count = len(results)
             self._answer_tokens = usage["output_tokens"]
         return action
@@ -825,7 +837,7 @@ class OpenRouterGateway:
     def _answer_to_send_back(message: dict[str, Any]) -> dict[str, Any]:
         """The call that ran, with the reasoning before it, which DeepSeek wants back unchanged."""
         call = message["tool_calls"][0]
-        arguments = call["function"]["arguments"]
+        arguments = OpenRouterGateway._arguments_of(call["function"])
         sent = {
             "role": "assistant",
             "content": None,
@@ -844,6 +856,20 @@ class OpenRouterGateway:
             if message.get(key):
                 return {**sent, key: message[key]}
         return sent
+
+    @staticmethod
+    def _arguments_of(function: dict[str, Any]) -> Any:
+        """The arguments as they came. Some providers leave them blank for a tool that takes none."""
+        arguments = function.get("arguments")
+        blank = arguments is None or (isinstance(arguments, str) and not arguments.strip())
+        return "{}" if blank else arguments
+
+    @staticmethod
+    def _names_after_the_first(calls: list[Any]) -> list[str]:
+        """The tools that were asked for beside the first one. A name that is no tool is left out."""
+        functions = [call.get("function") for call in calls[1:] if isinstance(call, dict)]
+        named = [function.get("name") for function in functions if isinstance(function, dict)]
+        return [name for name in named if isinstance(name, str) and name in SUPPORTED_TOOL_NAMES]
 
     def _corrected(self, payload: dict[str, Any], correction: str) -> dict[str, Any] | None:
         """The same request with the rule that the answer broke, or None when it does not fit.
@@ -898,7 +924,9 @@ class OpenRouterGateway:
             if self._transport is not None:
                 data = self._transport(payload)
             else:
-                response = httpx.post(
+                body = bytearray()
+                with httpx.stream(
+                    "POST",
                     CHAT_COMPLETIONS_URL,
                     headers={
                         "Authorization": f"Bearer {api_key}",
@@ -908,9 +936,15 @@ class OpenRouterGateway:
                     },
                     json=payload,
                     timeout=self.timeout_seconds,
-                )
-                http_status = response.status_code
-                data = response.json()
+                ) as response:
+                    http_status = response.status_code
+                    # The timeout of httpx is for one read, and blank bytes can keep a waiting
+                    # request alive. This is the limit for the whole answer.
+                    for chunk in response.iter_bytes():
+                        body += chunk
+                        if time.monotonic() - started > self.timeout_seconds:
+                            raise httpx.ReadTimeout("The whole answer took too long.")
+                data = json.loads(body)
             # OpenRouter can also report a failed provider inside an answer with status 200.
             if (http_status or 200) >= 400 or (isinstance(data, dict) and data.get("error")):
                 raise GatewayError("provider_error")
@@ -959,6 +993,7 @@ class OpenRouterGateway:
                 "grounding_regeneration": regenerating,
                 "form_correction": form_correction,
                 "cut_off": self._cut_off(data),
+                "provider_message": self._provider_message(data),
                 "status": "settled",
             }
         )

@@ -314,5 +314,17 @@ class CardTests(unittest.TestCase):
         self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L69", "L70", "L73", "L75"])
 
 
+class CredentialTests(unittest.TestCase):
+    def test_the_relay_does_not_start_with_the_model_key(self):
+        """It can write to a public repository, so it never holds the key that the runner reads."""
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.dict("os.environ", {"OPENROUTER_API_KEY": "synthetic"}),
+            patch("sys.argv", ["live_relay", folder]),
+            self.assertRaisesRegex(RelayError, "the_relay_must_not_hold_the_model_credential"),
+        ):
+            live_relay.main()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -138,6 +138,7 @@ class PilotGateTests(unittest.TestCase):
             "items": [
                 "reasoning", "message", "function_call:get_customer_context", "function_call:plan_cancellation",
             ],
+            "calls_not_run": [unknown],
         })
         self.assertEqual(refused["refused"], "unknown_tool")
         self.assertEqual(refused["output"], response(unknown)["choices"][0]["message"])
