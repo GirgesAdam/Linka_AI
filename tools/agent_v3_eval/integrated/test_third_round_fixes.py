@@ -329,9 +329,10 @@ def test_the_end_of_a_window_is_explained_once(booking_chat, text, sent):
 
 def test_the_reason_lists_the_results_of_the_turn(booking_chat):
     h = booking_chat
+    # Two lookups leave a doubt. With one, the claim is read from it (test_sixth_round_fixes).
     wrong = Reply("المتاح:\n{{window}}", claims("window", 0))
-    reason = refusal_reason(h, CONTEXT, day(h, "2026-12-17"), wrong)
-    assert "The results of this turn: 0 get_customer_context, 1 find_availability." in reason
+    reason = refusal_reason(h, CONTEXT, day(h, "2026-12-17"), day(h, "2026-12-16"), wrong)
+    assert "The results of this turn: 0 get_customer_context, 1 find_availability, 2 find_availability." in reason
     assert "may differ only in their days" not in reason
 
 
