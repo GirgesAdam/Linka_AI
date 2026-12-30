@@ -412,6 +412,7 @@ def _lane_report(cards: list[dict], records: list[dict], stopped: str | None) ->
                 name: sum(turn.get(name, 0) for record in records for turn in record["turns"])
                 for name in ("grounding_retries", "form_corrections")
             },
+            "refused_replies": sum(len(turn["refused_replies"]) for record in records for turn in record["turns"]),
             "requests": len(usage),
             "largest_input_tokens": max((item["input_tokens"] for item in usage), default=0),
         },

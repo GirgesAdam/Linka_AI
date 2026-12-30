@@ -18,6 +18,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_4_PATH,
     LIVE_CUSTOMERS_5_PATH,
     LIVE_CUSTOMERS_6_PATH,
+    LIVE_CUSTOMERS_7_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     ManifestError,
@@ -237,7 +238,7 @@ class CardTests(unittest.TestCase):
             card["fixture"]["customer_name"][0]
             for path in (
                 LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
-                LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH,
+                LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH, LIVE_CUSTOMERS_7_PATH,
             )
             for card in load_live_customers(path)["cases"]
         ]
@@ -298,6 +299,19 @@ class CardTests(unittest.TestCase):
         )
         # The gaps of L54 and L58 are only for a run that hands the question over. The others belong to the story.
         self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L53", "L54", "L56", "L57", "L58", "L63"])
+
+    def test_the_seventh_set_asks_for_numbers_and_never_for_reception(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_7_PATH)
+        cards = {card["case_id"]: card for card in manifest["cases"]}
+        self.assertEqual(list(cards), [f"L{number}" for number in range(65, 77)])
+        self.assertEqual(manifest["limits"], self.manifest["limits"])
+        # One visit each, on a known day and hour. No handoff is right here, so each one in a run needs a reason.
+        for key, card in cards.items():
+            with self.subTest(card=key):
+                (booking,) = card["expected"]["bookings"]
+                self.assertTrue("start" in card and {"days_from_start", "local_time"} <= set(booking))
+                self.assertEqual(card["expected"]["handoff_categories"], [])
+        self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L69", "L70", "L73", "L75"])
 
 
 if __name__ == "__main__":
