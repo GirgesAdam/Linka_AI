@@ -301,7 +301,7 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 
 - Run 52744182252 (`live_customers_7`, ceiling $1.00, one approval, now used) played L65 to L76 again on #454: 6 of 12 booked right, no critical failure, 109 requests, $0.0240 charged. The model asked the clinic's system in 11 of 12, and no reply was empty. That fits the cause named in #454 and does not prove it alone, because Baidu served none of these requests.
 - The other 6 went to reception, and none of them read a wrong fact. The owner asked for the fix: «جهّز الـ PR». Four changes, all in code. The instructions, the 13 tools and the business rules are the same.
-- **A claim at the wrong result** (4 conversations here, 3 on Muse). `get_customer_context` ran first and the claim named it, with the value in the result after it. The claim now moves when only one result can hold it.
+- **A claim at the wrong result** (4 conversations here, 2 on Muse). `get_customer_context` ran first and the claim named it, with the value in the result after it. The claim now moves when only one result can hold it.
 - **A booking reply without its details** (2 conversations here, 1 on Muse). The reply named the proposal and forgot `{{proposal}}`. The details are added at its end. A press still decides.
 - **A whole reply in plain text** (6 conversations, 8 answers). 7 of the 8 can be read without a doubt, and are. That saves a request and keeps the second try for a real mistake.
 - **Thinking that takes the room of the answer** (3 conversations in two runs). The second request thinks no more. An answer that breaks off with all its room used counts as cut, also when the provider calls it whole.
