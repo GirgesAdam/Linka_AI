@@ -72,7 +72,8 @@ def test_a_wrong_number_beside_the_right_one_is_still_refused(booking_chat):
 @pytest.mark.usefixtures("numbers_by_the_model")
 def test_one_price_of_two_is_not_enough(booking_chat):
     h = booking_chat
-    other = Call("quote_services", dict(**h.base, items=_items(h, "hydrafacial"), **QUOTE_DEFAULTS))
+    item = h.item | {"service_ref": _items(h, "hydrafacial")[0]["service_ref"]}
+    other = Call("quote_services", dict(**h.base, items=[item], **QUOTE_DEFAULTS))
     reason = refusal_reason(h, h.quote, other, Reply(PRICE_IN_WORDS, claims("price", 0, 1)))
     assert "Check: price" in reason
 

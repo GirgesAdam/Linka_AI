@@ -1540,6 +1540,15 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
     if proposal_to_display is not None and confirmation_proposal is not None:
         return refuse("One reply cannot confirm a booking and show another.")
 
+    if settings.agent_v3_model_writes_numbers:
+        # The model wrote the price or the length itself and sent its claim as well. The claim is right
+        # and has nothing to fill, so it is left out. Each number in the text is still checked below.
+        today = now.astimezone(resolve_timezone(workspace, None)).date()
+        for placeholder in map(_PLACEHOLDERS.get, ("price", "total", "duration")):
+            value = replacements.get(placeholder)
+            if value and placeholder not in reply.text and numbers.says_the_fact(reply.text, value, today):
+                del replacements[placeholder]
+
     found = Counter(_PLACEHOLDER.findall(reply.text))
     expected = Counter(item[2:-2] for item in replacements)
     expected.update({kind: len(texts) - 1 for kind, texts in apart.items()})

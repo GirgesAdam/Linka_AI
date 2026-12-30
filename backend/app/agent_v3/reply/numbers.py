@@ -622,6 +622,19 @@ def said_by_customer(texts: Iterable[str], today: date) -> tuple[set[int], set[d
     return hours, dates
 
 
+def says_the_fact(text: str, value: str, today: date) -> bool:
+    """Whether a text says a verified value that is one number and its unit, such as a price or a length.
+
+    Any other value holds more than its number, and then the text can lack a part of it.
+    """
+    value = value.translate(_DIGITS).strip()
+    facts = _read(value, today, SPELLED_HOUR.pattern)
+    if len(facts) != 1 or facts[0].text.strip() != value:
+        return False
+    written = _read(text.translate(_DIGITS), today, SPELLED_HOUR.pattern)
+    return any((one.kind, one.value) == (facts[0].kind, facts[0].value) for one in written)
+
+
 def problem(text: str, evidence: Evidence, said: Iterable[str] = (), names_from: str | None = None) -> str | None:
     """What is wrong with the first number that does not hold, or None.
 
