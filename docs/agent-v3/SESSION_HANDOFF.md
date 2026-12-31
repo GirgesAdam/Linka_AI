@@ -663,3 +663,15 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - The number check knows a service by the clinic's words. Checked alone, it refuses «الدراعات بـ 1200 جنيه» (ذراعين), «تحت الباط بـ 550 جنيه» beside other prices, «الهيدرا بـ 1800 جنيه» beside other prices, «في حدود 1000 جنيه», and a saving such as «أوفر بـ 150 جنيه». It reads the clinic's own names in every form that was tried. No price under another service passed. This is the known limit of BL-A34 and costs the second try, so look for it in L102, L107, L109 and L112 before you call a handoff there a new fault.
   - The points under "After the sixth DeepSeek run" still hold.
 - "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.
+
+## After the seventh DeepSeek run (1 January 2027)
+
+- Run 53043582943: 12 of 12 customers booked right, no critical failure. DECISION_LOG has the causes. Branch `claude/bare-hour-and-sunday`. Prompt v3.25 is the same.
+- Where: the days of `context.now` in `runtime/__init__.py`, the description of `requested_time` of `find_availability` in `V3_TOOL_CONTRACTS.json`, `_free_there` in `reply/numbers.py`. `SUNDAY_TOO` in `reply/__init__.py` is the second name, and `_one_name` takes it out of a reply.
+- For the reader of the next run:
+  - Take every weekday with a bare number after it («الخميس 6», "el gom3a 7") and compare the hour with the first lookup and with the booking details. Before, four customers of twelve lost it.
+  - Is a number that is a date still a date («الخميس 7 يناير», «يوم 12»)? And a range or a count after a day («الخميس 3 لـ 6», «السبت 2 جلسات»)?
+  - Take every «الحد» and compare it with the first lookup.
+  - No answer was cut at 4,096 tokens, so the question about BL-A37 has no new numbers.
+- The next customers should also start after the 15th of a month. On the clocks so far, most hours were a coming date as well.
+- **No run is approved.**

@@ -38,6 +38,8 @@ WEEKDAYS = {
     "ar": ("الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت", "الأحد"),
     "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
 }
+# Customers write Sunday like this. Only the model reads it, beside the first name.
+SUNDAY_TOO = " (الحد)"
 # A longer list is refused, never cut: a partial list would read as complete.
 MAX_LISTED_FACTS = 10
 # A window ends when its last session ends. It is not the last start.
@@ -1259,14 +1261,14 @@ def _claim_problem(claim, requests) -> str:
 
 
 def _one_name(reply):
-    """The reply with one name for each fact, so that a former name is not an error."""
+    """The reply with one name for each fact, so that a former name is not an error, and one name for Sunday."""
 
     def named(match):
         return "{{" + _FORMER_NAMES.get(match[1], match[1]) + "}}"
 
     return replace(
         reply,
-        text=_PLACEHOLDER.sub(named, reply.text),
+        text=_PLACEHOLDER.sub(named, reply.text).replace(SUNDAY_TOO, ""),
         claims=tuple(
             replace(
                 claim,

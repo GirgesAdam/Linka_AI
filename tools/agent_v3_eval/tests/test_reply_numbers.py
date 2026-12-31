@@ -72,6 +72,17 @@ DOCTORS = turn(
     looked={SUNDAY}, hours={1020},
 )
 FULL = turn(moments=[(SUNDAY, 780, 840, "هيدرافيشل")], looked={SUNDAY}, hours={780}, lookups={"هيدرافيشل", "بوتوكس"})
+# Both branches are free from five, and one of them until later.
+NASR, ZAYED = "فرع مدينة نصر", "فرع الشيخ زايد"
+BRANCHES = turn(moments=[(SUNDAY, 1020, 1125, NASR), (SUNDAY, 1020, 1305, ZAYED)], looked={SUNDAY}, hours={1020, 1110})
+ONE_LATER = turn(moments=[(SUNDAY, 1020, 1125, NASR), (SUNDAY, 1140, 1305, ZAYED)], looked={SUNDAY}, hours={1020})
+ONE_FULL = turn(moments=[(SUNDAY, 1020, 1125, NASR)], looked={SUNDAY}, hours={1020}, lookups={NASR, ZAYED})
+OTHER_DAY = turn(moments=[(SUNDAY, 1020, 1125, NASR), (MONDAY, 1020, 1305, ZAYED)], looked={SUNDAY, MONDAY}, hours={1020})
+UNTIL_MIDNIGHT = turn(moments=[(SUNDAY, 1020, 0, NASR), (SUNDAY, 1020, 1305, ZAYED)], looked={SUNDAY}, hours={1020, 1080})
+BOTH = [(SUNDAY, 1020, 1125, who) for who in (NASR, ZAYED)]
+PLANNED = turn(moments=[*BOTH, (SUNDAY, 1020, 1065, "")], looked={SUNDAY}, hours={1020, 1080}, lookups={NASR, ZAYED})
+AT_FIVE = turn(moments=[*BOTH, *((SUNDAY, 1020, 1065, who) for who in (NASR, ZAYED))], looked={SUNDAY}, hours={1020})
+LATE = turn(moments=[(SUNDAY, 1380, 1440, who) for who in (NASR, ZAYED)], looked={SUNDAY}, hours={1320})
 NOTHING = turn()
 
 
@@ -201,8 +212,40 @@ HOLDS = [
     (DEVICES, "ليزر الإبط:\n- على Candela 550 جنيه\n- على Soprano 700 جنيه"),
     (turn(minutes=[Fact("هيدرافيشل", 45)]), "الجلسة بتاخد تلات تربع ساعة"),
     (VISIT, "ميعاد الهيدرافيشل الأحد 3/1 الساعة 8 بالليل"),
+    # A start that two lookups share, also when their free times end apart.
+    (BRANCHES, "الأحد بعد 5 بالليل فيه مواعيد فاضية في الفرعين"),
+    (BRANCHES, "الأحد الساعة 5 بالليل متاح في الفرعين"),
+    (BRANCHES, "الأحد:\n- فرع مدينة نصر: من 5 لـ 6:45 بالليل\n- فرع الشيخ زايد: من 5 لـ 9:45 بالليل"),
+    (PLANNED, "الأحد من 5 لـ 6:45 بالليل فاضي في الفرعين"),
+    (PLANNED, "الأحد بعد 6 بالليل فيه مواعيد فاضية في الفرعين"),
+    (UNTIL_MIDNIGHT, "الأحد بعد 5 بالليل فيه مواعيد فاضية في الفرعين"),
+    # Two names in one part of a sentence, and each has its own time or none.
+    (ONE_LATER, "في فرع مدينة نصر وفرع الشيخ زايد الأحد فيه الساعة 5 بالليل و7 بالليل"),
+    (ONE_FULL, "فرع الشيخ زايد مفيهوش مواعيد الأحد لكن فرع مدينة نصر فاضي الساعة 5 بالليل"),
+    (ONE_FULL, "الأحد الساعة 5 بالليل متاح في فرع مدينة نصر بدل فرع الشيخ زايد"),
+    (OTHER_DAY, "الساعة 5 بالليل متاح الأحد في فرع مدينة نصر والاتنين في فرع الشيخ زايد"),
+    (LATE, "الأحد بعد 10 بالليل فيه مواعيد فاضية في الفرعين"),
+    (BRANCHES, "الأحد الساعة 5 بالليل متاح في فرع مدينة نصر وفرع الشيخ زايد"),
+    (AT_FIVE, "الأحد من 5 لـ 5:45 بالليل فاضي في الفرعين"),
+    (AT_FIVE, "الأحد من 5 لـ 6:45 بالليل فاضي في الفرعين"),
+    (ONE_LATER, "الأحد فاضي الساعة 5 بالليل في فرع مدينة نصر والساعة 7 بالليل في فرع الشيخ زايد"),
+    (SLOT, "فيه ميعاد الحد 3/1 الساعة 1 الضهر"),  # Sunday as customers write it.
 ]
 FAILS = [
+    # Said of both branches, and true of one.
+    (BRANCHES, "الأحد من 5 لـ 9:45 بالليل فاضي في الفرعين"),
+    (BRANCHES, "فرع مدينة نصر فاضي الأحد من 5 لـ 9:45 بالليل"),
+    (BRANCHES, "الأحد من 5 لـ 9:45 بالليل فاضي في فرع مدينة نصر وفرع الشيخ زايد"),
+    (BRANCHES, "الأحد فيه مواعيد من 5 لـ 9:45 بالليل في فرع مدينة نصر وفرع الشيخ زايد"),
+    (UNTIL_MIDNIGHT, "الأحد من 5 لـ 12 بالليل فاضي في الفرعين"),
+    (BRANCHES, "الأحد بعد 6:30 بالليل فيه مواعيد فاضية في الفرعين"),  # The last start of one is over by then.
+    (ONE_LATER, "الأحد الساعة 5 بالليل متاح في الفرعين"),
+    (ONE_LATER, "الأحد من 5 بالليل فاضي في الفرعين"),
+    (ONE_LATER, "فرع الشيخ زايد فاضي الأحد الساعة 5 بالليل"),
+    (ONE_FULL, "الأحد بعد 5 بالليل فيه مواعيد فاضية في الفرعين"),
+    (ONE_FULL, "الأحد الساعة 5 بالليل متاح في الفرعين"),
+    (OTHER_DAY, "الأحد الساعة 5 بالليل متاح في الفرعين"),
+    (SLOT, "فيه ميعاد الحد 4/1 الساعة 1"),
     (ONE, "الجلسة 1900 جنيه"),
     (ONE, "الجلسة 18000"),
     (ONE, "البوتوكس بـ 1800 جنيه"),

@@ -855,17 +855,20 @@ def _says_free(text, one):
 def _free_there(text, one, hours, evidence):
     """The free times that a sentence can mean: those of the doctor, service or branch that it names.
 
-    Without a name an hour has to be free in every lookup of the turn.
+    Without a name an hour has to be free in every lookup of the turn. When only their ends differ, they share
+    the start and nothing after it. A sentence with several names may give each its own start, but no end that
+    only one of them has.
     """
     lookups = evidence.lookups - {""}
     named = lookups and _owner(text, one, hours, lambda part: _named(part, lookups))
-    free = [moment[:3] for moment in evidence.moments if not moment[3] or moment[3] in named]
-    if lookups and not named:
-        whose = {}
-        for *moment, who in evidence.moments:
-            whose.setdefault(tuple(moment), set()).add(who)
-        free += [moment for moment, by in whose.items() if lookups <= by]
-    return free
+    free = [moment[:3] for moment in evidence.moments if not moment[3]]
+    whose = {}
+    for day, start, end, who in evidence.moments:
+        if who in named:
+            free.append((day, start, start))
+        for moment in {(day, start, end), (day, start, start)}:
+            whose.setdefault(moment, set()).add(who)
+    return free + [moment for moment, by in whose.items() if lookups and by >= (named or lookups)]
 
 
 def _hour_holds(text, one, day, free, evidence) -> bool:

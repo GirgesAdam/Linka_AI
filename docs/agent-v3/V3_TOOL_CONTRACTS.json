@@ -1389,7 +1389,7 @@
                 "additionalProperties": false
               }
             ],
-            "description": "Send the typed spoken clock as kind=exact. HH:MM is permitted only for an explicit 24-hour clock or a backend-resolved value. before/after anchors use the same typed exact expression. When the customer gives a start and an end hour and asks for no single hour between them, send both as kind=between: only starts from the start to the end are returned, both included. Never infer AM/PM from free time."
+            "description": "Send the typed spoken clock as kind=exact. HH:MM is permitted only for an explicit 24-hour clock or a backend-resolved value. before/after anchors use the same typed exact expression. When the customer gives a start and an end hour and asks for no single hour between them, send both as kind=between: only starts from the start to the end are returned, both included. Never infer AM/PM from free time. When one number from 1 to 12 stands right after a weekday, or after a day such as tomorrow, and it starts no range and counts nothing, it is the hour and not a day of the month: send it as kind=exact, with period=unspecified when none was said. A number with a month, or right after «يوم», stays a date."
           },
           "date_range": {
             "anyOf": [

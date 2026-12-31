@@ -194,6 +194,15 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual([message["role"] for message in payload["messages"]], ["system", "user"])
         self.assertEqual(payload["messages"][0]["content"], gateway._instructions)
 
+    def test_the_time_field_says_that_a_number_after_a_weekday_is_an_hour(self):
+        """The list of coming days puts a date beside each weekday, and nothing else says what such a number is."""
+        payload = self.make_gateway(FakeTransport())._build_payload({"language": "ar"}, [])
+        (find,) = [tool["function"] for tool in payload["tools"] if tool["function"]["name"] == "find_availability"]
+        said = find["parameters"]["properties"]["requested_time"]["description"]
+        self.assertIn("right after a weekday", said)
+        self.assertIn("is the hour", said)
+        self.assertIn("stays a date", said)  # «الخميس 7 يناير» and «يوم 12».
+
     def test_the_cheapest_provider_that_can_do_the_job_is_asked_for(self):
         """The owner's rule of 30 December 2026, and nothing that would leave the cheapest one out."""
         payload = self.make_gateway(FakeTransport())._build_payload({"language": "ar"}, [])
