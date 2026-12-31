@@ -598,7 +598,8 @@ class OpenRouterGateway:
                 {
                     "role": "tool",
                     "tool_call_id": self._pending_message["tool_calls"][0]["id"],
-                    "content": as_text(results[-1]),
+                    # Its number stands in it, so that a claim copies its source and counts nothing.
+                    "content": as_text({"source": len(results) - 1, **results[-1]}),
                 },
             ]
             if self._calls_not_run:
