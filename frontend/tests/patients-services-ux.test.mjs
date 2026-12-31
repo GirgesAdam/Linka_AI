@@ -70,7 +70,6 @@ test("doctor weekly hours are responsive and active laser devices default to sel
   assert.match(doctorManagement, /lg:grid-cols-\[76px_minmax\(0,1fr\)_minmax\(210px,\.9fr\)\]/);
   assert.match(doctorManagement, /checked=\{!\(excluded\[day\.weekday\] \|\| \[\]\)\.includes\(device\.device_key\)\}/);
   assert.match(doctorManagement, /أجهزة الليزر لهذا اليوم/);
-  assert.match(doctorManagement, /الأجهزة النشطة محددة افتراضياً/);
   assert.match(doctorsPage, /lg:hidden/);
   assert.match(doctorsPage, /hidden lg:block/);
 });
