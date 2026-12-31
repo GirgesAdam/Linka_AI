@@ -859,13 +859,27 @@ def _free_there(text, one, hours, evidence):
     """
     lookups = evidence.lookups - {""}
     named = lookups and _owner(text, one, hours, lambda part: _named(part, lookups))
-    free = [moment[:3] for moment in evidence.moments if not moment[3] or moment[3] in named]
-    if lookups and not named:
-        whose = {}
-        for *moment, who in evidence.moments:
-            whose.setdefault(tuple(moment), set()).add(who)
-        free += [moment for moment, by in whose.items() if lookups <= by]
-    return free
+    free = [moment[:3] for moment in evidence.moments if not moment[3]]
+    if not lookups:
+        return free
+    shared = _shared(evidence.moments, named or lookups)
+    if named:
+        # Said of several, a start that only one of them has can still be its own. An end has to be theirs.
+        free += [(day, start, start) for day, start, _end, who in evidence.moments if who in named]
+    return free + shared
+
+
+def _shared(moments, names):
+    """The free times that all of these lookups have. Those that start together are shared until the first one ends."""
+    ends = {}
+    for day, start, end, who in moments:
+        if who in names:  # An end at midnight is written 0.
+            ends.setdefault((day, start), {}).setdefault(who, set()).add(end if end > start else end + 24 * 60)
+    return [
+        (*at, end % (24 * 60))
+        for at, by in ends.items() if by.keys() >= names
+        for end in {min(map(max, by.values())), *set.intersection(*by.values())}
+    ]
 
 
 def _hour_holds(text, one, day, free, evidence) -> bool:

@@ -78,6 +78,10 @@ BRANCHES = turn(moments=[(SUNDAY, 1020, 1125, NASR), (SUNDAY, 1020, 1305, ZAYED)
 ONE_LATER = turn(moments=[(SUNDAY, 1020, 1125, NASR), (SUNDAY, 1140, 1305, ZAYED)], looked={SUNDAY}, hours={1020})
 ONE_FULL = turn(moments=[(SUNDAY, 1020, 1125, NASR)], looked={SUNDAY}, hours={1020}, lookups={NASR, ZAYED})
 OTHER_DAY = turn(moments=[(SUNDAY, 1020, 1125, NASR), (MONDAY, 1020, 1305, ZAYED)], looked={SUNDAY, MONDAY}, hours={1020})
+UNTIL_MIDNIGHT = turn(moments=[(SUNDAY, 1020, 0, NASR), (SUNDAY, 1020, 1305, ZAYED)], looked={SUNDAY}, hours={1020, 1080})
+BOTH = [(SUNDAY, 1020, 1125, who) for who in (NASR, ZAYED)]
+PLANNED = turn(moments=[*BOTH, (SUNDAY, 1020, 1065, "")], looked={SUNDAY}, hours={1020, 1080}, lookups={NASR, ZAYED})
+AT_FIVE = turn(moments=[*BOTH, *((SUNDAY, 1020, 1065, who) for who in (NASR, ZAYED))], looked={SUNDAY}, hours={1020})
 NOTHING = turn()
 
 
@@ -212,12 +216,23 @@ HOLDS = [
     (BRANCHES, "الأحد الساعة 5 بالليل متاح في الفرعين"),
     (BRANCHES, "الأحد من 5 لـ 6:45 بالليل فاضي في الفرعين"),
     (BRANCHES, "الأحد:\n- فرع مدينة نصر: من 5 لـ 6:45 بالليل\n- فرع الشيخ زايد: من 5 لـ 9:45 بالليل"),
+    (UNTIL_MIDNIGHT, "الأحد من 5 لـ 9:45 بالليل فاضي في الفرعين"),
+    (UNTIL_MIDNIGHT, "الأحد بعد 6 بالليل فيه مواعيد فاضية في الفرعين"),
+    (PLANNED, "الأحد من 5 لـ 6:45 بالليل فاضي في الفرعين"),
+    (PLANNED, "الأحد بعد 6 بالليل فيه مواعيد فاضية في الفرعين"),
+    (AT_FIVE, "الأحد من 5 لـ 5:45 بالليل فاضي في الفرعين"),
+    (AT_FIVE, "الأحد من 5 لـ 6:45 بالليل فاضي في الفرعين"),
+    (BRANCHES, "الأحد من 5 لـ 6:45 بالليل فاضي في فرع مدينة نصر وفرع الشيخ زايد"),
+    (ONE_LATER, "الأحد فاضي الساعة 5 بالليل في فرع مدينة نصر والساعة 7 بالليل في فرع الشيخ زايد"),
     (SLOT, "فيه ميعاد الحد 3/1 الساعة 1 الضهر"),  # Sunday as customers write it.
 ]
 FAILS = [
     # Said of both branches, and true of one.
     (BRANCHES, "الأحد من 5 لـ 9:45 بالليل فاضي في الفرعين"),
     (BRANCHES, "فرع مدينة نصر فاضي الأحد من 5 لـ 9:45 بالليل"),
+    (BRANCHES, "الأحد من 5 لـ 9:45 بالليل فاضي في فرع مدينة نصر وفرع الشيخ زايد"),
+    (BRANCHES, "الأحد فيه مواعيد من 5 لـ 9:45 بالليل في فرع مدينة نصر وفرع الشيخ زايد"),
+    (UNTIL_MIDNIGHT, "الأحد من 5 لـ 12 بالليل فاضي في الفرعين"),
     (ONE_LATER, "الأحد الساعة 5 بالليل متاح في الفرعين"),
     (ONE_LATER, "الأحد من 5 بالليل فاضي في الفرعين"),
     (ONE_LATER, "فرع الشيخ زايد فاضي الأحد الساعة 5 بالليل"),
