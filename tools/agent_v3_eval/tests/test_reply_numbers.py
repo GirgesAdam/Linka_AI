@@ -371,7 +371,39 @@ SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
 ]
 
 
+FOR_A_DAY = [  # Evidence, a day after «لـ» with its article, whether it holds. Today is a Saturday.
+    # The coming days are in context.now, so their dates may be named beside their weekday.
+    (NOTHING, "تحبي نكمّل الحجز للأحد 3/1؟", True),
+    (NOTHING, "تحبي نكمّل الحجز للخميس ٠٧/٠١/٢٠٢٧؟", True),
+    (NOTHING, "تحبي نكمّل الحجز للاتنين 4/1؟", True),
+    (NOTHING, "تحبي نكمّل الحجز للجمعة أو للخميس 7/1؟", True),
+    (SLOT, "ميعاد للأحد 3/1 الساعة 1 الضهر", True),
+    (SLOT, "ميعاد للأحد الساعة 1 الضهر", True),
+    (NOTHING, "تحبي نكمّل الحجز للخميس 14/1؟", False),  # Not the coming one, and nobody looked it up.
+    (NOTHING, "تحبي نكمّل الحجز للجمعة 7/1؟", False),
+    (SLOT, "ميعاد للاتنين 3/1", False),
+    (SLOT, "ميعاد للأربع 3/1", False),
+    (WINDOWS, "فيه ميعاد للاتنين 4/1 الساعة 11 الصبح", False),  # Free on the Sunday.
+    # These words mean a day only beside its date: «للاتنين» is also "for both", and «للحد» "to the limit".
+    (TWO, "السعر للاتنين 3800 جنيه", True),
+    (SLOT, "السعر واحد للاتنين، والميعاد الساعة 1 الضهر", True),
+    (SLOT, "وصلنا للحد الأقصى، والميعاد الساعة 1 الضهر", True),
+    # A day that this turn did not look up may be named, and only a lookup says that it is free.
+    (NOTHING, "الأحد 3/1 فاضي", False),
+    (NOTHING, "عندنا مواعيد متاحة للأحد 3/1", False),
+    (NOTHING, "تحبي أشوفلك الأحد 3/1 فاضي ولا لأ؟", True),
+    (NOTHING, "الأحد 3/1 مش متاح", True),
+    (SLOT, "الأحد 3/1 فاضي", True),
+]
+
+
 class ReplyNumbersTests(unittest.TestCase):
+    def test_a_day_with_its_article_and_preposition_is_a_day(self):
+        """Run 52969963347: a right question was refused because its day stood as «للسبت»."""
+        for evidence, text, holds in FOR_A_DAY:
+            with self.subTest(text):
+                self.assertEqual(problem(text, evidence) is None, holds)
+
     def test_right_numbers_pass(self):
         for evidence, text in HOLDS:
             with self.subTest(text):
