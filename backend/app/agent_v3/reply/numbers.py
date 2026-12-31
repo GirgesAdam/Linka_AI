@@ -89,6 +89,10 @@ _DAY_WORDS = (
 )
 # These three also mean "the two", "the three" and "the four".
 _ALSO_A_COUNT = re.compile(r"الاتنين|الإتنين|التلات|ال[أا]ربع")
+# «للسبت»: «لـ» and the article are one word. The unsure ones are also "for both" and "to the limit".
+_FOR_THE_DAY = re.compile(
+    r"(?<!\w)و?(?P<article>ل)ل(?:(?P<sure>سبت|خميس|جمع[ةه]|[أا]حد|[اإ]?ثنين|[تث]لاثاء|تلاتاء|[أا]ربعاء)|[اإ]?تنين|تلات|[أا]ربع|حد)(?!\w)"
+)
 _LOOKS_LIKE_A_DAY = re.compile(r"\s*(?:\d|الساع[ةه]|بعد|قبل|الجاي|اللي جاي|القادم|من\s+\d|الصبح|الضهر|بالليل)")
 _RELATIVE = (
     (r"بعد\s+بكر[ةه]|day after tomorrow", 2), (r"بكر[ةه]|tomorrow", 1), (r"النهارد[ةه]|اليوم(?=\s+(?:الساع|\d))|today", 0),
@@ -529,8 +533,18 @@ def _known_days(evidence):
     return {day for day, *_times in [*evidence.moments, *evidence.visits]} | evidence.dates | evidence.looked
 
 
+def _with_its_article(text, found):
+    """«للسبت» as «السبت», in the same length. An unsure word is a day only beside its date."""
+    for match in _FOR_THE_DAY.finditer(text):
+        at = match.start("article")
+        if match["sure"] or any(one.kind == "date" and _side_by_side(text, at, match.end(), one.start, one.end) for one in found):
+            text = f"{text[:at]}ا{text[at + 1 :]}"
+    return text
+
+
 def _days(text, found, evidence):
     """The days that a text names, each with the dates it can mean."""
+    text = _with_its_article(text, found)
     named = [(one.start, one.end, {one.value}) for one in found if one.kind == "date" and one.value]
     known = _known_days(evidence)
     near = {evidence.today + timedelta(days=ahead) for ahead in range(14)}
@@ -870,11 +884,13 @@ def _date_problem(text, one, days, evidence, said) -> str | None:
     ]
     if any(one.value.weekday() not in {day.weekday() for day in dates} for dates in chain):
         return f"it is a {one.value:%A}, and another day is named beside it"
-    # context.now lists the coming days with their weekdays, and the backend wrote that list. A turn
-    # that looked days up says only those.
-    coming = {evidence.today + timedelta(days=ahead) for ahead in range(7)}
-    if one.value in known or (one.value in coming and weekdays and not evidence.looked):
+    if one.value in known:
         return None
+    # context.now lists the coming days with their weekdays, and the backend wrote that list. A turn
+    # that looked days up says only those. Without a lookup nothing says that such a day is free.
+    coming = {evidence.today + timedelta(days=ahead) for ahead in range(7)}
+    if one.value in coming and weekdays and not evidence.looked:
+        return "no lookup of this turn says that this day is free" if _says_free(text, one) else None
     return "it is not a date of a result of this turn"
 
 
