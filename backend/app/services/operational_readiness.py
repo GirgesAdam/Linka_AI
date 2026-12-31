@@ -583,20 +583,15 @@ def build_workspace_operational_readiness(
     )
 
     provider_name = settings.llm_provider
-    provider_display_name = "OpenAI" if provider_name == "openai" else "Gemini"
-    provider_configured = (
-        bool(settings.openai_api_key)
-        if provider_name == "openai"
-        else bool(settings.gemini_api_key)
-    )
+    provider_configured = bool(settings.openrouter_api_key)
     _check(
         checks,
         key="llm_provider_configuration",
         severity="pass" if provider_configured else "fail",
         message=(
-            f"{provider_display_name} API key is configured."
+            "OpenRouter API key is configured."
             if provider_configured
-            else f"{provider_display_name} API key is not configured."
+            else "OpenRouter API key is not configured."
         ),
         value=provider_configured,
         details={"provider": provider_name},
@@ -607,30 +602,16 @@ def build_workspace_operational_readiness(
         "router": (settings.gemini_router_model, settings.gemini_router_fallback_model),
         "flow": (settings.gemini_flow_model, settings.gemini_flow_fallback_model),
     }
-    if provider_name == "openai":
-        runtime_fallback_ok = True
-        runtime_failover_message = (
-            "OpenAI customer-agent roles use the configured single-model strategy; "
-            "provider retries and the per-model circuit breaker remain enabled."
-        )
-        runtime_strategy = "single_model"
-    else:
-        runtime_fallback_ok = all(
-            bool(fallback and fallback != primary)
-            for primary, fallback in runtime_fallbacks.values()
-        )
-        runtime_failover_message = (
-            "Customer-agent runtime 5xx failover is configured for agent, router, and flow roles."
-            if runtime_fallback_ok
-            else "One or more customer-agent runtime roles has no distinct fallback model configured."
-        )
-        runtime_strategy = "cross_model_failover"
+    runtime_strategy = "single_model"
     _check(
         checks,
         key="customer_agent_provider_failover",
-        severity="pass" if runtime_fallback_ok else "warn",
-        message=runtime_failover_message,
-        value=runtime_fallback_ok,
+        severity="pass",
+        message=(
+            "Customer-agent roles use one model; provider retries and the per-model "
+            "circuit breaker remain enabled."
+        ),
+        value=True,
         details={
             "provider": provider_name,
             "strategy": runtime_strategy,
@@ -642,27 +623,13 @@ def build_workspace_operational_readiness(
     )
 
     fallback = settings.gemini_onboarding_fallback_model
-    if provider_name == "openai":
-        fallback_ok = True
-        onboarding_failover_message = (
-            "OpenAI onboarding uses the configured single-model strategy with provider retries "
-            "and circuit-breaker protection."
-        )
-        onboarding_strategy = "single_model"
-    else:
-        fallback_ok = bool(fallback and fallback != settings.gemini_onboarding_model)
-        onboarding_failover_message = (
-            f"Onboarding failover configured: {settings.gemini_onboarding_model} → {fallback}."
-            if fallback_ok
-            else "AI onboarding has no distinct fallback model configured."
-        )
-        onboarding_strategy = "cross_model_failover"
+    onboarding_strategy = "single_model"
     _check(
         checks,
         key="onboarding_provider_failover",
-        severity="pass" if fallback_ok else "warn",
-        message=onboarding_failover_message,
-        value=fallback_ok,
+        severity="pass",
+        message="Onboarding uses one model with provider retries.",
+        value=True,
         details={"provider": provider_name, "strategy": onboarding_strategy},
     )
 

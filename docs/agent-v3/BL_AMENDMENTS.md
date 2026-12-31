@@ -261,4 +261,14 @@ Owner clarification for OD-08, OD-08a, MS-03, MS-10, T33 and MD-T02. This supers
 - **Records:** the runs, reports and evidence that name Muse stay as they are. They say nothing about DeepSeek.
 - **Evidence:** `tools/agent_v3_eval/tests/test_model_gateway.py`, `test_spend_guard.py` and `tools/agent_v3_eval/integrated/test_live_rehearsal.py`. Every answer in them is scripted. **How DeepSeek understands, calls tools and writes is not measured.**
 
+## BL-A36 — Every other model request goes through OpenRouter too | 31 December 2026
+
+- **Authority:** Explicit owner decisions recorded on 31 December 2026: «كل حاجة على OpenRouter», then the page of `deepseek/deepseek-v4.1-flash-1214` as the model, then approval of the plan.
+- **Decision:** the clinic knowledge assistant, the setup planner, the follow-up writer and the frozen V2 no longer call OpenAI. They use the model, the price limits and the routing of BL-A35, without a fallback model. `OPENROUTER_API_KEY` replaces every `OPENAI_*` variable, and an old one that is still set changes nothing.
+- **What does not change:** the code of V2 and the gate of V3, which still reads its key only in the protected workflow. Customer replies and AI follow-ups stay off.
+- **What stops:** the old V2 review workflows that pass an OpenAI key.
+- **Before the merge:** a merge deploys the backend, so `OPENROUTER_API_KEY` has to be in Railway first. Without it the clinic knowledge assistant answers that the model is not configured.
+- **Data:** the assistants send the clinic's setup, with names, phones and emails of doctors, to the cheapest provider. Its data policy is not checked (BL-A35).
+- **Evidence:** `backend/tests/test_openrouter_provider.py`. Every answer in it is scripted. **How DeepSeek fills the forms of these assistants is not measured.**
+
 **Evidence for BL-A17, BL-A18, BL-A20 and BL-A21:** `tools/agent_v3_eval/integrated/test_owner_answers.py`. FakeModel scripts the wording, so the effect on Muse is not measured.

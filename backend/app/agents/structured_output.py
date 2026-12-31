@@ -4,6 +4,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any, TypeVar
 
+from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage
 from pydantic import BaseModel, ValidationError
@@ -271,7 +272,13 @@ def invoke_typed_structured_output(
         strict=True,
     )
 
-    result = invoke_model(lambda: structured.invoke(messages))
+    try:
+        result = invoke_model(lambda: structured.invoke(messages))
+    except OutputParserException as exc:
+        raise StructuredOutputError(
+            "LLM provider returned text that is not the requested JSON.",
+            validation_category="payload_extraction",
+        ) from exc
 
     try:
         if isinstance(result, schema):

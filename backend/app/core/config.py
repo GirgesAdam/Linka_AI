@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+
 
 class Settings(BaseSettings):
     app_name: str = "Linka"
@@ -27,24 +29,12 @@ class Settings(BaseSettings):
     supabase_publishable_key: str
     supabase_secret_key: str
 
-    # Linka uses OpenAI for all LLM generation. Luna is the normal low-cost model;
-    # GPT-5 mini is a separate affordable model used only for cross-model failover.
-    llm_provider: Literal["openai"] = "openai"
-    openai_api_key: str | None = None
-    openai_model: str = "gpt-6-luna"
-    openai_fallback_model: str | None = "gpt-5-mini"
-    openai_reasoning_effort: Literal[
-        "none", "low", "medium", "high", "xhigh", "max"
-    ] = "low"
-    openai_fallback_reasoning_effort: Literal[
-        "none", "low", "medium", "high"
-    ] = "low"
-    openai_onboarding_max_output_tokens: int = Field(
-        default=8192,
-        ge=2048,
-        le=65536,
-    )
-    openai_embedding_model: str = "text-embedding-3-small"
+    # Every model request goes to OpenRouter, to one model without a fallback (BL-A35, BL-A36).
+    openrouter_api_key: str | None = None
+    # The frozen V2 reads these two names. The environment cannot change them.
+    openai_model: str = OPENROUTER_MODEL
+    openai_fallback_model: str | None = None
+    onboarding_max_output_tokens: int = Field(default=8192, ge=2048, le=65536)
 
     llm_timeout_seconds: int = Field(default=60, ge=5, le=300)
     llm_max_retries: int = Field(default=2, ge=0, le=6)
@@ -168,11 +158,7 @@ class Settings(BaseSettings):
             raise ValueError("Use a Supabase sb_secret_... key for SUPABASE_SECRET_KEY.")
         return value
 
-    @field_validator(
-        "openai_api_key",
-        "openai_fallback_model",
-        mode="before",
-    )
+    @field_validator("openrouter_api_key", mode="before")
     @classmethod
     def normalize_optional_value(cls, value: object) -> object:
         if isinstance(value, str):
@@ -180,17 +166,22 @@ class Settings(BaseSettings):
             return value or None
         return value
 
-    @field_validator("openai_model", "openai_embedding_model")
+    @field_validator("openai_model", mode="before")
     @classmethod
-    def validate_required_model_name(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("OpenAI model names cannot be empty.")
-        return normalized
+    def keep_the_chosen_model(cls, _value: object) -> str:
+        return OPENROUTER_MODEL
+
+    @field_validator("openai_fallback_model", mode="before")
+    @classmethod
+    def keep_no_fallback_model(cls, _value: object) -> None:
+        return None
+
+    @property
+    def llm_provider(self) -> str:
+        return "openrouter"
 
     # Compatibility aliases keep the existing orchestration call sites stable
-    # while the provider itself is now OpenAI-only. These all resolve to OpenAI
-    # model IDs and never select another provider.
+    # while every request goes to OpenRouter. These all resolve to the one model.
     @property
     def gemini_realtime_interpreter_model(self) -> str:
         return self.openai_model
@@ -204,20 +195,12 @@ class Settings(BaseSettings):
         return None
 
     @property
-    def gemini_realtime_interpreter_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
-
-    @property
     def gemini_realtime_composer_model(self) -> str:
         return self.openai_model
 
     @property
     def gemini_realtime_composer_fallback_model(self) -> str | None:
         return self.openai_fallback_model
-
-    @property
-    def gemini_realtime_composer_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
 
     @property
     def gemini_agent_model(self) -> str:
@@ -228,20 +211,12 @@ class Settings(BaseSettings):
         return self.openai_fallback_model
 
     @property
-    def gemini_agent_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
-
-    @property
     def gemini_router_model(self) -> str:
         return self.openai_model
 
     @property
     def gemini_router_fallback_model(self) -> str | None:
         return self.openai_fallback_model
-
-    @property
-    def gemini_router_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
 
     @property
     def gemini_flow_model(self) -> str:
@@ -252,10 +227,6 @@ class Settings(BaseSettings):
         return self.openai_fallback_model
 
     @property
-    def gemini_flow_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
-
-    @property
     def gemini_onboarding_model(self) -> str:
         return self.openai_model
 
@@ -264,24 +235,12 @@ class Settings(BaseSettings):
         return self.openai_fallback_model
 
     @property
-    def gemini_onboarding_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
-
-    @property
     def gemini_onboarding_max_output_tokens(self) -> int:
-        return self.openai_onboarding_max_output_tokens
+        return self.onboarding_max_output_tokens
 
     @property
     def gemini_utility_model(self) -> str:
         return self.openai_model
-
-    @property
-    def gemini_utility_thinking_level(self) -> str:
-        return self.openai_reasoning_effort
-
-    @property
-    def gemini_embedding_model(self) -> str:
-        return self.openai_embedding_model
 
     @property
     def cors_origins(self) -> list[str]:

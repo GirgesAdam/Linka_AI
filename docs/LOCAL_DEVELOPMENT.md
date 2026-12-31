@@ -1,6 +1,6 @@
 # Local Development
 
-Requirements: Python 3.12, Node.js 20+, Supabase/PostgreSQL, Supabase Auth, and a Gemini API key for AI-enabled flows.
+Requirements: Python 3.12, Node.js 20+, Supabase/PostgreSQL, Supabase Auth, and an OpenRouter API key for the clinic setup assistants (paid, optional).
 
 Backend:
 
