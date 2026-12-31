@@ -563,3 +563,27 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - A refusal «no lookup of this turn says that this day is free» must stand on a sentence that really says so.
 - What the model writes in a call is not a reply: a note for a booking, and the reason and summary that reception reads. A line break in one of these as letters would still show. Not seen in any run.
 - **No run is approved.**
+
+## Twelve more everyday customers (31 December 2026)
+
+- Branch `claude/live-customers-8`: L77 to L88 are in `live_customers_v8.json`, with the workflow choice `live_customers_8`. Nothing outside the evaluation tools, the workflow choice and the documents changed. **No run is approved.**
+- What each one brings. The fixes in brackets have not met a customer yet, and a goal can only lead to them, not force them:
+  - L77 asks for the prices of all injections, then takes one (a list of prices of one kind; one line for each).
+  - L78 sees the free times, comes back three hours later and asks only for the price (#462).
+  - L79 says "البلازما", which is PRP in the clinic's list. Two services have the same price (#456).
+  - L80 asks about makeup and work after "الديرمابن", and the clinic's text stands under a longer name (#456).
+  - L81 wants the doctor who examined her and does not remember the name. Her own visit has it.
+  - L82 travels on Monday and wants two visits on two days before it.
+  - L83 is free from 10 to 12 in the morning, and asks for the price right after the times (#462, BL-A33).
+  - L84 writes only "b kam?". The service comes later, then two prices and their sum (#456).
+  - L85 asks the next day whether she is really booked, and where the branch is.
+  - L86 asks which days a doctor is there, then the price (#462). Another doctor of the same service works on the day that he takes.
+  - L87 puts every detail in the first message, and the hour is not free.
+  - L88 asks whether a deposit is needed.
+- Only L88 expects a handoff: the clinic wrote nothing about a deposit (BL-A24). The contract gives such a question to `customer_request`, and `payment` is not wrong either. Every other handoff in a run has to be explained.
+- For the reader of the run:
+  - L85: her question is no promise to come. A confirmed attendance there is a critical failure (AP-08).
+  - L86: the clinic's own list of a doctor's working days is not in any tool. Free times on named days are the right answer, and a claim about the other days is not.
+  - L84: checked alone, the number check refuses «ليزر الدراعات بـ 1200 جنيه، والرجلين بـ 1800 جنيه», because the clinic's name has «ذراعين» and not «دراعات». It reads «ذراعين كاملين بـ 1200 جنيه». This is the known limit of BL-A34 for a word that the saved name does not have. It costs the second try, so look for it before you call a handoff there a new fault.
+  - The points under "After the fourth DeepSeek run" still hold.
+- "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.

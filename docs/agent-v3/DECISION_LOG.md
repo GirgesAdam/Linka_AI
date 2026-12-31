@@ -331,3 +331,8 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - **Only recorded:** a claim for a fourth result when there are three (L74), «حجزنالك» before the press (L75), and one reply to a man in the form for a woman (L70). Each was seen once.
 - **Would L74 pass now?** Not known. The reply that was refused last would get the correction of BL-A27, and what the model would answer is not in the record.
 - Not measured: anything on DeepSeek. One PR, no migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-31 — Twelve more everyday customers
+
+- #462 is merged (98411255). The owner asked for new customers: «دمجت، جهّز عملاء جداد». L77 to L88 are written for it. No run of them is approved, and it needs its own yes with a ceiling.
+- No business rule, no instruction and no Agent code changed.
