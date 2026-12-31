@@ -74,6 +74,20 @@ def test_it_never_hides_the_times_that_the_right_range_found(booking_chat):
     assert "مفيش مواعيد" not in h.sink.messages[-1] and "١٨:٠٠" in h.sink.messages[-1]
 
 
+@pytest.mark.parametrize("start", [10, 12], ids=["from the morning", "from noon"])
+def test_a_range_until_midnight_holds_the_rest_of_the_day(booking_chat, start):
+    """The model wrote 12 AM for noon, and nothing seemed free. Read as it stands, it is true and only wide."""
+    h = booking_chat
+    period = "am" if start < 12 else "pm"
+    until_midnight, after = looked(
+        h,
+        day(h, THURSDAY, backwards(clock(start, period), clock(12, "am"))),
+        day(h, THURSDAY, {"kind": "after", "anchor": clock(start, period)}),
+    )
+    assert until_midnight["outcome"] == "ok"
+    assert until_midnight["data"]["dynamic_windows"] == after["data"]["dynamic_windows"] != []
+
+
 def test_the_customer_can_be_asked_which_hours(booking_chat):
     h = booking_chat
     question = Reply("{{clarification}}", claims("clarification", 0))
