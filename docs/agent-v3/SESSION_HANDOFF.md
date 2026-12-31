@@ -551,3 +551,15 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - After a search that found no clinic text, does the model search again with the exact name (L71)? A second search for a question that is not about a service is a sign that the sentence is too strong.
 - Known and left: the free times of two services, or of two doctors, are still never in one reply.
 - **No run is approved.**
+
+## After the fourth DeepSeek run (31 December 2026)
+
+- Run 52969963347: 10 of 12 booked, 2 at reception, no critical failure. DECISION_LOG has the causes. Branch `claude/right-answers-after-run-four`. Prompt v3.25 is the same.
+- Where: `_with_line_breaks`, `_says_a_quoted_number` and the loop in `step` of the gateway, `_with_its_article` and `_date_problem` in `reply/numbers.py`.
+- For the reader of the next run:
+  - No sent reply may hold a backslash.
+  - Read each reply that has `message` in `items` and was sent. Its number must answer the question, and no promise with nothing behind it may be among them.
+  - A turn with `cut_off` or `used_all_its_room` can now have a `form_correction` as well. Does the answer after it hold, and how long did the customer wait?
+  - A refusal «no lookup of this turn says that this day is free» must stand on a sentence that really says so.
+- A note that the model writes for a booking is not a reply, and a line break in it as letters would still show. Not seen in any run.
+- **No run is approved.**
