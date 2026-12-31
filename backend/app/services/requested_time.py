@@ -213,6 +213,39 @@ def resolve_time_expression(
                           branch_hours=tuple(branch_hours))
 
 
+def _range_readings(
+    start: str | Mapping[str, object] | ExactTimeExpression,
+    end: str | Mapping[str, object] | ExactTimeExpression,
+) -> list[tuple[str, str]]:
+    """Every pair of clocks that a start and an end can mean, whatever the working hours are."""
+
+    starts, ends = (
+        (parsed,) if isinstance(parsed, str) else candidate_clocks(parsed)
+        for parsed in (parse_exact_time(start), parse_exact_time(end))
+    )
+    half_day = 12 * 60
+    readings = []
+    for first in starts:
+        for last in ends:
+            left, right = clock_minute(first), clock_minute(last)
+            if right == 0 or (right <= left and right + 24 * 60 - left < half_day):
+                # An end at midnight, or soon after it, is not a backwards range. This day holds it until midnight.
+                last, right = "24:00", 24 * 60
+            if right <= left or (len(starts) + len(ends) > 2 and right - left > half_day):
+                continue
+            readings.append((first, last))
+    return readings
+
+
+def range_ends_before_it_starts(
+    start: str | Mapping[str, object] | ExactTimeExpression,
+    end: str | Mapping[str, object] | ExactTimeExpression,
+) -> bool:
+    """Whether no reading of the two hours is a range, as in 5 PM to 1 PM. Nothing can be looked up."""
+
+    return not _range_readings(start, end)
+
+
 def resolve_time_range(
     start: str | Mapping[str, object] | ExactTimeExpression,
     end: str | Mapping[str, object] | ExactTimeExpression,
@@ -225,26 +258,15 @@ def resolve_time_range(
     question. As for one hour, availability is not an input.
     """
 
-    starts, ends = (
-        (parsed,) if isinstance(parsed, str) else candidate_clocks(parsed)
-        for parsed in (parse_exact_time(start), parse_exact_time(end))
-    )
-    half_day = 12 * 60
     readings: list[tuple[str, str, float]] = []
-    for first in starts:
-        for last in ends:
-            left, right = clock_minute(first), clock_minute(last)
-            if right <= left and right + 24 * 60 - left < half_day:
-                # An end after midnight is not a backwards range. This day holds it until midnight.
-                last, right = "24:00", 24 * 60
-            if right <= left or (len(starts) + len(ends) > 2 and right - left > half_day):
-                continue
-            shared = [
-                min(right, clock_minute(closing)) - max(left, clock_minute(opening))
-                for opening, closing in branch_hours
-            ]
-            if any(minutes >= 0 for minutes in shared):
-                readings.append((first, last, sum(max(minutes, 0) for minutes in shared) / (right - left)))
+    for first, last in _range_readings(start, end):
+        left, right = clock_minute(first), clock_minute(last)
+        shared = [
+            min(right, clock_minute(closing)) - max(left, clock_minute(opening))
+            for opening, closing in branch_hours
+        ]
+        if any(minutes >= 0 for minutes in shared):
+            readings.append((first, last, sum(max(minutes, 0) for minutes in shared) / (right - left)))
     # A half of the day in which the branch is closed for most of the range is not a question.
     likely = [reading for reading in readings if reading[2] >= 0.5]
     return tuple((first, last) for first, last, _open in likely or readings)

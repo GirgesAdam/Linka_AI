@@ -28,7 +28,7 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 
 ## 2. Booking price and package rules
 
-- `find_availability` also takes a start and an end hour together, as `kind=between` with two typed clocks. It returns the free starts from the first to the second, both included (BL-A33). `quote_services` and `plan_booking` take one hour only.
+- `find_availability` also takes a start and an end hour together, as `kind=between` with two typed clocks. It returns the free starts from the first to the second, both included (BL-A33). An end at midnight is the end of that day. When the end is not after the start in any reading, such as 5 PM to 1 PM, nothing is searched and the result is `needs_clarification` with `range_ends_before_it_starts`, never "nothing free". `quote_services` and `plan_booking` take one hour only.
 - `quote_services` receives an exact local `requested_date`/`requested_time` when known. If not known, pass null (every field is required for strict function calling); coverage remains unknown until date/time can be checked. The time may also be the typed clock that `find_availability` and `plan_booking` take. With an unspecified period nothing is quoted and the tool asks for the exact time.
 - If an owned package is verified as active, compatible with the service/device/date and has a remaining session, `package_coverage=covered` and `price_minor=null`. The Agent must not reveal the standalone session price. It tells the customer reception will deduct/apply the session from the package at the visit.
 - If the service is not covered, show only the verified standalone price. `has_active_package_offer` is a boolean; offer prices are retrieved with `get_package_status` only after the customer asks.

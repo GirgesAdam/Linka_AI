@@ -9,6 +9,7 @@ from app.services.requested_time import (
     merge_slot_candidates,
     normalize_eastern_arabic_digits,
     parse_exact_time,
+    range_ends_before_it_starts,
     resolve_relative_date,
     resolve_time_expression,
     resolve_time_range,
@@ -233,6 +234,12 @@ class AgentV3TimeResolutionTests(unittest.TestCase):
             # Past midnight: this day holds the part before it.
             (clock(10, "pm"), clock(1, "am"), (("14:00", "23:59"),), [("22:00", "24:00")]),
             (clock(10), clock(1), (("14:00", "23:59"),), [("22:00", "24:00")]),
+            # An end at midnight is the end of this day, also twelve hours and more after the start.
+            (clock(12, "pm"), clock(12, "am"), day, [("12:00", "24:00")]),
+            (clock(10, "am"), clock(12, "am"), day, [("10:00", "24:00")]),
+            ("10:00", "00:00", day, [("10:00", "24:00")]),
+            (clock(12), clock(12), day, [("12:00", "24:00")]),
+            (clock(10, "am"), clock(12), day, [("10:00", "12:00")]),
             # Never read in the other half of the day, and never backwards.
             (clock(1, "am"), clock(3, "am"), day, []),
             (clock(5, "pm"), clock(1, "pm"), day, []),
@@ -240,6 +247,31 @@ class AgentV3TimeResolutionTests(unittest.TestCase):
         ):
             with self.subTest(first=first, last=last, hours=hours):
                 self.assertEqual(list(resolve_time_range(first, last, hours)), expected)
+
+    def test_BL_A33_a_range_that_ends_before_it_starts_is_not_a_closed_hour(self):
+        def clock(hour, period="unspecified"):
+            return {"kind": "exact", "hour": hour, "minute": 0, "period": period}
+
+        for first, last, expected in (
+            (clock(10, "am"), clock(8, "am"), True),
+            (clock(5, "pm"), clock(1, "pm"), True),
+            (clock(10, "am"), clock(2, "am"), True),
+            (clock(4, "pm"), clock(4, "pm"), True),
+            ("18:00", "10:00", True),
+            # A range, also when no branch is open then.
+            (clock(1, "am"), clock(3, "am"), False),
+            (clock(10, "am"), clock(12, "pm"), False),
+            (clock(10, "am"), clock(12), False),
+            (clock(8, "pm"), clock(12, "am"), False),
+            (clock(10, "am"), clock(12, "am"), False),  # Midnight ends the day, however long the range is.
+            (clock(12, "pm"), clock(12, "am"), False),
+            ("12:00", "00:00", False),
+            (clock(10, "pm"), clock(1, "am"), False),
+            (clock(6), clock(2), False),
+            (clock(10), clock(10), False),
+        ):
+            with self.subTest(first=first, last=last):
+                self.assertEqual(range_ends_before_it_starts(first, last), expected)
 
     def test_I15_2a_contiguous_real_slot_intervals_merge_by_local_date(self):
         slots = [

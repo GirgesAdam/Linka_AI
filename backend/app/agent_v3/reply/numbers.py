@@ -149,10 +149,11 @@ _BESIDE = re.compile(r"[ \t]*[،,(]?[ \t]*(?:يوم|الموافق|بتاريخ|
 _FREE = re.compile(
     r"فاضي|فاضى|متاح|ينفع|عندنا|(?<!\w)في[ةه]\s+(?:ميعاد|معاد|مكان)|(?:نقدر|ممكن)\s+[نأا]حجز|available|\bfree\b", re.IGNORECASE
 )
-# «الأحد 3/1 فاضي»: right after a date, these say that the day is free. Further away they may be about times
+# «الأحد 3/1 فاضي» or «لسه فاضي»: right after a date, these say that the day is free. Further away they may be about times
 # that are still to be looked up.
 _IS_FREE = re.compile(
-    r"[ \t،,:*)]*(?:(?:فاضي|فاضى|متاح|free|available)(?!\w)|في[ةه]\s+(?:ميعاد|معاد|مواعيد|مكان|[أا]ماكن))", re.IGNORECASE
+    r"[ \t،,:*)]*(?:(?:لس\u0651?[ةها]|still)[ \t]+)?(?:(?:فاضي|فاضى|متاح|free|available)(?!\w)|في[ةه]\s+(?:ميعاد|معاد|مواعيد|مكان|[أا]ماكن))",
+    re.IGNORECASE,
 )
 _IF = re.compile(r"(?<!\w)(?:لو|هل|[إا]ذا|if)(?!\w)", re.IGNORECASE)
 _NOT = re.compile(r"(?<!\w)(?:مش|مفيش|مافيش|للأسف|لا|ما\w+ش)(?!\w)|محجوز|مشغول|\bnot?\b|n't|unfortunately|taken", re.IGNORECASE)

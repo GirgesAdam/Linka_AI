@@ -32,6 +32,7 @@ from app.services.device_resolution import choose_device, compatible_devices, de
 from app.services.requested_time import (
     TimeResolution,
     merge_slot_candidates,
+    range_ends_before_it_starts,
     resolve_requested_date,
     resolve_time_expression,
     resolve_time_range,
@@ -466,6 +467,23 @@ def find_availability_v3(
                 summary=str(exc),
                 next_question="Which appointment or alternative date should this reschedule be based on?",
             )
+    if (
+        isinstance(requested_time, Mapping)
+        and requested_time.get("kind") == "between"
+        and range_ends_before_it_starts(requested_time["start"], requested_time["end"])
+    ):
+        # Nothing was searched, so this must never read as "nothing is free".
+        return _envelope(
+            "needs_clarification",
+            timezone_name=timezone_name,
+            resolution=TimeResolution(status="clarify_period"),
+            error_code="range_ends_before_it_starts",
+            summary=(
+                "The end hour is not after the start hour, so nothing was searched. "
+                "Check AM and PM of both hours."
+            ),
+            next_question="From which hour to which hour?",
+        )
     if service.requires_laser_device:
         options = [
             (device, price)
