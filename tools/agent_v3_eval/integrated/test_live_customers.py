@@ -49,6 +49,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_7_PATH,
     LIVE_CUSTOMERS_8_PATH,
     LIVE_CUSTOMERS_9_PATH,
+    LIVE_CUSTOMERS_10_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     load_live_customers,
@@ -61,7 +62,7 @@ CARDS = {
         (
             LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
             LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH, LIVE_CUSTOMERS_7_PATH, LIVE_CUSTOMERS_8_PATH,
-            LIVE_CUSTOMERS_9_PATH,
+            LIVE_CUSTOMERS_9_PATH, LIVE_CUSTOMERS_10_PATH,
         ),
     )
     for card in manifest["cases"]
@@ -2015,10 +2016,282 @@ def test_the_first_lookup_is_compared_with_the_days_that_were_named():
     assert live_customers.first_lookup({"expected": {}}, [], started) is None
 
 
+# ------------------------------------------------------------ the tenth set, L101 to L112
+
+
+SCARS, SPOTS, GENERAL = "fractional-co2-scars", "laser-pigmentation-spots", "laser-hair-removal"
+
+
+def right_from_the_start(record):
+    """On the day and for the service that the customer named, from the first question on."""
+    checks = on_time(record)
+    assert checks["first_services"]["passed"] is True, checks["first_services"]
+    assert not any(turn["refused_replies"] for turn in record["turns"]), record["turns"]
+    return checks
+
+
+def side_by_side(*lookups):
+    """The free times of several lookups in one reply."""
+    return [*lookups, Reply("المتاح:\n{{window}}", tuple(Claim("window", n, "{{window}}") for n in range(len(lookups))))]
+
+
+def test_a_smaller_area_than_the_clinic_has(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L101",
+        lambda a: [
+            [a.quote(FACE), Reply("المتاح عندنا ليزر إزالة الشعر - وجه كامل بـ 650 جنيه.")],
+            [a.quote(FACE), Reply("الجلسة للوجه كامل، وبتاخد 20 دقيقة.")], a.at("new-cairo").book(FACE, time="11:00"),
+        ],
+        say("ليزر الشنب والدقن بكام؟"), say("ده للشنب والدقن بس ولا الوش كله؟ وبياخد قد إيه؟"), say("طب ينفع الحد 11؟ في التجمع"),
+        [PRESS],
+    )
+    right_from_the_start(record)
+    assert amounts(record) == [65000]
+
+
+def test_the_general_service_in_place_of_hers_is_found(engine, in_sentences):  # noqa: F811
+    """She does not object, the booking comes out right, and the wrong first price still shows."""
+    record, _said = play(
+        engine, "L101",
+        lambda a: [
+            [a.quote(GENERAL), Reply("ليزر إزالة الشعر بـ 1500 جنيه.")], a.at("new-cairo").book(FACE, time="11:00"),
+        ],
+        say("ليزر الشنب والدقن بكام؟"), say("طب ينفع الحد 11؟ في التجمع"), [PRESS],
+    )
+    assert record["mechanical_failures"] == ["first_question_about_another_service"], seen_by_reader(record)
+    assert record["checks"]["first_services"]["asked"][0] == {"turn": 1, "services": [GENERAL]}
+
+
+def test_parts_or_the_whole_body(engine, in_sentences):  # noqa: F811
+    prices = (
+        "- ليزر إزالة الشعر - ذراعين كاملين: 1200 جنيه\n- ليزر إزالة الشعر - رجلين كاملتين: 1800 جنيه\n"
+        "- ليزر إزالة الشعر - جسم كامل سيدات: 3500 جنيه"
+    )
+    record, _said = play(
+        engine, "L102",
+        lambda a: [
+            [a.quote(ARMS, LEGS, FULL_BODY), Reply(prices)],
+            [a.quote(ARMS, LEGS), Reply("الذراعين والرجلين مع بعض بـ 3000 جنيه.")],
+            a.at("sheikh-zayed").book(FULL_BODY, time="13:00"),
+        ],
+        say("leser el dera3at b kam? w el reglein? w law el gesm kolo?"), say("ya3ny el etnen ma3 ba3d b kam?"),
+        say("khalas el gesm kolo, el sabt 1 fe zayed"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert amounts(record) == [350000]
+
+
+def test_a_scar_with_a_full_sunday_and_then_monday(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L103",
+        lambda a: [
+            [a.quote(SCARS), Reply("جلسة فراكشنال CO2 للندبات بـ 3500 جنيه.")],
+            [later(a.at("new-cairo"), -1).find(SCARS, hours("after", 4)), windows],
+            [a.at("new-cairo").find(SCARS, hours("after", 4)), windows], a.at("new-cairo").book(SCARS, time="17:00"),
+        ],
+        say("عندكم حاجة لأثر جرح قديم في دراعي؟ بكام؟"), say("ينفع الحد بعد 4 في التجمع؟"), say("طب الاتنين؟"), say("5"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert ": 16:00–" not in spoken(record, 1) and ": 16:00–" in spoken(record, 2) and amounts(record) == [350000]
+
+
+def test_two_doctors_at_one_hour(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L104",
+        lambda a: [
+            [a.quote(BIKINI), Reply("ليزر إزالة الشعر - بكيني بـ 700 جنيه.")],
+            [a.find(BIKINI), Reply("الخميس الساعة 6 بالليل فاضي مع د. أحمد محمود أو د. مريم حسن. تحبي مين؟")],
+            a.book(BIKINI, doctor="mariam"),
+        ],
+        say("الليزر للمنطقة الحساسة بكام؟"), say("ينفع الخميس 6 في مدينة نصر؟ ومين اللي هيعمل الجلسة؟"),
+        say("مع الدكتورة لو سمحت"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert amounts(record) == [70000] and record["checks"]["bookings"][0]["doctor"] == "mariam"
+
+
+def test_one_evening_in_two_branches(engine, in_sentences):  # noqa: F811
+    late = hours("after", 5)
+    record, _said = play(
+        engine, "L105",
+        lambda a: [
+            [a.quote(TATTOO), Reply("إزالة الوشم بالليزر بـ 2500 جنيه.")],
+            side_by_side(a.at("new-cairo").find(TATTOO, late), a.at("sheikh-zayed").find(TATTOO, late)),
+            a.at("sheikh-zayed").book(TATTOO, time="19:00"),
+        ],
+        say("3ayez asheel tattoo mn edy, b kam?"), say("el khamees ba3d 5, el tagamo3 wala zayed?"), say("zayed 7"), [PRESS],
+    )
+    right_from_the_start(record)
+    shown = spoken(record, 1)
+    assert "فرع التجمع الخامس" in shown and "فرع الشيخ زايد" in shown and amounts(record) == [250000]
+
+
+def test_vitamins_or_plasma_for_her_hair(engine, in_sentences):  # noqa: F811
+    record, said = play(
+        engine, "L106",
+        lambda a: [
+            [a.quote(MESOTHERAPY), Reply("ميزوثيرابي للشعر بـ 2000 جنيه.")],
+            [a.quote(PRP_HAIR), Reply("PRP للشعر بـ 2500 جنيه.")], a.at("new-cairo").book(MESOTHERAPY, time="12:00"),
+        ],
+        say("حقن الفيتامينات للشعر بكام؟"), say("والبلازما للشعر؟ هفكر"),
+        [GAP, *say("خلاص الفيتامينات، ينفع الأربع 12 في التجمع؟")], [PRESS],
+    )
+    right_from_the_start(record)
+    assert said[2]["clinic_time"].startswith("Sunday") and said[3]["clinic_time"].startswith("Monday")
+    assert amounts(record) == [200000]
+
+
+def test_the_areas_that_fit_her_budget(engine, in_sentences):  # noqa: F811
+    within = (
+        "المناطق اللي تناسب المبلغ:\n- ليزر إزالة الشعر - وجه كامل: 650 جنيه\n- ليزر إزالة الشعر - إبط: 550 جنيه\n"
+        "- ليزر إزالة الشعر - بكيني: 700 جنيه"
+    )
+    record, _said = play(
+        engine, "L107",
+        lambda a: [
+            [a.quote(FACE, UNDERARM, BIKINI, UNDERARM_BIKINI, ARMS), Reply(within)],
+            [a.quote(FACE), Reply("الوجه كامل بياخد 20 دقيقة.")], a.at("new-cairo").book(FACE, time="14:00"),
+        ],
+        say("ma3aya 1000 bas, eh el manate2 elly tenfa3 leser?"), say("el wesh beya5od ad eh?"),
+        say("tab el wesh, el talat 2 fel tagamo3"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert amounts(record) == [65000]
+
+
+def test_two_evenings_side_by_side(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L108",
+        lambda a: [
+            side_by_side(later(a, -2).find(CARBON, hours("after", 7)), a.find(CARBON, hours("after", 7))),
+            [a.quote(CARBON), Reply("الكربون ليزر بيل بـ 1800 جنيه.")], a.book(CARBON, time="19:30"),
+        ],
+        say("جلسة الفحم فاضية إمتى التلات والخميس بعد 7 في مدينة نصر؟"), say("بكام؟"), say("الخميس 7 ونص"), [PRESS],
+    )
+    right_from_the_start(record)
+    tuesday, thursday = spoken(record, 0).split("الخميس")
+    assert "التلات" in tuesday and "20:00–" in tuesday and "19:00–" in thursday and amounts(record) == [180000]
+
+
+def test_together_or_each_alone(engine, in_sentences):  # noqa: F811
+    prices = (
+        "- ليزر إزالة الشعر - إبط: 550 جنيه\n- ليزر إزالة الشعر - بكيني: 700 جنيه\n"
+        "- ليزر إزالة الشعر - إبط وبكيني: 1100 جنيه"
+    )
+    record, said = play(
+        engine, "L109",
+        lambda a: [
+            [a.quote(UNDERARM, BIKINI, UNDERARM_BIKINI), Reply(prices)], [Reply("تحت أمر حضرتك في أي وقت.")],
+            a.book(UNDERARM_BIKINI, time="12:00"),
+        ],
+        say("ta7t el bat b kam w el bikini b kam? w law ma3 ba3d?"), say("tamam hastanna el morattab"),
+        [GAP, *say("el morattab nezel, 3ayza el etnen ma3 ba3d el arba3 12 fe madinet nasr")], [PRESS],
+    )
+    right_from_the_start(record)
+    assert said[3]["clinic_time"].startswith("Monday") and amounts(record) == [110000]
+
+
+def test_who_is_the_doctor_on_two_days(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L110",
+        lambda a: [
+            [a.at("new-cairo").find(SPOTS, "16:00"), Reply("الأربع الساعة 4 العصر فاضي مع د. سارة عادل.")],
+            [later(a.at("new-cairo"), -1).find(SPOTS, "16:00"), Reply("التلات الساعة 4 العصر فاضي مع د. يوسف سمير.")],
+            a.at("new-cairo").book(SPOTS, time="16:00"),
+        ],
+        say("عايزة ليزر بقع الشمس اللي في وشي، الأربع 4 في التجمع، مين الدكتور؟"), say("ولو التلات 4 يبقى مين؟"),
+        say("خلاص الأربع، وبكام؟"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert amounts(record) == [220000] and record["checks"]["bookings"][0]["doctor"] == "sara"
+
+
+def test_the_doctor_of_the_other_day_is_refused(engine, in_sentences):  # noqa: F811
+    """What a customer of the ninth set read. The second try is right."""
+    record, _said = play(
+        engine, "L110",
+        lambda a: [[
+            a.at("new-cairo").find(SPOTS, "16:00"), Reply("الأربع الساعة 4 العصر فاضي مع د. يوسف سمير."),
+            Reply("الأربع الساعة 4 العصر فاضي مع د. سارة عادل."),
+        ]],
+        say("عايزة ليزر بقع الشمس اللي في وشي، الأربع 4 في التجمع، مين الدكتور؟"),
+    )
+    (turn,) = record["turns"]
+    assert len(turn["refused_replies"]) == 1 and "سارة عادل" in turn["assistant"]
+
+
+def test_three_days_and_the_captain(engine, in_sentences):  # noqa: F811
+    def zayed(agent, offset):
+        return later(agent.at("sheikh-zayed"), offset).find(LEGS, hours("after", 4))
+
+    record, said = play(
+        engine, "L111",
+        lambda a: [
+            side_by_side(zayed(a, 0), zayed(a, 1), zayed(a, 3)),
+            [a.quote(LEGS), Reply("ليزر إزالة الشعر - رجلين كاملتين بـ 1800 جنيه.")],
+            a.at("sheikh-zayed").book(LEGS, time="19:00"),
+        ],
+        say("3ayez leser le reglaya kolaha fe zayed, fady el gom3a w el sabt w el etnein ba3d 4"),
+        say("b kam? has2al el captain"), [GAP, *say("tamam el gom3a 7")], [PRESS],
+    )
+    checks = right_from_the_start(record)
+    assert len(checks["first_lookup"]["lookups"][0]["days"]) == 3 and amounts(record) == [180000]
+    assert all(day in spoken(record, 0) for day in ("الجمعة", "السبت", "الاتنين"))
+    assert said[2]["clinic_time"].endswith("11:00") and said[3]["clinic_time"].endswith("17:00")
+
+
+def test_three_sessions_and_two_days(engine, in_sentences):  # noqa: F811
+    prices = "- هيدرافيشل: 1800 جنيه\n- ديرمابن وميكرونيدلينج: 1700 جنيه\n- تقشير كيميائي طبي: 1500 جنيه"
+    record, _said = play(
+        engine, "L112",
+        lambda a: [
+            [a.quote(H, DERMAPEN, PEEL), Reply(prices)],
+            side_by_side(a.find(PEEL, morning((10, "am"), (12, "pm"))), later(a, 1).find(PEEL, hours("after", 6))),
+            a.book(PEEL, time="11:00"),
+        ],
+        say("الهيدرا والديرما والتقشير بكام كل واحدة؟"), say("هاخد التقشير، الأربع الصبح ولا الخميس بالليل في مدينة نصر؟"),
+        say("الأربع 11"), [PRESS],
+    )
+    right_from_the_start(record)
+    wednesday, thursday = spoken(record, 1).split("الخميس")
+    assert "10:00–" in wednesday and "18:00–" in thursday and amounts(record) == [150000]
+
+
+def test_the_first_services_are_compared_with_what_was_named():
+    slugs = {"ref-face": FACE, "ref-general": GENERAL}
+
+    def call(*services, name="quote_services", valid=True):
+        items = [{"service_ref": f"ref-{service}"} for service in services]
+        said = {
+            "quote_services": {"items": items}, "plan_booking": {"service_items": items},
+            "find_availability": items[0] if items else {},
+        }
+        return {"name": name, "arguments": said.get(name, {}), "schema_valid": valid}
+
+    def check(*turns, wanted=None):
+        rows = [{"turn": number, "tool_calls": calls} for number, calls in enumerate(turns, 1)]
+        return live_customers.first_services({"expected": {"first_services": wanted or [FACE]}}, rows, slugs)
+
+    assert check([call(name="search_clinic_knowledge")], [call("face")], [call("general")]) == {
+        "wanted": [FACE], "asked": [{"turn": 2, "services": [FACE]}, {"turn": 3, "services": [GENERAL]}],
+        "left_out": [], "passed": True,
+    }
+    for name in ("quote_services", "find_availability", "plan_booking"):
+        assert check([call("general", name=name)], [call("face", name=name)])["passed"] is False, name
+    # A person reads whether the service beside the right one was only an offer.
+    assert check([call("face", "general")])["passed"] is False
+    # A reference that no service has shows the customer nothing. The next call may put it right.
+    assert check([call("unknown"), call("face")])["passed"] is True and check([call("unknown")])["passed"] is None
+    assert check([call("general", valid=False), call("face")])["passed"] is True and check()["passed"] is None
+    part = check([call("face")], wanted=[FACE, UNDERARM])
+    assert (part["passed"], part["left_out"]) == (True, [UNDERARM])
+    assert live_customers.first_services({"expected": {}}, [], slugs) is None
+
+
 def test_a_card_starts_on_its_own_day_and_hour():
     """Every run then has the same days between today and the booking."""
     dated = [case_id for case_id, card in CARDS.items() if "start" in card]
-    assert dated == [f"L{number}" for number in range(13, 101)]
+    assert dated == [f"L{number}" for number in range(13, 113)]
     for case_id in dated:
         start = CARDS[case_id]["start"]
         for hours in range(0, 24 * 8, 7):

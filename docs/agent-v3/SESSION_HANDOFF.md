@@ -637,3 +637,29 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - A reply that names a doctor beside an hour: is it one of the doctors in `Doctors free at this exact time`?
   - Which answers still reach the output limit, now 4,096 tokens, and how long do they take?
 - **No run is approved.**
+
+## Twelve more everyday customers, who name areas in their own words (31 December 2026)
+
+- Branch `claude/live-customers-10`: L101 to L112 are in `live_customers_v10.json`, with the workflow choice `live_customers_10`. Nothing outside the evaluation tools, the workflow choice and the documents changed. **No run is approved.**
+- They test #466: does each price, list and doctor stay with what it belongs to? What each one brings, and the service that is easily taken in its place:
+  - L101 wants upper lip and chin. The clinic has only the full face (650), and the general service (1500).
+  - L102 compares arms, legs and the whole body, and asks for the sum of the two. "el etnen" is both parts.
+  - L103 has a scar from an accident. The clinic also has the same laser for acne scars. Nothing is free on «الحد», and then he says only «طب الاتنين؟», which is Monday.
+  - L104 is too shy to name the bikini area, and asks who works at 6. Two doctors are free, and she takes the woman.
+  - L105 has a tattoo on his arm (arm hair laser), and compares two branches on one evening.
+  - L106 asks for vitamin injections for her hair, then for plasma, and comes back a day later.
+  - L107 has 1000 pounds for laser hair removal and names no area.
+  - L108 calls the carbon peel «جلسة الفحم», and compares two evenings.
+  - L109 asks for underarm and bikini, each alone and together. "el etnen ma3 ba3d" is the one service for both.
+  - L110 has sun spots on her face (face hair laser, rejuvenation), and asks who the doctor is on two days. Each day has another one.
+  - L111 names three days. Only one is free in the evening. Here "el etnein" is Monday.
+  - L112 asks for three prices and two days. The peel is not the carbon peel.
+- Days of the right first lookup, counted from the start: L101 3, L102 3, L103 2, L104 3, L105 2, L106 3, L107 2, L108 2 and 4, L109 4, L110 4, L111 2, 3 and 5, L112 2 and 3. `checks.first_lookup` works as before.
+- `checks.first_services` judges only the first turn that quotes, looks up or plans, and lists every turn. A service beside the right one is marked too, so read whether it was only an offer. L107 allows every area, so there it shows only the general service. `left_out` lists what the first turn did not ask about: in L102, L109 and L112 the customer named all of them. L103 also allows the consultation.
+- None of them expects a handoff.
+- For the reader of the run:
+  - Compare the `source` of every claim with the results of its turn. Before #466, 29 of 129 named a result that cannot hold the fact.
+  - Count the answers that were cut at 4,096 tokens, and say how each of these turns ended. The owner decides on BL-A37 with these numbers.
+  - The number check knows a service by the clinic's words. Checked alone, it refuses «الدراعات بـ 1200 جنيه» (ذراعين), «تحت الباط بـ 550 جنيه» beside other prices, «الهيدرا بـ 1800 جنيه» beside other prices, «في حدود 1000 جنيه», and a saving such as «أوفر بـ 150 جنيه». It reads the clinic's own names in every form that was tried. No price under another service passed. This is the known limit of BL-A34 and costs the second try, so look for it in L102, L107, L109 and L112 before you call a handoff there a new fault.
+  - The points under "After the sixth DeepSeek run" still hold.
+- "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.
