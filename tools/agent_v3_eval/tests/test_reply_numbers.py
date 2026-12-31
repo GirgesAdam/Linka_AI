@@ -399,8 +399,17 @@ FOR_A_DAY = [  # Evidence, a day after «لـ» with its article, whether it hol
     (NOTHING, "تحبي نكمّل الحجز للاتنين الموافق 4/1؟", True),
     # A day that this turn did not look up may be named, and only a lookup says that it is free.
     (NOTHING, "الأحد 3/1 فاضي", False),
-    (NOTHING, "عندنا مواعيد متاحة للأحد 3/1", False),
     (NOTHING, "الأحد 3/1 فيه مواعيد كتير", False),
+    (NOTHING, "الأحد 3/1، فاضي", False),
+    (NOTHING, "**الأحد 3/1**: متاح", False),
+    (NOTHING, "الأحد 3/1 فاضي لو حابة", False),
+    (NOTHING, "الأحد 3/1 فاضي، تحبي أحجزلك؟", False),
+    (ASKED, "الاتنين 4/1 فاضي", False),  # Looked up, and this turn found nothing that day.
+    (VISIT, "الأحد 3/1 فاضي", False),
+    (NOTHING, "الأحد 3/1 غير متاح", True),
+    (NOTHING, "اختاري الفرع عشان أعرض لك المواعيد المتاحة يوم الأحد 3/1", True),
+    (NOTHING, "هتأكد من المواعيد المتاحة للأحد 3/1", True),
+    (NOTHING, "هشوفلك الأحد 3/1 فاضي ولا لأ", True),
     (NOTHING, "تحبي أشوفلك الأحد 3/1 فاضي ولا لأ؟", True),
     (NOTHING, "ممكن أحجزلك الأحد 3/1", True),
     (NOTHING, "قوليلي لو الأحد 3/1 ينفعك", True),

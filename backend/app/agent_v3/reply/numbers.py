@@ -92,7 +92,7 @@ _ALSO_A_COUNT = re.compile(r"الاتنين|الإتنين|التلات|ال[أ�
 # «للسبت»: «لـ» and the article are one word. The unsure ones are also "for both" and "to the limit", and
 # «للاتنين يوم 3/1» is said of both.
 _FOR_THE_DAY = re.compile(
-    r"(?<!\w)و?(?P<article>ل)ل(?:(?P<sure>سبت|خميس|جمع[ةه]|[أا]حد|[اإ]?ثنين|[تث]لاثاء|تلاتاء|[أا]ربعاء)|[اإ]?تنين|تلات|[أا]ربع|حد)(?!\w)"
+    r"(?<!\w)و?(?P<article>ل)ل(?:(?P<sure>سبت|خميس|جمع[ةه]|[أا]حد|[اإ]?ثنين|[تث]لاثاء|تلاتاء|[أا]ربعاء)|[اإ]تنين|تلات|[أا]ربع|حد)(?!\w)"
 )
 _LOOKS_LIKE_A_DAY = re.compile(r"\s*(?:\d|الساع[ةه]|بعد|قبل|الجاي|اللي جاي|القادم|من\s+\d|الصبح|الضهر|بالليل)")
 _RELATIVE = (
@@ -149,9 +149,10 @@ _BESIDE = re.compile(r"[ \t]*[،,(]?[ \t]*(?:يوم|الموافق|بتاريخ|
 _FREE = re.compile(
     r"فاضي|فاضى|متاح|ينفع|عندنا|(?<!\w)في[ةه]\s+(?:ميعاد|معاد|مكان)|(?:نقدر|ممكن)\s+[نأا]حجز|available|\bfree\b", re.IGNORECASE
 )
-# A day with free times. «عندنا» and «ممكن أحجزلك» say this of an hour, and nothing of a day.
-_OPEN_DAY = re.compile(
-    r"فاضي|فاضى|متاح|(?<!\w)في[ةه]\s+(?:ميعاد|معاد|مواعيد|مكان|[أا]ماكن)|available|\bfree\b", re.IGNORECASE
+# «الأحد 3/1 فاضي»: right after a date, these say that the day is free. Further away they may be about times
+# that are still to be looked up.
+_IS_FREE = re.compile(
+    r"[ \t،,:*)]*(?:(?:فاضي|فاضى|متاح|free|available)(?!\w)|في[ةه]\s+(?:ميعاد|معاد|مواعيد|مكان|[أا]ماكن))", re.IGNORECASE
 )
 _IF = re.compile(r"(?<!\w)(?:لو|هل|[إا]ذا|if)(?!\w)", re.IGNORECASE)
 _NOT = re.compile(r"(?<!\w)(?:مش|مفيش|مافيش|للأسف|لا|ما\w+ش)(?!\w)|محجوز|مشغول|\bnot?\b|n't|unfortunately|taken", re.IGNORECASE)
@@ -826,9 +827,9 @@ def _clause(text, one):
     return text[left:right], text[right : right + 1]
 
 
-def _says_free(text, one, free=_FREE):
+def _says_free(text, one):
     clause, end = _clause(text, one)
-    return bool(free.search(clause)) and end not in {"؟", "?"} and not _LOOKING.search(clause) and not _NOT.search(clause)
+    return bool(_FREE.search(clause)) and end not in {"؟", "?"} and not _LOOKING.search(clause) and not _NOT.search(clause)
 
 
 def _free_there(text, one, hours, evidence):
@@ -863,6 +864,13 @@ def _hour_holds(text, one, day, free, evidence) -> bool:
     )
 
 
+def _calls_the_day_free(text, one):
+    """Whether a statement says of a date that it is free: «الأحد 3/1 فاضي», and not «لو الأحد 3/1 فاضي»."""
+    clause, end = _clause(text, one)
+    before = clause[: clause.find(one.text)]
+    return bool(_IS_FREE.match(text[one.end :])) and end not in {"؟", "?"} and not (_IF.search(before) or _LOOKING.search(before))
+
+
 def _date_problem(text, one, days, evidence, said) -> str | None:
     def written(name):
         return bool(re.search(r"\d", text[name[0] : name[1]]))
@@ -878,8 +886,7 @@ def _date_problem(text, one, days, evidence, said) -> str | None:
     near_it = [name for name in named if _side_by_side(text, *name[:2], one.start, one.end)]
     beside = [dates for _start, _end, dates in near_it]
     near = {evidence.today + timedelta(days=ahead) for ahead in range(14)}
-    results = _known_days(evidence)
-    known = results | said
+    known = _known_days(evidence) | said
     if one.kind == "day":
         fits = {day for day in known | near if day.day == one.value}
         return None if fits and any(day in known or beside for day in fits) else "it is not a day of a result of this turn"
@@ -892,8 +899,7 @@ def _date_problem(text, one, days, evidence, said) -> str | None:
     ]
     if any(one.value.weekday() not in {day.weekday() for day in dates} for dates in chain):
         return f"it is a {one.value:%A}, and another day is named beside it"
-    # A day that only the customer or the calendar names may be repeated, and never as a free one.
-    if one.value not in results and _says_free(text, one, _OPEN_DAY) and not _IF.search(_clause(text, one)[0]):
+    if _calls_the_day_free(text, one) and one.value not in {day for day, *_times in evidence.moments}:
         return "no lookup of this turn says that this day is free"
     # context.now lists the coming days with their weekdays, and the backend wrote that list. A turn
     # that looked days up says only those.
