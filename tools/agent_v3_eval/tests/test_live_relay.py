@@ -19,6 +19,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_5_PATH,
     LIVE_CUSTOMERS_6_PATH,
     LIVE_CUSTOMERS_7_PATH,
+    LIVE_CUSTOMERS_8_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     ManifestError,
@@ -238,7 +239,7 @@ class CardTests(unittest.TestCase):
             card["fixture"]["customer_name"][0]
             for path in (
                 LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
-                LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH, LIVE_CUSTOMERS_7_PATH,
+                LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH, LIVE_CUSTOMERS_7_PATH, LIVE_CUSTOMERS_8_PATH,
             )
             for card in load_live_customers(path)["cases"]
         ]
@@ -312,6 +313,20 @@ class CardTests(unittest.TestCase):
                 self.assertTrue("start" in card and {"days_from_start", "local_time"} <= set(booking))
                 self.assertEqual(card["expected"]["handoff_categories"], [])
         self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L69", "L70", "L73", "L75"])
+
+    def test_the_eighth_set_hands_over_only_for_the_deposit(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_8_PATH)
+        cards = {card["case_id"]: card for card in manifest["cases"]}
+        self.assertEqual(list(cards), [f"L{number}" for number in range(77, 89)])
+        self.assertEqual(manifest["limits"], self.manifest["limits"])
+        for key, card in cards.items():
+            with self.subTest(card=key):
+                self.assertEqual(len(card["expected"]["bookings"]), 2 if key == "L82" else 1)
+                self.assertTrue(
+                    all({"days_from_start", "local_time"} <= set(booking) for booking in card["expected"]["bookings"])
+                )
+                self.assertEqual(card["expected"]["handoff_categories"], ["customer_request"] if key == "L88" else [])
+        self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L78", "L82", "L85", "L88"])
 
 
 class CredentialTests(unittest.TestCase):

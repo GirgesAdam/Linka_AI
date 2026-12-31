@@ -25,6 +25,7 @@ LIVE_CUSTOMERS_4_PATH = FIXTURES / "live_customers_v4.json"
 LIVE_CUSTOMERS_5_PATH = FIXTURES / "live_customers_v5.json"
 LIVE_CUSTOMERS_6_PATH = FIXTURES / "live_customers_v6.json"
 LIVE_CUSTOMERS_7_PATH = FIXTURES / "live_customers_v7.json"
+LIVE_CUSTOMERS_8_PATH = FIXTURES / "live_customers_v8.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
