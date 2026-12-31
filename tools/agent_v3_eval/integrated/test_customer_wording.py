@@ -160,7 +160,7 @@ def test_the_model_gets_the_clinic_date_and_two_weeks_of_days(chat):
         assert ctx["now"] == {"local": "2026-12-15T00:30", "timezone": "Africa/Cairo"}
         # Today is first, and the same weekday comes once more.
         assert (days[0], days[1], days[7], len(days)) == (
-            "Tuesday 2026-12-15", "Wednesday 2026-12-16", "Tuesday 2026-12-22", 14,
+            "Tuesday التلات 2026-12-15", "Wednesday الأربع 2026-12-16", "Tuesday التلات 2026-12-22", 14,
         )
         assert sorted(day.split()[0] for day in days[:7]) == sorted(day.split()[0] for day in days[7:])
         return OK
