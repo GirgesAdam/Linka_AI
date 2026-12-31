@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from app.agent_v3.context import ref
-from app.agent_v3.model_gateway import CLAIM_KINDS, Claim, holds_no_claim, only_source
+from app.agent_v3.model_gateway import CLAIM_KINDS, Claim, holds_no_claim, only_source, sources_of
 from app.agent_v3.reply import numbers
 from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
@@ -1225,15 +1225,28 @@ def _at_their_results(reply, requests):
 
     The model counts the results, and may count wrong. A claim that names a result from which no claim
     can come, such as get_customer_context, moves to the one result of the turn that can hold its fact.
-    When the turn leaves a doubt, or another claim names that result already, nothing moves and the
-    claim is refused as before.
+    Claims of one kind that are as many as the results that can hold it stand for all of these, so when
+    one of them names another result they move there in their order. When the turn leaves a doubt, or
+    another claim names that result already, nothing moves and the claim is refused as before.
     """
     ran = [name for name, _args, _result in requests]
+    results = [result for _name, _args, result in requests]
     claims = list(reply.claims)
+    for kind in (*_TOGETHER, "window"):
+        same = [index for index, claim in enumerate(claims) if isinstance(claim, Claim) and claim.kind == kind]
+        named = [claims[index].source for index in same]
+        holding = sources_of(kind, ran, results)
+        if 1 < len(same) == len(holding) == len(set(named)) and all(type(source) is int for source in named) and (
+            not set(named) <= set(holding)
+        ):
+            # Each value says its service, branch or day itself, so none can stand for another one.
+            at = dict(zip(sorted(named), holding, strict=True))
+            for index in same:
+                claims[index] = replace(claims[index], source=at[claims[index].source])
     for index, claim in enumerate(claims):
         if not isinstance(claim, Claim) or type(claim.source) is not int or not 0 <= claim.source < len(requests):
             continue
-        source = only_source(claim.kind, ran) if holds_no_claim(ran[claim.source]) else None
+        source = only_source(claim.kind, ran, results) if holds_no_claim(ran[claim.source]) else None
         if source is None or any(
             isinstance(other, Claim) and (other.kind, other.source) == (claim.kind, source) for other in claims
         ):
