@@ -225,6 +225,8 @@ def first_services(card: dict, turns: list[dict], slugs: dict[str, str]) -> dict
     A customer who does not notice another service gets a right price for it, and the booking alone may
     not show that. ``slugs`` has the slug of each service by its reference. Only the first such turn is
     judged, and every turn is listed. A service beside the right one is marked too, for a person to read.
+    ``left_out`` only tells the reader, because some cards name any one of several. A reference that no
+    service has brought nothing to the customer.
     """
     if (wanted := card["expected"].get(FIRST_SERVICES)) is None:
         return None
@@ -235,10 +237,14 @@ def first_services(card: dict, turns: list[dict], slugs: dict[str, str]) -> dict
             if call["name"] in {"quote_services", "find_availability", "plan_booking"} and call["schema_valid"]:
                 said = call["arguments"]
                 items = said.get("items") or said.get("service_items") or [said]
-                named += [slugs.get(item["service_ref"], item["service_ref"]) for item in items]
+                named += [slugs[item["service_ref"]] for item in items if item["service_ref"] in slugs]
         if named:
             asked.append({"turn": turn["turn"], "services": list(dict.fromkeys(named))})
-    return {"wanted": wanted, "asked": asked, "passed": set(asked[0]["services"]) <= set(wanted) if asked else None}
+    first = asked[0]["services"] if asked else []
+    return {
+        "wanted": wanted, "asked": asked, "left_out": [slug for slug in wanted if asked and slug not in first],
+        "passed": set(first) <= set(wanted) if asked else None,
+    }
 
 
 def grade(card: dict, conversation, effects: dict, started: datetime) -> dict:

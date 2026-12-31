@@ -1,6 +1,7 @@
 """The exchange with a live customer, on a local git repository. No network."""
 
 import json
+import re
 import subprocess
 import tempfile
 import threading
@@ -368,11 +369,14 @@ class CardTests(unittest.TestCase):
         cards = {card["case_id"]: card for card in manifest["cases"]}
         self.assertEqual(list(cards), [f"L{number}" for number in range(101, 113)])
         self.assertEqual(manifest["limits"], load_live_customers(LIVE_CUSTOMERS_9_PATH)["limits"])
+        seed = Path(__file__).resolve().parents[3] / "backend/scripts/seed_realistic_aesthetic_clinic.py"
+        catalog = set(re.findall(r'"slug": "([a-z0-9-]+)"', seed.read_text(encoding="utf-8")))
         for key, card in cards.items():
             with self.subTest(card=key):
                 (booking,) = card["expected"]["bookings"]
                 # What is booked was a right answer to the first question.
                 self.assertLessEqual(set(booking["services"]), set(card["expected"]["first_services"]))
+                self.assertLessEqual(set(card["expected"]["first_services"]), catalog)
                 # The general service is never what any of them means.
                 self.assertNotIn("laser-hair-removal", card["expected"]["first_services"])
                 # L103 asks for a day on which nothing is free, and books the day after it.

@@ -2268,18 +2268,23 @@ def test_the_first_services_are_compared_with_what_was_named():
         }
         return {"name": name, "arguments": said.get(name, {}), "schema_valid": valid}
 
-    def check(*turns):
+    def check(*turns, wanted=None):
         rows = [{"turn": number, "tool_calls": calls} for number, calls in enumerate(turns, 1)]
-        return live_customers.first_services({"expected": {"first_services": [FACE]}}, rows, slugs)
+        return live_customers.first_services({"expected": {"first_services": wanted or [FACE]}}, rows, slugs)
 
     assert check([call(name="search_clinic_knowledge")], [call("face")], [call("general")]) == {
-        "wanted": [FACE], "asked": [{"turn": 2, "services": [FACE]}, {"turn": 3, "services": [GENERAL]}], "passed": True,
+        "wanted": [FACE], "asked": [{"turn": 2, "services": [FACE]}, {"turn": 3, "services": [GENERAL]}],
+        "left_out": [], "passed": True,
     }
     for name in ("quote_services", "find_availability", "plan_booking"):
         assert check([call("general", name=name)], [call("face", name=name)])["passed"] is False, name
     # A person reads whether the service beside the right one was only an offer.
-    assert check([call("face", "general")])["passed"] is False and check([call("unknown")])["passed"] is False
+    assert check([call("face", "general")])["passed"] is False
+    # A reference that no service has shows the customer nothing. The next call may put it right.
+    assert check([call("unknown"), call("face")])["passed"] is True and check([call("unknown")])["passed"] is None
     assert check([call("general", valid=False), call("face")])["passed"] is True and check()["passed"] is None
+    part = check([call("face")], wanted=[FACE, UNDERARM])
+    assert (part["passed"], part["left_out"]) == (True, [UNDERARM])
     assert live_customers.first_services({"expected": {}}, [], slugs) is None
 
 

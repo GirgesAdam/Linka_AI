@@ -655,7 +655,7 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - L111 names three days. Only one is free in the evening. Here "el etnein" is Monday.
   - L112 asks for three prices and two days. The peel is not the carbon peel.
 - Days of the right first lookup, counted from the start: L101 3, L102 3, L103 2, L104 3, L105 2, L106 3, L107 2, L108 2 and 4, L109 4, L110 4, L111 2, 3 and 5, L112 2 and 3. `checks.first_lookup` works as before.
-- `checks.first_services` judges only the first turn that quotes, looks up or plans, and lists every turn. A service beside the right one is marked too, so read whether it was only an offer. L107 allows every area, so there it shows only the general service.
+- `checks.first_services` judges only the first turn that quotes, looks up or plans, and lists every turn. A service beside the right one is marked too, so read whether it was only an offer. L107 allows every area, so there it shows only the general service. `left_out` lists what the first turn did not ask about: in L102, L109 and L112 the customer named all of them. L103 also allows the consultation.
 - None of them expects a handoff.
 - For the reader of the run:
   - Compare the `source` of every claim with the results of its turn. Before #466, 29 of 129 named a result that cannot hold the fact.
