@@ -174,6 +174,13 @@ def test_a_page_speaks_only_of_the_days_that_it_reaches(booking_chat):
     assert "Tuesday" in first and "Tuesday" not in second
 
 
+def test_a_branch_that_has_nothing_is_no_heading_of_the_other_list(booking_chat):
+    h = booking_chat
+    other = h.db.scalars(select(Branch).filter_by(workspace_id=h.c.workspace_id, code="new-cairo")).one()
+    text = f"{other.name} مفيش فيه مواعيد فاضية، المتاح في الفرع التاني:\n{WINDOW}"
+    assert h.send("الخميس؟", day(h, THURSDAY), Reply(text, claims("window", 0))) == "ok" and not tried_again(h)
+
+
 def test_a_word_of_another_branch_over_the_list_is_no_name_of_it(booking_chat):
     h = booking_chat
     h.db.scalars(select(Branch).filter_by(workspace_id=h.c.workspace_id, code="new-cairo")).one().name = "فرع القاهرة الجديدة"
@@ -230,6 +237,13 @@ def test_a_price_under_its_own_name_or_under_none_is_right(booking_chat, text):
     h = booking_chat
     assert h.send("بكام؟", h.quote, Reply(text, claims("price", 0))) == "ok"
     assert "١٥٠٠ جنيه" in h.sink.messages[-1] and not tried_again(h)
+
+
+@pytest.mark.usefixtures("numbers_by_the_model")
+def test_a_filled_price_may_stand_beside_the_word_package(booking_chat):
+    h = booking_chat
+    text = "لو برّه الباقة هتكون بـ {{price}}"
+    assert h.send("بكام؟", h.quote, Reply(text, claims("price", 0))) == "ok" and not tried_again(h)
 
 
 def test_a_general_service_says_that_it_has_narrower_ones(booking_chat):

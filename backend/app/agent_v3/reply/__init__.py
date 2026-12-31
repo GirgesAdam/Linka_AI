@@ -913,7 +913,7 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
             (heading,) = headings() if len(pieces) == 2 else [None]
             name = branches.get(*asked(claims[0], "branch_ref"))
             if heading and (
-                name and heading.written and name not in heading.written or without_the_free_day(heading, claims)
+                name and heading.written - heading.without and name not in heading.written or without_the_free_day(heading, claims)
             ):
                 return None, (
                     f"The free times of result {claims[0].source} would stand under another branch, or under a day that has"
@@ -943,6 +943,9 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
             if len(groups) > 1 and heading.written != {name}:
                 texts[index] = f"{name}:\n{texts[index]}"
     else:
+        (heading,) = headings() if len(pieces) == 2 else [None]
+        if heading and without_the_free_day(heading, claims):
+            return None, "The text calls a day free over {{window}}, and no result in its claims has a time on that day."
         texts = [f"{branches[branch]}:\n{value}" for branch, value in zip(groups, texts, strict=True)]
     for sentence in (_SESSION_END, _LATER_DAYS):
         sentence = sentence["en" if language == "en" else "ar"]
@@ -1750,7 +1753,9 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
             known = _evidence(facts, db, workspace=workspace, conversation=conversation, patient=patient, now=now)
             if wrong := numbers.problem(written, known, said, names_from=text):
                 return refuse(wrong)
-            if in_place != text and numbers.problem(with_blanks(in_place), known, said, names_from=in_place):
+            # The package rule is about a price that the model wrote. The words of {{price}} say what it is.
+            wrong = in_place != text and numbers.problem(with_blanks(in_place), known, said, names_from=in_place)
+            if wrong and numbers.NOT_OF_A_PACKAGE not in wrong:
                 return refuse(
                     "{{price}} is the price of one service, and the text names another one beside it or leaves open which one it is."
                     " Write the name of the service that was quoted right before {{price}}, or quote the one that you name."
