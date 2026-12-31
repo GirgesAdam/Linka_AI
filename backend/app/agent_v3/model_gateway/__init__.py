@@ -519,7 +519,7 @@ class OpenRouterGateway:
         self._answer_tokens = 0
         # A gateway serves one turn.
         self._effort = "low"
-        self._asked_again = False
+        self._cut_asked_again = False
         self.form_corrected = False
 
     def is_isolated_eval_environment(self) -> bool:
@@ -998,29 +998,32 @@ class OpenRouterGateway:
         regenerating = bool(context.get("grounding_rejection_reason"))
         data, usage = self._send(payload, api_key, regenerating)
         self._measured, self._answer_tokens = (usage["input_tokens"], self._size(payload)), 0
-        try:
-            action = self._read_answer(data, results)
-        except GatewayError as refused:
-            # Nothing of the answer was used. It is asked for once more in a turn, when it was cut,
-            # or when the model can correct its form. The second request has its own reservation, so the
-            # ceiling holds.
-            cut = self._cut_off(data) or (self._used_all_its_room(data) and self._broke_off(data, refused.reason))
-            correct = refused.correction is not None and not cut
-            if self._asked_again or not (correct or cut):
-                raise
-            if cut:
-                # Its thinking and its answer share one limit. Without the thinking, all of the room is
-                # the answer's. The turn has no other try, so what follows in it does not think either.
-                self._effort = "none"
-                payload = {**payload, "reasoning": {"effort": self._effort}}
-            if correct:
-                # BL-A27: never beside another second try, a refused reply included.
-                payload = None if regenerating else self._corrected(payload, refused.correction)
-                if payload is None:
-                    raise
-            self._asked_again, self.form_corrected = True, correct
-            data, usage = self._send(payload, api_key, regenerating, form_correction=correct)
-            action = self._read_answer(data, results)
+        while True:
+            try:
+                action = self._read_answer(data, results)
+                break
+            except GatewayError as refused:
+                # Nothing of the answer was used. A turn has one more try for an answer that was cut, and one
+                # for a form that the model can correct (BL-A37). Each has its own reservation, so the ceiling
+                # holds.
+                cut = self._cut_off(data) or (self._used_all_its_room(data) and self._broke_off(data, refused.reason))
+                if cut:
+                    if self._cut_asked_again:
+                        raise
+                    # Its thinking and its answer share one limit. Without the thinking, all of the room is
+                    # the answer's. What follows in the turn does not think either, because a second cut
+                    # answer has no try.
+                    self._cut_asked_again, self._effort = True, "none"
+                    payload = {**payload, "reasoning": {"effort": self._effort}}
+                else:
+                    # BL-A27: once in a turn, and never beside a refused reply.
+                    if refused.correction is None or self.form_corrected or regenerating:
+                        raise
+                    corrected = self._corrected(payload, refused.correction)
+                    if corrected is None:
+                        raise
+                    self.form_corrected, payload = True, corrected
+            data, usage = self._send(payload, api_key, regenerating, form_correction=not cut)
         if isinstance(action, Call):
             message = self._choice(data)["message"]
             used, others = self._used_call(message["tool_calls"])

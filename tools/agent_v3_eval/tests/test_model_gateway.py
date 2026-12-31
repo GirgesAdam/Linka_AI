@@ -1330,9 +1330,9 @@ class OpenRouterGatewayTests(unittest.TestCase):
                 self.assertIn(outcome, ("provider_incomplete", "schema_failure"))
 
     def test_the_two_tries_never_pass_the_ceiling(self):
-        # Two worst cases and a little: the third reservation has no room.
+        # One worst case, and what one request really cost. So the second has room, and the third has none.
         worst = SpendGuard("4.50")._worst_case_cost(PILOT_INPUT_LIMIT, 256)
-        guard = SpendGuard(worst + Decimal("0.00015"))
+        guard = SpendGuard(worst + Decimal(str(USED["cost"])))
         outcome, sent, _gateway = self._ask(self._cut(), self._wrong(), response(), guard=guard)
         self.assertEqual((outcome, len(sent)), ("budget_guard", 2))
         self.assertLessEqual(guard.actual_cost_usd, guard.ceiling_usd)
