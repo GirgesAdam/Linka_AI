@@ -52,6 +52,8 @@ def test_a_customer_still_reads_one_name_for_sunday(booking_chat):
     assert h.send("فاضية الحد؟", day(h, "2026-12-20"), SHOWN) == "ok"
     message = h.sink.messages[-1]
     assert "الأحد" in message and "الحد" not in message.replace("الأحد", "")
+    assert h.send("طيب", Reply("تحبي نشوف يوم الأحد (الحد)؟")) == "ok"  # Copied from the list.
+    assert h.sink.messages[-1] == "تحبي نشوف يوم الأحد؟"
 
 
 # ------------------------------------------------------------- a range that ends before it starts

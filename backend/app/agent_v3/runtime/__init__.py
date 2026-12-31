@@ -19,6 +19,7 @@ from app.agent_v3.model_gateway import (
 )
 from app.agent_v3.records import Run, summarize
 from app.agent_v3.reply import (
+    SUNDAY_TOO,
     WEEKDAYS,
     ConfirmationButton,
     TestSink,
@@ -444,9 +445,11 @@ def run_turn(db, *, workspace_id, conversation_id, inbound_id, now, model: Gatew
                     local=local.strftime("%Y-%m-%dT%H:%M"),
                     timezone=str(local.tzinfo),
                     # From today on, each weekday twice. The model once worked a weekday out wrong, and
-                    # read «الأربع» as another day while only the English name stood here.
+                    # read «الأربع» as another day while only the English name stood here. The Arabic names
+                    # are the ones that customers use. Only Sunday has another one in a reply.
                     days=[
-                        f"{WEEKDAYS['en'][day.weekday()]} {WEEKDAYS['ar'][day.weekday()]} {day.isoformat()}"
+                        f"{WEEKDAYS['en'][day.weekday()]} {WEEKDAYS['ar'][day.weekday()]}"
+                        f"{SUNDAY_TOO if day.weekday() == 6 else ''} {day.isoformat()}"
                         for day in (local.date() + timedelta(days=ahead) for ahead in range(14))
                     ],
                 )
