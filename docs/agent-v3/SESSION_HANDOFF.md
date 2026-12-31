@@ -587,3 +587,16 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - L84: checked alone, the number check refuses «ليزر الدراعات بـ 1200 جنيه، والرجلين بـ 1800 جنيه», because the clinic's name has «ذراعين» and not «دراعات». It reads «ذراعين كاملين بـ 1200 جنيه». This is the known limit of BL-A34 for a word that the saved name does not have. It costs the second try, so look for it before you call a handoff there a new fault.
   - The points under "After the fourth DeepSeek run" still hold.
 - "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.
+
+## After the fifth DeepSeek run (31 December 2026)
+
+- Run 52987306175: 12 of 12 customers reached the right end, no critical failure. DECISION_LOG has the faults. Branch `claude/right-days-and-times`. Prompt v3.25 is the same.
+- Where: `context["now"]["days"]` in the runtime, `range_ends_before_it_starts` in `requested_time.py` with its answer in `find_availability_v3`, and `_IS_FREE` in `reply/numbers.py`.
+- For the reader of the next run:
+  - Take every weekday that a customer names and compare it with the date of the **first** lookup. The names at risk are «الأربع», «الاتنين», «التلات» and «الحد» with no «يوم» before them. A lookup that comes right later hides the fault.
+  - Is «الاتنين» still "both" where the customer means both? It was right in about ten turns before the change, and the name in the list could pull it toward Monday.
+  - A range that ends at 12 AM: did the customer say midnight or noon? For noon the list is true but too wide.
+  - `range_ends_before_it_starts` in a result: does the next lookup have the right hours, or does the Agent ask?
+- The reports keep the reasoning of refused answers only, so why a day was misread cannot be read there.
+- The fixes of #456 and #462 for the search by a short name, the unused price claim, the price in plain text, the day after «لـ» and the own try of a cut answer met no customer in this run.
+- **No run is approved.**
