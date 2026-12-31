@@ -789,12 +789,13 @@ class OpenRouterGateway:
     def _plain_reply(self, text: str, results: list[dict]) -> Reply | None:
         """The reply that stands in plain text, when nothing about it is in doubt.
 
-        A placeholder shows that it is a reply and not a bare promise. The model thinks in English, so
-        a text with a line that is mostly Latin is asked for again. Each placeholder
-        must have one result of the turn that can hold it. The checks of a reply are the same for this one.
+        A placeholder shows that it is a reply and not a bare promise, and so does a number that a quote
+        of the turn holds. The model thinks in English, so a text with a line that is mostly Latin is
+        asked for again. Each placeholder must have one result of the turn that can hold it. The checks
+        of a reply are the same for this one, so every number in it still has to hold.
         """
         kinds = list(dict.fromkeys(_PLACEHOLDER.findall(text)))
-        if not kinds or _MARKUP.search(text) or len(self._ran) != len(results):
+        if not (kinds or self._says_a_quoted_number(text, results)) or _MARKUP.search(text) or len(self._ran) != len(results):
             return None
         lines = [
             (len(re.findall(r"[\u0621-\u064a]", line)), len(re.findall(r"[A-Za-z]", line)))
@@ -822,6 +823,17 @@ class OpenRouterGateway:
         if proposal_ref is None and {"find_availability", "plan_booking"}.intersection(self._ran):
             return None
         return Reply(text, tuple(claims), None, proposal_ref)
+
+    @staticmethod
+    def _says_a_quoted_number(text: str, results: list[dict]) -> bool:
+        """Whether a text holds the price or the length of a quote of this turn, where the model may write them (BL-A34)."""
+        if not settings.agent_v3_model_writes_numbers:
+            return False
+        quotes = [quote for result in results for quote in (result.get("data") or {}).get("quotes") or []]
+        held = {Decimal(quote["price_minor"]) / 100 for quote in quotes if quote.get("price_minor") is not None}
+        held |= {Decimal(quote["duration_minutes"]) for quote in quotes if quote.get("duration_minutes") is not None}
+        written = re.findall(r"\d+(?:[,٬]\d{3})*(?:[.٫]\d+)?", text)
+        return any(Decimal(re.sub("[,٬]", "", number).replace("٫", ".")) in held for number in written)
 
     @staticmethod
     def _choice(data: dict[str, Any]) -> dict[str, Any]:
