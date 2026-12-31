@@ -540,7 +540,7 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual((action.name, action.call_id), ("get_customer_context", "call_synthetic_001"))
         said, result = gateway._build_payload({"language": "ar"}, [{"outcome": "ok"}])["messages"][2:]
         self.assertEqual(set(said), {"role", "content", "tool_calls"})
-        self.assertEqual(result, {"role": "tool", "tool_call_id": "call_synthetic_001", "content": '{"outcome":"ok"}'})
+        self.assertEqual(result, {"role": "tool", "tool_call_id": "call_synthetic_001", "content": '{"source":0,"outcome":"ok"}'})
 
     def test_the_instructions_name_what_the_runtime_sends(self):
         for name in ("context.catalog", "catalog.search_only", "context.now", "context.unconfirmed_booking", "context.earlier_messages_left_out", "grounding_rejection_reason", "form_rejection_reason", "Reply.update"):
@@ -1217,6 +1217,43 @@ class OpenRouterGatewayTests(unittest.TestCase):
         with self.assertRaises(GatewayError) as raised:
             gateway._parse_action(response(content="السعر {{price}}\nولو حابة تعرفي عن الباق", usage=full), [{"outcome": "ok"}])
         self.assertEqual(raised.exception.reason, "reply_not_json")
+
+    def test_each_result_says_its_own_number(self):
+        """A claim names its result by number. In 29 of 129 saved claims the model had counted wrong."""
+        answers = [response(tool_call("get_customer_context", {}, f"call_{number}")) for number in range(3)]
+        sent = []
+
+        def transport(payload):
+            sent.append(json.loads(json.dumps(payload)))
+            return answers.pop(0)
+
+        gateway = self.make_gateway(transport)
+        results = []
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            for _step in range(3):
+                gateway.step({"language": "ar"}, results)
+                results.append({"outcome": "ok", "data": {"items": []}})
+        read = [json.loads(message["content"]) for message in sent[-1]["messages"] if message["role"] == "tool"]
+        self.assertEqual([result.pop("source") for result in read], [0, 1])
+        self.assertEqual(read, results[:2])
+        self.assertTrue(all("source" not in result for result in results))
+
+    def test_the_one_result_that_can_hold_a_fact(self):
+        ok, refused = {"outcome": "ok"}, {"outcome": "not_found", "data": None}
+        doctors = {"outcome": "ok", "data": {"items": [{"kind": "doctor", "summary": "أحمد"}]}}
+        text = {"outcome": "ok", "data": {"items": [{"kind": "clinic_info", "summary": "الباقة بـ 900 جنيه"}]}}
+        search, quote, look = "search_clinic_knowledge", "quote_services", "find_availability"
+        for why, kind, ran, results, expected in (
+            ("a list of doctors has no price", "price", [search, quote], [doctors, ok], 1),
+            ("the clinic's text can hold one", "price", [search, quote], [text, ok], None),
+            ("an offer has one too", "price", ["get_package_status", quote], [ok, ok], None),
+            ("a refused quote holds nothing", "price", [quote, quote], [refused, ok], 1),
+            ("both hold one", "price", [quote, quote], [ok, ok], None),
+            ("a lookup that found nothing says so", "window", [look, look], [{"outcome": "not_available"}, ok], None),
+            ("a lookup that asked back shows no times", "window", [look, look], [{"outcome": "needs_clarification"}, ok], 1),
+        ):
+            with self.subTest(why):
+                self.assertEqual(model_gateway.only_source(kind, ran, results), expected)
 
     def test_every_claim_has_the_tools_that_can_hold_it(self):
         tools = model_gateway.CLAIM_TOOLS
