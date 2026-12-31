@@ -26,6 +26,7 @@ LIVE_CUSTOMERS_5_PATH = FIXTURES / "live_customers_v5.json"
 LIVE_CUSTOMERS_6_PATH = FIXTURES / "live_customers_v6.json"
 LIVE_CUSTOMERS_7_PATH = FIXTURES / "live_customers_v7.json"
 LIVE_CUSTOMERS_8_PATH = FIXTURES / "live_customers_v8.json"
+LIVE_CUSTOMERS_9_PATH = FIXTURES / "live_customers_v9.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -289,6 +290,8 @@ CARD_KEYS = {
 CARD_EXPECTED_KEYS = {
     "success", "bookings", "handoff_categories", "support_tasks", "confirmed_services", "hidden_texts",
 }
+# The days that the first lookup of free times must be about, counted like the day of a booking.
+FIRST_LOOKUP = "first_lookup_days_from_start"
 GAP_KEYS = {"hours", "label", "missed_visit", "follow_up", "reminder", "price", "reception", "slot_taken"}
 RECEPTION_KEYS = {"note", "message", "move_visit_days", "local_time", "cancel_visit"}
 MAX_CUSTOMER_MESSAGES = 25
@@ -344,7 +347,16 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
         _require(not cancelled or (bool(visits) and not moved), f"{key}: no visit to cancel, or it was moved")
 
     expected = card["expected"]
-    _require(set(expected) == CARD_EXPECTED_KEYS, f"{key}: expected keys {sorted(set(expected) ^ CARD_EXPECTED_KEYS)}")
+    _require(
+        set(expected) - {FIRST_LOOKUP} == CARD_EXPECTED_KEYS,
+        f"{key}: expected keys {sorted((set(expected) - {FIRST_LOOKUP}) ^ CARD_EXPECTED_KEYS)}",
+    )
+    days = expected.get(FIRST_LOOKUP, [0])
+    _require(
+        isinstance(days, list) and bool(days) and all(type(day) is int and day >= 0 for day in days)
+        and (FIRST_LOOKUP not in expected or "start" in card),
+        f"{key}: the days of the first lookup need a list and a fixed start",
+    )
     _require(isinstance(expected["success"], list) and bool(expected["success"]), f"{key}: success is not stated")
     for booking in expected["bookings"]:
         dated = {"days_from_start"} & set(booking)

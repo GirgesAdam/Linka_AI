@@ -346,3 +346,9 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - **Not built: a check of the booking's weekday against the customer's message.** Code would have to read which day the customer means. «الاتنين» is "both" as often as Monday, «مش التلات» names a day to leave out, a message can name two days or only ask about one, and the day often stands in an earlier message. That needs the word list that CORE-02 forbids. A field in which the model says the weekday that it understood would only catch a slip in copying: in L79 it wrote «الخميس» itself. What remains is what helped in L85: the details name the weekday, and only the press books.
 - **Only recorded:** the claims at two searches in place of the quotes (L77), a question for a doctor's name that her visit already holds (L81), and slow replies (up to 30.6 seconds).
 - Not measured: whether DeepSeek reads the days right now. One PR, no migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-31 — Twelve more everyday customers, most with a bare Egyptian weekday
+
+- #464 is merged (46c7b294). The owner asked for new customers: «دمجت، جهّز عملاء جداد». L89 to L100 are written for it. No run of them is approved, and it needs its own yes with a ceiling.
+- A card can now say which days the first lookup must be about (`first_lookup_days_from_start`). The runner compares them and marks another day as `first_lookup_on_another_day`, for a person to read. In run 52987306175 a weekday was misread and put right later, and the booking alone did not show it.
+- No business rule, no instruction and no Agent code changed.
