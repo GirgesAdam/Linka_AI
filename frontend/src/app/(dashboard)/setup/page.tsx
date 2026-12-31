@@ -13,6 +13,7 @@ import { canAccessSection } from "@/lib/section-access";
 import { tiaRequest } from "@/lib/tia/api";
 import { getAppContext } from "@/lib/tia/workspace";
 
+import { AgentKnowledgeAssistant } from "../knowledge/assistant";
 import { ClinicSettingsPanel } from "./clinic-settings-panel";
 
 export const maxDuration = 300;
@@ -64,6 +65,8 @@ export default async function SetupPage() {
           </CardContent>
         </Card>
       )}
+
+      <div className="mb-5 empty:hidden"><AgentKnowledgeAssistant admin={canManageAdministration} /></div>
 
       {canManageAdministration ? (
         <ClinicSettingsPanel

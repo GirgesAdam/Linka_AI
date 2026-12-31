@@ -28,7 +28,7 @@ export async function knowledgeAssistantAction(
     const proposal = await tiaRequest<KnowledgeEditProposal>("/clinic/knowledge/ai/propose", {
       method: "POST",
       body: JSON.stringify({ message }),
-    });
+    }, { timeoutMs: 60_000 });
     return { proposal, notice: null, error: null };
   } catch (error) {
     return {
