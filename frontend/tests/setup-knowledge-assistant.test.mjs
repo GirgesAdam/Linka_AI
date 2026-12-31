@@ -71,7 +71,7 @@ test("the confirmation shows the hours that will be saved, and the closed days",
   const html = renderAssistant(proposal([
     { kind: "update_service", schedule: [] },
     { kind: "set_branch_hours", schedule: [
-      { weekday: 5, start_time: "11:00", end_time: "15:00" },
+      { weekday: 5, start_time: "11:00:00", end_time: "15:00:00" },
       { weekday: 5, start_time: "17:00", end_time: "21:00" },
       { weekday: 0, start_time: "11:00", end_time: "21:00" },
     ] },

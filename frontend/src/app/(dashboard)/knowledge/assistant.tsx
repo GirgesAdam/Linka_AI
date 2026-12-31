@@ -18,7 +18,7 @@ function ProposedWeek({ action }: { action: KnowledgeEditAction }) {
     <ul className="mt-2 space-y-1 text-slate-600">
       {[5, 6, 0, 1, 2, 3, 4].map((weekday) => {
         const intervals = action.schedule.filter((item) => item.weekday === weekday);
-        return <li key={weekday}>{`${DAY_NAMES[weekday]}: ${intervals.map((item) => `${item.start_time}–${item.end_time}`).join("، ") || "مقفول"}`}</li>;
+        return <li key={weekday}>{`${DAY_NAMES[weekday]}: ${intervals.map((item) => `${item.start_time.slice(0, 5)}–${item.end_time.slice(0, 5)}`).join("، ") || "مقفول"}`}</li>;
       })}
     </ul>
   );
