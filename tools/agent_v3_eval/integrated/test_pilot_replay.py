@@ -254,7 +254,8 @@ def windows(context, results):
 
 def show_with_the_old_price(context, results):
     shown = show(context, results)
-    return Reply("{{price}}\n{{proposal}}", (Claim("price", 0, "{{price}}"),), proposal_ref=shown.proposal_ref)
+    # Under its own name, because a bare price beside two quotes never reaches the grader any more.
+    return Reply("هيدرافيشل: {{price}}\n{{proposal}}", (Claim("price", 0, "{{price}}"),), proposal_ref=shown.proposal_ref)
 
 
 def ask_to_continue(context, results):
