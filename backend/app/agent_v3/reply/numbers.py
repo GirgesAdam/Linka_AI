@@ -855,31 +855,17 @@ def _says_free(text, one):
 def _free_there(text, one, hours, evidence):
     """The free times that a sentence can mean: those of the doctor, service or branch that it names.
 
-    Without a name an hour has to be free in every lookup of the turn.
+    Without a name, or with several, an hour has to be free in every one of these lookups. When only their
+    ends differ, they share the start and nothing after it.
     """
     lookups = evidence.lookups - {""}
     named = lookups and _owner(text, one, hours, lambda part: _named(part, lookups))
     free = [moment[:3] for moment in evidence.moments if not moment[3]]
-    if not lookups:
-        return free
-    shared = _shared(evidence.moments, named or lookups)
-    if named:
-        # Said of several, a start that only one of them has can still be its own. An end has to be theirs.
-        free += [(day, start, start) for day, start, _end, who in evidence.moments if who in named]
-    return free + shared
-
-
-def _shared(moments, names):
-    """The free times that all of these lookups have. Those that start together are shared until the first one ends."""
-    ends = {}
-    for day, start, end, who in moments:
-        if who in names:  # An end at midnight is written 0.
-            ends.setdefault((day, start), {}).setdefault(who, set()).add(end if end > start else end + 24 * 60)
-    return [
-        (*at, end % (24 * 60))
-        for at, by in ends.items() if by.keys() >= names
-        for end in {min(map(max, by.values())), *set.intersection(*by.values())}
-    ]
+    whose = {}
+    for day, start, end, who in evidence.moments:
+        for moment in {(day, start, end), (day, start, start)}:
+            whose.setdefault(moment, set()).add(who)
+    return free + [moment for moment, by in whose.items() if lookups and by >= (named or lookups)]
 
 
 def _hour_holds(text, one, day, free, evidence) -> bool:
