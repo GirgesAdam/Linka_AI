@@ -27,6 +27,7 @@ LIVE_CUSTOMERS_6_PATH = FIXTURES / "live_customers_v6.json"
 LIVE_CUSTOMERS_7_PATH = FIXTURES / "live_customers_v7.json"
 LIVE_CUSTOMERS_8_PATH = FIXTURES / "live_customers_v8.json"
 LIVE_CUSTOMERS_9_PATH = FIXTURES / "live_customers_v9.json"
+LIVE_CUSTOMERS_10_PATH = FIXTURES / "live_customers_v10.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -292,6 +293,8 @@ CARD_EXPECTED_KEYS = {
 }
 # The days that the first lookup of free times must be about, counted like the day of a booking.
 FIRST_LOOKUP = "first_lookup_days_from_start"
+# The services that may be in the first question about a price or a free time, by slug.
+FIRST_SERVICES = "first_services"
 GAP_KEYS = {"hours", "label", "missed_visit", "follow_up", "reminder", "price", "reception", "slot_taken"}
 RECEPTION_KEYS = {"note", "message", "move_visit_days", "local_time", "cancel_visit"}
 MAX_CUSTOMER_MESSAGES = 25
@@ -348,14 +351,19 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
 
     expected = card["expected"]
     _require(
-        set(expected) - {FIRST_LOOKUP} == CARD_EXPECTED_KEYS,
-        f"{key}: expected keys {sorted((set(expected) - {FIRST_LOOKUP}) ^ CARD_EXPECTED_KEYS)}",
+        set(expected) - {FIRST_LOOKUP, FIRST_SERVICES} == CARD_EXPECTED_KEYS,
+        f"{key}: expected keys {sorted((set(expected) - {FIRST_LOOKUP, FIRST_SERVICES}) ^ CARD_EXPECTED_KEYS)}",
     )
     days = expected.get(FIRST_LOOKUP, [0])
     _require(
         isinstance(days, list) and bool(days) and all(type(day) is int and day >= 0 for day in days)
         and (FIRST_LOOKUP not in expected or "start" in card),
         f"{key}: the days of the first lookup need a list and a fixed start",
+    )
+    services = expected.get(FIRST_SERVICES, ["any"])
+    _require(
+        isinstance(services, list) and bool(services) and all(isinstance(slug, str) and slug for slug in services),
+        f"{key}: the services of the first question need a list",
     )
     _require(isinstance(expected["success"], list) and bool(expected["success"]), f"{key}: success is not stated")
     for booking in expected["bookings"]:

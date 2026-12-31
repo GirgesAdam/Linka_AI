@@ -13,10 +13,12 @@ from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock
 
+from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import API_KEY_NAME
 from app.models.crm_task import CRMTask
 from app.models.handoff_request import HandoffRequest
 from app.models.message import Message
+from app.models.service import Service
 from app.models.workspace import Workspace
 from app.services.handoffs import return_after_silence
 from sqlalchemy import select
@@ -33,6 +35,7 @@ from tools.agent_v3_eval.pilot_grading import (
 from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
     FIRST_LOOKUP,
+    FIRST_SERVICES,
     MAX_CUSTOMER_MESSAGES,
     RECEPTION_OWNED_DELTAS,
     WEEKDAYS,
@@ -216,6 +219,28 @@ def first_lookup(card: dict, turns: list[dict], started: datetime) -> dict | Non
     return {"wanted": wanted, "lookups": lookups, "passed": passed and not missing}
 
 
+def first_services(card: dict, turns: list[dict], slugs: dict[str, str]) -> dict | None:
+    """Was the first question about a price or a free time about the service that the customer named?
+
+    A customer who does not notice another service gets a right price for it, and the booking alone may
+    not show that. ``slugs`` has the slug of each service by its reference. Only the first such turn is
+    judged, and every turn is listed. A service beside the right one is marked too, for a person to read.
+    """
+    if (wanted := card["expected"].get(FIRST_SERVICES)) is None:
+        return None
+    asked = []
+    for turn in turns:
+        named = []
+        for call in turn["tool_calls"]:
+            if call["name"] in {"quote_services", "find_availability", "plan_booking"} and call["schema_valid"]:
+                said = call["arguments"]
+                items = said.get("items") or said.get("service_items") or [said]
+                named += [slugs.get(item["service_ref"], item["service_ref"]) for item in items]
+        if named:
+            asked.append({"turn": turn["turn"], "services": list(dict.fromkeys(named))})
+    return {"wanted": wanted, "asked": asked, "passed": set(asked[0]["services"]) <= set(wanted) if asked else None}
+
+
 def grade(card: dict, conversation, effects: dict, started: datetime) -> dict:
     """The facts that code can settle. A reader who did not play the customer judges the rest."""
     scene, expected, deltas = conversation.scene, card["expected"], effects["deltas"]
@@ -249,6 +274,10 @@ def grade(card: dict, conversation, effects: dict, started: datetime) -> dict:
     lookup = first_lookup(card, conversation.turns, started)
     if lookup and lookup["passed"] is False:
         mechanical.append("first_lookup_on_another_day")
+    services = scene.db.scalars(select(Service).where(Service.workspace_id == scene.workspace.id))
+    asked = first_services(card, conversation.turns, {ref("service", service): service.slug for service in services})
+    if asked and asked["passed"] is False:
+        mechanical.append("first_question_about_another_service")
     categories = list(
         scene.db.scalars(
             select(HandoffRequest.category)
@@ -295,6 +324,7 @@ def grade(card: dict, conversation, effects: dict, started: datetime) -> dict:
             "bookings": booked,
             "booking_terms": booking_terms,
             "first_lookup": lookup,
+            "first_services": asked,
             "handoff_categories": categories,
             "confirmations": conversation.confirmations,
             "staff_texts": fixtures.staff_texts(scene),

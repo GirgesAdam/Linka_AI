@@ -368,3 +368,10 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - **Not built:** matching the customer's word to a service (CORE-02). A stop that makes the model confirm a general service: it needs a new field in the contract or in the service data. The full service name inside every price: in L99 the name in the reply was the full and right name of the service that was priced.
 - Replayed for free: 1,511 saved texts. One of them is read in another way, the true sentence of L90. Of 74 prices in their place none stands under another service. Of 78 single lists none stands under another branch. Four sentences offer an hour with a doctor, and the wrong one is refused.
 - Not measured: whether DeepSeek copies the number, and uses the note. One PR, no migration. Merge keeps its own gate. No run is approved.
+
+## 2026-12-31 — Twelve more everyday customers, who name areas in their own words
+
+- #466 is merged (afc38fe9). The owner asked for new customers: «دمجت، جهّز عملاء جداد». L101 to L112 are written for it. No run of them is approved, and it needs its own yes with a ceiling.
+- A card can now say which services the first question about a price or a free time may be about (`first_services`). The runner compares them and marks another one as `first_question_about_another_service`, for a person to read. In run 53014050411 the price of the general laser service was given for underarm laser. The customer objected. One who does not would leave a right booking and no other trace.
+- These customers have 4,096 output tokens, as L89 to L100 now have.
+- No business rule, no instruction and no Agent code changed.

@@ -21,6 +21,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_7_PATH,
     LIVE_CUSTOMERS_8_PATH,
     LIVE_CUSTOMERS_9_PATH,
+    LIVE_CUSTOMERS_10_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     WEEKDAYS,
@@ -242,7 +243,7 @@ class CardTests(unittest.TestCase):
             for path in (
                 LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
                 LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH, LIVE_CUSTOMERS_7_PATH, LIVE_CUSTOMERS_8_PATH,
-                LIVE_CUSTOMERS_9_PATH,
+                LIVE_CUSTOMERS_9_PATH, LIVE_CUSTOMERS_10_PATH,
             )
             for card in load_live_customers(path)["cases"]
         ]
@@ -359,6 +360,33 @@ class CardTests(unittest.TestCase):
         for name, change in mistakes.items():
             broken = deepcopy(manifest)
             change(broken["cases"][0])
+            with self.subTest(mistake=name), self.assertRaises(ManifestError):
+                validate_live_customers(broken)
+
+    def test_the_tenth_set_says_which_service_is_asked_about_first(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_10_PATH)
+        cards = {card["case_id"]: card for card in manifest["cases"]}
+        self.assertEqual(list(cards), [f"L{number}" for number in range(101, 113)])
+        self.assertEqual(manifest["limits"], load_live_customers(LIVE_CUSTOMERS_9_PATH)["limits"])
+        for key, card in cards.items():
+            with self.subTest(card=key):
+                (booking,) = card["expected"]["bookings"]
+                # What is booked was a right answer to the first question.
+                self.assertLessEqual(set(booking["services"]), set(card["expected"]["first_services"]))
+                # The general service is never what any of them means.
+                self.assertNotIn("laser-hair-removal", card["expected"]["first_services"])
+                # L103 asks for a day on which nothing is free, and books the day after it.
+                self.assertIn(
+                    booking["days_from_start"],
+                    [3] if key == "L103" else card["expected"]["first_lookup_days_from_start"],
+                )
+                start = WEEKDAYS.index(card["start"]["weekday"])
+                self.assertEqual(WEEKDAYS[(start + booking["days_from_start"]) % 7], card["fixture"]["booking_weekday"])
+                self.assertEqual(card["expected"]["handoff_categories"], [])
+        self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L106", "L109", "L111"])
+        for name, services in {"no service": [], "one text": "botox", "no name": [""]}.items():
+            broken = deepcopy(manifest)
+            broken["cases"][0]["expected"]["first_services"] = services
             with self.subTest(mistake=name), self.assertRaises(ManifestError):
                 validate_live_customers(broken)
 
