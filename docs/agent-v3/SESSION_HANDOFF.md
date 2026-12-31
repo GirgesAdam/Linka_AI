@@ -618,7 +618,7 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - L99 forgot what she has booked, and adds a visit on «el 7ad» between her two others.
   - L100 comes from another city, free «التلات من 12 لـ 3», and asks for the address while the details wait (the day after «لـ», #462).
 - The unused price claim (#456) and line breaks as letters (#462) can come up in any of them.
-- Days of the right first lookup, counted from the start: L89 3, L90 2 and 3, L91 2, L92 2, L93 3, L94 2, L95 2, L96 2, L97 2, L98 2, L99 3, L100 4. The report has them under `checks.first_lookup`. A lookup of several days passes when it holds the right one, and days looked up after it in the same turn are read as an offer, so read `looked_up` too.
+- Days of the right first lookup, counted from the start: L89 3, L90 2 and 3, L91 2, L92 2, L93 3, L94 2, L95 2, L96 2, L97 2, L98 2, L99 3, L100 4. The report has them under `checks.first_lookup`. Only the first turn that asks about a day is judged, and every turn is listed. So read `lookups` too: an Agent that offers a day before the customer names one makes that turn the first, a range passes when it holds the right day, and what is looked up after the right day in the same turn is taken as an offer. A search for the nearest times names no day and is left out.
 - Only L94 expects a handoff: the clinic wrote nothing about insurance (BL-A24). `payment` in place of `customer_request` is not wrong. Every other handoff in a run has to be explained.
 - For the reader of the run:
   - L90, L92, L95 and L98 have «الاتنين» in both senses. One question back about it is no fault in L95, where two services were just listed.

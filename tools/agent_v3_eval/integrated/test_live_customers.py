@@ -1820,7 +1820,7 @@ def test_both_days_are_fine_and_one_has_times(engine, in_sentences):  # noqa: F8
         say("سكين بوستر في زايد، التلات أو الأربع، الاتنين ينفعوني بس بعد 6. أنهي فاضي؟"), say("بكام؟"), say("الأربع 7"), [PRESS],
     )
     checks = on_time(record)
-    assert len(checks["first_lookup"]["looked_up"]) == 2 and amounts(record) == [350000]
+    assert len(checks["first_lookup"]["lookups"][0]["days"]) == 2 and amounts(record) == [350000]
     assert "الأربع" in spoken(record, 0) and "التلات" not in spoken(record, 0)
 
 
@@ -1933,7 +1933,7 @@ def test_a_man_who_asks_whether_it_is_for_him(engine, in_sentences):  # noqa: F8
     )
     on_time(record)
     assert "للرجالة والستات" in spoken(record, 0) and amounts(record) == [120000]
-    assert said[3]["clinic_time"].startswith("Friday") and record["checks"]["first_lookup"]["turn"] == 3
+    assert said[3]["clinic_time"].startswith("Friday") and record["checks"]["first_lookup"]["lookups"][0]["turn"] == 3
 
 
 def test_how_long_it_lasts_beside_a_booking(engine, in_sentences):  # noqa: F811
@@ -1978,30 +1978,41 @@ def test_a_visit_from_another_city(engine, in_sentences):  # noqa: F811
 
 def test_the_first_lookup_is_compared_with_the_days_that_were_named():
     started = datetime(2027, 1, 3, 12, tzinfo=UTC)  # A Sunday.
-    card = {"expected": {"first_lookup_days_from_start": [2, 3]}}
+    monday, tuesday, wednesday, saturday = ("2027-01-04", "2027-01-05", "2027-01-06", "2027-01-09")
 
-    def check(*days, card=card, **arguments):
-        calls = [arguments] if arguments else [{"requested_date": day, "date_range": None} for day in days]
-        rows = [{"name": "find_availability", "arguments": row, "schema_valid": True} for row in calls]
-        turns = [
-            {"turn": 1, "clinic_time": "2027-01-03 14:00", "tool_calls": [{"name": "quote_services", "arguments": {}, "schema_valid": True}]},
-            {"turn": 2, "clinic_time": "2027-01-03 14:01", "tool_calls": rows},
+    def call(day=None, span=None, valid=True):
+        return {
+            "name": "find_availability", "arguments": {"requested_date": day, "date_range": span}, "schema_valid": valid,
+        }
+
+    def check(*turns, wanted=(2, 3)):
+        rows = [
+            {"turn": number, "clinic_time": "2027-01-03 14:00", "tool_calls": calls} for number, calls in enumerate(turns, 1)
         ]
-        return live_customers.first_lookup(card, turns, started)
+        return live_customers.first_lookup({"expected": {"first_lookup_days_from_start": list(wanted)}}, rows, started)
 
-    tuesday, wednesday, monday = "2027-01-05", "2027-01-06", "2027-01-04"
-    assert check(tuesday, wednesday) == {
-        "turn": 2, "wanted": [tuesday, wednesday], "looked_up": [(tuesday, tuesday), (wednesday, wednesday)], "passed": True,
+    quote = [{"name": "quote_services", "arguments": {"requested_date": monday}, "schema_valid": True}]
+    assert check(quote, [call(tuesday), call(wednesday)], [call(monday)]) == {
+        "wanted": [tuesday, wednesday],
+        "lookups": [
+            {"turn": 2, "days": [(tuesday, tuesday), (wednesday, wednesday)]}, {"turn": 3, "days": [(monday, monday)]},
+        ],
+        "passed": True,
     }
-    assert check(tuesday, wednesday, "2027-01-09")["passed"] is True  # Another day is an offer once both were looked up.
-    for wrong in ((monday,), (tuesday,), (monday, tuesday, wednesday), (tuesday, monday, wednesday)):
-        assert check(*wrong)["passed"] is False, wrong
-    span = {"start_date": tuesday, "end_date": wednesday, "max_days": 2, "cursor": None}
-    assert check(date_range=span)["passed"] is True
-    assert check(date_range={"kind": "from_today", "days": 7})["looked_up"] == [("2027-01-03", "2027-01-09")]
-    one = {"expected": {"first_lookup_days_from_start": [1]}}
-    assert check(card=one, requested_date={"kind": "relative", "offset_days": 1})["passed"] is True
-    assert check(card=one)["passed"] is None and check(card={"expected": {}}) is None
+    # Another day is an offer once both were looked up, and a misreading before that.
+    assert check([call(tuesday), call(wednesday), call(saturday)])["passed"] is True
+    for wrong in ([monday], [tuesday], [monday, tuesday, wednesday], [tuesday, monday, wednesday]):
+        assert check([call(day) for day in wrong])["passed"] is False, wrong
+    # A later turn never puts the first one right.
+    assert check([call(monday)], [call(tuesday), call(wednesday)])["passed"] is False
+    assert check([call(span={"start_date": tuesday, "end_date": wednesday, "max_days": 2, "cursor": None})])["passed"] is True
+    # The nearest times name no day, so they answer nothing about how a day was read.
+    nearest = {"kind": "from_today", "days": 7}
+    assert check([call(span=nearest)])["passed"] is None and check()["passed"] is None
+    assert check([call(span=nearest)], [call(monday)])["passed"] is False
+    assert check([call({"kind": "relative", "offset_days": 1}, nearest)], wanted=[1])["passed"] is True
+    assert check([call(monday, valid=False), call(tuesday)], wanted=[2])["passed"] is True
+    assert live_customers.first_lookup({"expected": {}}, [], started) is None
 
 
 def test_a_card_starts_on_its_own_day_and_hour():

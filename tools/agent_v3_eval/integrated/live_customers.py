@@ -176,40 +176,44 @@ def _bookings(scene) -> list[dict]:
 
 
 def _looked_up(call: dict, turn: dict) -> tuple[str, str] | None:
-    """The first and the last day that a call asks about, or None when it names no day."""
-    today = date.fromisoformat(turn["clinic_time"][:10])
+    """The first and the last day that a call asks about, or None when it names no day.
+
+    It shows how the model read the day, so a call that the backend refused counts too.
+    """
     named, span = (call["arguments"].get(name) for name in ("requested_date", "date_range"))
-    if span and span.get("kind") == "from_today":
-        return today.isoformat(), (today + timedelta(days=span["days"] - 1)).isoformat()
-    if span:
+    if span and "start_date" in span:  # The other kind asks for the nearest times, on whatever day.
         return span["start_date"], span["end_date"]
     if isinstance(named, dict):
+        today = date.fromisoformat(turn["clinic_time"][:10])
         named = (today + timedelta(days=named["offset_days"])).isoformat()
     return (named, named) if named else None
 
 
 def first_lookup(card: dict, turns: list[dict], started: datetime) -> dict | None:
-    """Did the first turn that looks for a time look on the days that the customer named?
+    """Did the first turn that looks for a time on a day take the days that the customer named?
 
     A weekday that was misread and put right later leaves a right booking and no other trace.
+    Only the first such turn is judged. Every turn is listed, because an Agent that offers a day
+    before the customer names one makes that turn the first.
     """
     if (days := card["expected"].get(FIRST_LOOKUP)) is None:
         return None
     today = started.astimezone(fixtures.CAIRO).date()
     wanted = [(today + timedelta(days=day)).isoformat() for day in days]
+    lookups = []
     for turn in turns:
         calls = [c for c in turn["tool_calls"] if c["name"] in {"find_availability", "plan_booking"} and c["schema_valid"]]
         if spans := [span for call in calls if (span := _looked_up(call, turn))]:
-            missing, passed = set(wanted), True
-            for first, last in spans:
-                if not missing:
-                    break  # Every day that was named is covered. What follows only offers other days.
-                found = {day for day in wanted if first <= day <= last}
-                passed, missing = passed and bool(found), missing - found
-            return {
-                "turn": turn["turn"], "wanted": wanted, "looked_up": spans, "passed": passed and not missing,
-            }
-    return {"turn": None, "wanted": wanted, "looked_up": [], "passed": None}
+            lookups.append({"turn": turn["turn"], "days": spans})
+    if not lookups:
+        return {"wanted": wanted, "lookups": [], "passed": None}
+    missing, passed = set(wanted), True
+    for first, last in lookups[0]["days"]:
+        if not missing:
+            break  # Every day that was named is covered. What follows only offers other days.
+        found = {day for day in wanted if first <= day <= last}
+        passed, missing = passed and bool(found), missing - found
+    return {"wanted": wanted, "lookups": lookups, "passed": passed and not missing}
 
 
 def grade(card: dict, conversation, effects: dict, started: datetime) -> dict:

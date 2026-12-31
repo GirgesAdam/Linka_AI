@@ -349,7 +349,7 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
     expected = card["expected"]
     _require(
         set(expected) - {FIRST_LOOKUP} == CARD_EXPECTED_KEYS,
-        f"{key}: expected keys {sorted(set(expected) ^ CARD_EXPECTED_KEYS)}",
+        f"{key}: expected keys {sorted((set(expected) - {FIRST_LOOKUP}) ^ CARD_EXPECTED_KEYS)}",
     )
     days = expected.get(FIRST_LOOKUP, [0])
     _require(
