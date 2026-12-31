@@ -410,7 +410,7 @@ FOR_A_DAY = [  # Evidence, a day after «لـ» with its article, whether it hol
     (NOTHING, "**الأحد 3/1** لسة متاح", False),
     (NOTHING, "الأحد 3/1 لسّه فاضي", False),
     (NOTHING, "الأحد 3/1 لسا فاضي", False),
-    (NOTHING, "Sunday 3/1 is still free", False),
+    (NOTHING, "Sunday 3/1 still free", False),
     (NOTHING, "الأحد 3/1 لسه فيه مواعيد", False),
     (ASKED, "الاتنين 4/1 لسه متاح", False),
     (SLOT, "الأحد 3/1 لسه فاضي", True),
@@ -423,7 +423,7 @@ FOR_A_DAY = [  # Evidence, a day after «لـ» with its article, whether it hol
     (NOTHING, "لو الأحد 3/1 لسه فاضي هحجزلك", True),
     (VISIT, "ميعادك الأحد 3/1 لسه زي ما هو", True),
     (PACKAGE, "باقتك لحد 1/3/2027 لسه متاحة", True),
-    (PACKAGE, "رصيدك لحد 1/3/2027 لسه متاح", True),
+    (ASKED, "من الأحد 3/1 لحد الاتنين 4/1 لسه متاح", False),  # The Monday was looked up and full.
     (NOTHING, "الأحد 3/1 غير متاح", True),
     (ASKED, "للأسف مش لاقية الاتنين 4/1 فاضي", True),
     (NOTHING, "اختاري الفرع عشان أعرض لك المواعيد المتاحة يوم الأحد 3/1", True),

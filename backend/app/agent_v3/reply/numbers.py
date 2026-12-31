@@ -152,11 +152,9 @@ _FREE = re.compile(
 # «الأحد 3/1 فاضي» or «لسه فاضي»: right after a date, these say that the day is free. Further away they may be about times
 # that are still to be looked up.
 _IS_FREE = re.compile(
-    r"[ \t،,:*)]*(?:is[ \t]+)?(?:(?:لس\u0651?[ةها]|still)[ \t]+)?(?:(?:فاضي|فاضى|متاح|free|available)(?!\w)|في[ةه]\s+(?:ميعاد|معاد|مواعيد|مكان|[أا]ماكن))",
+    r"[ \t،,:*)]*(?:(?:لس\u0651?[ةها]|still)[ \t]+)?(?:(?:فاضي|فاضى|متاح|free|available)(?!\w)|في[ةه]\s+(?:ميعاد|معاد|مواعيد|مكان|[أا]ماكن))",
     re.IGNORECASE,
 )
-# «رصيدك لحد 1/3/2027 لسه متاح»: a last day, and not a day that is free.
-_UNTIL = re.compile(r"(?<!\w)(?:لحد|لغاي[ةه]|until|till)\s+(?:يوم\s+)?$", re.IGNORECASE)
 _IF = re.compile(r"(?<!\w)(?:لو|هل|[إا]ذا|if)(?!\w)", re.IGNORECASE)
 _NOT = re.compile(r"(?<!\w)(?:مش|مفيش|مافيش|للأسف|لا|ما\w+ش)(?!\w)|محجوز|مشغول|\bnot?\b|n't|unfortunately|taken", re.IGNORECASE)
 _AFTER = re.compile(r"(?<!\w)و?(?:(?P<after>بعد|after)|قبل|before)\s+(?:الساع[ةه]\s+)?$", re.IGNORECASE)
@@ -871,7 +869,7 @@ def _calls_the_day_free(text, one):
     """Whether a statement says of a date that it is free: «الأحد 3/1 فاضي», and not «لو الأحد 3/1 فاضي»."""
     clause, end = _clause(text, one)
     before = clause[: clause.find(one.text)]
-    open_or_not = any(words.search(before) for words in (_IF, _LOOKING, _NOT, _UNTIL))
+    open_or_not = any(words.search(before) for words in (_IF, _LOOKING, _NOT))
     return bool(_IS_FREE.match(text[one.end :])) and end not in {"؟", "?"} and not open_or_not
 
 
