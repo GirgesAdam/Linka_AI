@@ -887,12 +887,36 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
     ) and len({asked(claim, "service_ref", "doctor_ref", "device_ref") for claim in claims}) == 1:
         for claim in claims:
             groups.setdefault(*asked(claim, "branch_ref"), []).append(claim)
-    branches = _branch_names(db, workspace) if placed or len(groups) > 1 else {}
+    branches = _branch_names(db, workspace) if len(pieces) > 1 or len(groups) > 1 else {}
+    today = now.astimezone(resolve_timezone(workspace, None)).date()
+
+    def headings():
+        looked = [_days_shown(*requests[claim.source][1:], now) for claim in claims]
+        return numbers.headings(pieces, branches.values(), today, set().union(*looked))
+
+    def without_the_free_day(heading, some):
+        """Whether the text calls a day free right over these lookups, and they have no time on it."""
+        free = {
+            date.fromisoformat(window["local_date"])
+            for claim in some for window in (requests[claim.source][2].get("data") or {}).get("dynamic_windows") or []
+        }
+        return any(free.isdisjoint(dates) for dates in heading.free)
+
     if len(groups) < 2 or not groups.keys() <= branches.keys():
         value, wrong = listed(claims)
         if value is None:  # Lookups that no list can hold.
             return None, wrong
         if not placed:
+            # Over one list only the full name of another branch counts. One word of it can be any word.
+            (heading,) = headings() if len(pieces) == 2 else [None]
+            name = branches.get(*asked(claims[0], "branch_ref"))
+            if heading and (
+                name and heading.written and name not in heading.written or without_the_free_day(heading, claims)
+            ):
+                return None, (
+                    f"The free times of result {claims[0].source} would stand under another branch, or under a day that has"
+                    " none in them. Name in the claim the result that holds the times of that day and branch."
+                )
             return [value], None
 
     texts = []
@@ -902,13 +926,13 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
             return None, wrong
         texts.append(value)
     if placed:
-        today = now.astimezone(resolve_timezone(workspace, None)).date()
-        days = [_days_shown(*requests[claim.source][1:], now) for claim in claims]
-        above = numbers.headings(pieces, branches.values(), today, set().union(*days))
-        for index, (claim, heading) in enumerate(zip(claims, above, strict=True)):
+        for index, (claim, heading) in enumerate(zip(claims, headings(), strict=True)):
             name = branches.get(*asked(claim, "branch_ref"))
-            if any(name and said and name not in said for said in heading.names) or any(
-                dates and not dates & days[index] for dates in heading.dates
+            days = _days_shown(*requests[claim.source][1:], now)
+            if (
+                any(name and said and name not in said for said in heading.names)
+                or any(dates and not dates & days for dates in heading.dates)
+                or without_the_free_day(heading, [claim])
             ):
                 return None, (
                     f"The free times of result {claim.source} would stand under another branch or day."

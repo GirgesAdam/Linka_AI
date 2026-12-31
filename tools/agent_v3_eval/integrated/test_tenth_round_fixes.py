@@ -4,11 +4,14 @@ FakeModel and a scripted provider write the answers. So these tests prove what t
 model, reads, sends and refuses, and not how the model will use it.
 """
 
+from datetime import date, timedelta
+
 import pytest
 from app.agent_v3.context import ref
 from app.agent_v3.model_gateway import Call, Reply
 from app.core.config import settings
 from app.models.branch import Branch
+from app.services.availability_windows import _days_without_a_time
 from sqlalchemy import select
 
 from tools.agent_v3_eval.integrated.test_customer_wording import with_args
@@ -169,6 +172,36 @@ def test_a_page_speaks_only_of_the_days_that_it_reaches(booking_chat):
     assert h.send("الأسبوع ده؟", week, next_page, look) == "ok"
     first, second = (page["customer_visible"]["summary"] for page in pages)
     assert "Tuesday" in first and "Tuesday" not in second
+
+
+def test_a_word_of_another_branch_over_the_list_is_no_name_of_it(booking_chat):
+    h = booking_chat
+    h.db.scalars(select(Branch).filter_by(workspace_id=h.c.workspace_id, code="new-cairo")).one().name = "فرع القاهرة الجديدة"
+    h.db.commit()
+    text = f"المواعيد الجديدة:\n{WINDOW}"
+    assert h.send("الخميس؟", day(h, THURSDAY), Reply(text, claims("window", 0))) == "ok" and not tried_again(h)
+
+
+def test_the_times_of_another_device_are_another_question(full_tuesday):
+    h = full_tuesday
+    declined = with_args(h.more, package_device_declined=True)
+    assert h.send("التلات بعد 4؟", h.first, declined, Reply(f"للأسف:\n{WINDOW}", claims("window", 0))) == "ok"
+    assert "الخميس" not in h.sink.messages[-1]
+
+
+@pytest.mark.parametrize(
+    "shown,said",
+    [
+        (("2026-12-14", "2026-12-15", "2026-12-16"), "Thursday"),
+        (("2026-12-18", "2026-12-20"), "Saturday"),
+    ],
+    ids=["a full day between two pages", "the last page"],
+)
+def test_every_full_day_is_said_on_one_page(shown, said):
+    week = [date(2026, 12, 14) + timedelta(days=ahead) for ahead in range(7)]
+    free = {day.isoformat(): [{}] for day in week if day.isoformat() not in {"2026-12-17", "2026-12-19"}}
+    text = _days_without_a_time(week, free, [{"local_date": day} for day in shown])
+    assert text == f" Checked too, with nothing free for this request: {said}."
 
 
 # ------------------------------------------------------------- a price under its own service

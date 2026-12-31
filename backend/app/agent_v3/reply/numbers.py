@@ -651,6 +651,7 @@ class Heading:
 
     names: list[set[str]]  # The names that each place says, also by a word that tells one from the others.
     dates: list[set[date]]  # The dates that its days can mean.
+    free: list[set[date]]  # And the day named last, when it is called free, as in «يوم الأربع فيه مواعيد فاضية:».
     written: set[str]  # The names that stand in full over this list, and not over an earlier one.
 
 
@@ -676,13 +677,15 @@ def headings(pieces: list[str], names: Iterable[str], today: date, known: Iterab
         if any(re.fullmatch(rf"\W*[ولب]?(?:{words})\W*", rest) for words, _weekday in _DAY_WORDS):
             rest = re.sub(r"^\W*", "يوم ", rest)  # Alone over a list, «التلات:» is the day and not "the three".
         found = _read(rest, today, SPELLED_HOUR.pattern)
-        dates = {day for _start, _end, one in _days(rest, found, known) for day in one}
+        days = _days(rest, found, known)
+        dates = {day for _start, _end, one in days for day in one}
+        free = [one for start, end, one in days[-1:] if _calls_the_day_free(rest, _Found("day", None, start, end, rest[start:end]))]
         for one in found:  # «15 أكتوبر» is a day, and not the branch «6 أكتوبر».
             rest = rest[: one.start] + " " * (one.end - one.start) + rest[one.end :]
         bare = {name: re.sub(r"\d+", " ", name.translate(_DIGITS)) for name in names}
         shared = Counter(bare.values())
         told = _named(rest, bare.values())
-        return whole, whole | {name for name, words in bare.items() if words in told and shared[words] == 1}, dates
+        return whole, whole | {name for name, words in bare.items() if words in told and shared[words] == 1}, dates, free
 
     result, above = [], []
     for index, piece in enumerate(pieces[:-1]):
@@ -690,12 +693,14 @@ def headings(pieces: list[str], names: Iterable[str], today: date, known: Iterab
         here = [read(line) for line in (below if line_end or not index else beside).split("\n")]
         above += here
         after, line_end, _rest = pieces[index + 1].partition("\n")
-        after = read(after) if line_end or index + 2 == len(pieces) else (set(), set(), set())
+        after = read(after) if line_end or index + 2 == len(pieces) else (set(), set(), set(), [])
+        dates, free = next(((dates, free) for _whole, _said, dates, free in reversed(above) if dates), (set(), []))
         result.append(
             Heading(
-                names=[next((said for _whole, said, _dates in reversed(here) if said), set()), after[1]],
-                dates=[next((dates for _whole, _said, dates in reversed(above) if dates), set()), after[2]],
-                written=next((whole if whole == said else set() for whole, said, _dates in reversed(here) if said), set()),
+                names=[next((said for _whole, said, *_days_said in reversed(here) if said), set()), after[1]],
+                dates=[dates, after[2]],
+                free=free + after[3],
+                written=next((whole if whole == said else set() for whole, said, *_days_said in reversed(here) if said), set()),
             )
         )
     return result
