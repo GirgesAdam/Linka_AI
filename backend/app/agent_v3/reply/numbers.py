@@ -70,7 +70,7 @@ _PERIOD = (
     r"|(?P<night>بالليل|بليل|الليل|bel\s?leil|at night))"
 )
 _HOUR = re.compile(
-    rf"(?<![\d:.,/])(?P<h>\d{{1,2}})(?::(?P<min>\d{{2}}))?(?![\d:/])(?P<part>{_PART})?(?:{_PERIOD})?", re.IGNORECASE
+    rf"(?<![\d:.,/])(?P<h>\d{{1,2}})(?::(?P<min>\d{{2}}))?(?![\d/]|:\d)(?P<part>{_PART})?(?:{_PERIOD})?", re.IGNORECASE
 )
 _HALF = re.compile(
     r"(?<!\w)(?:(?P<am>الصبح|صباحا?)|الضهر|الظهر|العصر|المغرب|بالليل|مساء)\s+(?:(?:من|بعد|الساع[ةه]|على)\s+)*$"
@@ -294,7 +294,7 @@ def _read(text: str, today: date, spelled: str, *, any_hour=False) -> list[_Foun
             else:
                 take(kind, value, *match.span())
     # A large number is money unless something says otherwise, and never an hour.
-    for match in list(re.finditer(rf"(?<![\d:.,])(?:\d{{3,}}(?:\.\d+)?|{_NUMBER.replace('*', '+', 1)})(?![\d:])", text)):
+    for match in list(re.finditer(rf"(?<![\d:.,])(?:\d{{3,}}(?:\.\d+)?|{_NUMBER.replace('*', '+', 1)})(?!\d|:\d)", text)):
         take("amount", _minor(match[0]), *match.span())
     hours = list(_HOUR.finditer(text))
     clear = [
