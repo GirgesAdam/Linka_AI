@@ -868,7 +868,8 @@ def _calls_the_day_free(text, one):
     """Whether a statement says of a date that it is free: «الأحد 3/1 فاضي», and not «لو الأحد 3/1 فاضي»."""
     clause, end = _clause(text, one)
     before = clause[: clause.find(one.text)]
-    return bool(_IS_FREE.match(text[one.end :])) and end not in {"؟", "?"} and not (_IF.search(before) or _LOOKING.search(before))
+    open_or_not = any(words.search(before) for words in (_IF, _LOOKING, _NOT))
+    return bool(_IS_FREE.match(text[one.end :])) and end not in {"؟", "?"} and not open_or_not
 
 
 def _date_problem(text, one, days, evidence, said) -> str | None:

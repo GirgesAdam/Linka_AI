@@ -407,6 +407,7 @@ FOR_A_DAY = [  # Evidence, a day after «لـ» with its article, whether it hol
     (ASKED, "الاتنين 4/1 فاضي", False),  # Looked up, and this turn found nothing that day.
     (VISIT, "الأحد 3/1 فاضي", False),
     (NOTHING, "الأحد 3/1 غير متاح", True),
+    (ASKED, "للأسف مش لاقية الاتنين 4/1 فاضي", True),
     (NOTHING, "اختاري الفرع عشان أعرض لك المواعيد المتاحة يوم الأحد 3/1", True),
     (NOTHING, "هتأكد من المواعيد المتاحة للأحد 3/1", True),
     (NOTHING, "هشوفلك الأحد 3/1 فاضي ولا لأ", True),
