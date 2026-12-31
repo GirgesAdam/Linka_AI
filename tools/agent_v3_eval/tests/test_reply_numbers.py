@@ -72,6 +72,12 @@ DOCTORS = turn(
     looked={SUNDAY}, hours={1020},
 )
 FULL = turn(moments=[(SUNDAY, 780, 840, "هيدرافيشل")], looked={SUNDAY}, hours={780}, lookups={"هيدرافيشل", "بوتوكس"})
+# Both branches are free from five, and one of them until later.
+NASR, ZAYED = "فرع مدينة نصر", "فرع الشيخ زايد"
+BRANCHES = turn(moments=[(SUNDAY, 1020, 1125, NASR), (SUNDAY, 1020, 1305, ZAYED)], looked={SUNDAY}, hours={1020})
+ONE_LATER = turn(moments=[(SUNDAY, 1020, 1125, NASR), (SUNDAY, 1140, 1305, ZAYED)], looked={SUNDAY}, hours={1020})
+ONE_FULL = turn(moments=[(SUNDAY, 1020, 1125, NASR)], looked={SUNDAY}, hours={1020}, lookups={NASR, ZAYED})
+OTHER_DAY = turn(moments=[(SUNDAY, 1020, 1125, NASR), (MONDAY, 1020, 1305, ZAYED)], looked={SUNDAY, MONDAY}, hours={1020})
 NOTHING = turn()
 
 
@@ -201,8 +207,24 @@ HOLDS = [
     (DEVICES, "ليزر الإبط:\n- على Candela 550 جنيه\n- على Soprano 700 جنيه"),
     (turn(minutes=[Fact("هيدرافيشل", 45)]), "الجلسة بتاخد تلات تربع ساعة"),
     (VISIT, "ميعاد الهيدرافيشل الأحد 3/1 الساعة 8 بالليل"),
+    # A start that two lookups share, also when their free times end apart.
+    (BRANCHES, "الأحد بعد 5 بالليل فيه مواعيد فاضية في الفرعين"),
+    (BRANCHES, "الأحد الساعة 5 بالليل متاح في الفرعين"),
+    (BRANCHES, "الأحد من 5 لـ 6:45 بالليل فاضي في الفرعين"),
+    (BRANCHES, "الأحد:\n- فرع مدينة نصر: من 5 لـ 6:45 بالليل\n- فرع الشيخ زايد: من 5 لـ 9:45 بالليل"),
+    (SLOT, "فيه ميعاد الحد 3/1 الساعة 1 الضهر"),  # Sunday as customers write it.
 ]
 FAILS = [
+    # Said of both branches, and true of one.
+    (BRANCHES, "الأحد من 5 لـ 9:45 بالليل فاضي في الفرعين"),
+    (BRANCHES, "فرع مدينة نصر فاضي الأحد من 5 لـ 9:45 بالليل"),
+    (ONE_LATER, "الأحد الساعة 5 بالليل متاح في الفرعين"),
+    (ONE_LATER, "الأحد من 5 بالليل فاضي في الفرعين"),
+    (ONE_LATER, "فرع الشيخ زايد فاضي الأحد الساعة 5 بالليل"),
+    (ONE_FULL, "الأحد بعد 5 بالليل فيه مواعيد فاضية في الفرعين"),
+    (ONE_FULL, "الأحد الساعة 5 بالليل متاح في الفرعين"),
+    (OTHER_DAY, "الأحد الساعة 5 بالليل متاح في الفرعين"),
+    (SLOT, "فيه ميعاد الحد 4/1 الساعة 1"),
     (ONE, "الجلسة 1900 جنيه"),
     (ONE, "الجلسة 18000"),
     (ONE, "البوتوكس بـ 1800 جنيه"),

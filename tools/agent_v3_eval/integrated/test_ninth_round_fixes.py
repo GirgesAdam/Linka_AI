@@ -37,12 +37,21 @@ def test_each_coming_day_has_the_name_that_the_clinic_uses_beside_the_english_on
 
     def look(ctx, results):
         for shown in ctx["now"]["days"]:
-            english, arabic, day_of = shown.split()
+            english, arabic, *also, day_of = shown.split()
             weekday = date.fromisoformat(day_of).weekday()
             assert (english, arabic) == (WEEKDAYS["en"][weekday], WEEKDAYS["ar"][weekday])
+            assert also == (["(الحد)"] if english == "Sunday" else [])
         return OK
 
     assert chat.send("صباح الخير", look) == "ok"
+
+
+def test_a_customer_still_reads_one_name_for_sunday(booking_chat):
+    """The second name is only for the model. Lists and booking details keep the name that they had."""
+    h = booking_chat
+    assert h.send("فاضية الحد؟", day(h, "2026-12-20"), SHOWN) == "ok"
+    message = h.sink.messages[-1]
+    assert "الأحد" in message and "الحد" not in message.replace("الأحد", "")
 
 
 # ------------------------------------------------------------- a range that ends before it starts
