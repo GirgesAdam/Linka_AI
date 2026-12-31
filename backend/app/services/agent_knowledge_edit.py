@@ -46,6 +46,31 @@ _BOOKING_FIELDS = {
     "cancellation_notice_minutes", "allow_same_day_booking", "require_confirmation",
 }
 
+_FIELD_LABELS = {
+    "name": "الاسم",
+    "category": "التصنيف",
+    "description": "الوصف",
+    "duration_minutes": "المدة بالدقائق",
+    "price_egp": "السعر بالجنيه",
+    "requires_medical_review": "محتاج مراجعة طبية",
+    "is_active": "مفعّل",
+    "city": "المدينة",
+    "address_line1": "العنوان",
+    "phone": "رقم الهاتف",
+    "timezone": "المنطقة الزمنية",
+    "first_name": "الاسم الأول",
+    "last_name": "اسم العائلة",
+    "email": "البريد الإلكتروني",
+    "specialization": "التخصص",
+    "booking_enabled": "الحجز متاح",
+    "slot_interval_minutes": "الفاصل بين المواعيد بالدقائق",
+    "minimum_notice_minutes": "أقل وقت قبل الحجز بالدقائق",
+    "booking_horizon_days": "أقصى مدة للحجز مقدمًا بالأيام",
+    "cancellation_notice_minutes": "أقل وقت قبل الإلغاء بالدقائق",
+    "allow_same_day_booking": "الحجز في نفس اليوم",
+    "require_confirmation": "الحجز محتاج تأكيد",
+}
+
 
 def _uuid(value: str | None, label: str) -> UUID:
     try:
@@ -60,6 +85,17 @@ def _change_value(change: KnowledgeFieldChange):
     if change.number_value is not None:
         return change.number_value
     return change.bool_value
+
+
+def _describe_changes(changes: list[KnowledgeFieldChange]) -> str:
+    def text(value) -> str:
+        if isinstance(value, bool):
+            return "نعم" if value else "لا"
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value) or "فاضي"
+
+    return "، ".join(f"{_FIELD_LABELS[c.field]}: {text(_change_value(c))}" for c in changes)
 
 
 def _validate_changes(action: KnowledgeEditAction, allowed: set[str]) -> None:
@@ -143,19 +179,19 @@ def _validate_actions(snapshot, actions: list[KnowledgeEditAction]) -> list[str]
             if str(action.entity_id) not in services:
                 raise KnowledgeEditError("The requested service is not in this workspace.")
             label = service_names[str(action.entity_id)]
-            previews.append(f"تعديل خدمة «{label}»: " + "، ".join(f"{c.field} = {_change_value(c)}" for c in action.changes))
+            previews.append(f"تعديل خدمة «{label}»: " + _describe_changes(action.changes))
         elif action.kind == "update_branch":
             _validate_changes(action, _BRANCH_FIELDS)
             if str(action.entity_id) not in branches:
                 raise KnowledgeEditError("The requested branch is not in this workspace.")
             label = branch_names[str(action.entity_id)]
-            previews.append(f"تعديل فرع «{label}»: " + "، ".join(f"{c.field} = {_change_value(c)}" for c in action.changes))
+            previews.append(f"تعديل فرع «{label}»: " + _describe_changes(action.changes))
         elif action.kind == "update_doctor":
             _validate_changes(action, _DOCTOR_FIELDS)
             if str(action.entity_id) not in doctors:
                 raise KnowledgeEditError("The requested doctor is not in this workspace.")
             label = doctor_names[str(action.entity_id)]
-            previews.append(f"تعديل د. «{label}»: " + "، ".join(f"{c.field} = {_change_value(c)}" for c in action.changes))
+            previews.append(f"تعديل د. «{label}»: " + _describe_changes(action.changes))
         elif action.kind == "set_branch_hours":
             _validate_schedule(action)
             if str(action.entity_id) not in branches:
@@ -180,7 +216,7 @@ def _validate_actions(snapshot, actions: list[KnowledgeEditAction]) -> list[str]
             previews.append(f"فروع د. «{doctor_names[str(action.entity_id)]}» تصبح: {related}.")
         elif action.kind == "update_booking_settings":
             _validate_changes(action, _BOOKING_FIELDS)
-            previews.append("تعديل إعدادات الحجز: " + "، ".join(f"{c.field} = {_change_value(c)}" for c in action.changes))
+            previews.append("تعديل إعدادات الحجز: " + _describe_changes(action.changes))
         else:
             raise KnowledgeEditError("Unsupported knowledge edit action.")
     return previews
