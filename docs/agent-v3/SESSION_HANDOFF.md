@@ -673,5 +673,5 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - Is a number that is a date still a date («الخميس 7 يناير», «يوم 12»)? And a range or a count after a day («الخميس 3 لـ 6», «السبت 2 جلسات»)?
   - Take every «الحد» and compare it with the first lookup.
   - No answer was cut at 4,096 tokens, so the question about BL-A37 has no new numbers.
-- The next customers should also start after the 15th of a month. All clocks so far made each hour a coming date as well.
+- The next customers should also start after the 15th of a month. On the clocks so far, most hours were a coming date as well.
 - **No run is approved.**
