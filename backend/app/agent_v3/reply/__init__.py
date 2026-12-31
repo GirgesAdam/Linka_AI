@@ -831,6 +831,35 @@ def _windows_text(claims, requests, language, now) -> tuple[str | None, Claim]:
 _LATER_DAYS = {"ar": "ونقدر نشوف كمان الأيام اللي بعدها.", "en": "We can check the later days too."}
 
 
+def _asked_again_for_more_days(claims, requests):
+    """The claims, and beside a lookup that found nothing the later one that found times for the same question.
+
+    When the first day is full, the model looks up more days and may still name the first lookup. The
+    customer then reads that nothing is free under words that say when it is. Only the days may differ:
+    another hour, branch or doctor is another question, and its answer is not this one's.
+    """
+    questions = ("service_ref", "branch_ref", "doctor_ref", "device_ref", "requested_time")
+    shown = {claim.source for claim in claims}
+    more = []
+    for claim in claims:
+        if type(claim.source) is not int or not 0 <= claim.source < len(requests):
+            return claims
+        name, args, result = requests[claim.source]
+        if name != "find_availability" or not _found_nothing_free(result):
+            continue
+        later = [
+            index for index, (other, asked, found) in enumerate(requests)
+            if index > claim.source and other == name and (found.get("data") or {}).get("dynamic_windows")
+            and all(asked.get(key) == args.get(key) for key in questions)
+            # After a decline the search is about the other devices.
+            and bool(asked.get("package_device_declined")) == bool(args.get("package_device_declined"))
+        ]
+        if later and not shown.intersection(later):
+            shown.add(later[-1])
+            more.append(replace(claim, source=later[-1]))
+    return [*claims, *more]
+
+
 def _windows_shown(claims, requests, db, workspace, language, now, text) -> tuple[list[str] | None, str | None]:
     """The free times of these lookups for each {{window}} of the text, or None and what is wrong.
 
@@ -848,6 +877,8 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
 
     placeholder = _PLACEHOLDERS["window"]
     pieces = text.split(placeholder)
+    if len(pieces) == 2:
+        claims = _asked_again_for_more_days(claims, requests)
     placed = len(pieces) - 1 == len(claims) > 1 and len({claim.source for claim in claims}) == len(claims)
     groups = {}
     if all(
