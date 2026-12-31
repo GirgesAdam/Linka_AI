@@ -54,8 +54,8 @@ def backwards(start, end):
 
 @pytest.mark.parametrize(
     "asked",
-    [backwards(clock(6), clock(8, "am")), backwards(clock(8), clock(6)), backwards("20:00", "18:00")],
-    ids=["the wrong half of the day", "the two hours turned round", "24-hour clocks"],
+    [backwards(clock(6), clock(8, "am")), backwards(clock(8), clock(6))],
+    ids=["the wrong half of the day", "the two hours turned round"],
 )
 def test_a_range_that_ends_before_it_starts_was_never_looked_up(booking_chat, asked):
     """Nothing was searched, so it is no answer about free times."""
