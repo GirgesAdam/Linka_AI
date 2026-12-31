@@ -392,6 +392,11 @@ _CODE_FENCE = re.compile(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", re.DOTALL)
 # block of code or the end of a thought is none.
 _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 _MARKUP = re.compile(r"[<>`]|^\s*[\[{](?!\{)")
+# A price or a length as BL-A34 has the model write it. «6:30» and «30/12» hold neither.
+_PRICE_OR_LENGTH = re.compile(
+    r"(?<![\d.,٫٬:/])(?P<number>\d+(?:[,٬]\d{3})*(?:[.٫]\d+)?)\s?(?:(?P<money>جني[هة]|ج(?!\w)|EGP\b)|دقيق[ةه]|دقايق|دقائق|min(?:ute)?s?\b)",
+    re.IGNORECASE,
+)
 # A provider can escape a line break twice, and it then arrives as the letters of its escape.
 _LETTERS_OF_A_BREAK = re.compile(r"(?:\\+r)?\\+n")
 # What an answer that stopped in the middle looks like. A whole one with a wrong form is not among them.
@@ -830,10 +835,12 @@ class OpenRouterGateway:
         if not settings.agent_v3_model_writes_numbers:
             return False
         quotes = [quote for result in results for quote in (result.get("data") or {}).get("quotes") or []]
-        held = {Decimal(quote["price_minor"]) / 100 for quote in quotes if quote.get("price_minor") is not None}
-        held |= {Decimal(quote["duration_minutes"]) for quote in quotes if quote.get("duration_minutes") is not None}
-        written = re.findall(r"\d+(?:[,٬]\d{3})*(?:[.٫]\d+)?", text)
-        return any(Decimal(re.sub("[,٬]", "", number).replace("٫", ".")) in held for number in written)
+        prices = {Decimal(quote["price_minor"]) / 100 for quote in quotes if quote.get("price_minor") is not None}
+        lengths = {Decimal(quote["duration_minutes"]) for quote in quotes if quote.get("duration_minutes") is not None}
+        return any(
+            Decimal(re.sub("[,٬]", "", match["number"]).replace("٫", ".")) in (prices if match["money"] else lengths)
+            for match in _PRICE_OR_LENGTH.finditer(text)
+        )
 
     @staticmethod
     def _choice(data: dict[str, Any]) -> dict[str, Any]:

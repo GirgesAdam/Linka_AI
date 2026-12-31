@@ -362,6 +362,11 @@ SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
     # What the customer asked for stays with the day that was looked up.
     (SLOT, ["ينفع الأحد 3؟"], "الاتنين الساعة 3 فاضية", False),
     (VISIT, ["عايزة بعد 6", "مدينة نصر"], "بعد الساعة 6 في مدينة نصر", True),
+    # The customer named the day, and only a lookup says that it is free.
+    (NOTHING, ["عايزة الأحد 3/1"], "الأحد 3/1 فاضي", False),
+    (NOTHING, ["عايزة 20/1"], "20/1 متاح", False),
+    (NOTHING, ["عايزة 20/1"], "20/1 تحبي الساعة كام؟", True),
+    (SLOT, ["عايزة الأحد 3/1"], "الأحد 3/1 فاضي", True),
     (ONE, ["شفته بـ 1999"], "الإعلان 1999 جنيه لسه شغال", False),
     (ONE, ["في خصم 20%؟"], "أيوه في خصم 20%", False),
     (NOTHING, ["ينفع 5؟"], "الساعة 5 فاضية، تحبي أحجزلك؟", False),
@@ -388,10 +393,20 @@ FOR_A_DAY = [  # Evidence, a day after «لـ» with its article, whether it hol
     (TWO, "السعر للاتنين 3800 جنيه", True),
     (SLOT, "السعر واحد للاتنين، والميعاد الساعة 1 الضهر", True),
     (SLOT, "وصلنا للحد الأقصى، والميعاد الساعة 1 الضهر", True),
+    (SLOT, "الميعاد للاتنين يوم 3/1 الساعة 1 الضهر", True),
+    (SLOT, "الميعاد للاتنين، 3/1 الساعة 1", True),
+    (SLOT, "الحجز للاتنين (3/1)", True),
+    (NOTHING, "تحبي نكمّل الحجز للاتنين الموافق 4/1؟", True),
     # A day that this turn did not look up may be named, and only a lookup says that it is free.
     (NOTHING, "الأحد 3/1 فاضي", False),
     (NOTHING, "عندنا مواعيد متاحة للأحد 3/1", False),
+    (NOTHING, "الأحد 3/1 فيه مواعيد كتير", False),
     (NOTHING, "تحبي أشوفلك الأحد 3/1 فاضي ولا لأ؟", True),
+    (NOTHING, "ممكن أحجزلك الأحد 3/1", True),
+    (NOTHING, "قوليلي لو الأحد 3/1 ينفعك", True),
+    (NOTHING, "هشوفلك لو الأحد 3/1 فاضي", True),
+    (NOTHING, "نستناكي عندنا الأحد 3/1", True),
+    (PACKAGE, "باقتك متاحة لحد 1/3/2027", True),
     (NOTHING, "الأحد 3/1 مش متاح", True),
     (SLOT, "الأحد 3/1 فاضي", True),
 ]

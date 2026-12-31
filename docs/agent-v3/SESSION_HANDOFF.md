@@ -561,5 +561,5 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - Read each reply that has `message` in `items` and was sent. Its number must answer the question, and no promise with nothing behind it may be among them.
   - A turn with `cut_off` or `used_all_its_room` can now have a `form_correction` as well. Does the answer after it hold, and how long did the customer wait?
   - A refusal «no lookup of this turn says that this day is free» must stand on a sentence that really says so.
-- A note that the model writes for a booking is not a reply, and a line break in it as letters would still show. Not seen in any run.
+- What the model writes in a call is not a reply: a note for a booking, and the reason and summary that reception reads. A line break in one of these as letters would still show. Not seen in any run.
 - **No run is approved.**

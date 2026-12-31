@@ -1141,6 +1141,8 @@ class OpenRouterGatewayTests(unittest.TestCase):
             ("الهيدرافيشل بـ 1800 جنيه، تحبي أحجزلك؟", quote),
             ("الجلسة بـ ١٨٠٠ جنيه", ("get_customer_context", ok), quote),
             ("الجلسة بـ 1,800 جنيه", quote),
+            ("الجلسة بـ 1800ج", quote),
+            ("El session b 1800 EGP، تحبي أحجزلك ميعاد في فرع مدينة نصر؟", quote),
             ("الجلسة بتاخد 60 دقيقة", quote),
             ("الأول 60 دقيقة والتاني 45 دقيقة", two),
             ("الجلسة بتاخد 60 دقيقة", quote, ("search_clinic_knowledge", ok)),
@@ -1155,9 +1157,14 @@ class OpenRouterGatewayTests(unittest.TestCase):
     def test_plain_text_that_proves_nothing_is_asked_for_again(self):
         ok = {"outcome": "ok"}
         quote, covered = ("quote_services", self._quoted((180000, 60))), ("quote_services", self._quoted((None, 60)))
+        two = ("quote_services", self._quoted((180000, 60), (120000, 45)))
         for why, text, *ran in (
             ("a promise", "لحظة أشوف لك السعر", quote),
             ("a promise with the customer's hour", "لحظة أشوف لك الساعة 6", quote),
+            ("a promise with an hour like the length", "لحظة أشوف لك مواعيد الساعة 6:45", two),
+            ("a promise with a date like the length", "لحظة أشوف لك 45/1", two),
+            ("a promise with a count like the length", "لحظة أشوف لك 60 ميعاد", quote),
+            ("the length read as a price", "الجلسة بـ 60 جنيه", quote),
             ("another number", "الجلسة بـ 1900 جنيه", quote),
             ("a part of the number", "الجلسة بـ 11800 جنيه", quote),
             ("the number has no price behind it", "الجلسة بـ 1800 جنيه", covered),
