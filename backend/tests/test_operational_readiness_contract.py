@@ -45,7 +45,7 @@ def test_provider_readiness_does_not_expose_api_key() -> None:
     service = (backend / "app/services/operational_readiness.py").read_text(encoding="utf-8")
 
     assert '"gemini_api_key"' not in service
-    assert '"openai_api_key"' not in service
+    assert '"openrouter_api_key"' not in service
     assert '"onboarding_primary_model"' in service
     assert '"onboarding_fallback_model"' in service
 
@@ -64,7 +64,6 @@ def test_provider_readiness_is_provider_aware() -> None:
     service = (backend / "app/services/operational_readiness.py").read_text(encoding="utf-8")
 
     assert 'key="llm_provider_configuration"' in service
-    assert 'provider_name == "openai"' in service
-    assert "settings.openai_api_key" in service
+    assert "settings.openrouter_api_key" in service
     assert 'runtime_strategy = "single_model"' in service
     assert '"configured": provider_configured' in service

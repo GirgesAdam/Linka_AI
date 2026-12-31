@@ -13,7 +13,7 @@ Patient conversations, booking, clinic operations, CRM, payments, packages, inve
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Supabase-4169E1?logo=postgresql&logoColor=white)
 
-**FastAPI · Next.js · PostgreSQL · Supabase · SQLAlchemy · Alembic · OpenAI · n8n**
+**FastAPI · Next.js · PostgreSQL · Supabase · SQLAlchemy · Alembic · OpenRouter · n8n**
 
 ### [Open the live Linka application](https://app.linkaai.online)
 
@@ -257,7 +257,7 @@ Linka_AI/
 
 ### Platform and integrations
 - Supabase Auth + PostgreSQL
-- OpenAI structured model runtime
+- DeepSeek V4.1 Flash through OpenRouter
 - Railway backend services
 - Vercel frontend
 - n8n workflow orchestration

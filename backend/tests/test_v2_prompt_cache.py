@@ -6,12 +6,6 @@ from zoneinfo import ZoneInfo
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.agents.model_provider import (
-    _cached_openai_model,
-    _supports_explicit_prompt_cache,
-    build_realtime_interpreter_fallback_model,
-    build_realtime_interpreter_model,
-)
 from app.agents.structured_output import StructuredOutputError
 from app.agents.v2 import turn_interpreter as interpreter
 from app.agents.v2.responder import _system_prompt
@@ -28,39 +22,6 @@ NOW = datetime(2026, 9, 23, 12, 0, tzinfo=ZoneInfo("Africa/Cairo"))
 
 def _context():
     return build_semantic_context({"services": [], "doctors": [], "appointments": []})
-
-
-def test_explicit_prompt_cache_support_is_model_family_scoped() -> None:
-    assert _supports_explicit_prompt_cache("gpt-5.6-luna") is True
-    assert _supports_explicit_prompt_cache("gpt-6-luna") is True
-    assert _supports_explicit_prompt_cache("gpt-5-mini") is False
-    assert _supports_explicit_prompt_cache("gpt-4.1") is False
-    assert _supports_explicit_prompt_cache("other-provider-model") is False
-
-
-def test_interpreter_primary_and_fallback_cache_configs_are_independent(monkeypatch) -> None:
-    _cached_openai_model.cache_clear()
-    monkeypatch.setattr(settings, "openai_api_key", "sk-test-not-a-real-key")
-    monkeypatch.setattr(settings, "openai_model", "gpt-6-luna")
-    monkeypatch.setattr(settings, "openai_fallback_model", "gpt-5-mini")
-    monkeypatch.setattr(settings, "openai_reasoning_effort", "low")
-    monkeypatch.setattr(settings, "openai_fallback_reasoning_effort", "low")
-
-    primary = build_realtime_interpreter_model()
-    fallback = build_realtime_interpreter_fallback_model()
-
-    assert primary.prompt_cache_options == {"mode": "explicit", "ttl": "30m"}
-    assert "prompt_cache_key" not in primary.model_kwargs
-    assert fallback is not None
-    assert fallback.prompt_cache_options is None
-
-    _cached_openai_model.cache_clear()
-    monkeypatch.setattr(settings, "openai_fallback_model", "gpt-5.6-sol")
-    supported_fallback = build_realtime_interpreter_fallback_model()
-    assert supported_fallback is not None
-    assert supported_fallback.prompt_cache_options == {"mode": "explicit", "ttl": "30m"}
-    assert "prompt_cache_key" not in supported_fallback.model_kwargs
-    _cached_openai_model.cache_clear()
 
 
 def test_cache_breakpoint_preserves_prompt_text_and_excludes_dynamic_context() -> None:

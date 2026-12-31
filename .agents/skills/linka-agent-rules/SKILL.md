@@ -50,7 +50,7 @@ Never take a rule from another project, from V2, from a prompt or from a test. T
 | Success, failure, repeat, retry | CORE-05, CORE-07, BK-11, BK-12, UX-05, UX-08, EX-05 to EX-08, WA-04 | An answer of the model with a wrong form gets one second try, then reception: BL-A27 |
 | Wording and language | UX-01 to UX-10, SEM-08 | Language: PHASE3_PILOT_MATRIX section 3. Form of address: BL-A26, which replaced the neutral form of 14 December. The first name in a reply: BL-A32. The model writes numbers itself and code checks them: BL-A34 |
 | Voice, images, files | Section F1 | BL-A09. Outside the text pilot: DECISION_LOG, 22 December |
-| Which model answers, and its limits | MOD-01 to MOD-07, sections 17 and I10 | DeepSeek V4.1 Flash through OpenRouter, the lowest price first: BL-A35 replaces the model named in MOD-01 |
+| Which model answers, and its limits | MOD-01 to MOD-07, sections 17 and I10 | DeepSeek V4.1 Flash through OpenRouter, the lowest price first: BL-A35 replaces the model named in MOD-01. BL-A36 does the same for every other request of the backend |
 
 ## Check the current expectation
 

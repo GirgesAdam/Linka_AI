@@ -27,7 +27,7 @@ _circuit_lock = Lock()
 
 
 def _provider_name() -> str:
-    return "OpenAI"
+    return "OpenRouter"
 
 
 def _should_bypass_model(model_name: str, *, cooldown_seconds: int) -> bool:
@@ -153,7 +153,7 @@ def _provider_error(exc: BaseException) -> LLMProviderError:
     retryable = code == 429 or (code is not None and code >= 500)
     error_type, detail = _safe_provider_detail(exc)
     return LLMProviderError(
-        "OpenAI API request failed.",
+        "OpenRouter API request failed.",
         status_code=code,
         retryable=retryable,
         provider_detail=detail or None,
@@ -178,7 +178,7 @@ def invoke_model(call: Callable[[], T]) -> T:
     """Provider error boundary; no graph/workflow replay happens here."""
     try:
         return call()
-    except openai.APIError as exc:
+    except (openai.APIError, openai.LengthFinishReasonError) as exc:
         raise _provider_error(exc) from exc
 
 
@@ -202,7 +202,7 @@ def invoke_with_model_chain(
     operation: str,
     circuit_breaker_cooldown_seconds: int = 0,
 ) -> LLMInvocationResult[T]:
-    """Bounded ordered OpenAI model failover with a circuit breaker per model.
+    """Bounded ordered model failover with a circuit breaker per model.
 
     5xx advances to the next configured model. 4xx/429/schema/application errors
     fail immediately so switching models cannot conceal a broken request.
@@ -210,7 +210,7 @@ def invoke_with_model_chain(
     candidates = _unique_model_calls(model_calls)
     provider = _provider_name()
     if not candidates:
-        raise RuntimeError("No OpenAI model is configured for this operation.")
+        raise RuntimeError("No model is configured for this operation.")
 
     chain_started = perf_counter()
     last_provider_error: LLMProviderError | None = None
@@ -310,12 +310,12 @@ def invoke_with_model_chain(
             [name for name, _ in candidates],
         )
         raise LLMProviderError(
-            "All configured OpenAI realtime models are temporarily unavailable.",
+            "All configured realtime models are temporarily unavailable.",
             status_code=503,
             retryable=True,
         )
 
-    raise RuntimeError("OpenAI model chain ended without a result.")
+    raise RuntimeError("Model chain ended without a result.")
 
 
 def invoke_with_fallback(
