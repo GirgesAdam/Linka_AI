@@ -212,7 +212,16 @@ def test_every_full_day_is_said_on_one_page(shown, said):
 def test_the_price_of_one_service_never_stands_under_another(booking_chat, name):
     h = booking_chat
     wrong = Reply(f"سعر جلسة {name}:\n{{{{price}}}}", claims("price", 0))
-    assert "no result of this turn holds it for" in refusal_reason(h, h.quote, wrong)
+    assert "{{price}} is the price of one service" in refusal_reason(h, h.quote, wrong)
+
+
+@pytest.mark.usefixtures("numbers_by_the_model")
+def test_a_price_without_a_name_is_not_clear_when_two_were_quoted(booking_chat):
+    h = booking_chat
+    calls = two_quotes(h)
+    assert "Write the name of the service" in refusal_reason(h, *calls, Reply("الجلسة بـ {{price}}", claims("price", 0)))
+    named = Reply("الهيدرافيشل بـ {{price}}", claims("price", 0))
+    assert h.send("بكام؟", *calls, named) == "ok" and "١٨٠٠ جنيه" in h.sink.messages[-1]
 
 
 @pytest.mark.usefixtures("numbers_by_the_model")

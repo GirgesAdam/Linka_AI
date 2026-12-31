@@ -1726,12 +1726,26 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         return refuse("The text holds a word with an underscore. A customer never reads such a word: write it in plain words.")
     text = reply.text
     if settings.agent_v3_model_writes_numbers:
-        written = _PLACEHOLDER.sub(lambda match: " " * len(match[0]), text)
-        written = _without_names(db, workspace, written.replace(workspace.name, " " * len(workspace.name)))
+        # One price says no service, so it is checked in its place like one that the model wrote. A list
+        # names each of its services.
+        price = _PLACEHOLDERS["price"]
+        value = replacements.get(price, "")
+        in_place = text.replace(price, value) if "\n" not in value and re.search(r"\d", value) and "price" not in apart else text
+
+        def with_blanks(text):
+            text = _PLACEHOLDER.sub(lambda match: " " * len(match[0]), text)
+            return _without_names(db, workspace, text.replace(workspace.name, " " * len(workspace.name)))
+
+        written = with_blanks(text)
         if facts or _UNGROUNDED_VALUE.search(written) or numbers.SPELLED_HOUR.search(written):
             known = _evidence(facts, db, workspace=workspace, conversation=conversation, patient=patient, now=now)
             if wrong := numbers.problem(written, known, said, names_from=text):
                 return refuse(wrong)
+            if in_place != text and numbers.problem(with_blanks(in_place), known, said, names_from=in_place):
+                return refuse(
+                    "{{price}} is the price of one service, and the text names another one beside it or leaves open which one it is."
+                    " Write the name of the service that was quoted right before {{price}}, or quote the one that you name."
+                )
             if patient.preferred_language != "en":
                 text = numbers.as_written_here(text, written)
     elif _holds_a_value(db, workspace, free_text):
