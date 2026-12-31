@@ -115,7 +115,7 @@ A reply that the backend refused is another thing: the gateway could read it, an
 
 ## Request limits
 
-The manifest sets 60,000 input bytes and 2,048 output tokens per request. The gateway defaults (30,000 and 256) are too small for a booking: tools, instructions and schema take about 24,000 bytes before any conversation. `test_default_gateway_limit_is_too_small_for_a_booking` pins this. The live customers have 80,000 input bytes: with a full history, a turn of five requests reaches about 62,000 in the replay. The defaults need a separate change before any live channel use.
+The manifest sets 60,000 input bytes and 2,048 output tokens per request. The gateway defaults (30,000 and 256) are too small for a booking: tools, instructions and schema take about 24,000 bytes before any conversation. `test_default_gateway_limit_is_too_small_for_a_booking` pins this. The live customers have 80,000 input bytes: with a full history, a turn of five requests reaches about 62,000 in the replay. L89 to L100 also have 4,096 output tokens, because thinking alone filled 2,048 in some answers, so each request reserves at most about $0.0072. The defaults need a separate change before any live channel use.
 
 ## Historical files
 
