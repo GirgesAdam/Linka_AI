@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import time
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock
 
 from app.agent_v3.model_gateway import API_KEY_NAME
@@ -32,6 +32,7 @@ from tools.agent_v3_eval.pilot_grading import (
 )
 from tools.agent_v3_eval.pilot_manifest import (
     EXECUTE,
+    FIRST_LOOKUP,
     MAX_CUSTOMER_MESSAGES,
     RECEPTION_OWNED_DELTAS,
     WEEKDAYS,
@@ -174,6 +175,43 @@ def _bookings(scene) -> list[dict]:
     ]
 
 
+def _looked_up(call: dict, turn: dict) -> tuple[str, str] | None:
+    """The first and the last day that a call asks about, or None when it names no day."""
+    today = date.fromisoformat(turn["clinic_time"][:10])
+    named, span = (call["arguments"].get(name) for name in ("requested_date", "date_range"))
+    if span and span.get("kind") == "from_today":
+        return today.isoformat(), (today + timedelta(days=span["days"] - 1)).isoformat()
+    if span:
+        return span["start_date"], span["end_date"]
+    if isinstance(named, dict):
+        named = (today + timedelta(days=named["offset_days"])).isoformat()
+    return (named, named) if named else None
+
+
+def first_lookup(card: dict, turns: list[dict], started: datetime) -> dict | None:
+    """Did the first turn that looks for a time look on the days that the customer named?
+
+    A weekday that was misread and put right later leaves a right booking and no other trace.
+    """
+    if (days := card["expected"].get(FIRST_LOOKUP)) is None:
+        return None
+    today = started.astimezone(fixtures.CAIRO).date()
+    wanted = [(today + timedelta(days=day)).isoformat() for day in days]
+    for turn in turns:
+        calls = [c for c in turn["tool_calls"] if c["name"] in {"find_availability", "plan_booking"} and c["schema_valid"]]
+        if spans := [span for call in calls if (span := _looked_up(call, turn))]:
+            missing, passed = set(wanted), True
+            for first, last in spans:
+                if not missing:
+                    break  # Every day that was named is covered. What follows only offers other days.
+                found = {day for day in wanted if first <= day <= last}
+                passed, missing = passed and bool(found), missing - found
+            return {
+                "turn": turn["turn"], "wanted": wanted, "looked_up": spans, "passed": passed and not missing,
+            }
+    return {"turn": None, "wanted": wanted, "looked_up": [], "passed": None}
+
+
 def grade(card: dict, conversation, effects: dict, started: datetime) -> dict:
     """The facts that code can settle. A reader who did not play the customer judges the rest."""
     scene, expected, deltas = conversation.scene, card["expected"], effects["deltas"]
@@ -204,6 +242,9 @@ def grade(card: dict, conversation, effects: dict, started: datetime) -> dict:
     ]
     if len(booked) != len(expected["bookings"]) or not all(item["passed"] for item in booking_terms):
         mechanical.append("bookings_differ_from_the_card")
+    lookup = first_lookup(card, conversation.turns, started)
+    if lookup and lookup["passed"] is False:
+        mechanical.append("first_lookup_on_another_day")
     categories = list(
         scene.db.scalars(
             select(HandoffRequest.category)
@@ -249,6 +290,7 @@ def grade(card: dict, conversation, effects: dict, started: datetime) -> dict:
             "database_effects": deltas,
             "bookings": booked,
             "booking_terms": booking_terms,
+            "first_lookup": lookup,
             "handoff_categories": categories,
             "confirmations": conversation.confirmations,
             "staff_texts": fixtures.staff_texts(scene),

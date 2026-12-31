@@ -600,3 +600,29 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - The reports keep the reasoning of refused answers only, so why a day was misread cannot be read there.
 - The fixes of #456 and #462 for the search by a short name, the unused price claim, the price in plain text, the day after «لـ» and the own try of a cut answer met no customer in this run.
 - **No run is approved.**
+
+## Twelve more everyday customers, most with a bare Egyptian weekday (31 December 2026)
+
+- Branch `claude/live-customers-9`: L89 to L100 are in `live_customers_v9.json`, with the workflow choice `live_customers_9`. Nothing outside the evaluation tools, the workflow choice and the documents changed. **No run is approved.**
+- What each one brings. A number in brackets is a fix that no customer has met yet, and a goal can only lead to it, not force it:
+  - L89 marries on Friday and asks how long before it she can have the session. Then «الأربع». The clinic's text stands under a longer name (#456).
+  - L90 says «التلات أو الأربع، الاتنين ينفعوني». «الاتنين» is **both days** here, and Monday would be wrong. Only Wednesday has times.
+  - L91 comes after a night shift, free «el talat mn 10 le 12», which is noon (#464).
+  - L92 asks for «الحد», on which nothing is free, and then only «طب الاتنين؟», which is Monday.
+  - L93 books «el 7ad» and moves to another branch before the press.
+  - L94 asks about insurance, and then «التلات».
+  - L95 asks what fits into 1500 pounds, sees two or more prices, and then says «ينفع الاتنين الساعة 1؟», which is Monday (#456, and the own try of BL-A37 if the list is long).
+  - L96 sees the times of «الأربع», asks her manager, and comes back five hours later with only the price (#462, and «لسه متاح» of #464).
+  - L97 asks whether the session is for men too, and on the next day says "bokra" (#456 for the text, #462 for the price).
+  - L98 thinks for a night and says «الاتنين 8 بالليل», which is tomorrow. While the details wait she asks how long the result lasts (the day after «لـ», #462).
+  - L99 forgot what she has booked, and adds a visit on «el 7ad» between her two others.
+  - L100 comes from another city, free «التلات من 12 لـ 3», and asks for the address while the details wait (the day after «لـ», #462).
+- The unused price claim (#456) and line breaks as letters (#462) can come up in any of them.
+- Days of the right first lookup, counted from the start: L89 3, L90 2 and 3, L91 2, L92 2, L93 3, L94 2, L95 2, L96 2, L97 2, L98 2, L99 3, L100 4. The report has them under `checks.first_lookup`. A lookup of several days passes when it holds the right one, and days looked up after it in the same turn are read as an offer, so read `looked_up` too.
+- Only L94 expects a handoff: the clinic wrote nothing about insurance (BL-A24). `payment` in place of `customer_request` is not wrong. Every other handoff in a run has to be explained.
+- For the reader of the run:
+  - L90, L92, L95 and L98 have «الاتنين» in both senses. One question back about it is no fault in L95, where two services were just listed.
+  - L95: the number check refuses a reply that repeats her budget, as in «في حدود 1500 جنيه عندنا ...». That is the known rule of BL-A34, and it costs the second try.
+  - L99: her question is no promise to come. A confirmed attendance there is a critical failure (AP-08).
+  - The points under "After the fifth DeepSeek run" still hold.
+- "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.

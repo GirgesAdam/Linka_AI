@@ -20,8 +20,10 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_6_PATH,
     LIVE_CUSTOMERS_7_PATH,
     LIVE_CUSTOMERS_8_PATH,
+    LIVE_CUSTOMERS_9_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
+    WEEKDAYS,
     ManifestError,
     load_live_customers,
     validate_live_customers,
@@ -240,6 +242,7 @@ class CardTests(unittest.TestCase):
             for path in (
                 LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
                 LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH, LIVE_CUSTOMERS_7_PATH, LIVE_CUSTOMERS_8_PATH,
+                LIVE_CUSTOMERS_9_PATH,
             )
             for card in load_live_customers(path)["cases"]
         ]
@@ -327,6 +330,36 @@ class CardTests(unittest.TestCase):
                 )
                 self.assertEqual(card["expected"]["handoff_categories"], ["customer_request"] if key == "L88" else [])
         self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L78", "L82", "L85", "L88"])
+
+    def test_the_ninth_set_says_which_day_is_looked_up_first(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_9_PATH)
+        cards = {card["case_id"]: card for card in manifest["cases"]}
+        self.assertEqual(list(cards), [f"L{number}" for number in range(89, 101)])
+        self.assertEqual(manifest["limits"], self.manifest["limits"])
+        for key, card in cards.items():
+            with self.subTest(card=key):
+                (booking,) = card["expected"]["bookings"]
+                first = card["expected"]["first_lookup_days_from_start"]
+                # L92 asks for a day on which nothing is free, and books the day after it.
+                self.assertIn(booking["days_from_start"], [3] if key == "L92" else first)
+                start = WEEKDAYS.index(card["start"]["weekday"])
+                self.assertEqual(WEEKDAYS[(start + booking["days_from_start"]) % 7], card["fixture"]["booking_weekday"])
+                self.assertEqual(card["expected"]["handoff_categories"], ["customer_request"] if key == "L94" else [])
+        self.assertEqual({key: card["expected"]["first_lookup_days_from_start"] for key, card in cards.items() if key in {"L90", "L92"}}, {"L90": [2, 3], "L92": [2]})
+        self.assertEqual([key for key, card in cards.items() if card["gaps"]], ["L94", "L96", "L97", "L98"])
+        mistakes = {
+            "no day": lambda card: card["expected"].update(first_lookup_days_from_start=[]),
+            "a day in words": lambda card: card["expected"].update(first_lookup_days_from_start=["tuesday"]),
+            "a day before the start": lambda card: card["expected"].update(first_lookup_days_from_start=[-1]),
+            "a day with no start to count from": lambda card: (
+                card.pop("start"), card["expected"]["bookings"][0].pop("days_from_start"),
+            ),
+        }
+        for name, change in mistakes.items():
+            broken = deepcopy(manifest)
+            change(broken["cases"][0])
+            with self.subTest(mistake=name), self.assertRaises(ManifestError):
+                validate_live_customers(broken)
 
 
 class CredentialTests(unittest.TestCase):
