@@ -392,6 +392,8 @@ _CODE_FENCE = re.compile(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", re.DOTALL)
 # block of code or the end of a thought is none.
 _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 _MARKUP = re.compile(r"[<>`]|^\s*[\[{](?!\{)")
+# A provider can escape a line break twice, and it then arrives as the letters of its escape.
+_LETTERS_OF_A_BREAK = re.compile(r"(?:\\+r)?\\+n")
 # What an answer that stopped in the middle looks like. A whole one with a wrong form is not among them.
 _BROKEN_OFF = frozenset({"no_answer", "arguments_not_json", "reply_not_json"})
 _ARGUMENTS_FORM = "The arguments of a call must be one JSON object."
@@ -429,6 +431,11 @@ _FORM_RULES = {
     ),
     "proposal_ref": "In a reply, proposal_ref is null or a reference that a tool returned.",
 }
+
+
+def _with_line_breaks(text: str) -> str:
+    """The text of a reply as the model meant it. Values of the clinic are filled in later, and keep what they hold."""
+    return _LETTERS_OF_A_BREAK.sub("\n", text)
 
 
 def _refused(reason: str, detail: str | None = None) -> GatewayError:
@@ -763,7 +770,7 @@ class OpenRouterGateway:
 
         refusal = message.get("refusal")
         if isinstance(refusal, str) and self._has_words(refusal):
-            return Reply(refusal)
+            return Reply(_with_line_breaks(refusal))
         content = message.get("content")
         if content is None or content == "":
             raise _refused("no_answer")
@@ -773,7 +780,7 @@ class OpenRouterGateway:
             fenced = _CODE_FENCE.fullmatch(content)
             payload = json.loads(fenced[1] if fenced else content)
         except (ValueError, RecursionError) as exc:
-            reply = None if self._used_all_its_room(data) else self._plain_reply(content, results)
+            reply = None if self._used_all_its_room(data) else self._plain_reply(_with_line_breaks(content), results)
             if reply is not None:
                 return reply
             raise _refused("reply_not_json") from exc
@@ -899,7 +906,8 @@ class OpenRouterGateway:
             raise _refused("reply_keys")
         if not isinstance(payload["text"], str) or not isinstance(payload["claims"], list):
             raise _refused("reply_types")
-        if not OpenRouterGateway._has_words(payload["text"]):
+        text = _with_line_breaks(payload["text"])
+        if not OpenRouterGateway._has_words(text):
             raise _refused("reply_without_words")
 
         claims: list[Claim] = []
@@ -939,7 +947,7 @@ class OpenRouterGateway:
         ):
             raise _refused("proposal_ref")
         return Reply(
-            text=payload["text"],
+            text=text,
             claims=tuple(claims),
             update=update,
             proposal_ref=proposal_ref,
