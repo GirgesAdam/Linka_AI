@@ -622,6 +622,74 @@ def said_by_customer(texts: Iterable[str], today: date) -> tuple[set[int], set[d
     return hours, dates
 
 
+@dataclass(frozen=True)
+class Heading:
+    """What the text says over a list, and beside it on the same line."""
+
+    names: list[set[str]]  # The names that each place says, also by a word that tells one from the others.
+    dates: list[set[date]]  # The dates that its days can mean.
+    written: set[str]  # The names that stand in full over this list, and not over an earlier one.
+
+
+def headings(pieces: list[str], names: Iterable[str], today: date, known: Iterable[date]) -> list[Heading]:
+    """The heading of each list, from the text cut at the places of the lists.
+
+    The closest line above that says a name or a day is the heading. A day also stands over the lists
+    that come after, until another day does. What follows a list on its own line belongs to that list.
+    """
+    names = list(names)
+    known = Evidence(today=today, looked=set(known))
+
+    def read(line):
+        rest = line.translate(_DIGITS)
+        whole = set()
+        for name in sorted(names, key=len, reverse=True):
+            words = name.translate(_DIGITS)
+            short = words.removeprefix("فرع ")
+            words = short if re.search(r"[^\W\d]", short) else words
+            rest, count = re.subn(rf"(?<!\w)[ولب]?{re.escape(words)}(?!\w)", lambda match: " " * len(match[0]), rest)
+            if count:
+                whole.add(name)
+        if any(re.fullmatch(rf"\W*[ولب]?(?:{words})\W*", rest) for words, _weekday in _DAY_WORDS):
+            rest = re.sub(r"^\W*", "يوم ", rest)  # Alone over a list, «التلات:» is the day and not "the three".
+        found = _read(rest, today, SPELLED_HOUR.pattern)
+        dates = {day for _start, _end, one in _days(rest, found, known) for day in one}
+        for one in found:  # «15 أكتوبر» is a day, and not the branch «6 أكتوبر».
+            rest = rest[: one.start] + " " * (one.end - one.start) + rest[one.end :]
+        bare = {name: re.sub(r"\d+", " ", name.translate(_DIGITS)) for name in names}
+        shared = Counter(bare.values())
+        told = _named(rest, bare.values())
+        return whole, whole | {name for name, words in bare.items() if words in told and shared[words] == 1}, dates
+
+    result, above = [], []
+    for index, piece in enumerate(pieces[:-1]):
+        beside, line_end, below = piece.partition("\n") if index else ("", "", piece)
+        here = [read(line) for line in (below if line_end or not index else beside).split("\n")]
+        above += here
+        after, line_end, _rest = pieces[index + 1].partition("\n")
+        after = read(after) if line_end or index + 2 == len(pieces) else (set(), set(), set())
+        result.append(
+            Heading(
+                names=[next((said for _whole, said, _dates in reversed(here) if said), set()), after[1]],
+                dates=[next((dates for _whole, _said, dates in reversed(above) if dates), set()), after[2]],
+                written=next((whole if whole == said else set() for whole, said, _dates in reversed(here) if said), set()),
+            )
+        )
+    return result
+
+
+def says_the_price(text: str, value: str, today: date) -> bool:
+    """Whether a text says a verified price that is one amount. Any other value holds more than its number."""
+    value = value.translate(_DIGITS).strip()
+    facts = _read(value, today, SPELLED_HOUR.pattern)
+    if [(one.kind, one.text.strip()) for one in facts] != [("amount", value)]:
+        return False
+    return any(
+        one.kind == "amount" and one.value == facts[0].value
+        for one in _read(text.translate(_DIGITS), today, SPELLED_HOUR.pattern)
+    )
+
+
 def problem(text: str, evidence: Evidence, said: Iterable[str] = (), names_from: str | None = None) -> str | None:
     """What is wrong with the first number that does not hold, or None.
 

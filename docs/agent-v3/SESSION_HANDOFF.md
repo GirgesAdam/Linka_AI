@@ -540,3 +540,14 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - Known and left: the `answers` of a handoff can name the wrong result too, and then the fact is left out without a word. Not seen yet.
 - Still untried: the changed price (L70), the nearer branch (L67), the whole price list (L74), weeks between sessions (L71), "when will I be done" (L65).
 - **No run is approved.**
+
+## After the third DeepSeek run (30 December 2026)
+
+- Run 52756821628: 8 of 12 booked, 4 at reception, no critical failure. DECISION_LOG has the three causes. Branch `claude/two-lookups-and-unused-claims`. Prompt v3.25 is the same.
+- Where: `_windows_shown` in the reply, `says_the_price` and `headings` in `reply/numbers.py`, `services_with_text` in `tools/clinic_info.py`.
+- For the reader of the next run:
+  - Read each reply with free times of two lookups. Is every time under its own branch and day, and is no name written twice?
+  - Read each reply that has a claim without its placeholder. Its number must be the one that the claim holds, said about the same service.
+  - After a search that found no clinic text, does the model search again with the exact name (L71)? A second search for a question that is not about a service is a sign that the sentence is too strong.
+- Known and left: the free times of two services, or of two doctors, are still never in one reply.
+- **No run is approved.**
