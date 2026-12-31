@@ -392,6 +392,13 @@ _CODE_FENCE = re.compile(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", re.DOTALL)
 # block of code or the end of a thought is none.
 _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 _MARKUP = re.compile(r"[<>`]|^\s*[\[{](?!\{)")
+# A price or a length as BL-A34 has the model write it. «6:30» and «30/12» hold neither.
+_PRICE_OR_LENGTH = re.compile(
+    r"(?<![\d.,٫٬:/])(?P<number>\d+(?:[,٬]\d{3})*(?:[.٫]\d+)?)\s?(?:(?P<money>جني[هة]|ج(?!\w)|EGP\b)|دقيق[ةه]|دقايق|دقائق|min(?:ute)?s?\b)",
+    re.IGNORECASE,
+)
+# A provider can escape a line break twice, and it then arrives as the letters of its escape.
+_LETTERS_OF_A_BREAK = re.compile(r"(?:\\+r)?\\+n")
 # What an answer that stopped in the middle looks like. A whole one with a wrong form is not among them.
 _BROKEN_OFF = frozenset({"no_answer", "arguments_not_json", "reply_not_json"})
 _ARGUMENTS_FORM = "The arguments of a call must be one JSON object."
@@ -429,6 +436,11 @@ _FORM_RULES = {
     ),
     "proposal_ref": "In a reply, proposal_ref is null or a reference that a tool returned.",
 }
+
+
+def _with_line_breaks(text: str) -> str:
+    """The text of a reply as the model meant it. Values of the clinic are filled in later, and keep what they hold."""
+    return _LETTERS_OF_A_BREAK.sub("\n", text)
 
 
 def _refused(reason: str, detail: str | None = None) -> GatewayError:
@@ -512,7 +524,7 @@ class OpenRouterGateway:
         self._answer_tokens = 0
         # A gateway serves one turn.
         self._effort = "low"
-        self._asked_again = False
+        self._cut_asked_again = False
         self.form_corrected = False
 
     def is_isolated_eval_environment(self) -> bool:
@@ -763,7 +775,7 @@ class OpenRouterGateway:
 
         refusal = message.get("refusal")
         if isinstance(refusal, str) and self._has_words(refusal):
-            return Reply(refusal)
+            return Reply(_with_line_breaks(refusal))
         content = message.get("content")
         if content is None or content == "":
             raise _refused("no_answer")
@@ -773,7 +785,7 @@ class OpenRouterGateway:
             fenced = _CODE_FENCE.fullmatch(content)
             payload = json.loads(fenced[1] if fenced else content)
         except (ValueError, RecursionError) as exc:
-            reply = None if self._used_all_its_room(data) else self._plain_reply(content, results)
+            reply = None if self._used_all_its_room(data) else self._plain_reply(_with_line_breaks(content), results)
             if reply is not None:
                 return reply
             raise _refused("reply_not_json") from exc
@@ -782,12 +794,13 @@ class OpenRouterGateway:
     def _plain_reply(self, text: str, results: list[dict]) -> Reply | None:
         """The reply that stands in plain text, when nothing about it is in doubt.
 
-        A placeholder shows that it is a reply and not a bare promise. The model thinks in English, so
-        a text with a line that is mostly Latin is asked for again. Each placeholder
-        must have one result of the turn that can hold it. The checks of a reply are the same for this one.
+        A placeholder shows that it is a reply and not a bare promise, and so does a number that a quote
+        of the turn holds. The model thinks in English, so a text with a line that is mostly Latin is
+        asked for again. Each placeholder must have one result of the turn that can hold it. The checks
+        of a reply are the same for this one, so every number in it still has to hold.
         """
         kinds = list(dict.fromkeys(_PLACEHOLDER.findall(text)))
-        if not kinds or _MARKUP.search(text) or len(self._ran) != len(results):
+        if not (kinds or self._says_a_quoted_number(text, results)) or _MARKUP.search(text) or len(self._ran) != len(results):
             return None
         lines = [
             (len(re.findall(r"[\u0621-\u064a]", line)), len(re.findall(r"[A-Za-z]", line)))
@@ -815,6 +828,19 @@ class OpenRouterGateway:
         if proposal_ref is None and {"find_availability", "plan_booking"}.intersection(self._ran):
             return None
         return Reply(text, tuple(claims), None, proposal_ref)
+
+    @staticmethod
+    def _says_a_quoted_number(text: str, results: list[dict]) -> bool:
+        """Whether a text holds the price or the length of a quote of this turn, where the model may write them (BL-A34)."""
+        if not settings.agent_v3_model_writes_numbers:
+            return False
+        quotes = [quote for result in results for quote in (result.get("data") or {}).get("quotes") or []]
+        prices = {Decimal(quote["price_minor"]) / 100 for quote in quotes if quote.get("price_minor") is not None}
+        lengths = {Decimal(quote["duration_minutes"]) for quote in quotes if quote.get("duration_minutes") is not None}
+        return any(
+            Decimal(re.sub("[,٬]", "", match["number"]).replace("٫", ".")) in (prices if match["money"] else lengths)
+            for match in _PRICE_OR_LENGTH.finditer(text)
+        )
 
     @staticmethod
     def _choice(data: dict[str, Any]) -> dict[str, Any]:
@@ -899,7 +925,8 @@ class OpenRouterGateway:
             raise _refused("reply_keys")
         if not isinstance(payload["text"], str) or not isinstance(payload["claims"], list):
             raise _refused("reply_types")
-        if not OpenRouterGateway._has_words(payload["text"]):
+        text = _with_line_breaks(payload["text"])
+        if not OpenRouterGateway._has_words(text):
             raise _refused("reply_without_words")
 
         claims: list[Claim] = []
@@ -939,7 +966,7 @@ class OpenRouterGateway:
         ):
             raise _refused("proposal_ref")
         return Reply(
-            text=payload["text"],
+            text=text,
             claims=tuple(claims),
             update=update,
             proposal_ref=proposal_ref,
@@ -978,29 +1005,32 @@ class OpenRouterGateway:
         regenerating = bool(context.get("grounding_rejection_reason"))
         data, usage = self._send(payload, api_key, regenerating)
         self._measured, self._answer_tokens = (usage["input_tokens"], self._size(payload)), 0
-        try:
-            action = self._read_answer(data, results)
-        except GatewayError as refused:
-            # Nothing of the answer was used. It is asked for once more in a turn, when it was cut,
-            # or when the model can correct its form. The second request has its own reservation, so the
-            # ceiling holds.
-            cut = self._cut_off(data) or (self._used_all_its_room(data) and self._broke_off(data, refused.reason))
-            correct = refused.correction is not None and not cut
-            if self._asked_again or not (correct or cut):
-                raise
-            if cut:
-                # Its thinking and its answer share one limit. Without the thinking, all of the room is
-                # the answer's. The turn has no other try, so what follows in it does not think either.
-                self._effort = "none"
-                payload = {**payload, "reasoning": {"effort": self._effort}}
-            if correct:
-                # BL-A27: never beside another second try, a refused reply included.
-                payload = None if regenerating else self._corrected(payload, refused.correction)
-                if payload is None:
-                    raise
-            self._asked_again, self.form_corrected = True, correct
-            data, usage = self._send(payload, api_key, regenerating, form_correction=correct)
-            action = self._read_answer(data, results)
+        while True:
+            try:
+                action = self._read_answer(data, results)
+                break
+            except GatewayError as refused:
+                # Nothing of the answer was used. A turn has one more try for an answer that was cut, and one
+                # for a form that the model can correct (BL-A37). Each has its own reservation, so the ceiling
+                # holds.
+                cut = self._cut_off(data) or (self._used_all_its_room(data) and self._broke_off(data, refused.reason))
+                if cut:
+                    if self._cut_asked_again:
+                        raise
+                    # Its thinking and its answer share one limit. Without the thinking, all of the room is
+                    # the answer's. What follows in the turn does not think either, because a second cut
+                    # answer has no try.
+                    self._cut_asked_again, self._effort = True, "none"
+                    payload = {**payload, "reasoning": {"effort": self._effort}}
+                else:
+                    # BL-A27: once in a turn, and never beside a refused reply.
+                    if refused.correction is None or self.form_corrected or regenerating:
+                        raise
+                    corrected = self._corrected(payload, refused.correction)
+                    if corrected is None:
+                        raise
+                    self.form_corrected, payload = True, corrected
+            data, usage = self._send(payload, api_key, regenerating, form_correction=not cut)
         if isinstance(action, Call):
             message = self._choice(data)["message"]
             used, others = self._used_call(message["tool_calls"])

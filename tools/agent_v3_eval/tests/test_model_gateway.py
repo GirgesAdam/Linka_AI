@@ -486,6 +486,19 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual(action, Reply("أهلاً بحضرتك"))
         self.assertIn("one reply", self._correction(sent))
 
+    def test_a_line_break_that_came_as_letters_is_a_line_break(self):
+        """Run 52969963347: 5 of 39 replies showed the customer a backslash and an n."""
+        whole = "مواعيد العمل:\nفرع التجمع: من 10 لـ 10\n\nتحبي أحجزلك؟"
+        for letters in (whole.replace("\n", r"\n"), whole.replace("\n", r"\r\n"), whole.replace("\n", r"\n", 1)):
+            for answer in (response(reply_call(letters)), response(content=reply_call(letters)["function"]["arguments"])):
+                with self.subTest(text=letters, called="tool_calls" in str(answer)):
+                    action, sent, _gateway = self._ask(answer)
+                    self.assertEqual((action.text, len(sent)), (whole, 1))
+        self.assertEqual(self._after(r"السعر:\n{{price}}", ("quote_services", {"outcome": "ok"})).text, "السعر:\n{{price}}")
+        # Any other backslash is what the model wrote, and letters alone are no words.
+        self.assertEqual(self._ask(response(reply_call("جهاز A\\B")))[0].text, "جهاز A\\B")
+        self.assertIn("no words", self._correction(self._ask(response(reply_call(r"\n\n")), response())[1]))
+
     def test_a_reply_without_words_is_asked_for_again(self):
         """Run 52684648673: 28 of 43 customer messages got an empty text that counted as a reply."""
         for silent in ("", "  \n", "...", "؟", "\u200f"):
@@ -1066,7 +1079,7 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual([row["cut_off"] for row in gateway.drain_usage_records()], [True, False])
 
     def test_the_rest_of_the_turn_stays_without_thinking(self):
-        """A turn has one second try, so another answer that thinks to the limit would end it."""
+        """A cut answer has one try in a turn, so another one that thinks to the limit would end it."""
         answers, sent = [self._cut(), response(), response(reply_call())], []
         gateway = self.make_gateway(lambda payload: sent.append(deepcopy(payload)) or answers.pop(0))
         with patch.object(gateway, "assert_isolated_eval_environment"):
@@ -1118,6 +1131,55 @@ class OpenRouterGatewayTests(unittest.TestCase):
         self.assertEqual(self._after("السعر:\n{{price}}\nلجلسة CO2", quote).claims[0].source, 0)
         reply = self._after("تمام:\n{{proposal}}", ("find_availability", ok), quote, ("plan_booking", planned))
         self.assertEqual((reply.claims, reply.proposal_ref), ((), "proposal_a"))
+
+    def test_plain_text_that_says_what_a_quote_holds_is_a_reply(self):
+        """Runs 52756821628 and 52969963347: three right answers held the number itself and no placeholder."""
+        ok = {"outcome": "ok"}
+        quote = ("quote_services", self._quoted((180000, 60)))
+        two = ("quote_services", self._quoted((180000, 60), (120000, 45)))
+        for text, *ran in (
+            ("الهيدرافيشل بـ 1800 جنيه، تحبي أحجزلك؟", quote),
+            ("الجلسة بـ ١٨٠٠ جنيه", ("get_customer_context", ok), quote),
+            ("الجلسة بـ 1,800 جنيه", quote),
+            ("الجلسة بـ 1800ج", quote),
+            ("El session b 1800 EGP، تحبي أحجزلك ميعاد في فرع مدينة نصر؟", quote),
+            ("الجلسة بتاخد 60 دقيقة", quote),
+            ("الأول 60 دقيقة والتاني 45 دقيقة", two),
+            ("الجلسة بتاخد 60 دقيقة", quote, ("search_clinic_knowledge", ok)),
+        ):
+            with self.subTest(text):
+                self.assertEqual(self._after(text, *ran), Reply(text))
+
+    @staticmethod
+    def _quoted(*quotes):
+        return {"outcome": "ok", "data": {"quotes": [{"price_minor": price, "duration_minutes": length} for price, length in quotes]}}
+
+    def test_plain_text_that_proves_nothing_is_asked_for_again(self):
+        ok = {"outcome": "ok"}
+        quote, covered = ("quote_services", self._quoted((180000, 60))), ("quote_services", self._quoted((None, 60)))
+        two = ("quote_services", self._quoted((180000, 60), (120000, 45)))
+        for why, text, *ran in (
+            ("a promise", "لحظة أشوف لك السعر", quote),
+            ("a promise with the customer's hour", "لحظة أشوف لك الساعة 6", quote),
+            ("a promise with an hour like the length", "لحظة أشوف لك مواعيد الساعة 6:45", two),
+            ("a promise with a date like the length", "لحظة أشوف لك 45/1", two),
+            ("a promise with a count like the length", "لحظة أشوف لك 60 ميعاد", quote),
+            ("the length read as a price", "الجلسة بـ 60 جنيه", quote),
+            ("another number", "الجلسة بـ 1900 جنيه", quote),
+            ("a part of the number", "الجلسة بـ 11800 جنيه", quote),
+            ("the number has no price behind it", "الجلسة بـ 1800 جنيه", covered),
+            ("the quote was refused", "الجلسة بـ 1800 جنيه", ("quote_services", {"outcome": "conflict", "data": None})),
+            ("nothing was priced", "الجلسة بـ 1800 جنيه", ("get_customer_context", ok)),
+            ("the open booking would be lost", "الجلسة بـ 1800 جنيه", ("find_availability", ok), quote),
+            ("the booking would have no button", "الجلسة بـ 1800 جنيه", quote, ("plan_booking", ok)),
+            ("a plan in English", "The session is 1800 EGP. I will answer now.", quote),
+            ("a call written as text", "<invoke>الجلسة بـ 1800 جنيه</invoke>", quote),
+        ):
+            with self.subTest(why), self.assertRaises(GatewayError) as raised:
+                self._after(text, *ran)
+            self.assertEqual(raised.exception.reason, "reply_not_json")
+        with patch.object(model_gateway.settings, "agent_v3_model_writes_numbers", False), self.assertRaises(GatewayError):
+            self._after("الجلسة بـ 1800 جنيه", quote)
 
     def test_other_plain_text_is_no_reply(self):
         ok = {"outcome": "ok"}
@@ -1246,15 +1308,44 @@ class OpenRouterGatewayTests(unittest.TestCase):
             with self.subTest(message=str(bad["choices"])[:160]):
                 self.assertEqual(len(self._ask(bad, bad, response())[1]), requests)
 
-    def test_a_correction_never_comes_beside_another_second_try(self):
-        """BL-A27. A cut answer and a refused reply keep the try that each of them had."""
-        for first, second, code in (
-            (self._cut(), self._wrong(), "schema_failure"),
-            (self._wrong(), self._cut(), "provider_incomplete"),
+    def test_a_cut_answer_leaves_the_correction_of_a_form(self):
+        """BL-A37. Each of the two has one try of its own in a turn, in either order."""
+        for first, second, efforts, corrections in (
+            (self._cut(), self._wrong(), ["low", "none", "none"], [False, False, True]),
+            (self._wrong(), self._cut(), ["low", "low", "none"], [False, True, False]),
         ):
-            outcome, sent, gateway = self._ask(first, second, response())
-            self.assertEqual((outcome, len(sent)), (code, 2))
-            self.assertEqual(gateway.form_corrected, code == "provider_incomplete")
+            action, sent, gateway = self._ask(first, second, response())
+            self.assertEqual((action.name, gateway.form_corrected), ("get_customer_context", True))
+            self.assertEqual([payload["reasoning"]["effort"] for payload in sent], efforts)
+            self.assertEqual([row["form_correction"] for row in gateway.drain_usage_records()], corrections)
+            # What the last request asks still holds the rule that the wrong answer broke.
+            self.assertIn("requested_date", json.loads(sent[2]["messages"][-1]["content"])["context"]["form_rejection_reason"])
+
+    def test_the_two_tries_of_a_turn_may_come_in_two_steps(self):
+        answers, sent = [self._cut(), response(), self._wrong(), response(reply_call())], []
+        gateway = self.make_gateway(lambda payload: sent.append(deepcopy(payload)) or answers.pop(0))
+        with patch.object(gateway, "assert_isolated_eval_environment"):
+            gateway.step({"language": "ar"}, [])
+            self.assertEqual(gateway.step({"language": "ar"}, [{"outcome": "ok"}]).text, "أهلاً بحضرتك")
+        self.assertEqual(len(sent), 4)
+
+    def test_neither_try_comes_twice(self):
+        for third in (self._cut(), self._wrong()):
+            for first, second in ((self._cut(), self._wrong()), (self._wrong(), self._cut())):
+                outcome, sent, _gateway = self._ask(first, second, third, response())
+                self.assertEqual(len(sent), 3)
+                self.assertIn(outcome, ("provider_incomplete", "schema_failure"))
+
+    def test_the_two_tries_never_pass_the_ceiling(self):
+        # One worst case, and what one request really cost. So the second has room, and the third has none.
+        worst = SpendGuard("4.50")._worst_case_cost(PILOT_INPUT_LIMIT, 256)
+        guard = SpendGuard(worst + Decimal(str(USED["cost"])))
+        outcome, sent, _gateway = self._ask(self._cut(), self._wrong(), response(), guard=guard)
+        self.assertEqual((outcome, len(sent)), ("budget_guard", 2))
+        self.assertLessEqual(guard.actual_cost_usd, guard.ceiling_usd)
+
+    def test_a_correction_never_comes_beside_a_refused_reply(self):
+        """BL-A27. The two share one try. A cut answer keeps its own beside both."""
         for bad, requests in ((self._wrong(), 1), (self._cut(), 2)):
             transport = FakeTransport(bad)
             gateway = self.make_gateway(transport)

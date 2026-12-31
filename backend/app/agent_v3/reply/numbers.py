@@ -89,6 +89,11 @@ _DAY_WORDS = (
 )
 # These three also mean "the two", "the three" and "the four".
 _ALSO_A_COUNT = re.compile(r"الاتنين|الإتنين|التلات|ال[أا]ربع")
+# «للسبت»: «لـ» and the article are one word. The unsure ones are also "for both" and "to the limit", and
+# «للاتنين يوم 3/1» is said of both.
+_FOR_THE_DAY = re.compile(
+    r"(?<!\w)و?(?P<article>ل)ل(?:(?P<sure>سبت|خميس|جمع[ةه]|[أا]حد|[اإ]?ثنين|[تث]لاثاء|تلاتاء|[أا]ربعاء)|[اإ]تنين|تلات|[أا]ربع|حد)(?!\w)"
+)
 _LOOKS_LIKE_A_DAY = re.compile(r"\s*(?:\d|الساع[ةه]|بعد|قبل|الجاي|اللي جاي|القادم|من\s+\d|الصبح|الضهر|بالليل)")
 _RELATIVE = (
     (r"بعد\s+بكر[ةه]|day after tomorrow", 2), (r"بكر[ةه]|tomorrow", 1), (r"النهارد[ةه]|اليوم(?=\s+(?:الساع|\d))|today", 0),
@@ -144,6 +149,12 @@ _BESIDE = re.compile(r"[ \t]*[،,(]?[ \t]*(?:يوم|الموافق|بتاريخ|
 _FREE = re.compile(
     r"فاضي|فاضى|متاح|ينفع|عندنا|(?<!\w)في[ةه]\s+(?:ميعاد|معاد|مكان)|(?:نقدر|ممكن)\s+[نأا]حجز|available|\bfree\b", re.IGNORECASE
 )
+# «الأحد 3/1 فاضي»: right after a date, these say that the day is free. Further away they may be about times
+# that are still to be looked up.
+_IS_FREE = re.compile(
+    r"[ \t،,:*)]*(?:(?:فاضي|فاضى|متاح|free|available)(?!\w)|في[ةه]\s+(?:ميعاد|معاد|مواعيد|مكان|[أا]ماكن))", re.IGNORECASE
+)
+_IF = re.compile(r"(?<!\w)(?:لو|هل|[إا]ذا|if)(?!\w)", re.IGNORECASE)
 _NOT = re.compile(r"(?<!\w)(?:مش|مفيش|مافيش|للأسف|لا|ما\w+ش)(?!\w)|محجوز|مشغول|\bnot?\b|n't|unfortunately|taken", re.IGNORECASE)
 _AFTER = re.compile(r"(?<!\w)و?(?:(?P<after>بعد|after)|قبل|before)\s+(?:الساع[ةه]\s+)?$", re.IGNORECASE)
 _LOOKING = re.compile(r"شوف|راجع|دور|تحب|look|check|would you", re.IGNORECASE)
@@ -529,8 +540,19 @@ def _known_days(evidence):
     return {day for day, *_times in [*evidence.moments, *evidence.visits]} | evidence.dates | evidence.looked
 
 
+def _with_its_article(text, found):
+    """«للسبت» as «السبت», in the same length. An unsure word is a day only right before its date."""
+    dates = [one.start for one in found if one.kind == "date"]
+    for match in _FOR_THE_DAY.finditer(text):
+        at, end = match.start("article"), match.end()
+        if match["sure"] or any(end <= start and text[end:start].strip() in {"", "الموافق"} for start in dates):
+            text = f"{text[:at]}ا{text[at + 1 :]}"
+    return text
+
+
 def _days(text, found, evidence):
     """The days that a text names, each with the dates it can mean."""
+    text = _with_its_article(text, found)
     named = [(one.start, one.end, {one.value}) for one in found if one.kind == "date" and one.value]
     known = _known_days(evidence)
     near = {evidence.today + timedelta(days=ahead) for ahead in range(14)}
@@ -842,6 +864,14 @@ def _hour_holds(text, one, day, free, evidence) -> bool:
     )
 
 
+def _calls_the_day_free(text, one):
+    """Whether a statement says of a date that it is free: «الأحد 3/1 فاضي», and not «لو الأحد 3/1 فاضي»."""
+    clause, end = _clause(text, one)
+    before = clause[: clause.find(one.text)]
+    open_or_not = any(words.search(before) for words in (_IF, _LOOKING, _NOT))
+    return bool(_IS_FREE.match(text[one.end :])) and end not in {"؟", "?"} and not open_or_not
+
+
 def _date_problem(text, one, days, evidence, said) -> str | None:
     def written(name):
         return bool(re.search(r"\d", text[name[0] : name[1]]))
@@ -870,6 +900,8 @@ def _date_problem(text, one, days, evidence, said) -> str | None:
     ]
     if any(one.value.weekday() not in {day.weekday() for day in dates} for dates in chain):
         return f"it is a {one.value:%A}, and another day is named beside it"
+    if _calls_the_day_free(text, one) and one.value not in {day for day, *_times in evidence.moments}:
+        return "no lookup of this turn says that this day is free"
     # context.now lists the coming days with their weekdays, and the backend wrote that list. A turn
     # that looked days up says only those.
     coming = {evidence.today + timedelta(days=ahead) for ahead in range(7)}

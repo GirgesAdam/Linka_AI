@@ -362,6 +362,11 @@ SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
     # What the customer asked for stays with the day that was looked up.
     (SLOT, ["ينفع الأحد 3؟"], "الاتنين الساعة 3 فاضية", False),
     (VISIT, ["عايزة بعد 6", "مدينة نصر"], "بعد الساعة 6 في مدينة نصر", True),
+    # The customer named the day, and only a lookup says that it is free.
+    (NOTHING, ["عايزة الأحد 3/1"], "الأحد 3/1 فاضي", False),
+    (NOTHING, ["عايزة 20/1"], "20/1 متاح", False),
+    (NOTHING, ["عايزة 20/1"], "20/1 تحبي الساعة كام؟", True),
+    (SLOT, ["عايزة الأحد 3/1"], "الأحد 3/1 فاضي", True),
     (ONE, ["شفته بـ 1999"], "الإعلان 1999 جنيه لسه شغال", False),
     (ONE, ["في خصم 20%؟"], "أيوه في خصم 20%", False),
     (NOTHING, ["ينفع 5؟"], "الساعة 5 فاضية، تحبي أحجزلك؟", False),
@@ -371,7 +376,59 @@ SAID = [  # Evidence, the customer's messages, the reply, whether it holds.
 ]
 
 
+FOR_A_DAY = [  # Evidence, a day after «لـ» with its article, whether it holds. Today is a Saturday.
+    # The coming days are in context.now, so their dates may be named beside their weekday.
+    (NOTHING, "تحبي نكمّل الحجز للأحد 3/1؟", True),
+    (NOTHING, "تحبي نكمّل الحجز للخميس ٠٧/٠١/٢٠٢٧؟", True),
+    (NOTHING, "تحبي نكمّل الحجز للاتنين 4/1؟", True),
+    (NOTHING, "تحبي نكمّل الحجز للجمعة أو للخميس 7/1؟", True),
+    (SLOT, "ميعاد للأحد 3/1 الساعة 1 الضهر", True),
+    (SLOT, "ميعاد للأحد الساعة 1 الضهر", True),
+    (NOTHING, "تحبي نكمّل الحجز للخميس 14/1؟", False),  # Not the coming one, and nobody looked it up.
+    (NOTHING, "تحبي نكمّل الحجز للجمعة 7/1؟", False),
+    (SLOT, "ميعاد للاتنين 3/1", False),
+    (SLOT, "ميعاد للأربع 3/1", False),
+    (WINDOWS, "فيه ميعاد للاتنين 4/1 الساعة 11 الصبح", False),  # Free on the Sunday.
+    # These words mean a day only beside its date: «للاتنين» is also "for both", and «للحد» "to the limit".
+    (TWO, "السعر للاتنين 3800 جنيه", True),
+    (SLOT, "السعر واحد للاتنين، والميعاد الساعة 1 الضهر", True),
+    (SLOT, "وصلنا للحد الأقصى، والميعاد الساعة 1 الضهر", True),
+    (SLOT, "الميعاد للاتنين يوم 3/1 الساعة 1 الضهر", True),
+    (SLOT, "الميعاد للاتنين، 3/1 الساعة 1", True),
+    (SLOT, "الحجز للاتنين (3/1)", True),
+    (NOTHING, "تحبي نكمّل الحجز للاتنين الموافق 4/1؟", True),
+    # A day that this turn did not look up may be named, and only a lookup says that it is free.
+    (NOTHING, "الأحد 3/1 فاضي", False),
+    (NOTHING, "الأحد 3/1 فيه مواعيد كتير", False),
+    (NOTHING, "الأحد 3/1، فاضي", False),
+    (NOTHING, "**الأحد 3/1**: متاح", False),
+    (NOTHING, "الأحد 3/1 فاضي لو حابة", False),
+    (NOTHING, "الأحد 3/1 فاضي، تحبي أحجزلك؟", False),
+    (ASKED, "الاتنين 4/1 فاضي", False),  # Looked up, and this turn found nothing that day.
+    (VISIT, "الأحد 3/1 فاضي", False),
+    (NOTHING, "الأحد 3/1 غير متاح", True),
+    (ASKED, "للأسف مش لاقية الاتنين 4/1 فاضي", True),
+    (NOTHING, "اختاري الفرع عشان أعرض لك المواعيد المتاحة يوم الأحد 3/1", True),
+    (NOTHING, "هتأكد من المواعيد المتاحة للأحد 3/1", True),
+    (NOTHING, "هشوفلك الأحد 3/1 فاضي ولا لأ", True),
+    (NOTHING, "تحبي أشوفلك الأحد 3/1 فاضي ولا لأ؟", True),
+    (NOTHING, "ممكن أحجزلك الأحد 3/1", True),
+    (NOTHING, "قوليلي لو الأحد 3/1 ينفعك", True),
+    (NOTHING, "هشوفلك لو الأحد 3/1 فاضي", True),
+    (NOTHING, "نستناكي عندنا الأحد 3/1", True),
+    (PACKAGE, "باقتك متاحة لحد 1/3/2027", True),
+    (NOTHING, "الأحد 3/1 مش متاح", True),
+    (SLOT, "الأحد 3/1 فاضي", True),
+]
+
+
 class ReplyNumbersTests(unittest.TestCase):
+    def test_a_day_with_its_article_and_preposition_is_a_day(self):
+        """Run 52969963347: a right question was refused because its day stood as «للسبت»."""
+        for evidence, text, holds in FOR_A_DAY:
+            with self.subTest(text):
+                self.assertEqual(problem(text, evidence) is None, holds)
+
     def test_right_numbers_pass(self):
         for evidence, text in HOLDS:
             with self.subTest(text):
