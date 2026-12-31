@@ -12,6 +12,7 @@ from app.agent_v3.reply.numbers import (
     Fact,
     as_written_here,
     asked_hours,
+    headings,
     problem,
 )
 
@@ -471,6 +472,75 @@ class ReplyNumbersTests(unittest.TestCase):
         # No clinic is open at one at night. Nine can be both.
         self.assertEqual(asked_hours({**exact, "period": "unspecified"}), {780})
         self.assertEqual(asked_hours({**exact, "hour": 9, "period": "unspecified"}), {540, 1260})
+
+    def test_an_hour_may_end_the_words_over_a_list(self):
+        """«بعد 6:» was read as half a clock, and a true sentence was refused."""
+        for text in ("بعد 1:", "المتاح الأحد من 1 الضهر:", "الأحد بعد 1:\n"):
+            with self.subTest(text):
+                self.assertIsNone(problem(text, SLOT))
+        for text in ("بعد 3:", "الأحد الساعة 1:3", "الأحد الساعة 1:45"):
+            with self.subTest(text):
+                self.assertRegex(problem(text, SLOT) or "", "^«")
+
+    def test_a_free_time_comes_with_a_doctor_who_is_free_then(self):
+        both = ("أحمد محمود", "سارة علي", "أحمد سمير")
+        at_one = turn(moments=[(SUNDAY, 780, 840)], looked={SUNDAY})
+        at_one.doctors, at_one.slots = both, [(SUNDAY, 780, frozenset({"أحمد محمود"}))]
+        for text in (
+            "الأحد الساعة 1 الضهر متاح مع د. أحمد محمود",
+            "الأحد الساعة 1 الضهر متاح مع دكتور أحمد",
+            "الأحد الساعة 1 الضهر متاح، والدكتورة سارة علي بتيجي الاتنين",
+            "الأحد الساعة 1 الضهر فاضي، بس مش مع دكتورة سارة علي",
+            "أهلاً يا سارة، الأحد الساعة 1 الضهر فاضي",
+            "دكتورة سارة علي بتعمل الخدمة دي. الأحد الساعة 1 الضهر فاضي",
+            "د. سارة علي غير متاحة الأحد الساعة 1 الضهر",
+            "الأحد الساعة 1 الضهر متاح مع د. أحمد محمود بدل د. سارة علي",
+            "الأحد الساعة 1 الضهر متاح مع د. أحمد محمود بدلاً من د. سارة علي",
+            "د. سارة علي إجازة يوم الأحد، والساعة 1 الضهر متاح مع د. أحمد محمود",
+            "سألتي عن د. سارة علي، الأحد الساعة 1 الضهر متاح مع د. أحمد محمود",
+        ):
+            with self.subTest(text):
+                self.assertIsNone(problem(text, at_one))
+        for text in (
+            "الأحد الساعة 1 الضهر متاح مع دكتورة سارة علي",
+            "الأحد الساعة 1 الضهر متاح، والجلسة مع د. سارة",
+            "ميعاد الأحد الساعة 1 الضهر مع أحمد سمير",
+            "الأحد الساعة 1 الضهر متاح، والدكتورة سارة هتكون معاكي",
+            "الأحد الساعة 1 الضهر متاح، والجلسة مع د. سارة علي أو د. أحمد",
+        ):
+            with self.subTest(text):
+                self.assertIn("is not free then", problem(text, at_one) or "")
+        at_one.visits = [(SUNDAY, 780, "هيدرافيشل")]
+        self.assertIsNone(problem("ميعادك الأحد الساعة 1 الضهر مع سارة علي", at_one))
+        at_one.visits = [(MONDAY, 780, "هيدرافيشل")]
+        self.assertIn("is not free then", problem("الأحد الساعة 1 الضهر متاح مع سارة علي", at_one) or "")
+
+    def test_two_hours_of_one_sentence_may_each_have_their_doctor(self):
+        two = turn(moments=[(SUNDAY, 780, 840), (SUNDAY, 1020, 1080)], looked={SUNDAY})
+        two.doctors = ("أحمد محمود", "سارة علي", "عمر خليل")
+        two.slots = [(SUNDAY, 780, frozenset({"أحمد محمود"})), (SUNDAY, 1020, frozenset({"سارة علي"}))]
+        text = "الأحد متاح مع د. أحمد محمود الساعة 1 الضهر، ومع د. {} الساعة 5 العصر"
+        self.assertIsNone(problem(text.format("سارة علي"), two))
+        self.assertIn("is not free then", problem(text.format("عمر خليل"), two) or "")
+
+    def test_a_heading_says_which_days_it_calls_free(self):
+        known = {SUNDAY, MONDAY}
+        for line, free in (
+            ("يوم الأحد مفيش مواعيد فاضية، إنما يوم الاتنين فيه مواعيد فاضية:", [{MONDAY}]),
+            ("الأحد فاضي:", [{SUNDAY}]),
+            ("يوم الاتنين لسه متاح بعد 6:", [{MONDAY}]),
+            ("مواعيد يوم الأحد:", []),
+            ("لو يوم الأحد فاضي عندك:", []),
+            ("يوم الأحد مش فاضي، دي أقرب المواعيد:", []),
+            ("يوم الأحد فاضي الساعة 8، ولو حابة الاتنين 4/1 كمان:", []),
+            ("الأحد فاضي الساعة 8 بالليل، ولو حابة يوم تاني دي المواعيد:", []),
+            ("الأحد فاضي بعد الساعة 8، ودي المواعيد:", [{SUNDAY}]),
+            ("الأحد فاضي الساعة 8:", [{SUNDAY}]),
+            ("المواعيد الفاضية:", []),
+        ):
+            with self.subTest(line):
+                (heading,) = headings([f"{line}\n", ""], [], SATURDAY, known)
+                self.assertEqual(heading.free, free)
 
     def test_the_digits_follow_the_language_and_a_name_keeps_its_own(self):
         text = "جلسة CO2 بـ 1800 جنيه\nPrice 1800"

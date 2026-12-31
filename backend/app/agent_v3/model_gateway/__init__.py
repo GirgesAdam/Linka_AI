@@ -81,14 +81,37 @@ _READS_LIKE = {
 _OF_A_VISIT = frozenset({"date", "time", "branch", "doctor", "device"})
 
 
-def only_source(kind: str, ran: list[str]) -> int | None:
+# A result with another outcome than "ok" holds a fact only for these. A lookup that found nothing says so.
+_HOLDING_OUTCOMES = {
+    "window": {"ok", "not_available"}, "clarification": {"needs_clarification"}, "device_options": {"ok", "needs_choice"},
+}
+
+
+def sources_of(kind: str, ran: list[str], results: list[dict]) -> list[int]:
+    """The results of the turn that can hold this fact. ``ran`` names the tool of each one."""
+    outcomes = _HOLDING_OUTCOMES.get(kind, {"ok"})
+    return [
+        index for index, (name, result) in enumerate(zip(ran, results, strict=True))
+        if name in CLAIM_TOOLS.get(kind, ()) and result.get("outcome") in outcomes
+    ]
+
+
+def _has_a_fact_of_its_own(name: str, result: dict) -> bool:
+    """A search that found only names, such as the doctors of a service, brought no text of the clinic."""
+    items = (result.get("data") or {}).get("items") or []
+    return name != "search_clinic_knowledge" or any(item.get("kind") == "clinic_info" for item in items)
+
+
+def only_source(kind: str, ran: list[str], results: list[dict]) -> int | None:
     """The one result of the turn that can hold this fact, or None when the turn leaves a doubt.
 
-    ``ran`` names the tool of each result. A second result that can hold it, or one with a fact that
-    reads like it, is a doubt.
+    A second result that can hold it, or one with a fact that reads like it, is a doubt.
     """
-    holding = [index for index, name in enumerate(ran) if name in CLAIM_TOOLS.get(kind, ())]
-    if kind in _OF_A_VISIT or len(holding) != 1 or _READS_LIKE.get(kind, frozenset()).intersection(ran):
+    holding = sources_of(kind, ran, results)
+    alike = _READS_LIKE.get(kind, frozenset())
+    if kind in _OF_A_VISIT or len(holding) != 1 or any(
+        name in alike and _has_a_fact_of_its_own(name, result) for name, result in zip(ran, results, strict=True)
+    ):
         return None
     return holding[0]
 
@@ -598,7 +621,8 @@ class OpenRouterGateway:
                 {
                     "role": "tool",
                     "tool_call_id": self._pending_message["tool_calls"][0]["id"],
-                    "content": as_text(results[-1]),
+                    # Its number stands in it, so that a claim copies its source and counts nothing.
+                    "content": as_text({"source": len(results) - 1, **results[-1]}),
                 },
             ]
             if self._calls_not_run:
@@ -811,7 +835,7 @@ class OpenRouterGateway:
         proposal_ref, claims = None, []
         for kind in kinds:
             if kind != "proposal":
-                source = only_source(kind, self._ran)
+                source = only_source(kind, self._ran, results)
                 if source is None:
                     return None
                 claims.append(Claim(kind, source, f"{{{{{kind}}}}}"))

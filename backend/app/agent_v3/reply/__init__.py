@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from app.agent_v3.context import ref
-from app.agent_v3.model_gateway import CLAIM_KINDS, Claim, holds_no_claim, only_source
+from app.agent_v3.model_gateway import CLAIM_KINDS, Claim, holds_no_claim, only_source, sources_of
 from app.agent_v3.reply import numbers
 from app.core.config import settings
 from app.models.agent_v3_proposal import V3BookingProposal, V3BookingProposalDisplay
@@ -509,20 +509,22 @@ def _services_asked(requests) -> set:
     }
 
 
-def _names_that_tell_apart(db, workspace, lookups) -> list[str]:
-    """For each lookup of free times, the names of the service, doctor or branch that the others do not share."""
+def _doctor_names(db, workspace) -> dict:
     from app.models.doctor import Doctor
     from app.models.staff import Staff
 
+    rows = db.execute(
+        select(Doctor, Staff).join(Staff, Doctor.staff_id == Staff.id).where(Doctor.workspace_id == workspace.id)
+    )
+    return {ref("doctor", doctor): f"{staff.first_name} {staff.last_name}" for doctor, staff in rows}
+
+
+def _names_that_tell_apart(db, workspace, lookups) -> list[str]:
+    """For each lookup of free times, the names of the service, doctor or branch that the others do not share."""
     asked = [[args.get(key) for key in ("service_ref", "doctor_ref", "branch_ref")] for args in lookups]
     if all(one == asked[0] for one in asked):
         return [""] * len(asked)
-    names = _service_names(db, workspace) | _branch_names(db, workspace) | {
-        ref("doctor", doctor): f"{staff.first_name} {staff.last_name}"
-        for doctor, staff in db.execute(
-            select(Doctor, Staff).join(Staff, Doctor.staff_id == Staff.id).where(Doctor.workspace_id == workspace.id)
-        )
-    }
+    names = _service_names(db, workspace) | _branch_names(db, workspace) | _doctor_names(db, workspace)
     differ = [len(set(column)) > 1 for column in zip(*asked, strict=True)]
     return [
         " ".join(names.get(key, "") for key, tells in zip(one, differ, strict=True) if key and tells) or "*" for one in asked
@@ -831,6 +833,35 @@ def _windows_text(claims, requests, language, now) -> tuple[str | None, Claim]:
 _LATER_DAYS = {"ar": "ونقدر نشوف كمان الأيام اللي بعدها.", "en": "We can check the later days too."}
 
 
+def _asked_again_for_more_days(claims, requests):
+    """The claims, and beside a lookup that found nothing the later one that found times for the same question.
+
+    When the first day is full, the model looks up more days and may still name the first lookup. The
+    customer then reads that nothing is free under words that say when it is. Only the days may differ:
+    another hour, branch or doctor is another question, and its answer is not this one's.
+    """
+    questions = ("service_ref", "branch_ref", "doctor_ref", "device_ref", "requested_time")
+    shown = {claim.source for claim in claims}
+    more = []
+    for claim in claims:
+        if type(claim.source) is not int or not 0 <= claim.source < len(requests):
+            return claims
+        name, args, result = requests[claim.source]
+        if name != "find_availability" or not _found_nothing_free(result):
+            continue
+        later = [
+            index for index, (other, asked, found) in enumerate(requests)
+            if index > claim.source and other == name and (found.get("data") or {}).get("dynamic_windows")
+            and all(asked.get(key) == args.get(key) for key in questions)
+            # After a decline the search is about the other devices.
+            and bool(asked.get("package_device_declined")) == bool(args.get("package_device_declined"))
+        ]
+        if later and not shown.intersection(later):
+            shown.add(later[-1])
+            more.append(replace(claim, source=later[-1]))
+    return [*claims, *more]
+
+
 def _windows_shown(claims, requests, db, workspace, language, now, text) -> tuple[list[str] | None, str | None]:
     """The free times of these lookups for each {{window}} of the text, or None and what is wrong.
 
@@ -848,6 +879,8 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
 
     placeholder = _PLACEHOLDERS["window"]
     pieces = text.split(placeholder)
+    if len(pieces) == 2:
+        claims = _asked_again_for_more_days(claims, requests)
     placed = len(pieces) - 1 == len(claims) > 1 and len({claim.source for claim in claims}) == len(claims)
     groups = {}
     if all(
@@ -856,12 +889,36 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
     ) and len({asked(claim, "service_ref", "doctor_ref", "device_ref") for claim in claims}) == 1:
         for claim in claims:
             groups.setdefault(*asked(claim, "branch_ref"), []).append(claim)
-    branches = _branch_names(db, workspace) if placed or len(groups) > 1 else {}
+    branches = _branch_names(db, workspace) if len(pieces) > 1 or len(groups) > 1 else {}
+    today = now.astimezone(resolve_timezone(workspace, None)).date()
+
+    def headings():
+        looked = [_days_shown(*requests[claim.source][1:], now) for claim in claims]
+        return numbers.headings(pieces, branches.values(), today, set().union(*looked))
+
+    def without_the_free_day(heading, some):
+        """Whether the text calls a day free right over these lookups, and they have no time on it."""
+        free = {
+            date.fromisoformat(window["local_date"])
+            for claim in some for window in (requests[claim.source][2].get("data") or {}).get("dynamic_windows") or []
+        }
+        return any(free.isdisjoint(dates) for dates in heading.free)
+
     if len(groups) < 2 or not groups.keys() <= branches.keys():
         value, wrong = listed(claims)
         if value is None:  # Lookups that no list can hold.
             return None, wrong
         if not placed:
+            # Over one list only the full name of another branch counts. One word of it can be any word.
+            (heading,) = headings() if len(pieces) == 2 else [None]
+            name = branches.get(*asked(claims[0], "branch_ref"))
+            if heading and (
+                name and heading.written - heading.without and name not in heading.written or without_the_free_day(heading, claims)
+            ):
+                return None, (
+                    f"The free times of result {claims[0].source} would stand under another branch, or under a day that has"
+                    " none in them. Name in the claim the result that holds the times of that day and branch."
+                )
             return [value], None
 
     texts = []
@@ -871,13 +928,13 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
             return None, wrong
         texts.append(value)
     if placed:
-        today = now.astimezone(resolve_timezone(workspace, None)).date()
-        days = [_days_shown(*requests[claim.source][1:], now) for claim in claims]
-        above = numbers.headings(pieces, branches.values(), today, set().union(*days))
-        for index, (claim, heading) in enumerate(zip(claims, above, strict=True)):
+        for index, (claim, heading) in enumerate(zip(claims, headings(), strict=True)):
             name = branches.get(*asked(claim, "branch_ref"))
-            if any(name and said and name not in said for said in heading.names) or any(
-                dates and not dates & days[index] for dates in heading.dates
+            days = _days_shown(*requests[claim.source][1:], now)
+            if (
+                any(name and said and name not in said for said in heading.names)
+                or any(dates and not dates & days for dates in heading.dates)
+                or without_the_free_day(heading, [claim])
             ):
                 return None, (
                     f"The free times of result {claim.source} would stand under another branch or day."
@@ -886,6 +943,9 @@ def _windows_shown(claims, requests, db, workspace, language, now, text) -> tupl
             if len(groups) > 1 and heading.written != {name}:
                 texts[index] = f"{name}:\n{texts[index]}"
     else:
+        (heading,) = headings() if len(pieces) == 2 else [None]
+        if heading and without_the_free_day(heading, claims):
+            return None, "The text calls a day free over {{window}}, and no result in its claims has a time on that day."
         texts = [f"{branches[branch]}:\n{value}" for branch, value in zip(groups, texts, strict=True)]
     for sentence in (_SESSION_END, _LATER_DAYS):
         sentence = sentence["en" if language == "en" else "ar"]
@@ -1225,15 +1285,28 @@ def _at_their_results(reply, requests):
 
     The model counts the results, and may count wrong. A claim that names a result from which no claim
     can come, such as get_customer_context, moves to the one result of the turn that can hold its fact.
-    When the turn leaves a doubt, or another claim names that result already, nothing moves and the
-    claim is refused as before.
+    Claims of one kind that are as many as the results that can hold it stand for all of these, so when
+    one of them names another result they move there in their order. When the turn leaves a doubt, or
+    another claim names that result already, nothing moves and the claim is refused as before.
     """
     ran = [name for name, _args, _result in requests]
+    results = [result for _name, _args, result in requests]
     claims = list(reply.claims)
+    for kind in (*_TOGETHER, "window"):
+        same = [index for index, claim in enumerate(claims) if isinstance(claim, Claim) and claim.kind == kind]
+        named = [claims[index].source for index in same]
+        holding = sources_of(kind, ran, results)
+        if 1 < len(same) == len(holding) == len(set(named)) and all(type(source) is int for source in named) and (
+            not set(named) <= set(holding)
+        ):
+            # Each value says its service, branch or day itself, so none can stand for another one.
+            at = dict(zip(sorted(named), holding, strict=True))
+            for index in same:
+                claims[index] = replace(claims[index], source=at[claims[index].source])
     for index, claim in enumerate(claims):
         if not isinstance(claim, Claim) or type(claim.source) is not int or not 0 <= claim.source < len(requests):
             continue
-        source = only_source(claim.kind, ran) if holds_no_claim(ran[claim.source]) else None
+        source = only_source(claim.kind, ran, results) if holds_no_claim(ran[claim.source]) else None
         if source is None or any(
             isinstance(other, Claim) and (other.kind, other.source) == (claim.kind, source) for other in claims
         ):
@@ -1311,11 +1384,13 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
     services = _service_names(db, workspace)
     balances = _balances_are_local(db, workspace)
     local = now.astimezone(resolve_timezone(workspace, None))
+    doctors = _doctor_names(db, workspace)
     lookups = [args for name, args, _result in requests if name == "find_availability"]
     whose = iter(_names_that_tell_apart(db, workspace, lookups))
     known = numbers.Evidence(
         today=local.date(),
         services=tuple(services.values()),
+        doctors=tuple(doctors.values()),
     )
 
     def label(service, device):
@@ -1353,6 +1428,7 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
             if slot := data.get("exact_slot"):
                 day, start = date.fromisoformat(slot["local_date"]), numbers.minutes_of(slot["local_start"])
                 known.moments.append((day, start, start + slot["duration_minutes"], who))
+                known.slots.append((day, start, frozenset(doctors.get(one["doctor_ref"], "") for one in data["available_slots"])))
                 of = label(services.get(slot["service_ref"], ""), devices.get(slot["device_ref"]))
                 known.minutes.append(numbers.Fact(of, slot["duration_minutes"]))
             for window in data.get("dynamic_windows") or []:
@@ -1377,6 +1453,10 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
             lines = terms.get("items") or [terms]
             day, start = date.fromisoformat(terms["local_date"]), numbers.minutes_of(terms["local_time"])
             known.moments.append((day, start, start + terms["duration_minutes"], ""))
+            if terms.get("doctor_name"):
+                # The booking has one doctor, whoever else was free then.
+                known.slots = [slot for slot in known.slots if slot[:2] != (day, start)]
+                known.slots.append((day, start, frozenset({terms["doctor_name"]})))
             known.minutes += [
                 numbers.Fact(label(line["service_name"], line.get("device_name")), line["duration_minutes"]) for line in lines
             ]
@@ -1658,12 +1738,28 @@ def render_reply(reply, requests, db, *, workspace, conversation, patient, inbou
         return refuse("The text holds a word with an underscore. A customer never reads such a word: write it in plain words.")
     text = reply.text
     if settings.agent_v3_model_writes_numbers:
-        written = _PLACEHOLDER.sub(lambda match: " " * len(match[0]), text)
-        written = _without_names(db, workspace, written.replace(workspace.name, " " * len(workspace.name)))
+        # One price says no service, so it is checked in its place like one that the model wrote. A list
+        # names each of its services.
+        price = _PLACEHOLDERS["price"]
+        value = replacements.get(price, "")
+        in_place = text.replace(price, value) if "\n" not in value and re.search(r"\d", value) and "price" not in apart else text
+
+        def with_blanks(text):
+            text = _PLACEHOLDER.sub(lambda match: " " * len(match[0]), text)
+            return _without_names(db, workspace, text.replace(workspace.name, " " * len(workspace.name)))
+
+        written = with_blanks(text)
         if facts or _UNGROUNDED_VALUE.search(written) or numbers.SPELLED_HOUR.search(written):
             known = _evidence(facts, db, workspace=workspace, conversation=conversation, patient=patient, now=now)
             if wrong := numbers.problem(written, known, said, names_from=text):
                 return refuse(wrong)
+            # The package rule is about a price that the model wrote. The words of {{price}} say what it is.
+            wrong = in_place != text and numbers.problem(with_blanks(in_place), known, said, names_from=in_place)
+            if wrong and numbers.NOT_OF_A_PACKAGE not in wrong:
+                return refuse(
+                    "{{price}} is the price of one service, and the text names another one beside it or leaves open which one it is."
+                    " Write the name of the service that was quoted right before {{price}}, or quote the one that you name."
+                )
             if patient.preferred_language != "en":
                 text = numbers.as_written_here(text, written)
     elif _holds_a_value(db, workspace, free_text):

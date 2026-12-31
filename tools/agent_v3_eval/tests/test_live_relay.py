@@ -335,7 +335,8 @@ class CardTests(unittest.TestCase):
         manifest = load_live_customers(LIVE_CUSTOMERS_9_PATH)
         cards = {card["case_id"]: card for card in manifest["cases"]}
         self.assertEqual(list(cards), [f"L{number}" for number in range(89, 101)])
-        self.assertEqual(manifest["limits"], self.manifest["limits"])
+        # Its answers have twice the room, because thinking alone filled 2,048 tokens in 14 answers.
+        self.assertEqual(manifest["limits"], {**self.manifest["limits"], "max_output_tokens_per_request": 4096})
         for key, card in cards.items():
             with self.subTest(card=key):
                 (booking,) = card["expected"]["bookings"]

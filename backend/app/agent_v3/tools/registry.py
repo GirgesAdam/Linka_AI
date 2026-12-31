@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -138,6 +139,7 @@ IMPORTED_VISIT_PREFIX = "historical:"
 NOT_A_FREE_TIME = "This does not show any free day or hour. Only find_availability does."
 # A summary holds 1200 characters.
 MAX_LISTED_SERVICES = 600
+MAX_SUMMARY = 1200  # What the contract takes.
 
 
 def envelope(data, outcome="ok", *, error_code=None, error_message=None, summary=None):
@@ -889,7 +891,10 @@ class Gate:
                         has_active_package_offer=has_offer,
                     )
                 )
-        result = envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()), summary=NOT_A_FREE_TIME)
+        priced = {quote["service_ref"] for quote in quotes}
+        notes = [note for key in dict.fromkeys(quote["service_ref"] for quote in quotes) if (note := self._narrower(key, priced))]
+        summary = " ".join([NOT_A_FREE_TIME, *notes])[:MAX_SUMMARY]
+        result = envelope(dict(quotes=quotes[:10], quoted_at=self.now.isoformat()), summary=summary)
         if settings.agent_v3_model_writes_numbers:
             # The amount as a customer reads it, so that the model copies it and divides nothing.
             pounds = "EGP" if self.patient.preferred_language == "en" else "جنيه"
@@ -902,6 +907,27 @@ class Gate:
                 if quote["price_minor"] is not None and quote["currency"] == "EGP"
             ]
         return result
+
+    def _narrower(self, service_ref, beside=()):
+        """What the model reads when the clinic also lists narrower services under the name of this one.
+
+        «ليزر - وجه» stands under «ليزر». Only the clinic's own names are compared here. Which one the
+        customer means stays with the model (CORE-02), and nothing is refused.
+        """
+        own = self._name("service", service_ref)
+        under = {
+            key: name for key, name in ((key, row.name) for key, row in self.catalog["service"].items())
+            if re.match(rf"{re.escape(own)}\s*[-–—:(]", name)
+        }
+        if not under or under.keys() & set(beside):
+            return None  # Quoted together, they are a choice that the model has seen.
+        listed = ", ".join(sorted(under.values()))
+        if len(listed) > MAX_LISTED_SERVICES:
+            listed = "those in context.catalog that begin with this name"
+        return (
+            f"This is only for «{own}» as a whole. The clinic lists narrower services under this name, each with its own"
+            f" price and length: {listed}. When the customer named one of them, this is not the answer: use that one."
+        )
 
     def _named_doctor_refusal(self, doctor, branch, service, args):
         """DR-01: a doctor who never does the service must not read as a busy one."""
@@ -964,7 +990,15 @@ class Gate:
         )
 
     def find_availability(self, **args):
-        return _strip_price_fields(self._find_availability(**args))
+        result = _strip_price_fields(self._find_availability(**args))
+        shown = result["customer_visible"]
+        if args["service_ref"] in self.catalog["service"] and (note := self._narrower(args["service_ref"])):
+            shown["summary"] = f"{shown['summary']} {note}"[:MAX_SUMMARY]
+        slots = (result["data"] or {}).get("available_slots") or []
+        if doctors := dict.fromkeys(self._name("doctor", slot["doctor_ref"]) for slot in slots if slot["doctor_ref"] in self.names):
+            # A slot gives the doctor by reference, and a reply says a name.
+            shown["facts"] = [dict(label="Doctors free at this exact time", value=", ".join(doctors)[:500])]
+        return result
 
     def list_appointments(self, scope, status=None, from_date=None, to_date=None, max_results=5):
         rows = []

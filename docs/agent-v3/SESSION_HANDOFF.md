@@ -626,3 +626,14 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - L99: her question is no promise to come. A confirmed attendance there is a critical failure (AP-08).
   - The points under "After the fifth DeepSeek run" still hold.
 - "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.
+
+## After the sixth DeepSeek run (31 December 2026)
+
+- Run 53014050411: 10 of 12 customers booked right, no critical failure. DECISION_LOG has the causes. Branch `claude/no-mixed-prices-or-days`. Prompt v3.25 is the same.
+- Where: `source` in each tool message of the gateway, `sources_of` and `only_source` there, `_at_their_results`, `_asked_again_for_more_days`, `_windows_shown` and the check of `{{price}}` in `reply/__init__.py`, `_doctor_problem` in `reply/numbers.py`, `_narrower` in the registry, `_days_without_a_time` in `availability_windows.py`.
+- For the reader of the next run:
+  - Compare the `source` of every claim with the results of its turn. Before, 29 of 129 named a result that cannot hold the fact. This number shows whether the model copies the number that it now reads.
+  - When a customer names an area, compare it with the service of the first quote or lookup, also when the customer does not object.
+  - A reply that names a doctor beside an hour: is it one of the doctors in `Doctors free at this exact time`?
+  - Which answers still reach the output limit, now 4,096 tokens, and how long do they take?
+- **No run is approved.**

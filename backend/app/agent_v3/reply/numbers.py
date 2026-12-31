@@ -70,7 +70,7 @@ _PERIOD = (
     r"|(?P<night>بالليل|بليل|الليل|bel\s?leil|at night))"
 )
 _HOUR = re.compile(
-    rf"(?<![\d:.,/])(?P<h>\d{{1,2}})(?::(?P<min>\d{{2}}))?(?![\d:/])(?P<part>{_PART})?(?:{_PERIOD})?", re.IGNORECASE
+    rf"(?<![\d:.,/])(?P<h>\d{{1,2}})(?::(?P<min>\d{{2}}))?(?![\d/]|:\d)(?P<part>{_PART})?(?:{_PERIOD})?", re.IGNORECASE
 )
 _HALF = re.compile(
     r"(?<!\w)(?:(?P<am>الصبح|صباحا?)|الضهر|الظهر|العصر|المغرب|بالليل|مساء)\s+(?:(?:من|بعد|الساع[ةه]|على)\s+)*$"
@@ -198,6 +198,8 @@ class Evidence:
     titles: set[str] = field(default_factory=set)  # The packages of this turn. Such a name often holds a number.
     hours: set[int] = field(default_factory=set)  # Asked for in a lookup of this turn, so they have no day.
     services: tuple[str, ...] = ()  # Every service of the clinic.
+    doctors: tuple[str, ...] = ()  # And every doctor.
+    slots: list[tuple[date, int, frozenset[str]]] = field(default_factory=list)  # An exact time, and who is free then.
 
 
 @dataclass(frozen=True)
@@ -294,7 +296,7 @@ def _read(text: str, today: date, spelled: str, *, any_hour=False) -> list[_Foun
             else:
                 take(kind, value, *match.span())
     # A large number is money unless something says otherwise, and never an hour.
-    for match in list(re.finditer(rf"(?<![\d:.,])(?:\d{{3,}}(?:\.\d+)?|{_NUMBER.replace('*', '+', 1)})(?![\d:])", text)):
+    for match in list(re.finditer(rf"(?<![\d:.,])(?:\d{{3,}}(?:\.\d+)?|{_NUMBER.replace('*', '+', 1)})(?!\d|:\d)", text)):
         take("amount", _minor(match[0]), *match.span())
     hours = list(_HOUR.finditer(text))
     clear = [
@@ -651,7 +653,9 @@ class Heading:
 
     names: list[set[str]]  # The names that each place says, also by a word that tells one from the others.
     dates: list[set[date]]  # The dates that its days can mean.
+    free: list[set[date]]  # And the day named last, when it is called free, as in «يوم الأربع فيه مواعيد فاضية:».
     written: set[str]  # The names that stand in full over this list, and not over an earlier one.
+    without: set[str]  # And those of them that the text says have nothing: «فرع المعادي مفيهوش مواعيد».
 
 
 def headings(pieces: list[str], names: Iterable[str], today: date, known: Iterable[date]) -> list[Heading]:
@@ -665,7 +669,7 @@ def headings(pieces: list[str], names: Iterable[str], today: date, known: Iterab
 
     def read(line):
         rest = line.translate(_DIGITS)
-        whole = set()
+        whole, without = set(), set()
         for name in sorted(names, key=len, reverse=True):
             words = name.translate(_DIGITS)
             short = words.removeprefix("فرع ")
@@ -673,16 +677,27 @@ def headings(pieces: list[str], names: Iterable[str], today: date, known: Iterab
             rest, count = re.subn(rf"(?<!\w)[ولب]?{re.escape(words)}(?!\w)", lambda match: " " * len(match[0]), rest)
             if count:
                 whole.add(name)
+                at = re.search(rf"(?<!\w)[ولب]?{re.escape(words)}(?!\w)", line.translate(_DIGITS))
+                if _NOT.search(_COMMA.split(line.translate(_DIGITS)[at.end() :])[0]):
+                    without.add(name)
         if any(re.fullmatch(rf"\W*[ولب]?(?:{words})\W*", rest) for words, _weekday in _DAY_WORDS):
             rest = re.sub(r"^\W*", "يوم ", rest)  # Alone over a list, «التلات:» is the day and not "the three".
         found = _read(rest, today, SPELLED_HOUR.pattern)
-        dates = {day for _start, _end, one in _days(rest, found, known) for day in one}
+        days = _days(rest, found, known)
+        dates = {day for _start, _end, one in days for day in one}
+        # «الخميس فاضي الساعة 8، ولو حابة يوم تاني دي المواعيد:» offers that hour, and the list is something else.
+        own_hour = [one.start for one in found if one.kind == "hour" and not any(cue.search(rest[: one.start]) for cue in (_AFTER, _RANGE_CUE))]
+        free = [
+            one for start, end, one in days[-1:]
+            if _calls_the_day_free(rest, _Found("day", None, start, end, rest[start:end]))
+            and not any(end <= hour and not _COMMA.search(rest[end:hour]) and _COMMA.search(rest[hour:]) for hour in own_hour)
+        ]
         for one in found:  # «15 أكتوبر» is a day, and not the branch «6 أكتوبر».
             rest = rest[: one.start] + " " * (one.end - one.start) + rest[one.end :]
         bare = {name: re.sub(r"\d+", " ", name.translate(_DIGITS)) for name in names}
         shared = Counter(bare.values())
         told = _named(rest, bare.values())
-        return whole, whole | {name for name, words in bare.items() if words in told and shared[words] == 1}, dates
+        return whole, whole | {name for name, words in bare.items() if words in told and shared[words] == 1}, dates, free, without
 
     result, above = [], []
     for index, piece in enumerate(pieces[:-1]):
@@ -690,12 +705,15 @@ def headings(pieces: list[str], names: Iterable[str], today: date, known: Iterab
         here = [read(line) for line in (below if line_end or not index else beside).split("\n")]
         above += here
         after, line_end, _rest = pieces[index + 1].partition("\n")
-        after = read(after) if line_end or index + 2 == len(pieces) else (set(), set(), set())
+        after = read(after) if line_end or index + 2 == len(pieces) else (set(), set(), set(), [], set())
+        dates, free = next(((dates, free) for _whole, _said, dates, free, _without in reversed(above) if dates), (set(), []))
         result.append(
             Heading(
-                names=[next((said for _whole, said, _dates in reversed(here) if said), set()), after[1]],
-                dates=[next((dates for _whole, _said, dates in reversed(above) if dates), set()), after[2]],
-                written=next((whole if whole == said else set() for whole, said, _dates in reversed(here) if said), set()),
+                names=[next((said for _whole, said, *_days_said in reversed(here) if said), set()), after[1]],
+                dates=[dates, after[2]],
+                free=free + after[3],
+                written=next((whole if whole == said else set() for whole, said, *_days_said in reversed(here) if said), set()),
+                without=next((without for _whole, said, *_days_said, without in reversed(here) if said), set()),
             )
         )
     return result
@@ -773,6 +791,7 @@ def problem(text: str, evidence: Evidence, said: Iterable[str] = (), names_from:
                 )
             if not repeated and not _hour_holds(text, one, day, free, evidence):
                 wrong = "no result of this turn holds this hour for the day named beside it"
+            wrong = wrong or _doctor_problem(text, one, day, days, same, evidence)
         else:
             wrong = "no result of this turn holds it. Say it in another way, or leave it out"
         if wrong:
@@ -802,7 +821,7 @@ def _owned(text, named_in, one, same, found, evidence) -> str | None:
         return "a result of this turn holds only the sessions that are left"
     a_package = _PACKAGE_PRICE.search(clause[: clause.find(one.text)]) and not _NOT.search(clause)
     if kind == "amount" and a_package and not any(_PACKAGE_PRICE.search(fact.label) for fact in evidence.prices):
-        return "it is the price of one session, and not of a package"
+        return NOT_OF_A_PACKAGE
     if kind == "sessions" and one.value == 1 and not evidence.sessions:
         return None  # «1 جلسة» beside the price of one.
     if together:
@@ -863,6 +882,54 @@ def _hour_holds(text, one, day, free, evidence) -> bool:
         (day is None or of in day) and _whose(_clause(text, one)[0], [Fact(services, 0)], evidence) <= {services}
         for of, at, services in evidence.visits if at in one.value
     )
+
+
+_DOCTOR = frozenset("د دكتور دكتوره dr doctor".split())
+_IN_PLACE_OF = frozenset({"بدل", "بدلا", "مكان", "instead"})
+_NOT_FREE = re.compile(r"غير\s+(?:متاح|موجود|فاضي)|(?<!\w)[أا]جاز[ةه](?!\w)|unavailable", re.IGNORECASE)
+NOT_OF_A_PACKAGE = "it is the price of one session, and not of a package"
+
+
+def _doctor_problem(text, one, day, days, hours, evidence) -> str | None:
+    """Whether the sentence of a free time names a doctor who is not free then.
+
+    With several hours in one sentence each doctor may belong to any of them. A doctor in a part without an
+    hour is only mentioned when the sentence also names one who is free: «سألتي عن د. سارة، والساعة 1 مع د. أحمد». An hour that a booked visit
+    of that day has too is left alone, because the name can be the one of that visit. So is a part of the
+    sentence about another day, as in «والدكتورة سارة بتيجي السبت».
+    """
+    starts, stop = _sentence(text, one)
+    said_hours = set().union(*(hour.value for hour in hours if starts[-1] <= hour.start < stop))
+    free = [(of, start, names) for of, start, names in evidence.slots if start in said_hours and (day is None or of in day)]
+    if not any(start in one.value for _of, start, _names in free) or any(
+        at in one.value and (day is None or of in day) for of, at, _services in evidence.visits
+    ):
+        return None
+    allowed = set().union(*(names for _of, _start, names in free))
+    ends = [match.start() for match in _COMMA.finditer(text, starts[-1], stop)]
+
+    def doctors(said):
+        for at, word in enumerate(said):
+            whole = {name for name in evidence.doctors if said[at : at + len(_words(name))] == _words(name)}
+            titled = at and _forms(said[at - 1]) & _DOCTOR
+            # «د. أحمد» can be any doctor of that first name.
+            if named := whole or (titled and {name for name in evidence.doctors if _words(name)[:1] == [word]}):
+                yield at, named
+
+    offers_another = any(named <= allowed for _at, named in doctors(_words(text[starts[-1] : stop])))
+    for left, right in zip([starts[-1], *(end + 1 for end in ends)], [*ends, stop], strict=True):
+        clause = text[left:right]
+        if offers_another and not any(left <= hour.start < right for hour in hours):
+            continue
+        if _NOT.search(clause) or _NOT_FREE.search(clause) or any(
+            left <= start < right and not dates & {of for of, _start, _names in free} for start, _end, dates in days
+        ):
+            continue
+        said = _words(clause)
+        for at, named in doctors(said):
+            if not named & allowed and not _IN_PLACE_OF & set(said[max(0, at - 3) : at]):
+                return f"{min(named)} is not free then. A result of this turn has {', '.join(sorted(allowed - {''}))} at this time"
+    return None
 
 
 def _calls_the_day_free(text, one):

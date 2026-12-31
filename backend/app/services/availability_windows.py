@@ -289,6 +289,21 @@ def _date_pages(
     return page, next_cursor
 
 
+def _days_without_a_time(days, grouped, windows) -> str:
+    """The checked days that have no window, by name. Left unsaid, a full day reads like one that nobody checked.
+
+    A page speaks of the days from its first date to the first one of the next page.
+    """
+    free = sorted(day for day, found in grouped.items() if found)
+    shown = [day for day in free if day in {str(window["local_date"]) for window in windows}]
+    start = "" if shown[0] == free[0] else shown[0]
+    end = next((day for day in free if day > shown[-1]), None)
+    empty = [day for day in days if start <= (key := day.isoformat()) and (end is None or key < end) and key not in free]
+    if not empty:
+        return ""
+    return " Checked too, with nothing free for this request: " + ", ".join(f"{day:%A}" for day in empty) + "."
+
+
 def _incompatible_summary(exc: BookingCompatibilityError) -> str:
     # The caller refuses a doctor who never does the service. What is left is a weekday exclusion.
     if exc.dimension == "doctor":
@@ -897,5 +912,6 @@ def find_availability_v3(
         exact_slot_available=exact_slot_available,
         dynamic_windows=page_windows,
         next_cursor=next_cursor,
-        summary="Verified availability windows are shown by local date. No slot has been reserved.",
+        summary="Verified availability windows are shown by local date. No slot has been reserved."
+        + _days_without_a_time(days, grouped, page_windows),
     )
