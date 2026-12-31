@@ -31,7 +31,10 @@ export type AgentKnowledgeSnapshot = {
   patient_count: number; appointment_count: number;
 };
 
-export type KnowledgeEditAction = Record<string, unknown>;
+export type KnowledgeEditAction = Record<string, unknown> & {
+  kind: string;
+  schedule: { weekday: number; start_time: string; end_time: string }[];
+};
 export type KnowledgeEditProposal = {
   base_fingerprint: string; assistant_message: string; preview_lines: string[];
   actions: KnowledgeEditAction[]; requires_confirmation: boolean; clarification_question: string | null;

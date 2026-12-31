@@ -5,10 +5,24 @@ import { Bot, CheckCircle2, LoaderCircle, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
-import type { KnowledgeAssistantState } from "@/lib/agent-knowledge-types";
+import type { KnowledgeAssistantState, KnowledgeEditAction } from "@/lib/agent-knowledge-types";
 import { knowledgeAssistantAction } from "./actions";
 
 const initialKnowledgeAssistantState: KnowledgeAssistantState = { proposal: null, notice: null, error: null };
+
+const DAY_NAMES = ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
+
+function ProposedWeek({ action }: { action: KnowledgeEditAction }) {
+  if (!action.kind.endsWith("_hours")) return null;
+  return (
+    <ul className="mt-2 space-y-1 text-slate-600">
+      {[5, 6, 0, 1, 2, 3, 4].map((weekday) => {
+        const intervals = action.schedule.filter((item) => item.weekday === weekday);
+        return <li key={weekday}>{`${DAY_NAMES[weekday]}: ${intervals.map((item) => `${item.start_time}–${item.end_time}`).join("، ") || "مقفول"}`}</li>;
+      })}
+    </ul>
+  );
+}
 
 export function AgentKnowledgeAssistant({ admin }: { admin: boolean }) {
   const router = useRouter();
@@ -42,7 +56,7 @@ export function AgentKnowledgeAssistant({ admin }: { admin: boolean }) {
           <p className="mt-2 whitespace-pre-wrap text-sm leading-7">{proposal.assistant_message}</p>
           {proposal.preview_lines.length > 0 && (
             <div className="mt-4 space-y-2">
-              {proposal.preview_lines.map((line, index) => <div key={index} className="rounded-xl bg-slate-50 px-3 py-2 text-sm">{line}</div>)}
+              {proposal.preview_lines.map((line, index) => <div key={index} className="rounded-xl bg-slate-50 px-3 py-2 text-sm">{line}<ProposedWeek action={proposal.actions[index]} /></div>)}
             </div>
           )}
           {proposal.clarification_question && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{proposal.clarification_question}</div>}
