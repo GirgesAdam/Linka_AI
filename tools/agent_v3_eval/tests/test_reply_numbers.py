@@ -493,6 +493,8 @@ class ReplyNumbersTests(unittest.TestCase):
             "الأحد الساعة 1 الضهر فاضي، بس مش مع دكتورة سارة علي",
             "أهلاً يا سارة، الأحد الساعة 1 الضهر فاضي",
             "دكتورة سارة علي بتعمل الخدمة دي. الأحد الساعة 1 الضهر فاضي",
+            "د. سارة علي غير متاحة الأحد الساعة 1 الضهر",
+            "الأحد الساعة 1 الضهر متاح مع د. أحمد محمود بدل د. سارة علي",
         ):
             with self.subTest(text):
                 self.assertIsNone(problem(text, at_one))
@@ -500,11 +502,22 @@ class ReplyNumbersTests(unittest.TestCase):
             "الأحد الساعة 1 الضهر متاح مع دكتورة سارة علي",
             "الأحد الساعة 1 الضهر متاح، والجلسة مع د. سارة",
             "ميعاد الأحد الساعة 1 الضهر مع أحمد سمير",
+            "الأحد الساعة 1 الضهر متاح، والدكتورة سارة هتكون معاكي",
         ):
             with self.subTest(text):
                 self.assertIn("is not free then", problem(text, at_one) or "")
         at_one.visits = [(SUNDAY, 780, "هيدرافيشل")]
         self.assertIsNone(problem("ميعادك الأحد الساعة 1 الضهر مع سارة علي", at_one))
+        at_one.visits = [(MONDAY, 780, "هيدرافيشل")]
+        self.assertIn("is not free then", problem("الأحد الساعة 1 الضهر متاح مع سارة علي", at_one) or "")
+
+    def test_two_hours_of_one_sentence_may_each_have_their_doctor(self):
+        two = turn(moments=[(SUNDAY, 780, 840), (SUNDAY, 1020, 1080)], looked={SUNDAY})
+        two.doctors = ("أحمد محمود", "سارة علي", "عمر خليل")
+        two.slots = [(SUNDAY, 780, frozenset({"أحمد محمود"})), (SUNDAY, 1020, frozenset({"سارة علي"}))]
+        text = "الأحد متاح مع د. أحمد محمود الساعة 1 الضهر، ومع د. {} الساعة 5 العصر"
+        self.assertIsNone(problem(text.format("سارة علي"), two))
+        self.assertIn("is not free then", problem(text.format("عمر خليل"), two) or "")
 
     def test_a_heading_says_which_days_it_calls_free(self):
         known = {SUNDAY, MONDAY}

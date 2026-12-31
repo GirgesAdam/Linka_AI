@@ -509,20 +509,22 @@ def _services_asked(requests) -> set:
     }
 
 
-def _names_that_tell_apart(db, workspace, lookups) -> list[str]:
-    """For each lookup of free times, the names of the service, doctor or branch that the others do not share."""
+def _doctor_names(db, workspace) -> dict:
     from app.models.doctor import Doctor
     from app.models.staff import Staff
 
+    rows = db.execute(
+        select(Doctor, Staff).join(Staff, Doctor.staff_id == Staff.id).where(Doctor.workspace_id == workspace.id)
+    )
+    return {ref("doctor", doctor): f"{staff.first_name} {staff.last_name}" for doctor, staff in rows}
+
+
+def _names_that_tell_apart(db, workspace, lookups) -> list[str]:
+    """For each lookup of free times, the names of the service, doctor or branch that the others do not share."""
     asked = [[args.get(key) for key in ("service_ref", "doctor_ref", "branch_ref")] for args in lookups]
     if all(one == asked[0] for one in asked):
         return [""] * len(asked)
-    names = _service_names(db, workspace) | _branch_names(db, workspace) | {
-        ref("doctor", doctor): f"{staff.first_name} {staff.last_name}"
-        for doctor, staff in db.execute(
-            select(Doctor, Staff).join(Staff, Doctor.staff_id == Staff.id).where(Doctor.workspace_id == workspace.id)
-        )
-    }
+    names = _service_names(db, workspace) | _branch_names(db, workspace) | _doctor_names(db, workspace)
     differ = [len(set(column)) > 1 for column in zip(*asked, strict=True)]
     return [
         " ".join(names.get(key, "") for key, tells in zip(one, differ, strict=True) if key and tells) or "*" for one in asked
@@ -1379,11 +1381,13 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
     services = _service_names(db, workspace)
     balances = _balances_are_local(db, workspace)
     local = now.astimezone(resolve_timezone(workspace, None))
+    doctors = _doctor_names(db, workspace)
     lookups = [args for name, args, _result in requests if name == "find_availability"]
     whose = iter(_names_that_tell_apart(db, workspace, lookups))
     known = numbers.Evidence(
         today=local.date(),
         services=tuple(services.values()),
+        doctors=tuple(doctors.values()),
     )
 
     def label(service, device):
@@ -1421,6 +1425,7 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
             if slot := data.get("exact_slot"):
                 day, start = date.fromisoformat(slot["local_date"]), numbers.minutes_of(slot["local_start"])
                 known.moments.append((day, start, start + slot["duration_minutes"], who))
+                known.slots.append((day, start, frozenset(doctors.get(one["doctor_ref"], "") for one in data["available_slots"])))
                 of = label(services.get(slot["service_ref"], ""), devices.get(slot["device_ref"]))
                 known.minutes.append(numbers.Fact(of, slot["duration_minutes"]))
             for window in data.get("dynamic_windows") or []:
@@ -1445,6 +1450,10 @@ def _evidence(requests, db, *, workspace, conversation, patient, now):
             lines = terms.get("items") or [terms]
             day, start = date.fromisoformat(terms["local_date"]), numbers.minutes_of(terms["local_time"])
             known.moments.append((day, start, start + terms["duration_minutes"], ""))
+            if terms.get("doctor_name"):
+                # The booking has one doctor, whoever else was free then.
+                known.slots = [slot for slot in known.slots if slot[:2] != (day, start)]
+                known.slots.append((day, start, frozenset({terms["doctor_name"]})))
             known.minutes += [
                 numbers.Fact(label(line["service_name"], line.get("device_name")), line["duration_minutes"]) for line in lines
             ]

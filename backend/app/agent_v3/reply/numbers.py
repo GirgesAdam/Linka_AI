@@ -198,6 +198,8 @@ class Evidence:
     titles: set[str] = field(default_factory=set)  # The packages of this turn. Such a name often holds a number.
     hours: set[int] = field(default_factory=set)  # Asked for in a lookup of this turn, so they have no day.
     services: tuple[str, ...] = ()  # Every service of the clinic.
+    doctors: tuple[str, ...] = ()  # And every doctor.
+    slots: list[tuple[date, int, frozenset[str]]] = field(default_factory=list)  # An exact time, and who is free then.
 
 
 @dataclass(frozen=True)
@@ -778,6 +780,7 @@ def problem(text: str, evidence: Evidence, said: Iterable[str] = (), names_from:
                 )
             if not repeated and not _hour_holds(text, one, day, free, evidence):
                 wrong = "no result of this turn holds this hour for the day named beside it"
+            wrong = wrong or _doctor_problem(text, one, day, days, same, evidence)
         else:
             wrong = "no result of this turn holds it. Say it in another way, or leave it out"
         if wrong:
@@ -868,6 +871,44 @@ def _hour_holds(text, one, day, free, evidence) -> bool:
         (day is None or of in day) and _whose(_clause(text, one)[0], [Fact(services, 0)], evidence) <= {services}
         for of, at, services in evidence.visits if at in one.value
     )
+
+
+_DOCTOR = frozenset("د دكتور دكتوره dr doctor".split())
+_IN_PLACE_OF = frozenset({"بدل", "مكان", "instead", "of"})
+_NOT_FREE = re.compile(r"غير\s+(?:متاح|موجود|فاضي)|unavailable", re.IGNORECASE)
+
+
+def _doctor_problem(text, one, day, days, hours, evidence) -> str | None:
+    """Whether the sentence of a free time names a doctor who is not free then.
+
+    With several hours in one sentence each doctor may belong to any of them. An hour that a booked visit
+    of that day has too is left alone, because the name can be the one of that visit. So is a part of the
+    sentence about another day, as in «والدكتورة سارة بتيجي السبت».
+    """
+    starts, stop = _sentence(text, one)
+    said_hours = set().union(*(hour.value for hour in hours if starts[-1] <= hour.start < stop))
+    free = [(of, start, names) for of, start, names in evidence.slots if start in said_hours and (day is None or of in day)]
+    if not any(start in one.value for _of, start, _names in free) or any(
+        at in one.value and (day is None or of in day) for of, at, _services in evidence.visits
+    ):
+        return None
+    allowed = set().union(*(names for _of, _start, names in free))
+    ends = [match.start() for match in _COMMA.finditer(text, starts[-1], stop)]
+    for left, right in zip([starts[-1], *(end + 1 for end in ends)], [*ends, stop], strict=True):
+        clause = text[left:right]
+        if _NOT.search(clause) or _NOT_FREE.search(clause) or any(
+            left <= start < right and not dates & {of for of, _start, _names in free} for start, _end, dates in days
+        ):
+            continue
+        said = _words(clause)
+        for at, word in enumerate(said):
+            whole = {name for name in evidence.doctors if said[at : at + len(_words(name))] == _words(name)}
+            titled = at and _forms(said[at - 1]) & _DOCTOR
+            # «د. أحمد» can be any doctor of that first name.
+            named = whole or (titled and {name for name in evidence.doctors if _words(name)[:1] == [word]})
+            if named and not named & allowed and not _IN_PLACE_OF & set(said[max(0, at - 2) : at]):
+                return f"{min(named)} is not free then. A result of this turn has {', '.join(sorted(allowed - {''}))} at this time"
+    return None
 
 
 def _calls_the_day_free(text, one):
