@@ -10,10 +10,12 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+import traceback
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 from uuid import UUID
 
 from app.agent_v3.context import ref
@@ -662,7 +664,8 @@ def run_stage(
             except Exception as exc:  # noqa: BLE001 - what was played and paid for is never lost
                 db.rollback()
                 stopped = getattr(exc, "code", None) or type(exc).__name__
-                stage._note("the stage broke", detail=str(exc)[:500])
+                places = [f"{Path(at.filename).name}:{at.lineno}" for at in traceback.extract_tb(exc.__traceback__)]
+                stage._note("the stage broke", detail=str(exc)[:500], places=places[-8:])
             state = stage.state()
             save(state)
             return {**stage.report(stopped), "state_sha256": checksum(state), "weeks_planned": [first, last]}

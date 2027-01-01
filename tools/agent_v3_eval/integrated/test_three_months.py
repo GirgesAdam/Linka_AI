@@ -175,7 +175,7 @@ def whole(clinic, later_story):
     people, reports, state = Everybody(story, weeks), [], None
     for scope in STAGE_SCOPES:
         report, state = play(clinic, story, people, scope, state)
-        assert report["stopped"] is None, (scope, report["stopped"], report["log"][-3:])
+        assert report["stopped"] is None, f"{scope}: {report['stopped']} {report['log'][-3:]}"
         assert people.refused == [], scope
         reports.append(report)
     return story, people, reports, state
