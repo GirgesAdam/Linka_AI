@@ -168,7 +168,7 @@ def test_reception_moves_the_visit_and_gives_the_conversation_back(engine):  # n
     assert [turn["with_reception"] for turn in said] == [False, False, True, True, False]
     assert record["turns"][2]["assistant"] is None  # The Agent is silent while reception has the conversation.
     before, after = record["turns"][0], record["turns"][3]
-    assert "٧" in after["assistant"] or "19:00" in after["assistant"], after["assistant"]
+    assert "١٩:٠٠" in after["assistant"], after["assistant"]
     assert before["outcome"] == after["outcome"] == "ok"
 
 

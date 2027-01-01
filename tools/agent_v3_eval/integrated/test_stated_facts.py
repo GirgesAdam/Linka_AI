@@ -118,7 +118,8 @@ def offer(h, sessions, price_minor, *, slug="laser-hair-removal", on=None, activ
     h.db.commit()
 
 
-def pulses(h, on, count, *, patient=None, expires=date(2027, 12, 31)):
+# The balance of pulses is read on the real day, so these must not run out while the tests are in use.
+def pulses(h, on, count, *, patient=None, expires=date(2099, 12, 31)):
     h.db.add(
         PatientPulsePack(
             workspace_id=h.c.workspace_id,
