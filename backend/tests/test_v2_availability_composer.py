@@ -27,6 +27,7 @@ from app.services.agent_v2.response_contract import (
 )
 
 NOW = datetime(2026, 9, 28, 16, 0, tzinfo=UTC)
+pytestmark = pytest.mark.usefixtures("customer_dates_read_in_september_2026")
 
 
 def _window(
