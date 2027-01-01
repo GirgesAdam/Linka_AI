@@ -17,7 +17,11 @@ from sqlalchemy import select
 from tools.agent_v3_eval.integrated.test_customer_wording import clinic_rows, with_args
 from tools.agent_v3_eval.integrated.test_text03_authority import integrate
 from tools.agent_v3_eval.integrated.test_text03_branch import gate
-from tools.agent_v3_eval.integrated.test_w1 import QUOTE_DEFAULTS, _two_devices, availability
+from tools.agent_v3_eval.integrated.test_w1 import (
+    QUOTE_DEFAULTS,
+    _two_devices,
+    availability,
+)
 from tools.agent_v3_eval.integrated.test_wp13_behavior import OK, _package_on
 
 

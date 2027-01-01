@@ -5,7 +5,11 @@ from pathlib import Path
 
 from tools.agent_v3_eval.clinic_story import STAGE_SCOPES, load_story
 from tools.agent_v3_eval.integrated import run_pilot as pilot
-from tools.agent_v3_eval.integrated.test_three_months import Everybody, clinic, play  # noqa: F401
+from tools.agent_v3_eval.integrated.test_three_months import (  # noqa: F401
+    Everybody,
+    clinic,
+    play,
+)
 
 
 def test_week_3_goes_on_from_the_saved_weeks(clinic):  # noqa: F811
