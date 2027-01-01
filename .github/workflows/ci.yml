@@ -271,6 +271,23 @@ jobs:
           PY
       - name: Run backend tests
         run: python -m pytest -q
+      - name: Probe the tests on other days (temporary, reverted in the next commit)
+        continue-on-error: true
+        env:
+          PGPASSWORD: ci_password
+          FAKETIME_DONT_FAKE_MONOTONIC: "1"
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq faketime
+          for day in 2027-01-02 2027-02-20 2027-07-15 2028-01-02; do
+            echo "PROBE backend $day"
+            faketime "$day 13:00:00" python -m pytest -q -rfE --tb=line -p no:warnings 2>&1 | grep -E "^(FAILED|ERROR)|passed|failed" || true
+            (cd .. && PYTHONPATH=backend:. faketime "$day 13:00:00" python -m unittest discover -s tools/agent_v3_eval/tests 2>&1 | grep -E "^(FAIL|ERROR|Ran|OK)" || true)
+          done
+          export DATABASE_URL="${DATABASE_URL%/*}/linka_w1_test" MIGRATION_DATABASE_URL="${DATABASE_URL%/*}/linka_w1_test" PYTHONPATH=.:..
+          for day in 2027-01-02 2028-01-02; do
+            echo "PROBE integrated $day"
+            faketime "$day 13:00:00" python -m pytest -q -rfE --tb=line -p no:warnings ../tools/agent_v3_eval/integrated tests/test_agent_runtime_disabled.py tests/test_availability_blocks_postgres.py tests/test_agent_v3_time_resolution.py 2>&1 | grep -E "^(FAILED|ERROR)|passed|failed" || true
+          done
   attestation-role-postgres-17-6:
     name: Read-only attestation role on PostgreSQL 17.6
     runs-on: ubuntu-24.04
