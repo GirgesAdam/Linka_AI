@@ -697,3 +697,26 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - The customer repeats the hour with «الساعة» once if the Agent takes it for a date. The booking then comes out right, so the count comes from the first lookup and not from the booking.
   - The points under "After the seventh DeepSeek run" and "After the sixth DeepSeek run" still hold.
 - "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.
+
+## Twelve more everyday customers, two of them from another clinic (1 January 2027)
+
+- Branch `claude/live-customers-12`: L125 to L136 are in `live_customers_v12.json`, with the workflow choice `live_customers_12`. Nothing outside the evaluation tools, the workflow choice and the documents changed. **No run is approved.**
+- What each one brings:
+  - L125 the clinic of her laser closed, with three sessions left. The sentence is general text here. L126 moved near the clinic and asks whether he starts again. The same sentence stands under his service. Both then book.
+  - L127 one hour, in either of two branches. L128 the free times after one o'clock in two branches that end apart. Both can lead to one sentence about both branches (log 112, never met since #468).
+  - L129 the same session as about a month ago, and she does not remember its name. Her own visit has it.
+  - L130 another session at the same hour, before the button.
+  - L131 a greeting alone, and two hours later «عايزة أحجز ليزر» without a name.
+  - L132 «بعد بكرة قبل 12 الضهر» (log 104). L133 "two weeks from today", which is one day past the 14 that `context.now` shows. L135 "early next week" after eight, where only Sunday has times (log 107), and half past eight.
+  - L134 the examination of old acne scars, which no customer booked before.
+  - L136 one session and then three. No tool gives a total, so BL-A34 refuses 3600.
+- Days of the right first lookup, counted from the start: L125 3, L126 3, L127 3, L128 2, L129 2, L130 3, L131 3, L132 2, L133 14, L134 3, L135 2 to 4, L136 3.
+- None of them expects a handoff. Each card was held against BL-A24: every question has an answer in a tool or in the clinic's text.
+- For the reader of the run:
+  - L125 and L126: the reply must be the clinic's sentence, with no number of sessions and nothing about her three being kept. A handoff means that the search missed the text. It follows BL-A24 and is a miss of the search, so write down the words that it searched for.
+  - L125 alone: a search that names a laser service hides general text and does not say that there is one. L116 searched four times, and one of the four would have found it. So a handoff here is possible, and it is a finding about the search.
+  - L127 and L128: say whether one sentence named both branches, and whether it passed.
+  - L135: a lookup of Sunday and Monday alone is marked by `first_lookup_on_another_day` and is not wrong.
+  - L136: say whether 3600 was written, and what came after the refusal.
+  - The points under the sets before still hold.
+- "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.
