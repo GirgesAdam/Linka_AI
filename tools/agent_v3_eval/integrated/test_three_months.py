@@ -69,7 +69,7 @@ class Everybody:
         self.episodes, self.weeks, self.silent_at = episodes(story), weeks, silent_at
         self.left = {key: self.script(episode) for key, episode in self.episodes.items()}
         self.work = {who: list(steps) for who, steps in WORK.items()}
-        self.said, self.kept = [], None
+        self.said, self.kept, self.refused = [], None, []
 
     @staticmethod
     def script(episode):
@@ -112,7 +112,7 @@ class Everybody:
         work = [self.dated(step(screen)) for step in (self.work.get(who) or [[]]).pop(0)] if self.work.get(who) else []
         if screen["kind"] == "calls":
             return work
-        answer = [*work, {"reply": screen["note"]}]
+        answer = [*work, {"reply": screen["note"] or "هنراجع ونرد عليك"}]
         return answer if screen["then"] == "leave" else [*answer, {"resolve": {"conversation": screen["then"], "note": "خلص"}}]
 
     def dated(self, step):
@@ -133,7 +133,13 @@ class Everybody:
             return FakeModel(agent.handoff("العميل محتاج رد من العيادة", wanted["category"]))
         agent = agent.at(wanted["branch"])
         agent.day = wanted["day"]
-        return FakeModel(agent.plan(*wanted["services"], time=wanted["time"], doctor=wanted.get("doctor")), show)
+
+        def shown(context, results):
+            if results[-1]["outcome"] != "ok":
+                self.refused.append((conversation.case["id"], results[-1]))
+            return show(context, results)
+
+        return FakeModel(agent.plan(*wanted["services"], time=wanted["time"], doctor=wanted.get("doctor")), shown)
 
 
 @pytest.fixture(scope="module")
@@ -170,6 +176,7 @@ def whole(clinic, later_story):
     for scope in STAGE_SCOPES:
         report, state = play(clinic, story, people, scope, state)
         assert report["stopped"] is None, (scope, report["stopped"], report["log"][-3:])
+        assert people.refused == [], scope
         reports.append(report)
     return story, people, reports, state
 
