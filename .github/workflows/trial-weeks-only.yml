@@ -1,0 +1,84 @@
+# Temporary, for this branch only: the new tests alone, and week 3 after the saved weeks 1 and 2. Removed before the merge.
+name: Trial weeks only
+on:
+  push:
+    branches: [claude/laser-price-and-clinic-text]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trial-weeks-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17.6
+        env: {POSTGRES_USER: ci_user, POSTGRES_PASSWORD: ci_password, POSTGRES_DB: linka_w1_test}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U ci_user" --health-interval 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+psycopg://ci_user:ci_password@localhost:5432/linka_w1_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://ci_user:ci_password@localhost:5432/linka_w1_test
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_dummy
+      SUPABASE_SECRET_KEY: sb_secret_ci_dummy
+      ENVIRONMENT: test
+      DEBUG: "false"
+      DOCS_ENABLED: "false"
+      PYTHONPATH: .:..
+      PGPASSWORD: ci_password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt}
+      - run: pip install -q -r requirements.txt
+      - run: |
+          psql -h localhost -U ci_user -d linka_w1_test -c "CREATE ROLE anon NOLOGIN" -c "CREATE ROLE authenticated NOLOGIN"
+          python -m alembic upgrade head 2>&1 | tail -1
+          python ../tools/agent_v3_eval/integrated/seed.py | tail -1
+      - name: The new tests
+        run: python -m pytest -q --tb=short ../tools/agent_v3_eval/integrated/test_trial_weeks_fixes.py ../tools/agent_v3_eval/integrated/test_three_months.py -k "trial_weeks or full_day or closed_before"
+      - name: Take the clinic of week 2
+        if: always()
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: "53145101387"
+          path: ${{ runner.temp }}/earlier
+      - name: Take the report of week 1
+        if: always()
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: "53140853544"
+          path: ${{ runner.temp }}/first
+      - name: The saved quotes with the old code and with the new code
+        if: always()
+        run: |
+          export EARLIER_FOLDER="$RUNNER_TEMP/earlier" FIRST_FOLDER="$RUNNER_TEMP/first"
+          REPLAY_OUT="$RUNNER_TEMP/new.json" python -m pytest -q --tb=short ../tools/agent_v3_eval/integrated/test_tmp_replay.py
+          git fetch -q --depth=1 origin main && git checkout -q FETCH_HEAD -- app
+          REPLAY_OUT="$RUNNER_TEMP/old.json" python -m pytest -q --tb=short ../tools/agent_v3_eval/integrated/test_tmp_replay.py
+          git checkout -q HEAD -- app
+          python - <<'PY'
+          import json, os
+          old, new = (json.load(open(f"{os.environ['RUNNER_TEMP']}/{name}.json")) for name in ("old", "new"))
+          before, after = old.pop("catalog"), new.pop("catalog")
+          assert old.keys() == new.keys()
+          print("quotes replayed:", len(old))
+          for key in old:
+              if old[key] != new[key]:
+                  print("REPLAY DIFFERS", key, "OLD", old[key]["outcome"], (old[key]["error"] or {}).get("code"), "NEW", new[key]["outcome"], new[key]["customer_visible"]["facts"])
+          print("REPLAY SAME", sum(old[key] == new[key] for key in old))
+          size = lambda value: len(json.dumps(value, ensure_ascii=False).encode())
+          print("REPLAY CATALOG", size(before), size(after), after.pop("clinic_text_to_search"), after == before)
+          PY
+      - name: Weeks 3 to 5 after the saved weeks, with a script for every person
+        if: always()
+        run: EARLIER_FOLDER="$RUNNER_TEMP/earlier" python -m pytest -q -s --tb=short ../tools/agent_v3_eval/integrated/test_tmp_week_3.py
