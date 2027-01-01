@@ -62,7 +62,7 @@ def pulse_owner(booking_chat):
         sale_price_minor=100000,
         currency="EGP",
         purchased_at=datetime(2026, 1, 1, tzinfo=UTC),
-        expires_at=date(2027, 12, 31),
+        expires_at=date(2099, 12, 31),  # Read on the real day.
         status="active",
     )
     h.db.add(h.pack)

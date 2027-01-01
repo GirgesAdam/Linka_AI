@@ -17,6 +17,7 @@ from app.services.agent_v2.outcome import OutcomeChoice, TurnOutcome
 from app.services.agent_v2.response_contract import build_customer_response_contract
 
 NOW = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
+pytestmark = pytest.mark.usefixtures("customer_dates_read_in_september_2026")
 
 
 def _compose(outcomes: list[TurnOutcome], message: str = "اختار من الموجود") -> tuple[str, str]:
