@@ -142,7 +142,8 @@ class Everybody:
                 self.refused.append((conversation.case["id"], results[-1]))
             return show(context, results)
 
-        return FakeModel(agent.plan(*wanted["services"], time=wanted["time"], doctor=wanted.get("doctor")), shown)
+        terms = {"time": wanted["time"], "doctor": wanted.get("doctor")}
+        return FakeModel(agent.find(wanted["services"][0], **terms), agent.plan(*wanted["services"], **terms), shown)
 
 
 @pytest.fixture(scope="module")
