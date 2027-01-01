@@ -48,7 +48,7 @@ Removed from the model-facing surface: `plan_reschedule`, `plan_service_change`,
 - When `confirm_attendance` succeeds in the same turn, the `appointments` claim shows for each coming visit whether it is confirmed.
 - What is left to pay on a package is still never stated. It goes to reception.
 
-- The model context carries `catalog`: active names with their references, for this clinic only. It shows no name when another system owns the catalog. An unknown reference in a read or a plan returns `not_found` with `reference_not_found`.
+- The model context carries `catalog`: active names with their references, for this clinic only. It shows no name when another system owns the catalog. `services_with_clinic_text` names the services that have their own text, and is absent when there is none or when it does not fit. An unknown reference in a read or a plan returns `not_found` with `reference_not_found`.
 
 ## 3. Booking execution boundary
 
