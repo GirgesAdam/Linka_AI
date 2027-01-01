@@ -140,8 +140,12 @@ def test_an_inactive_service_is_not_named_and_its_text_is_not_general(written):
 
 def test_a_general_text_alone_is_said(written):
     """A list of services alone would read as all that the clinic wrote."""
-    _h, write = written
-    assert write("سياسة التأخير:\nكلمي الاستقبال.")["clinic_text_to_search"] == {"services": [], "general": True}
+    h, write = written
+    only_general = {"services": [], "general": True}
+    catalog = write("سياسة التأخير:\nكلمي الاستقبال.")
+    assert catalog.pop("clinic_text_to_search") == only_general
+    size = sum(len(json.dumps(catalog[key], ensure_ascii=False).encode()) for key in catalog if key != "search_only")
+    assert gate(h).catalog_names(size)["clinic_text_to_search"] == only_general  # No room, and nothing was left out.
 
 
 def test_without_a_text_nothing_is_said(written):

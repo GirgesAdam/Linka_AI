@@ -457,7 +457,7 @@ class Gate:
             budget -= size
             listed[topic] = dict(sorted(names.items(), key=lambda item: item[1]))
         if "services" in listed and (written := self._clinic_text_to_search()):
-            if len(json.dumps(written, ensure_ascii=False).encode()) > budget:
+            if written["services"] and len(json.dumps(written, ensure_ascii=False).encode()) > budget:
                 written["services"] = "too many to list"
             listed["clinic_text_to_search"] = written
         return dict(**listed, search_only=search_only)
