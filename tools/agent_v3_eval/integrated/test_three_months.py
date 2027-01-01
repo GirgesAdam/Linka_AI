@@ -8,11 +8,13 @@ work, and that every booking of the story can be made. It says nothing about the
 import json
 import re
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 
 import pytest
 from app.agent_v3.model_gateway import FakeModel, Reply
 from app.core.config import settings
-from sqlalchemy import create_engine
+from app.models.appointment import Appointment
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from tools.agent_v3_eval.clinic_story import STAGE_SCOPES, episodes, load_story, shifted
@@ -221,6 +223,15 @@ def test_the_clinic_stays_right_for_three_months(whole):
     assert sum("350 pulses used" in line for line in log) == 2
 
 
+def test_the_report_says_when_a_conversation_came_back(whole):
+    _story, _people, reports, _state = whole
+    events = {
+        record["case_id"]: [event["happened"] for event in record["events"]] for report in reports for record in report["cases"]
+    }
+    back = {key for key, lines in events.items() if any("48 hours" in line for line in lines)}
+    assert {"T05-3", "T13-2", "T17-3"} <= back
+
+
 def test_nobody_answers_and_the_request_becomes_a_task(whole):
     _story, people, reports, _state = whole
     assert [row["customer"] for row in reports[0]["weeks"]["1"]["open_requests"]] == ["دنيا المنياوي"]
@@ -289,6 +300,61 @@ def test_a_silent_round_pauses_the_stage_and_nothing_is_played_twice(clinic, lat
         ).isoformat(" ")[:10]
     )
     assert [record["case_id"] for record in records if record["mechanical_result"] != "ready_for_human_review"] == []
+
+
+def test_a_fault_stops_the_stage_once_and_keeps_the_plan_of_reception(clinic, later_story):
+    """T02 needs reception. The Agent fails first, and the run ends on the error of the gateway."""
+    story, weeks = later_story
+    people, first = Everybody(story, weeks), STAGE_SCOPES[0]
+    good, failed = people.model, []
+
+    def model(conversation):
+        plans = people.left[conversation.case["id"]]
+        if not failed and plans and plans[0][0] == "handoff":
+            failed.append(conversation.case["id"])
+            conversation.gateway_errors.append("usage_missing")
+            return FakeModel()  # No answer at all.
+        return good(conversation)
+
+    people.model, saved = model, []
+    options = {"save": saved.append, "broken": {"usage_missing"}}
+    report = three_months.run_stage(clinic, story, first, pilot.Conversation, people.model, people, **options)
+    assert (report["stopped"], len(failed)) == ("usage_missing", 1)
+    (stopped,) = [case for case in report["open_cases"] if case["case_id"] == failed[0]]
+    assert stopped["gateway_errors"] == ["usage_missing"] and stopped["turns"]
+    rest = three_months.run_stage(
+        clinic, story, first, pilot.Conversation, people.model, people, earlier=json.loads(json.dumps(saved[-1], default=str)), **options,
+    )
+    assert rest["stopped"] is None and rest["open_cases"] == []
+    (record,) = [case for case in rest["cases"] if case["case_id"] == failed[0]]
+    assert record["turns_of_an_earlier_run"] == len(stopped["turns"])
+    assert record["checks"]["handoff_categories"][0] == "agent_uncertain" and len(record["checks"]["handoff_categories"]) == 2
+    screens = [said["waiting"][failed[0][:3]] for said in people.said if said["to"] == "reception" and failed[0][:3] in said["waiting"]]
+    assert screens[0]["note"] is None and any(screen["note"] for screen in screens)
+
+
+def test_a_full_day_is_filled_around_what_is_booked(clinic, later_story):
+    story, weeks = later_story
+    people = Everybody(story, weeks)
+    (event,) = [event for event in story["events"] if event["kind"] == "full"]
+    with clinic.connect() as connection:
+        outer = connection.begin()
+        db = Session(connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
+        clock = three_months.ClinicClock(three_months.local(story["opens"]))
+        stage = three_months.Stage(db, story, clock, pilot.Conversation, people.model, people, 1)
+        stage.open()
+        start = three_months.local(event["from"]) + timedelta(hours=1)
+        stage.clinic._visit(stage._scene("T01").patient.id, event, start, "confirmed")
+        stage.clinic.happen(event, [])
+        visits = sorted(
+            (visit.start_at, visit.end_at)
+            for visit in db.scalars(select(Appointment).where(Appointment.start_at >= three_months.local(event["from"])))
+            if visit.end_at <= three_months.local(event["to"])
+        )
+        db.close()
+        outer.rollback()
+    assert len(visits) == 3 and visits[0][0] == three_months.local(event["from"])
+    assert all(before[1] == after[0] for before, after in pairwise(visits))
 
 
 def test_the_time_of_a_stage_ends_it_with_its_file(clinic, later_story):

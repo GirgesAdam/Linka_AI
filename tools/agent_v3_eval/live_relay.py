@@ -112,14 +112,21 @@ def _read_round(value: dict) -> dict:
     return value
 
 
-def read_customer(body: bytes) -> dict:
-    """The customer's step, or RelayError. Everything unknown is refused."""
+def wants_a_round(clinic: dict) -> bool | None:
+    """Whether everybody who waits is asked at once, or one customer. The last word of a run takes either."""
+    return None if clinic.get("state") == "closed" else "to" in clinic
+
+
+def read_customer(body: bytes, a_round: bool | None = None) -> dict:
+    """The customer's step, or RelayError. Everything unknown is refused, and so is the answer of the other exchange."""
     if len(body) > MAX_CUSTOMER_BYTES:
         raise RelayError("customer_step_too_large")
     try:
         value = json.loads(body.decode("utf-8"))
     except ValueError as exc:
         raise RelayError("customer_step_not_json") from exc
+    if a_round is not None and isinstance(value, dict) and ("by" in value) is not a_round:
+        raise RelayError("this_exchange_needs_by" if a_round else "this_exchange_needs_steps")
     if isinstance(value, dict) and "by" in value:
         return _read_round(value)
     if not isinstance(value, dict) or set(value) != {"answers", "steps"} or type(value["answers"]) is not int:
@@ -152,6 +159,7 @@ class Mailbox:
         self.silence_seconds = silence_seconds
         self.secret = secret
         self.turn = 0
+        self.a_round: bool | None = None
 
     def _publish(self, name: str, value: dict) -> None:
         if self.secret and self.secret in json.dumps(value, ensure_ascii=False, default=str):
@@ -160,6 +168,7 @@ class Mailbox:
 
     def say(self, **clinic) -> None:
         self.turn += 1
+        self.a_round = wants_a_round(clinic)
         self._publish(CLINIC, {"turn": self.turn, "state": "waiting", **clinic})
 
     def listen(self) -> list[dict] | dict[str, list[dict]]:
@@ -168,7 +177,7 @@ class Mailbox:
         path = self.folder / CUSTOMER
         while time.monotonic() < deadline:
             if path.exists():
-                value = read_customer(path.read_bytes())
+                value = read_customer(path.read_bytes(), self.a_round)
                 if value["answers"] == self.turn:
                     return value["by"] if "by" in value else value["steps"]
             if (self.folder / RELAY_DONE).exists():
@@ -274,7 +283,7 @@ def serve(folder: Path, side: Side, *, poll_seconds: float = 1.5, silence_second
                     customer = side.read(CUSTOMER)
                     if customer is not None and customer != seen:
                         try:
-                            value = read_customer(customer)
+                            value = read_customer(customer, wants_a_round(json.loads(sent)))
                         except RelayError as exc:
                             # Said back, so that the customer does not wait for an answer.
                             reason = {"reason": str(exc), "after_turn": json.loads(sent)["turn"]}

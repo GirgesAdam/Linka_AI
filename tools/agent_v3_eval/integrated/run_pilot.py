@@ -808,7 +808,7 @@ def run_live(manifest: dict) -> int:
     report.update(
         base,
         spend=spend,
-        providers=by_provider(report.get("cases", [])),
+        providers=by_provider([*report.get("cases", []), *report.get("open_cases", [])]),
         actual_billed_usd=spend["actual_cost_usd"],
         cost_per_conversation_usd=(
             str(Decimal(spend["actual_cost_usd"]) / conversations) if conversations else None

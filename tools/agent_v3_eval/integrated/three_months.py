@@ -48,8 +48,9 @@ from tools.agent_v3_eval.live_relay import Mailbox
 from tools.agent_v3_eval.pilot_grading import compare_proposal, unclear_for_reception
 from tools.agent_v3_eval.pilot_manifest import MAX_CUSTOMER_MESSAGES
 
-# The job itself ends after 300 minutes, and a cancelled job hands nothing over.
-STAGE_SECONDS = 270 * 60
+# The job ends after 300 minutes, and a cancelled job hands nothing over. What is left holds the setup,
+# one silent round that began at the last moment, the ten minutes in which the report is read, and the upload.
+STAGE_SECONDS = 250 * 60
 # Several customers are written in one round, so the silence that pauses a stage is longer than a lane's.
 ROUND_SILENCE_SECONDS = 25 * 60
 REQUESTS_KEPT = 30  # A stage pauses between two conversations, not in the middle of a turn that has no request left.
@@ -112,6 +113,9 @@ def checksum(state: dict) -> str:
 
 class Visit(LiveConversation):
     """One conversation of a customer who comes back. The clinic's clock dates the rows itself."""
+
+    # What an earlier run played and paid for, when this conversation was open at a pause.
+    earlier_turns = earlier_errors = 0
 
     def _stamp(self) -> None:
         self.scene.db.commit()
@@ -237,6 +241,7 @@ class Stage:
             for name, value in saved.items():
                 setattr(conversation, name, value)
             customer.saved = None
+            talk.earlier_turns, talk.earlier_errors = len(conversation.turns), len(conversation.gateway_errors)
         return talk
 
     def _begin(self, episode_id: str) -> None:
@@ -253,7 +258,13 @@ class Stage:
 
     def _tell(self, customer: Customer, line: str) -> None:
         customer.news.append(line)
-        customer.events.append({"after_turn": customer.told, "at": shown(self.clock.now), "happened": line})
+        self._record(customer, line)
+
+    def _record(self, customer: Customer, line: str, after_turn: int | None = None) -> None:
+        talk = self.talks.get(customer.id)
+        turns = len(talk.conversation.turns) if talk else 0
+        after = turns if after_turn is None else after_turn
+        customer.events.append({"after_turn": after, "at": shown(self.clock.now), "happened": line})
 
     def _end(self, customer: Customer, why: str) -> None:
         talk, episode = self.talks.pop(customer.id), self.episodes[customer.episode]
@@ -314,7 +325,8 @@ class Stage:
             "customer_messages": talk.customer_messages,
             "events": customer.events,
             "turns": conversation.turns,
-            "usage": [item for turn in conversation.turns for item in turn["usage"]],
+            "turns_of_an_earlier_run": talk.earlier_turns,
+            "usage": self._usage(talk),
             "gateway_errors": conversation.gateway_errors,
             "model_answers": conversation.model_answers,
             "checks": {
@@ -328,6 +340,26 @@ class Stage:
                 "runtime_recoveries": recoveries,
             },
         }
+
+    @staticmethod
+    def _usage(talk: Visit) -> list[dict]:
+        """What this run paid for."""
+        return [item for turn in talk.conversation.turns[talk.earlier_turns :] for item in turn["usage"]]
+
+    def _open_cases(self) -> list[dict]:
+        """What a pause interrupts. It is judged when it ends, in the report of the run that goes on."""
+        return [
+            {
+                "case_id": self.customers[who].episode,
+                "events": self.customers[who].events,
+                "turns": talk.conversation.turns,
+                "turns_of_an_earlier_run": talk.earlier_turns,
+                "usage": self._usage(talk),
+                "gateway_errors": talk.conversation.gateway_errors,
+                "model_answers": talk.conversation.model_answers,
+            }
+            for who, talk in self.talks.items()
+        ]
 
     # ------------------------------------------------------------------------- the calendar
 
@@ -384,7 +416,7 @@ class Stage:
                 return "request_limit_is_near"
         if self.until is not None and time.monotonic() > self.until:
             return "stage_time_is_over"
-        errors = {error for talk in self.talks.values() for error in talk.conversation.gateway_errors}
+        errors = {error for talk in self.talks.values() for error in talk.conversation.gateway_errors[talk.earlier_errors :]}
         return min(self.broken & errors, default=None)
 
     def _note(self, what: str, **more) -> None:
@@ -392,7 +424,6 @@ class Stage:
 
     def _on_event(self, key: str) -> None:
         event = self.story["events"][int(key.split()[1])]
-        self.done.append(key)
         if event["kind"] in {"calls", "tasks"}:
             for who in event["customers"]:
                 scene = self._scene(who)
@@ -402,6 +433,7 @@ class Stage:
                 self.jobs.append({"who": who, "kind": event["kind"], "note": event["note"]})
         else:
             self.hours = self.clinic.happen(event, self.hours)
+        self.done.append(key)  # Last, so that what broke happens again after a pause.
         self._note(event["note"])
 
     def _on_visit(self, key: str) -> None:
@@ -410,17 +442,17 @@ class Stage:
         self._note(what, visit=self.clinic.visit_row(visit))
 
     def _on_reminder(self, key: str) -> None:
-        self.reminded.append(key)
         visit = self.db.get(Appointment, UUID(key))
         for who, scene in self.scenes.items():
             if scene.patient.id == visit.patient_id:
                 fixtures.add_reminder(scene, visit, self.clock.now)
                 self.db.commit()
                 self.customers[who].news.append(f"وصلك تذكير بميعادك: {shown(visit.start_at)}")
+        self.reminded.append(key)
 
     def _on_episode(self, key: str) -> None:
-        self.done.append(key)
         self._begin(key)
+        self.done.append(key)
 
     def _on_later(self, who: str) -> None:
         customer = self.customers[who]
@@ -535,13 +567,22 @@ class Stage:
         elif not talk.press(content == "old"):
             self._tell(customer, "مفيش زر ظاهر عندك")
         talk._close_segment()
+        for event in talk.events:  # The conversation came back to the Agent (BL-A30).
+            for line in event["happened"]:
+                self._record(customer, line, event["after_turn"])
+        talk.events = []
         self.clock.move_to(conversation.now)
         if not conversation.handed_off:
             customer.inbox_at, customer.plan = None, None
         elif not before or customer.plan is None:
             plans = self.episodes[customer.episode].get("reception", [])
-            customer.plan = plans[customer.plans_used] if customer.plans_used < len(plans) else UNPLANNED
-            customer.plans_used += 1
+            # What the Agent chose to hand over is the request of the story. A failure of its turn is not.
+            chosen = conversation.turns[-1]["outcome"] == "handoff" or not self.clinic.is_a_fault(scene)
+            if customer.plans_used < len(plans) and chosen:
+                customer.plan = plans[customer.plans_used]
+                customer.plans_used += 1
+            else:
+                customer.plan = UNPLANNED
             self._ring(customer, customer.plan["after_hours"])
         elif customer.inbox_at is None:
             self._ring(customer, 0.2)
@@ -619,7 +660,8 @@ class Stage:
     # ------------------------------------------------------------------------------ report
 
     def report(self, stopped: str | None) -> dict:
-        usage = [item["usage"] for record in self.records for item in record["usage"] if item.get("usage")]
+        still_open = self._open_cases()
+        usage = [item["usage"] for record in [*self.records, *still_open] for item in record["usage"] if item.get("usage")]
         return {
             "synthetic_only": True,
             "story": self.story["version"],
@@ -638,6 +680,7 @@ class Stage:
                 "largest_input_tokens": max((item["input_tokens"] for item in usage), default=0),
             },
             "cases": self.records,
+            "open_cases": still_open,
         }
 
 

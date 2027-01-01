@@ -57,7 +57,7 @@ from app.services.pulse_billing import (
     create_patient_pulse_opening_balance,
     list_patient_pulse_balances,
 )
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.orm import Session
 
 from tools.agent_v3_eval.integrated import pilot_fixtures as fixtures
@@ -326,7 +326,7 @@ class Clinic:
                 other = Patient(workspace_id=self.workspace.id, first_name="حجوزات تانية", status="active")
                 db.add(other)
                 db.flush()
-                self._visit(other.id, event, local(event["from"]), "confirmed", local(event["to"]))
+                self._fill(other.id, event)
             case "doctor":
                 self.doctor(event["doctor"]).booking_enabled = event["works"]
             case "offer":
@@ -335,6 +335,27 @@ class Clinic:
                 saved_hours = self._ramadan() if event["ramadan"] else self._normal_hours(saved_hours)
         db.commit()
         return saved_hours
+
+    def _fill(self, patient_id: UUID, event: dict) -> None:
+        """Leave nothing free, around what customers booked before."""
+        start, end = local(event["from"]), local(event["to"])
+        mine = [Appointment.doctor_id == self.doctor(event["doctor"]).id]
+        if device := self.device_for(self.service(event["service"])):
+            mine.append(Appointment.laser_device_key == device)
+        booked = self.db.scalars(
+            select(Appointment)
+            .where(
+                Appointment.workspace_id == self.workspace.id, Appointment.status.in_(COMING), or_(*mine),
+                Appointment.busy_start_at < end, Appointment.busy_end_at > start,
+            )
+            .order_by(Appointment.busy_start_at)
+        ).all()
+        for visit in booked:
+            if visit.busy_start_at > start:
+                self._visit(patient_id, event, start, "confirmed", visit.busy_start_at)
+            start = max(start, visit.busy_end_at)
+        if start < end:
+            self._visit(patient_id, event, start, "confirmed", end)
 
     def _ramadan(self) -> list:
         """The branches open twice a day, and each doctor keeps one of the two shifts."""
@@ -498,6 +519,11 @@ class Clinic:
             raise ReceptionProblem(str(exc)) from exc
         self.db.commit()
         return done
+
+    def is_a_fault(self, scene: fixtures.Scene) -> bool:
+        """Whether reception got the conversation because the Agent failed, not because the customer needs a person."""
+        handoff = get_active_handoff(self.db, workspace_id=self.workspace.id, conversation_id=scene.conversation.id)
+        return handoff is not None and handoff.category == "agent_uncertain"
 
     def _claimed(self, scene: fixtures.Scene) -> HandoffRequest:
         handoff = get_active_handoff(

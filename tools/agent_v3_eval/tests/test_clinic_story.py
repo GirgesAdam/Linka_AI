@@ -101,6 +101,14 @@ class RoundTests(unittest.TestCase):
             with self.subTest(body=body[:80]), self.assertRaises(live_relay.RelayError):
                 live_relay.read_customer(body)
 
+    def test_the_answer_of_the_other_exchange_is_refused(self):
+        round_, one = in_a_round(T01=[{"wait": True}]), json.dumps({"answers": 3, "steps": [{"send": "أهلا"}]}).encode()
+        for body, a_round in ((one, True), (round_, False)):
+            with self.subTest(a_round=a_round), self.assertRaises(live_relay.RelayError):
+                live_relay.read_customer(body, a_round)
+            live_relay.read_customer(body, not a_round)
+            live_relay.read_customer(body, live_relay.wants_a_round({"state": "closed"}))
+
 
 if __name__ == "__main__":
     unittest.main()
