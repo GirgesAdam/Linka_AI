@@ -256,7 +256,7 @@ def real_times(tables):
 def test_nothing_reads_the_real_clock(whole, clinic):
     with Session(clinic) as db:
         seeded = real_times(three_months.save_tables(db))
-    assert real_times(whole[3]["tables"]) <= seeded
+    assert sorted(real_times(whole[3]["tables"]) - seeded) == []
 
 
 def test_the_file_is_the_whole_clinic(whole, clinic):
@@ -286,7 +286,7 @@ def test_a_silent_round_pauses_the_stage_and_nothing_is_played_twice(clinic, lat
             datetime.fromisoformat(story["opens"]) + timedelta(days=7)
         ).isoformat(" ")[:10]
     )
-    assert {record["mechanical_result"] for record in records} == {"ready_for_human_review"}
+    assert [record["case_id"] for record in records if record["mechanical_result"] != "ready_for_human_review"] == []
 
 
 def test_the_time_of_a_stage_ends_it_with_its_file(clinic, later_story):

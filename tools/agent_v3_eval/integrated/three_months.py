@@ -116,6 +116,16 @@ class Visit(LiveConversation):
     def _stamp(self) -> None:
         self.scene.db.commit()
 
+    @property
+    def with_reception(self) -> bool:
+        """What the customer knows. Before they write, an old request may still hold the conversation (BL-A30)."""
+        return self.conversation.handed_off and self.customer_messages > 0
+
+    def finish(self) -> dict:
+        """Every turn is already counted, and what the clinic did after the last one is not the Agent's."""
+        self.before = fixtures.snapshot(self.scene)
+        return super().finish()
+
 
 @dataclass
 class Customer:
@@ -445,7 +455,7 @@ class Stage:
                     }
                     for turn in talk.conversation.turns[customer.told :]
                 ],
-                "with_reception": talk.conversation.handed_off,
+                "with_reception": talk.with_reception,
                 "messages_left": MAX_CUSTOMER_MESSAGES - talk.customer_messages,
             }
         answer = self._ask("customers", said)
@@ -487,9 +497,9 @@ class Stage:
             if not self._rests(customer):
                 self._end(customer, content)
         elif kind == "wait":
-            if talk.conversation.handed_off and (self._rests(customer) or customer.inbox_at):
+            if talk.with_reception and (self._rests(customer) or customer.inbox_at):
                 customer.waiting = True
-            elif talk.conversation.handed_off:
+            elif talk.with_reception:
                 self._end(customer, "nobody in the clinic answered")
             else:
                 self._tell(customer, "مفيش حد تستنيه: المحادثة مع الـ AI")
