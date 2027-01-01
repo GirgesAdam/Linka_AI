@@ -109,10 +109,13 @@ class Everybody:
             return [{"finish_task": screen["note"]}]
         if screen["kind"] == "conversation" and screen["messages"][-1]["from"] == "staff":
             return [{"done": True}]
-        work = [self.dated(step(screen)) for step in (self.work.get(who) or [[]]).pop(0)] if self.work.get(who) else []
+        if not screen["note"]:
+            self.refused.append((who, screen["request"], screen["messages"][-2:]))  # No plan of the story sent it here.
+            return [{"reply": "هنراجع ونرد عليك"}, {"resolve": {"conversation": "open", "note": "خلص"}}]
+        work = [self.dated(step(screen)) for step in self.work[who].pop(0)] if self.work.get(who) else []
         if screen["kind"] == "calls":
             return work
-        answer = [*work, {"reply": screen["note"] or "هنراجع ونرد عليك"}]
+        answer = [*work, {"reply": screen["note"]}]
         return answer if screen["then"] == "leave" else [*answer, {"resolve": {"conversation": screen["then"], "note": "خلص"}}]
 
     def dated(self, step):
@@ -176,7 +179,7 @@ def whole(clinic, later_story):
     for scope in STAGE_SCOPES:
         report, state = play(clinic, story, people, scope, state)
         assert report["stopped"] is None, f"{scope}: {report['stopped']} {report['log'][-3:]}"
-        assert people.refused == [], scope
+        assert people.refused == [], f"{scope}: {len(people.refused)} {people.refused[:3]}"
         reports.append(report)
     return story, people, reports, state
 
