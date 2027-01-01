@@ -827,10 +827,12 @@ class Gate:
 
             candidates = [(None, service)]
             if service.requires_laser_device:
-                if branch is None:
+                # A device price belongs to the clinic and not to a branch, so any active branch reads it.
+                anywhere = branch or next(iter(self.catalog["branch"].values()), None)
+                if anywhere is None:
                     return envelope(None, "needs_clarification", error_code="branch_required")
                 preferred = (
-                    self._preferred_package_device(service, branch, requested_date, quote_start)
+                    self._preferred_package_device(service, anywhere, requested_date, quote_start)
                     if device is None
                     else None
                 )
@@ -840,7 +842,7 @@ class Gate:
                 wanted = device or (None if package_device_declined else preferred)
                 candidates = [
                     (device_reference(candidate_device), candidate_price)
-                    for candidate_device, candidate_price in compatible_devices(self.db, service, branch)
+                    for candidate_device, candidate_price in compatible_devices(self.db, service, anywhere)
                     if (wanted is None or candidate_device.id == wanted.id)
                     and (declined is None or candidate_device.id != declined.id)
                 ]
