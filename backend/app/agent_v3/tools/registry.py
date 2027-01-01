@@ -456,6 +456,11 @@ class Gate:
                 continue
             budget -= size
             listed[topic] = dict(sorted(names.items(), key=lambda item: item[1]))
+        if "services" in listed and (written := self._services_with_text()):
+            # Without this the model cannot tell that a question about one of them has a written answer.
+            # Not listed when there is none, because a general text may still answer.
+            if len(json.dumps(written, ensure_ascii=False).encode()) <= budget:
+                listed["services_with_clinic_text"] = written
         return dict(**listed, search_only=search_only)
 
     def execute(self, call):
@@ -640,6 +645,16 @@ class Gate:
             summary = "No doctor takes bookings for this service."
         return envelope(dict(items=items), summary=summary)
 
+    def _services_with_text(self, query=""):
+        """Names of the active services that have their own text and that this query did not reach."""
+        content = read_runtime_knowledge_text(self.db, workspace_id=self.workspace.id)
+        if not content:
+            return []
+        # Inactive services are included so that their text never reads as the text of another one.
+        names = self.db.scalars(select(Service.name).where(Service.workspace_id == self.workspace.id)).all()
+        active = {row.name for row in self.catalog["service"].values()}
+        return sorted(active.intersection(services_with_text(content, names, query)))
+
     def _clinic_text(self, query, topic):
         """The clinic's own text for this query, and what to say about text that it could not reach."""
         if topic not in (None, "general", "policies", "services"):
@@ -658,8 +673,7 @@ class Gate:
             )
             for section in find_sections(content, names, query)
         ]
-        active = {row.name for row in self.catalog["service"].values()}
-        theirs = [] if found else sorted(active.intersection(services_with_text(content, names, query)))
+        theirs = [] if found else self._services_with_text(query)
         if not theirs:
             return found, None
         # An empty result would read as "the clinic has no such text".
