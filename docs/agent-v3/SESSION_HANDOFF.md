@@ -720,3 +720,12 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - L136: say whether 3600 was written, and what came after the refusal.
   - The points under the sets before still hold.
 - "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.
+
+## Three months of one clinic, with a live reception (1 January 2027)
+
+- The owner approved the plan and its four recommendations: Ramadan and Eid are in, all 28 customers, the policy of reception as the plan has it, and fixes only after the two trial weeks, then the version stays. Tests and the rehearsal run on GitHub Actions only.
+- Branch `claude/three-month-clinic`, PR #472: the tools, the story and the free rehearsal. Nothing outside the evaluation tools, the pilot workflow and the documents changed. **No run is approved.** The README has how a stage is played.
+- For the owner to approve with the PR: 1,000 requests and 300 minutes for a stage, files kept for 90 days, and `actions: read` for the workflow. The dollar ceiling stays as it is.
+- Checked free, in CI: every conversation and booking of the story, 20 handovers, four visits that reception moves by phone, two missed visits, packages and pulses after each visit, Ramadan hours and back, the closed days, the broken device, the pause, and the file of one stage in the next. Not measured: anything about the model.
+- For the players: the customer's player reads the card and never the other customers' screens. The player of reception gets the screen and the policy, and never the cards. A third reader, who played nobody, judges.
+- For the reader: `bookings_differ_from_the_story` can be right behaviour, when a customer had to take another time. `handoffs_differ_from_the_story` only says that the number is another one.

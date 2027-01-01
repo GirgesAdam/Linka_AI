@@ -22,8 +22,13 @@ Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the 
 | fixtures/live_customers_v10.json | Twelve more, L101 to L112. They name an area or a session in their own words and compare prices, days or branches. Each card also has the services of the right first question. |
 | fixtures/live_customers_v11.json | Twelve more, L113 to L124. Most say an hour as a bare number after a day («الخميس 6»), two say a real date, and three say «الحد». Each card also says whether that number is a coming date. |
 | fixtures/live_customers_v12.json | Twelve more, L125 to L136. Two began their laser sessions in another clinic, and the clinic has written an answer. Two ask for one time in two branches. The others bring everyday situations that no customer before had. |
+| fixtures/three_months_v1.json | One clinic for 13 weeks: 28 customers, T01 to T30, their 89 conversations with date, wanted booking and price, the events of the calendar and the policy of reception. |
+| clinic_story.py | Validates the three months, and moves them by whole weeks for the rehearsal. |
 | live_relay.py | Carries one live conversation between the workflow and the customer over a scratch branch. |
 | integrated/live_customers.py | Holds the live conversations, moves the clinic with the clock and checks the facts. |
+| integrated/clinic_clock.py | Gives every module of the product the clinic's time, and dates the rows that the database would date. |
+| integrated/clinic_life.py | The clinic that stays: how it opens, its events, its visits, and reception through the product's own services. |
+| integrated/three_months.py | Plays one stage of it with everybody who waits, and saves the clinic for the next stage. |
 | pilot_manifest.py | Validates a manifest and picks the cases to run. |
 | integrated/pilot_fixtures.py | Builds one synthetic customer per case and reads the database before and after. |
 | integrated/run_pilot.py | Runs cases through the real runtime with TestSink and writes the report. |
@@ -31,6 +36,7 @@ Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the 
 | architecture_quality.py | Scores the 338-case register, and joins a pilot report with a human review. |
 | model_grader.py | Rubric and schema for a model grader. No code calls a model with it. |
 | integrated/test_pilot_replay.py | Replays all 24 cases and the customer scenarios with FakeModel, and proves the grader catches injected mistakes. |
+| integrated/test_three_months.py | Plays all 13 weeks with a script in place of every person and of the model, months after the real day. |
 | integrated/test_live_rehearsal.py | Runs the workflow commands with a stub in place of the provider: gates, 22 conversations, ceiling and report. |
 
 ## Commands
@@ -80,6 +86,21 @@ What the clinic does in a gap is fixed in the card too. Another customer can tak
 
 Several messages in a row are saved together and answered once. The live WhatsApp path does not exist yet, so this is an assumption about it.
 
+## Three months of one clinic
+
+The five `three_months` choices play one clinic that stays: week 1, week 2, weeks 3 to 5, 6 to 9 and 10 to 13. A customer comes back to the same conversation after days or weeks, and prices, doctors, hours and devices change meanwhile. Each choice is one run with its own approval and one lane.
+
+1. `live_id` names the scratch branch, `live-customer/<live_id>-1`. Every stage after the first also needs `earlier_run_id`, the number of the run before it. That run's artifact holds the report and the clinic as a file, and the report has the checksum of the file. Both are kept for 90 days.
+2. `clinic.json` is one round: `to` says who is asked, `customers` or `reception`, and `waiting` has everybody who waits, by customer number. The answer is `{"answers": <turn>, "by": {"T01": [...], ...}}`, one list of up to six steps each.
+3. Steps of a customer: `send` and `press` as above, `{"wait": true}` to wait for reception, `{"end": "why"}`. The player sees the replies and what happened to the customer, and has the card.
+4. Steps of reception: `{"look": {"service", "branch", "day", "doctor"?}}` shows the free times in the next round, `{"move": {"visit", "day", "time", "branch"?, "doctor"?}}`, `{"book": {"service", "branch", "doctor", "day", "time", "for"?}}`, `{"cancel": {"visit"}}`, `{"sell_package": {"service", "sessions"}}`, `{"reply": "text"}`, `{"resolve": {"conversation": "open" or "closed", "note"?}}`, `{"finish_task": "what was said"}`, `{"done": true}` to leave it as it is. What could not be done is said back in the next round. Services, branches and doctors go by the short names in `clinic`. The player sees the screen of the inbox, what the doctor or the manager said (`note`) and the policy, and not the cards.
+5. `then` tells reception how it leaves the conversation: `open` gives it back to the Agent, `closed` closes it, `leave` answers and resolves nothing, so the 48 hours of BL-A30 decide. Where the story says `nobody`, the request never reaches the player.
+6. Silence of 25 minutes, 250 minutes of the job or fewer than 30 requests left pause the stage. The clinic is saved with every open conversation, and the same choice with `earlier_run_id` goes on from there.
+
+At the end of each week the report lists double bookings, what is left of every package, coming visits that can no longer take place, and open requests and tasks. A stage that goes on uses the code of its own commit, so the commits of two reports say whether the Agent changed between them.
+
+The clinic's time is written by the tool, and the messages of reception are marked as delivered, because no WhatsApp is connected. The rest is the product's own code.
+
 ## What blocks a live run
 
 `run_pilot.py --live` refuses unless all of these hold:
@@ -87,7 +108,7 @@ Several messages in a row are saved together and answered once. The live WhatsAp
 1. `pilot_authorization` in V3_TOOL_CONTRACTS.json approves all 13 tools.
 2. The manifest of the chosen conversations has `live_api_authorized: true` and a voice choice (`skip` or `typed_transcript`).
 3. It runs from the protected `agent-v3-integrated-pilot.yml` workflow on `main`, dispatched by the owner, and the `muse-eval` environment accepts `main` only.
-4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) `live_customers` (L01 to L12, see above), `live_customers_2_and_repeats` (13, see above), `live_customers_3` (L19 to L31, see above), `live_customers_4` (L32 to L44, see above), `live_customers_5` (L45 to L52, see above), `live_customers_6` (L53 to L64, see above), `live_customers_7` (L65 to L76, see above), `live_customers_8` (L77 to L88, see above), `live_customers_9` (L89 to L100, see above), `live_customers_10` (L101 to L112, see above), `live_customers_11` (L113 to L124, see above) or `live_customers_12` (L125 to L136, see above).
+4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) `live_customers` (L01 to L12, see above), `live_customers_2_and_repeats` (13, see above), `live_customers_3` (L19 to L31, see above), `live_customers_4` (L32 to L44, see above), `live_customers_5` (L45 to L52, see above), `live_customers_6` (L53 to L64, see above), `live_customers_7` (L65 to L76, see above), `live_customers_8` (L77 to L88, see above), `live_customers_9` (L89 to L100, see above), `live_customers_10` (L101 to L112, see above), `live_customers_11` (L113 to L124, see above), `live_customers_12` (L125 to L136, see above) or one of the five `three_months` stages (see above).
 5. The database is the disposable local one.
 
 Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.
@@ -118,7 +139,7 @@ A reply that the backend refused is another thing: the gateway could read it, an
 
 ## Request limits
 
-The manifest sets 60,000 input bytes and 2,048 output tokens per request. The gateway defaults (30,000 and 256) are too small for a booking: tools, instructions and schema take about 24,000 bytes before any conversation. `test_default_gateway_limit_is_too_small_for_a_booking` pins this. The live customers have 80,000 input bytes: with a full history, a turn of five requests reaches about 62,000 in the replay. L89 to L136 also have 4,096 output tokens, because thinking alone filled 2,048 in some answers, so each request reserves at most about $0.0072. The defaults need a separate change before any live channel use.
+The manifest sets 60,000 input bytes and 2,048 output tokens per request. The gateway defaults (30,000 and 256) are too small for a booking: tools, instructions and schema take about 24,000 bytes before any conversation. `test_default_gateway_limit_is_too_small_for_a_booking` pins this. The live customers have 80,000 input bytes: with a full history, a turn of five requests reaches about 62,000 in the replay. L89 to L136 also have 4,096 output tokens, because thinking alone filled 2,048 in some answers, so each request reserves at most about $0.0072. A `three_months` stage has the same, with 1,000 requests. The defaults need a separate change before any live channel use.
 
 ## Historical files
 

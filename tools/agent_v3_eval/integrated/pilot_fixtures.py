@@ -52,6 +52,7 @@ DOCTORS = {
     "hala": ("هالة", "مصطفى", "Hala Mostafa"),
     "sara": ("سارة", "عادل", "Sara Adel"),
     "omar": ("عمر", "خليل", "Omar Khalil"),
+    "youssef": ("يوسف", "سمير", "Youssef Samir"),
 }
 STABLE_ORDER_DOCTORS = ("ahmed", "mariam")
 
@@ -157,7 +158,7 @@ def _add_appointment(scene: Scene, spec: dict, patient_id: UUID, note: str | Non
     return appointment
 
 
-def _add_reminder(scene: Scene, appointment: Appointment) -> None:
+def add_reminder(scene: Scene, appointment: Appointment, sent_at: datetime | None = None) -> None:
     """The visit reminder as the automation engine stores it after WhatsApp delivered it."""
     scene.db.flush()
     service = scene.db.get(Service, appointment.service_id)
@@ -169,7 +170,7 @@ def _add_reminder(scene: Scene, appointment: Appointment) -> None:
         "appointment_reminder_6h",
         f"أهلًا {scene.patient.first_name}، ميعاد {service.name} بتاعك يوم {start:%d/%m/%Y} "
         f"الساعة {start:%H:%M}. ياريت تأكد حضورك من الزر تحت.",
-        scene.now - timedelta(minutes=30),
+        sent_at or scene.now - timedelta(minutes=30),
     )
 
 
@@ -318,7 +319,7 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
     for own in fixture.get("own_appointments", []):
         appointment = _add_appointment(scene, own, patient.id)
         if fixture.get("reminder"):
-            _add_reminder(scene, appointment)
+            add_reminder(scene, appointment)
         day = now.astimezone(CAIRO).date() + timedelta(days=own["days_from_today"])
         scene.own_appointments.append(f"{day:%d/%m/%Y} {own['local_time']}")
     if foreign := fixture.get("foreign_appointment"):
@@ -551,7 +552,7 @@ def let_time_pass(scene: Scene, now: datetime, gap: dict) -> list[str]:
         _template(scene, visit, "tia_post_visit_02", "post_visit_followup", text_sent, now - timedelta(hours=1))
         events.append(f"clinic sent: {text_sent}")
     if gap.get("reminder"):
-        _add_reminder(scene, _own_visits(scene, "pending", "confirmed")[0])
+        add_reminder(scene, _own_visits(scene, "pending", "confirmed")[0])
         events.append("clinic sent the visit reminder")
     if work := gap.get("reception"):
         events += _reception_works(scene, work)
