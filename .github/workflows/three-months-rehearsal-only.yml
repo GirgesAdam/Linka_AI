@@ -41,4 +41,4 @@ jobs:
           psql -h localhost -U ci_user -d linka_w1_test -c "CREATE ROLE anon NOLOGIN" -c "CREATE ROLE authenticated NOLOGIN"
           python -m alembic upgrade head 2>&1 | tail -1
           python ../tools/agent_v3_eval/integrated/seed.py | tail -1
-      - run: python -m pytest -q -x --tb=short --durations=5 ../tools/agent_v3_eval/integrated/test_three_months.py
+      - run: python -m pytest -q --tb=short --durations=5 ../tools/agent_v3_eval/integrated/test_three_months.py

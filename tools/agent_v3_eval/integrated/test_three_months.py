@@ -194,7 +194,7 @@ def test_every_conversation_of_the_story_can_be_played(whole):
         for key, record in records.items()
         if record["mechanical_result"] != "ready_for_human_review"
     }
-    assert wrong == {}
+    assert wrong == {}, json.dumps(wrong, ensure_ascii=False, default=str)
     assert sum(len(left) for left in people.left.values()) == 0
     assert sum(len(record["checks"]["bookings"]) for record in records.values()) == sum(
         len(episode["wants"]) for episode in episodes(story).values()
