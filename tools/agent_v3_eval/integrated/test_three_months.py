@@ -387,7 +387,7 @@ def test_a_full_day_has_no_time_left_until_the_branch_closes(opened):
     def last_start():
         gate = Gate(opened.db, scene.workspace, scene.conversation, scene.patient, opened.clock.now)
         found = gate.execute(Call("find_availability", {**args, "requested_date": day}))
-        return max(window["end_local"][-5:] for window in found["data"]["dynamic_windows"])
+        return max((window["end_local"][-5:] for window in found["data"]["dynamic_windows"]), default="")
 
     assert last_start() > clock
     opened.clinic.happen(event, [])
@@ -403,7 +403,7 @@ def test_a_task_that_reception_closed_before_is_not_given_again(opened):
     opened.db.add(
         CRMTask(
             workspace_id=scene.workspace.id, patient_id=scene.patient.id, conversation_id=scene.conversation.id,
-            title="طلب ما اتقفلش", status="pending",
+            title="طلب ما اتقفلش", status="pending", due_at=opened.clock.now,
         )
     )
     opened.db.flush()

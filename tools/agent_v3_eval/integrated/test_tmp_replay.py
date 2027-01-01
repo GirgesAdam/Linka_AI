@@ -12,7 +12,10 @@ from sqlalchemy.orm import Session
 from tools.agent_v3_eval.clinic_story import STAGE_SCOPES, load_story
 from tools.agent_v3_eval.integrated import run_pilot as pilot
 from tools.agent_v3_eval.integrated import three_months
-from tools.agent_v3_eval.integrated.test_three_months import Everybody, clinic  # noqa: F401
+from tools.agent_v3_eval.integrated.test_three_months import (  # noqa: F401
+    Everybody,
+    clinic,
+)
 
 
 def test_replay(clinic):  # noqa: F811
