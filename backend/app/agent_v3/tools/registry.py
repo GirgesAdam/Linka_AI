@@ -21,7 +21,7 @@ from app.agent_v3.reply import (
 )
 from app.agent_v3.tools import find_availability_v3
 from app.agent_v3.tools.branch_facts import branch_contact, branch_week
-from app.agent_v3.tools.clinic_info import find_sections, services_with_text
+from app.agent_v3.tools.clinic_info import find_sections, has_general_text, services_with_text
 from app.agent_v3.tools.schema_validation import load_contracts, validate_instance
 from app.agent_v3.tools.staff_text import NEEDS_RECEPTION, SUPPORT_LABELS, without_references
 from app.core.config import settings
@@ -456,11 +456,10 @@ class Gate:
                 continue
             budget -= size
             listed[topic] = dict(sorted(names.items(), key=lambda item: item[1]))
-        if "services" in listed and (written := self._services_with_text()):
-            # Without this the model cannot tell that a question about one of them has a written answer.
-            # Not listed when there is none, because a general text may still answer.
-            if len(json.dumps(written, ensure_ascii=False).encode()) <= budget:
-                listed["services_with_clinic_text"] = written
+        if "services" in listed and (written := self._clinic_text_to_search()):
+            if len(json.dumps(written, ensure_ascii=False).encode()) > budget:
+                written["services"] = "too many to list"
+            listed["clinic_text_to_search"] = written
         return dict(**listed, search_only=search_only)
 
     def execute(self, call):
@@ -645,13 +644,22 @@ class Gate:
             summary = "No doctor takes bookings for this service."
         return envelope(dict(items=items), summary=summary)
 
-    def _services_with_text(self, query=""):
-        """Names of the active services that have their own text and that this query did not reach."""
+    def _clinic_text_to_search(self):
+        """What the clinic wrote about, without the text. A name alone does not say that an answer exists."""
         content = read_runtime_knowledge_text(self.db, workspace_id=self.workspace.id)
         if not content:
-            return []
-        # Inactive services are included so that their text never reads as the text of another one.
-        names = self.db.scalars(select(Service.name).where(Service.workspace_id == self.workspace.id)).all()
+            return None
+        names = self._every_service_name()
+        # Beside the services, because a list of them alone would read as all that the clinic wrote.
+        written = dict(services=self._services_with_text(content, names), general=has_general_text(content, names))
+        return written if any(written.values()) else None
+
+    def _every_service_name(self):
+        """Inactive services too, so that their text never reads as general text."""
+        return self.db.scalars(select(Service.name).where(Service.workspace_id == self.workspace.id)).all()
+
+    def _services_with_text(self, content, names, query=""):
+        """The active services that have their own text and that this query did not reach."""
         active = {row.name for row in self.catalog["service"].values()}
         return sorted(active.intersection(services_with_text(content, names, query)))
 
@@ -662,8 +670,7 @@ class Gate:
         content = read_runtime_knowledge_text(self.db, workspace_id=self.workspace.id)
         if not content:
             return [], None
-        # Inactive services are included so that their text is never general text.
-        names = self.db.scalars(select(Service.name).where(Service.workspace_id == self.workspace.id)).all()
+        names = self._every_service_name()
         found = [
             dict(
                 ref="info_" + hashlib.sha256(f"{section.heading}\n{section.body}".encode()).hexdigest()[:16],
@@ -673,7 +680,7 @@ class Gate:
             )
             for section in find_sections(content, names, query)
         ]
-        theirs = [] if found else self._services_with_text(query)
+        theirs = [] if found else self._services_with_text(content, names, query)
         if not theirs:
             return found, None
         # An empty result would read as "the clinic has no such text".

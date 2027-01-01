@@ -732,7 +732,7 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 
 ## After the two trial weeks (1 January 2027)
 
-- Weeks 1 and 2 are played (53140853544, 53145101387) and both approvals are used. Branch `claude/laser-price-and-clinic-text`: a laser price without a branch, the services that have a text in the catalog, and two events of the story. DECISION_LOG has the causes. Nothing in the instructions, the 13 tools or the business rules changed. Not measured on DeepSeek.
+- Weeks 1 and 2 are played (53140853544, 53145101387) and both approvals are used. Branch `claude/laser-price-and-clinic-text`: a laser price without a branch, what the clinic wrote about in the catalog, and two events of the story. DECISION_LOG has the causes. Nothing in the instructions, the 13 tools or the business rules changed. Not measured on DeepSeek.
 - **After this the version stays for weeks 3 to 13**, as the owner chose. The next stage is `three_months_weeks_3_to_5` with `earlier_run_id` 53145101387. It needs its own approval with a ceiling.
 - For the reader of the next stages: does a question about the price of a laser session get the price at once, and does the reply still say that it depends on the branch? Is there a search before each handoff whose answer the clinic wrote, and does a symptom still go to reception at once? One thing to watch for: a text read out to a customer who described a reaction to a session (HF-01).
 - T13 knows since 16 January that there are no instalments. The event of 24 January gives reception nothing to do.

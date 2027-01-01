@@ -399,7 +399,7 @@ def test_a_task_that_reception_closed_before_is_not_given_again(opened):
     (key,) = [f"event {index}" for index, event in enumerate(opened.story["events"]) if event["kind"] == "tasks"]
     scene = opened._scene("T13")
     opened._on_event(key)
-    assert opened.jobs == [] and opened.log[0]["what"] == "nothing to finish"
+    assert opened.jobs == [] and [line["what"] for line in opened.log] == ["nothing to finish"]
     opened.db.add(
         CRMTask(
             workspace_id=scene.workspace.id, patient_id=scene.patient.id, conversation_id=scene.conversation.id,

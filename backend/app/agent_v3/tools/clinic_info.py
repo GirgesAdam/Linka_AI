@@ -129,6 +129,11 @@ def services_with_text(content, names, query):
     ]
 
 
+def has_general_text(content, names):
+    """Whether the clinic wrote something that belongs to no service."""
+    return any(not section.services for section in _sections(content, names))
+
+
 def find_sections(content, names, query):
     """The best matching sections; several only when they match equally well.
 

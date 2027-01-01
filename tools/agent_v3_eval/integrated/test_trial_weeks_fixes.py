@@ -119,42 +119,47 @@ def written(booking_chat):
     return h, write
 
 
-def test_the_catalog_names_the_services_that_have_a_text(written):
+def test_the_catalog_says_what_the_clinic_wrote_about(written):
     h, write = written
     catalog = write("بوتوكس:\nبلاش مسكنات قبلها.\n\nقبل هيدرافيشل:\nبلاش مقشرات.\n\nسياسة التأخير:\nكلمي الاستقبال.")
-    assert catalog["services_with_clinic_text"] == ["بوتوكس", "هيدرافيشل"]
+    assert catalog["clinic_text_to_search"] == {"services": ["بوتوكس", "هيدرافيشل"], "general": True}
     # Each name is one that the search finds its text by.
-    for name in catalog["services_with_clinic_text"]:
+    for name in catalog["clinic_text_to_search"]["services"]:
         assert name in catalog["services"].values()
         found = gate(h).execute(Call("search_clinic_knowledge", {"query": name, "topic": "services", "limit": 5}))
         assert [row for row in found["data"]["items"] if row["kind"] == "clinic_info"]
 
 
-def test_an_inactive_service_is_not_named(written):
+def test_an_inactive_service_is_not_named_and_its_text_is_not_general(written):
     h, write = written
     clinic_rows(h, Service, slug="botox")[0].is_active = False
-    assert write("بوتوكس:\nبلاش مسكنات قبلها.\n\nهيدرافيشل:\nبلاش مقشرات.")["services_with_clinic_text"] == ["هيدرافيشل"]
+    told_of = write("بوتوكس:\nبلاش مسكنات قبلها.\n\nهيدرافيشل:\nبلاش مقشرات.")["clinic_text_to_search"]
+    assert told_of == {"services": ["هيدرافيشل"], "general": False}
+    assert "clinic_text_to_search" not in write("بوتوكس:\nبلاش مسكنات قبلها.")
 
 
-@pytest.mark.parametrize("text", ["سياسة التأخير:\nكلمي الاستقبال.", ""])
-def test_without_a_text_of_a_service_nothing_is_said(written, text):
-    """An empty list would read as "the clinic wrote nothing", and a general text may still answer."""
+def test_a_general_text_alone_is_said(written):
+    """A list of services alone would read as all that the clinic wrote."""
     _h, write = written
-    assert "services_with_clinic_text" not in write(text)
+    assert write("سياسة التأخير:\nكلمي الاستقبال.")["clinic_text_to_search"] == {"services": [], "general": True}
 
 
-def test_names_that_do_not_fit_are_left_out_whole(written):
+def test_without_a_text_nothing_is_said(written):
+    _h, write = written
+    assert "clinic_text_to_search" not in write("")
+
+
+def test_names_that_do_not_fit_are_left_out_whole_and_said(written):
     h, write = written
     write("بوتوكس:\nبلاش مسكنات قبلها.")
     full = gate(h).catalog_names()
-    marked = full.pop("services_with_clinic_text")
-    names = {key: value for key, value in full.items() if key != "search_only"}
-    size = sum(len(json.dumps(names[key], ensure_ascii=False).encode()) for key in names)
+    marked = full.pop("clinic_text_to_search")
+    size = sum(len(json.dumps(full[key], ensure_ascii=False).encode()) for key in full if key != "search_only")
     room = len(json.dumps(marked, ensure_ascii=False).encode())
-    assert gate(h).catalog_names(size + room)["services_with_clinic_text"] == marked
-    assert gate(h).catalog_names(size + room - 1) == full
+    assert gate(h).catalog_names(size + room)["clinic_text_to_search"] == marked
+    assert gate(h).catalog_names(size + room - 1)["clinic_text_to_search"] == {"services": "too many to list", "general": False}
     # When the services themselves are not listed, neither is this.
-    assert "services_with_clinic_text" not in gate(h).catalog_names(200)
+    assert "clinic_text_to_search" not in gate(h).catalog_names(200)
 
 
 def test_the_text_of_an_external_catalog_is_not_named(written):
@@ -168,4 +173,4 @@ def test_another_clinics_text_is_never_named(written):
     h, write = written
     other = h.db.scalars(select(Service).where(Service.workspace_id != h.c.workspace_id)).first()
     replace_knowledge_text(h.db, workspace_id=other.workspace_id, content=f"{other.name}:\nتعليمات.")
-    assert "services_with_clinic_text" not in write("")
+    assert "clinic_text_to_search" not in write("")
