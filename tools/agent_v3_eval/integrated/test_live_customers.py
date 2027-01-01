@@ -2350,7 +2350,7 @@ def test_two_branches_that_start_together_and_end_apart(engine, in_sentences):  
     late = hours("after", 5)
 
     def both(context, results):
-        nasr, cairo = ([(w["local_start"], w["local_end"]) for w in result["data"]["dynamic_windows"]] for result in results)
+        nasr, cairo = ([(w["start_local"], w["end_local"]) for w in result["data"]["dynamic_windows"]] for result in results)
         assert nasr[0][0] == cairo[0][0] == "17:00" and nasr != cairo
         return Reply("التلات بعد 5 العصر فيه مواعيد فاضية في الفرعين.")
 
@@ -2401,7 +2401,8 @@ def test_still_free_after_three_hours(engine, in_sentences):  # noqa: F811
     record, said = play(
         engine, "L120",
         lambda a: [
-            [a.at("new-cairo").find(CLEANSING, "17:00"), windows], [Reply("تحت أمر حضرتك في أي وقت.")],
+            [a.at("new-cairo").find(CLEANSING, "17:00"), Reply("أيوه، السبت الساعة 5 العصر فاضي.")],
+            [Reply("تحت أمر حضرتك في أي وقت.")],
             a.at("new-cairo").book(CLEANSING, time="17:00"),
         ],
         say("تنظيف البشرة السبت 5 في التجمع ينفع؟"), say("هشوف ماما الأول وأرجع لك"),
