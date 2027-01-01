@@ -432,6 +432,23 @@ class Clinic:
             rows.append({"package": package.name, "bought": package.sessions_purchased, "left": start - sum(used)})
         return rows
 
+    def names(self) -> dict:
+        """What reception picks from: the services with their price, the branches, the doctors and the offers."""
+        services = {
+            row.id: row for row in self.db.scalars(select(Service).filter_by(workspace_id=self.workspace.id, is_active=True))
+        }
+        branches = self.db.scalars(select(Branch).filter_by(workspace_id=self.workspace.id))
+        offers = self.db.scalars(select(ServicePackageOffer).filter_by(workspace_id=self.workspace.id, is_active=True))
+        return {
+            "services": {row.slug: f"{row.name}: {row.price_minor // 100}" for row in services.values()},
+            "branches": {row.code: row.name for row in branches},
+            "doctors": {key: f"{first} {last}" for key, (first, last, _english) in fixtures.DOCTORS.items()},
+            "offers": [
+                {"service": services[row.service_id].slug, "sessions": row.sessions_count, "price": row.price_minor // 100}
+                for row in offers
+            ],
+        }
+
     def screen(self, scene: fixtures.Scene) -> dict:
         """What the inbox shows about one customer, and nothing about the story."""
         db, conversation = self.db, scene.conversation

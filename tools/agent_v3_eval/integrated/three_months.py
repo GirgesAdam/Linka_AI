@@ -467,10 +467,10 @@ class Stage:
                 self._customer_does(customer, kind, content)
         return None
 
-    def _ask(self, to: str, waiting: dict) -> dict | None:
+    def _ask(self, to: str, waiting: dict, **more) -> dict | None:
         """One round of the exchange. Silence pauses the stage, and the file keeps its place."""
         self.mailbox.say(
-            to=to, clinic_time=shown(self.clock.now), week=week_of(self.story, self._today()), waiting=waiting,
+            to=to, clinic_time=shown(self.clock.now), week=week_of(self.story, self._today()), waiting=waiting, **more,
         )
         answer = self.mailbox.listen()
         return answer if isinstance(answer, dict) else None
@@ -557,7 +557,7 @@ class Stage:
                 "results": customer.results,
                 **self.clinic.screen(self.scenes[who]),
             }
-        answer = self._ask("reception", said)
+        answer = self._ask("reception", said, clinic=self.clinic.names())
         if answer is None:
             return "nobody_answered_the_round"
         for who, customer in waiting.items():
