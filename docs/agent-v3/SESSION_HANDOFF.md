@@ -729,3 +729,10 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
 - Checked free, in CI: every conversation and booking of the story, 20 handovers, four visits that reception moves by phone, two missed visits, packages and pulses after each visit, Ramadan hours and back, the closed days, the broken device, the pause, and the file of one stage in the next. Not measured: anything about the model.
 - For the players: the customer's player reads the card and never the other customers' screens. The player of reception gets the screen and the policy, and never the cards. A third reader, who played nobody, judges.
 - For the reader: `bookings_differ_from_the_story` can be right behaviour, when a customer had to take another time. `handoffs_differ_from_the_story` only says that the number is another one.
+
+## After the two trial weeks (1 January 2027)
+
+- Weeks 1 and 2 are played (53140853544, 53145101387) and both approvals are used. Branch `claude/laser-price-and-clinic-text`: a laser price without a branch, what the clinic wrote about in the catalog, and two events of the story. DECISION_LOG has the causes. Nothing in the instructions, the 13 tools or the business rules changed. Not measured on DeepSeek.
+- **After this the version stays for weeks 3 to 13**, as the owner chose. The next stage is `three_months_weeks_3_to_5` with `earlier_run_id` 53145101387. It needs its own approval with a ceiling.
+- For the reader of the next stages: does a question about the price of a laser session get the price at once, and does the reply still say that it depends on the branch? Is there a search before each handoff whose answer the clinic wrote, and does a symptom still go to reception at once? One thing to watch for: a text read out to a customer who described a reaction to a session (HF-01).
+- T13 knows since 16 January that there are no instalments. The event of 24 January gives reception nothing to do.

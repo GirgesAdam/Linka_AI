@@ -122,6 +122,11 @@ class Clinic:
     def device_for(self, service: Service) -> str | None:
         return self.device["key"] if service.requires_laser_device else None
 
+    def open_tasks(self, conversation) -> list[CRMTask]:
+        return list(
+            self.db.scalars(select(CRMTask).where(CRMTask.conversation_id == conversation.id, CRMTask.status == "pending"))
+        )
+
     def patient_visits(self, patient_id: UUID, *statuses: str) -> list[Appointment]:
         return list(
             self.db.scalars(
@@ -480,9 +485,7 @@ class Clinic:
             .order_by(Message.created_at.desc(), Message.id.desc())
             .limit(SHOWN_MESSAGES)
         ).all()
-        tasks = db.scalars(
-            select(CRMTask).where(CRMTask.conversation_id == conversation.id, CRMTask.status == "pending")
-        )
+        tasks = self.open_tasks(conversation)
         balances = list_patient_pulse_balances(db, workspace_id=self.workspace.id, patient_id=scene.patient.id)
         return {
             "customer": f"{scene.patient.first_name} {scene.patient.last_name}",
@@ -628,9 +631,7 @@ class Clinic:
         return f"sold a package of {offer.sessions_count} for {offer.price_minor // 100}"
 
     def _do_finish_task(self, scene, content) -> str:
-        tasks = self.db.scalars(
-            select(CRMTask).where(CRMTask.conversation_id == scene.conversation.id, CRMTask.status == "pending")
-        ).all()
+        tasks = self.open_tasks(scene.conversation)
         if not tasks:
             raise ReceptionProblem("there is no open task")
         for task in tasks:

@@ -424,17 +424,23 @@ class Stage:
 
     def _on_event(self, key: str) -> None:
         event = self.story["events"][int(key.split()[1])]
-        if event["kind"] in {"calls", "tasks"}:
+        happened = event["kind"] not in {"calls", "tasks"}
+        if not happened:
             for who in event["customers"]:
                 scene = self._scene(who)
                 if event["kind"] == "calls" and not self.clinic.patient_visits(scene.patient.id, *COMING):
                     self._note("nothing to move", customer=who, event=event["note"])
                     continue
+                if event["kind"] == "tasks" and not self.clinic.open_tasks(scene.conversation):
+                    self._note("nothing to finish", customer=who, event=event["note"])
+                    continue
                 self.jobs.append({"who": who, "kind": event["kind"], "note": event["note"]})
+                happened = True
         else:
             self.hours = self.clinic.happen(event, self.hours)
         self.done.append(key)  # Last, so that what broke happens again after a pause.
-        self._note(event["note"])
+        if happened:
+            self._note(event["note"])
 
     def _on_visit(self, key: str) -> None:
         visit = self.db.get(Appointment, UUID(key))

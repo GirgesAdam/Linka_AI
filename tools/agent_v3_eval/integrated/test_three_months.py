@@ -9,11 +9,14 @@ import json
 import re
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from types import SimpleNamespace
 
 import pytest
-from app.agent_v3.model_gateway import FakeModel, Reply
+from app.agent_v3.model_gateway import Call, FakeModel, Reply
+from app.agent_v3.tools.registry import Gate
 from app.core.config import settings
 from app.models.appointment import Appointment
+from app.models.crm_task import CRMTask
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
@@ -355,6 +358,57 @@ def test_a_full_day_is_filled_around_what_is_booked(clinic, later_story):
         outer.rollback()
     assert len(visits) == 3 and visits[0][0] == three_months.local(event["from"])
     assert all(before[1] == after[0] for before, after in pairwise(visits))
+
+
+@pytest.fixture
+def opened(clinic, later_story):
+    """A stage on its first day, outside the play."""
+    story, weeks = later_story
+    people = Everybody(story, weeks)
+    with clinic.connect() as connection:
+        outer = connection.begin()
+        db = Session(connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
+        clock = three_months.ClinicClock(three_months.local(story["opens"]))
+        with three_months.clinic_time(clock):
+            stage = three_months.Stage(db, story, clock, pilot.Conversation, people.model, people, 1)
+            stage.open()
+            yield stage
+        db.close()
+        outer.rollback()
+
+
+def test_a_full_day_has_no_time_left_until_the_branch_closes(opened):
+    """Closing time is the last start (BL-A01), so a day that is filled until closing still has one."""
+    (event,) = [event for event in opened.story["events"] if event["kind"] == "full"]
+    scene = opened._scene("T12")
+    day, clock = event["from"].split()
+    args = Agent(SimpleNamespace(scene=scene)).at(event["branch"]).find(event["service"], time=None).arguments
+
+    def last_start():
+        gate = Gate(opened.db, scene.workspace, scene.conversation, scene.patient, opened.clock.now)
+        found = gate.execute(Call("find_availability", {**args, "requested_date": day}))
+        return max((window["end_local"][-5:] for window in found["data"]["dynamic_windows"]), default="")
+
+    assert last_start() > clock
+    opened.clinic.happen(event, [])
+    assert last_start() <= clock
+
+
+def test_a_task_that_reception_closed_before_is_not_given_again(opened):
+    """In the second week reception answered T13 eight days before the event that closes her task."""
+    (key,) = [f"event {index}" for index, event in enumerate(opened.story["events"]) if event["kind"] == "tasks"]
+    scene = opened._scene("T13")
+    opened._on_event(key)
+    assert opened.jobs == [] and [line["what"] for line in opened.log] == ["nothing to finish"]
+    opened.db.add(
+        CRMTask(
+            workspace_id=scene.workspace.id, patient_id=scene.patient.id, conversation_id=scene.conversation.id,
+            title="طلب ما اتقفلش", status="pending", due_at=opened.clock.now,
+        )
+    )
+    opened.db.flush()
+    opened._on_event(key)
+    assert [(job["who"], job["kind"]) for job in opened.jobs] == [("T13", "tasks")]
 
 
 def test_the_time_of_a_stage_ends_it_with_its_file(clinic, later_story):
