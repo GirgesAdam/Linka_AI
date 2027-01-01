@@ -51,6 +51,34 @@ jobs:
           github-token: ${{ github.token }}
           run-id: "53145101387"
           path: ${{ runner.temp }}/earlier
+      - name: Take the report of week 1
+        if: always()
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: "53140853544"
+          path: ${{ runner.temp }}/first
+      - name: The saved quotes with the old code and with the new code
+        if: always()
+        run: |
+          export EARLIER_FOLDER="$RUNNER_TEMP/earlier" FIRST_FOLDER="$RUNNER_TEMP/first"
+          REPLAY_OUT="$RUNNER_TEMP/new.json" python -m pytest -q --tb=short ../tools/agent_v3_eval/integrated/test_tmp_replay.py
+          git fetch -q --depth=1 origin main && git checkout -q FETCH_HEAD -- app
+          REPLAY_OUT="$RUNNER_TEMP/old.json" python -m pytest -q --tb=short ../tools/agent_v3_eval/integrated/test_tmp_replay.py
+          git checkout -q HEAD -- app
+          python - <<'PY'
+          import json, os
+          old, new = (json.load(open(f"{os.environ['RUNNER_TEMP']}/{name}.json")) for name in ("old", "new"))
+          before, after = old.pop("catalog"), new.pop("catalog")
+          assert old.keys() == new.keys()
+          print("quotes replayed:", len(old))
+          for key in old:
+              if old[key] != new[key]:
+                  print("REPLAY DIFFERS", key, "OLD", old[key]["outcome"], (old[key]["error"] or {}).get("code"), "NEW", new[key]["outcome"], new[key]["customer_visible"]["facts"])
+          print("REPLAY SAME", sum(old[key] == new[key] for key in old))
+          size = lambda value: len(json.dumps(value, ensure_ascii=False).encode())
+          print("REPLAY CATALOG", size(before), size(after), after.pop("services_with_clinic_text"), after == before)
+          PY
       - name: Weeks 3 to 5 after the saved weeks, with a script for every person
         if: always()
         run: EARLIER_FOLDER="$RUNNER_TEMP/earlier" python -m pytest -q -s --tb=short ../tools/agent_v3_eval/integrated/test_tmp_week_3.py
