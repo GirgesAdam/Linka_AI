@@ -430,6 +430,9 @@ class Stage:
                 if event["kind"] == "calls" and not self.clinic.patient_visits(scene.patient.id, *COMING):
                     self._note("nothing to move", customer=who, event=event["note"])
                     continue
+                if event["kind"] == "tasks" and not self.clinic.open_tasks(scene.conversation):
+                    self._note("nothing to finish", customer=who, event=event["note"])  # Reception did it before.
+                    continue
                 self.jobs.append({"who": who, "kind": event["kind"], "note": event["note"]})
         else:
             self.hours = self.clinic.happen(event, self.hours)
