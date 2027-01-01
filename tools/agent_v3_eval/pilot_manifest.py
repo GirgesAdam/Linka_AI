@@ -28,6 +28,7 @@ LIVE_CUSTOMERS_7_PATH = FIXTURES / "live_customers_v7.json"
 LIVE_CUSTOMERS_8_PATH = FIXTURES / "live_customers_v8.json"
 LIVE_CUSTOMERS_9_PATH = FIXTURES / "live_customers_v9.json"
 LIVE_CUSTOMERS_10_PATH = FIXTURES / "live_customers_v10.json"
+LIVE_CUSTOMERS_11_PATH = FIXTURES / "live_customers_v11.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -315,7 +316,24 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
         )
     if "start" in card:
         start = card["start"]
-        _require(isinstance(start, dict) and set(start) == {"weekday", "local_time"}, f"{key}: unknown start")
+        _require(
+            isinstance(start, dict)
+            and set(start) - {"weekday", "local_time"} in ({"numbers", "coming_date"}, {"booked_by"}, set())
+            and {"weekday", "local_time"} <= set(start),
+            f"{key}: unknown start",
+        )
+        # A day for these exists in every few weeks: see start_of.
+        numbers, booked_by = start.get("numbers", [1]), start.get("booked_by", 7)
+        _require(
+            isinstance(numbers, list) and bool(numbers) and all(type(n) is int and 1 <= n <= 12 for n in numbers)
+            and max(numbers) - min(numbers) <= 3 and type(start.get("coming_date", True)) is bool
+            and type(booked_by) is int and 7 <= booked_by <= 31,
+            f"{key}: unknown numbers in the start",
+        )
+        _require(
+            set(start) == {"weekday", "local_time"}
+            or ("days_from_start" in (card["expected"].get("bookings") or [{}])[0]), f"{key}: the start needs a booking day",
+        )
         _require(start["weekday"] in WEEKDAYS, f"{key}: unknown start day")
         _require(
             isinstance(start["local_time"], str) and bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", start["local_time"])),

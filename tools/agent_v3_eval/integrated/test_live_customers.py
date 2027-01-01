@@ -50,6 +50,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_8_PATH,
     LIVE_CUSTOMERS_9_PATH,
     LIVE_CUSTOMERS_10_PATH,
+    LIVE_CUSTOMERS_11_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     load_live_customers,
@@ -62,7 +63,7 @@ CARDS = {
         (
             LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
             LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH, LIVE_CUSTOMERS_7_PATH, LIVE_CUSTOMERS_8_PATH,
-            LIVE_CUSTOMERS_9_PATH, LIVE_CUSTOMERS_10_PATH,
+            LIVE_CUSTOMERS_9_PATH, LIVE_CUSTOMERS_10_PATH, LIVE_CUSTOMERS_11_PATH,
         ),
     )
     for card in manifest["cases"]
@@ -2288,15 +2289,213 @@ def test_the_first_services_are_compared_with_what_was_named():
     assert live_customers.first_services({"expected": {}}, [], slugs) is None
 
 
+# ------------------------------------------------------------ the eleventh set, L113 to L124
+
+
+def date_of(case_id):
+    """The day of the booking as a customer who starts now would write it."""
+    card = CARDS[case_id]
+    start = live_customers.start_of(card, datetime.now(UTC)).astimezone(CAIRO).date()
+    return start + timedelta(days=card["expected"]["bookings"][0]["days_from_start"])
+
+
+def test_a_bare_hour_after_thursday(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L113",
+        lambda a: [[a.quote(BOTOX), Reply("البوتوكس بـ 3500 جنيه.")], a.at("sheikh-zayed").book(BOTOX, time="18:00")],
+        say("البوتوكس بكام؟"), say("طب الخميس 6 في زايد"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert amounts(record) == [350000]
+
+
+def test_a_bare_hour_in_franco(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L114",
+        lambda a: [
+            [a.quote(SPOTS), Reply("ليزر التصبغات والبقع بـ 2200 جنيه.")], a.at("sheikh-zayed").book(SPOTS, time="19:00"),
+        ],
+        say("el shams sabet bo2a3 fe weshy, 3andoko leser leeha? b kam?"), say("tab el gom3a 7 fe zayed"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert amounts(record) == [220000]
+
+
+def test_a_full_sunday_and_then_saturday_night(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L115",
+        lambda a: [[later(a, 1).find(FILLER, hours("after", 2)), windows], a.book(FILLER, time="20:00")],
+        say("عايزة فيلر قبل خطوبة ابني، الحد فاضي في مدينة نصر؟"), say("يبقى السبت 8"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert "–" not in spoken(record, 0) and amounts(record) == [450000]
+
+
+def test_the_sessions_that_another_clinic_began(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L116",
+        lambda a: [
+            [a.quote(LEGS), Reply("أيوه، تقدري تكمّلي عندنا. ليزر إزالة الشعر - رجلين كاملتين بـ 1800 جنيه.")],
+            [a.quote(LEGS), Reply("الجلسة بتاخد 45 دقيقة.")], a.book(LEGS, time="17:00"),
+        ],
+        say("كنت بعمل ليزر رجلين في عيادة تانية، أقدر أكمّل عندكم؟ الجلسة بكام؟"), say("بتاخد قد إيه؟"),
+        say("خلاص الحد 5 في مدينة نصر"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert amounts(record) == [180000]
+
+
+def test_two_branches_that_start_together_and_end_apart(engine, in_sentences):  # noqa: F811
+    """What was refused in L105. Nasr City stops from seven to eight, and the other branch does not."""
+    late = hours("after", 5)
+
+    def both(context, results):
+        nasr, cairo = ([(w["start_local"], w["end_local"]) for w in result["data"]["dynamic_windows"]] for result in results)
+        assert nasr[0][0] == cairo[0][0] == "17:00" and nasr != cairo
+        return Reply("التلات بعد 5 العصر فيه مواعيد فاضية في الفرعين.")
+
+    record, _said = play(
+        engine, "L117",
+        lambda a: [
+            [a.find(ARMS, late), a.at("new-cairo").find(ARMS, late), both],
+            [a.quote(ARMS), Reply("أيوه، ليزر إزالة الشعر - ذراعين كاملين بـ 1200 جنيه في الفرعين.")],
+            a.at("new-cairo").book(ARMS, time="18:00"),
+        ],
+        say("ليزر الدراعات كاملة التلات بعد 5، فاضي في مدينة نصر ولا التجمع؟"), say("السعر واحد في الفرعين؟"),
+        say("خلاص التجمع 6"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert amounts(record) == [120000]
+
+
+def test_only_the_day_of_the_month(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L118",
+        lambda a: [
+            [a.at("new-cairo").free_times(REJUVENATION), windows],
+            [a.quote(REJUVENATION), Reply("ليزر تجديد البشرة بـ 2200 جنيه.")],
+            a.at("new-cairo").book(REJUVENATION, time="15:00"),
+        ],
+        say(f"عايزة ليزر تجديد البشرة يوم {date_of('L118').day} في التجمع"), say("بكام؟"), say("3 العصر"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert dates(record) == [date_of("L118").isoformat()] and amounts(record) == [220000]
+
+
+def test_a_weekday_with_its_date_and_an_hour(engine, in_sentences):  # noqa: F811
+    day = date_of("L119")
+    record, _said = play(
+        engine, "L119",
+        lambda a: [
+            [a.quote(PRP_SKIN), Reply("PRP للبشرة بـ 2500 جنيه.")], a.at("sheikh-zayed").book(PRP_SKIN, time="19:00"),
+            again("الجلسة بتاخد 60 دقيقة."),
+        ],
+        say("el plasma lel wesh b kam?"), say(f"el khamees {day.day}/{day.month} el sa3a 7 fe zayed"), say("hat5od ad eh?"),
+        [PRESS],
+    )
+    right_from_the_start(record)
+    assert dates(record) == [day.isoformat()] and amounts(record) == [250000]
+
+
+def test_still_free_after_three_hours(engine, in_sentences):  # noqa: F811
+    record, said = play(
+        engine, "L120",
+        lambda a: [
+            [a.at("new-cairo").find(CLEANSING, "17:00"), Reply("أيوه، السبت الساعة 5 العصر فاضي.")],
+            [Reply("تحت أمر حضرتك في أي وقت.")],
+            a.at("new-cairo").book(CLEANSING, time="17:00"),
+        ],
+        say("تنظيف البشرة السبت 5 في التجمع ينفع؟"), say("هشوف ماما الأول وأرجع لك"),
+        [GAP, *say("لسه فاضي؟ وبكام؟ لو فاضي احجزيه")], [PRESS],
+    )
+    right_from_the_start(record)
+    assert said[2]["clinic_time"].endswith("12:00") and said[3]["clinic_time"].endswith("15:00")
+    assert amounts(record) == [120000]
+
+
+def test_sunday_or_monday_and_only_one_is_free(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L121",
+        lambda a: [
+            side_by_side(a.find(CARBON, hours("after", 6)), later(a, 1).find(CARBON, hours("after", 6))),
+            a.book(CARBON, time="19:00"),
+        ],
+        say("الكربون ليزر فاضي الحد ولا الاتنين بعد 6 في مدينة نصر؟ وبكام؟"), say("خلاص الحد 7"), [PRESS],
+    )
+    right_from_the_start(record)
+    sunday, monday = spoken(record, 0).split("الاتنين")
+    assert "الأحد" in sunday and "18:00–" in sunday and "–" not in monday and amounts(record) == [180000]
+
+
+def test_what_to_do_before_the_peel(engine, in_sentences):  # noqa: F811
+    def written(agent):
+        name = agent.scene.service(PEEL).name
+        return [agent.search(f"{name} قبل الجلسة"), Reply("{{clinic_info}}", (Claim("clinic_info", 0, "{{clinic_info}}"),))]
+
+    record, _said = play(
+        engine, "L122",
+        lambda a: [
+            [a.quote(PEEL), Reply("تقشير كيميائي طبي بـ 1500 جنيه.")], written(a), a.book(PEEL, time="12:00"),
+        ],
+        say("el ta2sheer b kam?"), say("a3mel eh abl el ta2sheer?"), say("tamam, el etnein 12 fe madinet nasr"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert "من غير مكياج" in spoken(record, 1) and "سونا" not in spoken(record, 1) and amounts(record) == [150000]
+
+
+def test_a_range_after_a_weekday(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L123",
+        lambda a: [
+            [a.quote(MEN), Reply("ليزر إزالة الشعر - ظهر وصدر رجال بـ 3000 جنيه.")],
+            [a.find(MEN, hours("between", 3, 6)), windows], a.book(MEN, time="16:00"),
+        ],
+        say("leser el dahr w el sadr b kam?"), say("el sabt 3 le 6 fady? fe madinet nasr"), say("4"), [PRESS],
+    )
+    right_from_the_start(record)
+    assert ": 15:00–" in spoken(record, 1) and amounts(record) == [300000]
+
+
+def test_two_services_on_her_day_off(engine, in_sentences):  # noqa: F811
+    record, _said = play(
+        engine, "L124",
+        lambda a: [
+            [a.quote(CLEANSING, UNDERARM), Reply("- تنظيف بشرة عميق: 1200 جنيه\n- ليزر إزالة الشعر - إبط: 550 جنيه")],
+            a.book(CLEANSING, UNDERARM, time="11:00"),
+        ],
+        say("تنظيف البشرة وليزر الإبط بكام؟"), say("عايزة الاتنين في نفس اليوم، الأربع 11 في مدينة نصر"), [PRESS],
+    )
+    checks = right_from_the_start(record)
+    assert amounts(record) == [175000] and checks["database_effects"]["service_item_delta"] == 2
+
+
 def test_a_card_starts_on_its_own_day_and_hour():
     """Every run then has the same days between today and the booking."""
     dated = [case_id for case_id, card in CARDS.items() if "start" in card]
-    assert dated == [f"L{number}" for number in range(13, 113)]
+    assert dated == [f"L{number}" for number in range(13, 125)]
     for case_id in dated:
         start = CARDS[case_id]["start"]
         for hours in range(0, 24 * 8, 7):
             now = datetime(2027, 1, 3, 1, 30, tzinfo=UTC) + timedelta(hours=hours)
             first = live_customers.start_of(CARDS[case_id], now)
             assert f"{first.astimezone(CAIRO):%A %H:%M}".lower() == f"{start['weekday']} {start['local_time']}"
-            assert timedelta(0) < first - now < timedelta(days=8)
+            assert timedelta(0) < first - now < timedelta(days=8) or int(case_id[1:]) >= 113
     assert live_customers.start_of(CARDS["L01"], now) == now
+
+
+@pytest.mark.parametrize("case_id", [f"L{number}" for number in range(113, 125)])
+def test_a_bare_hour_is_a_coming_date_only_where_the_card_says_so(case_id):
+    """On every day of a leap year and the year before it."""
+    card = CARDS[case_id]
+    start, (booking,) = card["start"], card["expected"]["bookings"]
+    for days in range(730):
+        now = datetime(2027, 1, 1, 9, tzinfo=UTC) + timedelta(days=days)
+        first = live_customers.start_of(card, now)
+        day = first.astimezone(CAIRO).date()
+        assert f"{day:%A}".lower() == start["weekday"] and timedelta(0) < first - now < timedelta(days=36)
+        booked = (day + timedelta(days=booking["days_from_start"])).day
+        if case_id == "L118":
+            assert booked <= 12
+            continue
+        coming = {(day + timedelta(days=ahead)).day for ahead in range(14)}
+        assert booked not in start["numbers"] and start["coming_date"] is any(n in coming for n in start["numbers"])

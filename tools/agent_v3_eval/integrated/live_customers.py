@@ -153,13 +153,36 @@ class LiveConversation:
         }
 
 
+SHOWN_DAYS = 14  # The days in `context.now`, from today on.
+
+
+def _fits(card: dict, first: date) -> bool:
+    start = card["start"]
+    if set(start) == {"weekday", "local_time"}:
+        return True
+    booked = (first + timedelta(days=card["expected"]["bookings"][0]["days_from_start"])).day
+    if "booked_by" in start:
+        return booked <= start["booked_by"]
+    shown = {(first + timedelta(days=ahead)).day for ahead in range(SHOWN_DAYS)}
+    return bool(shown & set(start["numbers"])) is start["coming_date"] and booked not in start["numbers"]
+
+
 def start_of(card: dict, now: datetime) -> datetime:
-    """The card's own weekday and hour, on the next such day after `now`. Without them, `now`."""
+    """The card's own weekday and hour, on the next such day after `now`. Without them, `now`.
+
+    A bare hour such as "Thursday 6" can also be a date. ``numbers`` are the hours that the customer says so,
+    and ``coming_date`` says whether one of them is a day of the next two weeks, which the model is shown.
+    A Thursday that is the 6th itself is left out, because "Thursday 6" is then right both ways.
+    ``booked_by`` is the last day of the month for a booking, so that its date can be read as an hour.
+    """
     if (start := card.get("start")) is None:
         return now
     today = now.astimezone(fixtures.CAIRO).date()
     days = (WEEKDAYS.index(start["weekday"]) - today.weekday()) % 7 or 7
-    local = datetime.combine(today + timedelta(days=days), clock.fromisoformat(start["local_time"]), fixtures.CAIRO)
+    first = today + timedelta(days=days)
+    while not _fits(card, first):
+        first += timedelta(days=7)
+    local = datetime.combine(first, clock.fromisoformat(start["local_time"]), fixtures.CAIRO)
     return local.astimezone(UTC)
 
 

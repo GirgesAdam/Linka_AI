@@ -209,7 +209,7 @@ def test_the_first_run_covers_two_conversations(tmp_path):
         ["first_two", "all_text", "customer_scenarios", "customer_scenarios_2", "customer_scenarios_3",
          "customer_scenarios_3_and_repeats", "live_customers", "live_customers_2_and_repeats", "live_customers_3",
          "live_customers_4", "live_customers_5", "live_customers_6", "live_customers_7",
-         "live_customers_8", "live_customers_9", "live_customers_10"],
+         "live_customers_8", "live_customers_9", "live_customers_10", "live_customers_11"],
     )
     result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="first_two"))
     assert result.returncode == 0, result.stderr or result.stdout
@@ -357,6 +357,7 @@ def play_the_customer(remote, tmp_path, seen, first_steps):
         ("live_customers_8", ["L77", "L81", "L85"]),
         ("live_customers_9", ["L89", "L93", "L97"]),
         ("live_customers_10", ["L101", "L105", "L109"]),
+        ("live_customers_11", ["L113", "L117", "L121"]),
     ],
 )
 def test_a_live_lane_talks_to_its_customer_and_leaves_no_branch(tmp_path, scope, cases):

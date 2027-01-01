@@ -675,3 +675,25 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - No answer was cut at 4,096 tokens, so the question about BL-A37 has no new numbers.
 - The next customers should also start after the 15th of a month. On the clocks so far, most hours were a coming date as well.
 - **No run is approved.**
+
+## Twelve more everyday customers, who say an hour as a bare number (1 January 2027)
+
+- Branch `claude/live-customers-11`: L113 to L124 are in `live_customers_v11.json`, with the workflow choice `live_customers_11`. Nothing outside the evaluation tools, the workflow choice and the documents changed. **No run is approved.**
+- They test #468. What each one brings:
+  - L113 «الخميس 6» after work. L114 "el gom3a 7" after a training. L124 «الأربع 11», and «الاتنين» for two services in one visit. In all three the number is also a day of the coming two weeks.
+  - L115 «الحد» with no free time at all, then «السبت 8». Here too the 8th is coming.
+  - L116 «الحد 5», from another clinic in the middle of her sessions.
+  - L117 two branches on one evening. Both are free from 5. Nasr City stops from 7 to 8 (log 112), and one visit of the seed can take its 6 to 7.
+  - L118 «يوم» and only the day of the month, which is a date. It is 12 or less. L119 a weekday with its date and an hour ("el khamees 21/1 el sa3a 7"). Who plays them works out the date from the clinic's clock.
+  - L120 «السبت 5», and three hours later «لسه فاضي؟» (log 105).
+  - L121 «الحد ولا الاتنين بعد 6». Only Sunday is free, and «الاتنين» is Monday (log 104, 107).
+  - L122 "el etnein 12", and asks for the clinic's text by a short name of the service (log 95).
+  - L123 "el sabt 3 le 6" is a range, not an hour and not a date.
+- Days of the right first lookup, counted from the start: L113 4, L114 3, L115 5, L116 3, L117 3, L118 4, L119 3, L120 2, L121 4 and 5, L122 3, L123 4, L124 2.
+- L114 also allows the consultation as its first service, as L103 did.
+- None of them expects a handoff.
+- For the reader of the run:
+  - L113 to L116, L120 to L122 and L124 say a day and a bare number. Compare the hour with the first lookup of that turn and with the booking details, and count L113, L114, L115 and L124 apart. In the others the number is no coming date, so a lost hour there has another cause.
+  - The customer repeats the hour with «الساعة» once if the Agent takes it for a date. The booking then comes out right, so the count comes from the first lookup and not from the booking.
+  - The points under "After the seventh DeepSeek run" and "After the sixth DeepSeek run" still hold.
+- "Common" is a judgement, as in the sets before, and no statistic of a clinic stands behind it.
