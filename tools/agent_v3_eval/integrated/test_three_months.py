@@ -256,7 +256,9 @@ def real_times(tables):
 def test_nothing_reads_the_real_clock(whole, clinic):
     with Session(clinic) as db:
         seeded = real_times(three_months.save_tables(db))
-    assert sorted(real_times(whole[3]["tables"]) - seeded) == []
+    # A trigger of the database dates this note for the accounts. Neither the Agent nor this reception reads it.
+    by_the_database = {("vault_pending_payments", "created_at")}
+    assert sorted(real_times(whole[3]["tables"]) - seeded - by_the_database) == []
 
 
 def test_the_file_is_the_whole_clinic(whole, clinic):
