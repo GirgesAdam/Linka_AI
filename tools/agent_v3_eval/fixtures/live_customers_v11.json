@@ -334,6 +334,7 @@
         "weekday": "saturday",
         "local_time": "15:00",
         "numbers": [
+          5,
           6
         ],
         "coming_date": false

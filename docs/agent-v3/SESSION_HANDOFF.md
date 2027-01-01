@@ -684,7 +684,7 @@ No additional PR merge, Railway/Vercel change, deployment, secret change, provid
   - L115 «الحد» with no free time at all, then «السبت 8». Here too the 8th is coming.
   - L116 «الحد 5», from another clinic in the middle of her sessions.
   - L117 two branches on one evening. Both are free from 5. Nasr City stops from 7 to 8 (log 112), and one visit of the seed can take its 6 to 7.
-  - L118 «يوم» and only the day of the month, which is a date. It is a number below 12. L119 a weekday with its date and an hour ("el khamees 21/1 el sa3a 7"). Who plays them works out the date from the clinic's clock.
+  - L118 «يوم» and only the day of the month, which is a date. It is 12 or less. L119 a weekday with its date and an hour ("el khamees 21/1 el sa3a 7"). Who plays them works out the date from the clinic's clock.
   - L120 «السبت 5», and three hours later «لسه فاضي؟» (log 105).
   - L121 «الحد ولا الاتنين بعد 6». Only Sunday is free, and «الاتنين» is Monday (log 104, 107).
   - L122 "el etnein 12", and asks for the clinic's text by a short name of the service (log 95).

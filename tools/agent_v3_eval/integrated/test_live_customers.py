@@ -2478,7 +2478,7 @@ def test_a_card_starts_on_its_own_day_and_hour():
             now = datetime(2027, 1, 3, 1, 30, tzinfo=UTC) + timedelta(hours=hours)
             first = live_customers.start_of(CARDS[case_id], now)
             assert f"{first.astimezone(CAIRO):%A %H:%M}".lower() == f"{start['weekday']} {start['local_time']}"
-            assert timedelta(0) < first - now < timedelta(days=8) or case_id >= "L113"
+            assert timedelta(0) < first - now < timedelta(days=8) or int(case_id[1:]) >= 113
     assert live_customers.start_of(CARDS["L01"], now) == now
 
 

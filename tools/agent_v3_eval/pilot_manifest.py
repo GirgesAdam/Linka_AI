@@ -332,7 +332,7 @@ def _validate_card(card: dict[str, Any], _tools: frozenset[str]) -> None:
         )
         _require(
             set(start) == {"weekday", "local_time"}
-            or ("days_from_start" in (card["expected"]["bookings"] or [{}])[0]), f"{key}: the start needs a booking day",
+            or ("days_from_start" in (card["expected"].get("bookings") or [{}])[0]), f"{key}: the start needs a booking day",
         )
         _require(start["weekday"] in WEEKDAYS, f"{key}: unknown start day")
         _require(
