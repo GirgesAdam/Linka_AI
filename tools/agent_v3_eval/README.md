@@ -21,6 +21,7 @@ Offline evaluation of Agent V3 on the owner-approved 13-tool contract, plus the 
 | fixtures/live_customers_v9.json | Twelve more, L89 to L100. Most name a day by its bare Egyptian name, and each card has the days of the right first lookup. |
 | fixtures/live_customers_v10.json | Twelve more, L101 to L112. They name an area or a session in their own words and compare prices, days or branches. Each card also has the services of the right first question. |
 | fixtures/live_customers_v11.json | Twelve more, L113 to L124. Most say an hour as a bare number after a day («الخميس 6»), two say a real date, and three say «الحد». Each card also says whether that number is a coming date. |
+| fixtures/live_customers_v12.json | Twelve more, L125 to L136. Two began their laser sessions in another clinic, and the clinic has written an answer. Two ask for one time in two branches. The others bring everyday situations that no customer before had. |
 | live_relay.py | Carries one live conversation between the workflow and the customer over a scratch branch. |
 | integrated/live_customers.py | Holds the live conversations, moves the clinic with the clock and checks the facts. |
 | pilot_manifest.py | Validates a manifest and picks the cases to run. |
@@ -60,7 +61,7 @@ FakeModel follows a script. The replay proves the runtime, the runner and the gr
 
 ## Live customers
 
-`live_customers` runs L01 to L12 in four lanes. `live_customers_2_and_repeats` runs L13 to L18, then L01, L04, L06, L07, L08, L10 and L11 again. `live_customers_3` runs L19 to L31, `live_customers_4` runs L32 to L44, `live_customers_5` runs L45 to L52, `live_customers_6` runs L53 to L64, `live_customers_7` runs L65 to L76, `live_customers_8` runs L77 to L88, `live_customers_9` runs L89 to L100, `live_customers_10` runs L101 to L112, and `live_customers_11` runs L113 to L124. None of these nine meets anybody from before. Each lane is a job with its own database and a quarter of the ceiling.
+`live_customers` runs L01 to L12 in four lanes. `live_customers_2_and_repeats` runs L13 to L18, then L01, L04, L06, L07, L08, L10 and L11 again. `live_customers_3` runs L19 to L31, `live_customers_4` runs L32 to L44, `live_customers_5` runs L45 to L52, `live_customers_6` runs L53 to L64, `live_customers_7` runs L65 to L76, `live_customers_8` runs L77 to L88, `live_customers_9` runs L89 to L100, `live_customers_10` runs L101 to L112, `live_customers_11` runs L113 to L124, and `live_customers_12` runs L125 to L136. None of these ten meets anybody from before. Each lane is a job with its own database and a quarter of the ceiling.
 
 1. The owner approves the run, and `live_id` names its scratch branches: `live-customer/<live_id>-<lane>`. An existing branch is refused.
 2. The runner writes `clinic.json`: every turn since the last word with its reply and whether the button showed, the clinic's time and what happened. The customer answers with `customer.json`: `{"answers": <turn>, "steps": [...]}`.
@@ -86,7 +87,7 @@ Several messages in a row are saved together and answered once. The live WhatsAp
 1. `pilot_authorization` in V3_TOOL_CONTRACTS.json approves all 13 tools.
 2. The manifest of the chosen conversations has `live_api_authorized: true` and a voice choice (`skip` or `typed_transcript`).
 3. It runs from the protected `agent-v3-integrated-pilot.yml` workflow on `main`, dispatched by the owner, and the `muse-eval` environment accepts `main` only.
-4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) `live_customers` (L01 to L12, see above), `live_customers_2_and_repeats` (13, see above), `live_customers_3` (L19 to L31, see above), `live_customers_4` (L32 to L44, see above), `live_customers_5` (L45 to L52, see above), `live_customers_6` (L53 to L64, see above), `live_customers_7` (L65 to L76, see above), `live_customers_8` (L77 to L88, see above), `live_customers_9` (L89 to L100, see above), `live_customers_10` (L101 to L112, see above) or `live_customers_11` (L113 to L124, see above).
+4. An explicit spend ceiling is given, at most $4.50, and the number of conversations is chosen: `first_two` (P01 and P06, the default), `all_text` (22), `customer_scenarios` (S01 to S08), `customer_scenarios_2` (S09 to S16, S23 and S24), `customer_scenarios_3` (S17 to S22) `customer_scenarios_3_and_repeats` (S17 to S22, then S09, S10, S11 and S16 again) `live_customers` (L01 to L12, see above), `live_customers_2_and_repeats` (13, see above), `live_customers_3` (L19 to L31, see above), `live_customers_4` (L32 to L44, see above), `live_customers_5` (L45 to L52, see above), `live_customers_6` (L53 to L64, see above), `live_customers_7` (L65 to L76, see above), `live_customers_8` (L77 to L88, see above), `live_customers_9` (L89 to L100, see above), `live_customers_10` (L101 to L112, see above), `live_customers_11` (L113 to L124, see above) or `live_customers_12` (L125 to L136, see above).
 5. The database is the disposable local one.
 
 Items 1 and 2 are met since the authorization PR. The owner approves the run and its ceiling separately, by dispatching the workflow.
@@ -117,7 +118,7 @@ A reply that the backend refused is another thing: the gateway could read it, an
 
 ## Request limits
 
-The manifest sets 60,000 input bytes and 2,048 output tokens per request. The gateway defaults (30,000 and 256) are too small for a booking: tools, instructions and schema take about 24,000 bytes before any conversation. `test_default_gateway_limit_is_too_small_for_a_booking` pins this. The live customers have 80,000 input bytes: with a full history, a turn of five requests reaches about 62,000 in the replay. L89 to L124 also have 4,096 output tokens, because thinking alone filled 2,048 in some answers, so each request reserves at most about $0.0072. The defaults need a separate change before any live channel use.
+The manifest sets 60,000 input bytes and 2,048 output tokens per request. The gateway defaults (30,000 and 256) are too small for a booking: tools, instructions and schema take about 24,000 bytes before any conversation. `test_default_gateway_limit_is_too_small_for_a_booking` pins this. The live customers have 80,000 input bytes: with a full history, a turn of five requests reaches about 62,000 in the replay. L89 to L136 also have 4,096 output tokens, because thinking alone filled 2,048 in some answers, so each request reserves at most about $0.0072. The defaults need a separate change before any live channel use.
 
 ## Historical files
 

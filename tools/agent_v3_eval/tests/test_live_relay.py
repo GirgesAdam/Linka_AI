@@ -14,6 +14,7 @@ from unittest.mock import patch
 from tools.agent_v3_eval import live_relay
 from tools.agent_v3_eval.live_relay import CLINIC, CUSTOMER, Mailbox, RelayError, Side
 from tools.agent_v3_eval.pilot_manifest import (
+    GENERAL_TEXT,
     LIVE_CUSTOMERS_2_PATH,
     LIVE_CUSTOMERS_3_PATH,
     LIVE_CUSTOMERS_4_PATH,
@@ -24,6 +25,7 @@ from tools.agent_v3_eval.pilot_manifest import (
     LIVE_CUSTOMERS_9_PATH,
     LIVE_CUSTOMERS_10_PATH,
     LIVE_CUSTOMERS_11_PATH,
+    LIVE_CUSTOMERS_12_PATH,
     LIVE_CUSTOMERS_PATH,
     MAX_CUSTOMER_MESSAGES,
     WEEKDAYS,
@@ -246,6 +248,7 @@ class CardTests(unittest.TestCase):
                 LIVE_CUSTOMERS_PATH, LIVE_CUSTOMERS_2_PATH, LIVE_CUSTOMERS_3_PATH, LIVE_CUSTOMERS_4_PATH,
                 LIVE_CUSTOMERS_5_PATH, LIVE_CUSTOMERS_6_PATH, LIVE_CUSTOMERS_7_PATH, LIVE_CUSTOMERS_8_PATH,
                 LIVE_CUSTOMERS_9_PATH, LIVE_CUSTOMERS_10_PATH, LIVE_CUSTOMERS_11_PATH,
+                LIVE_CUSTOMERS_12_PATH,
             )
             for card in load_live_customers(path)["cases"]
         ]
@@ -428,6 +431,27 @@ class CardTests(unittest.TestCase):
             broken["cases"][0]["start"].update(change)
             with self.subTest(mistake=name), self.assertRaises(ManifestError):
                 validate_live_customers(broken)
+
+    def test_the_twelfth_set_books_on_the_day_that_was_asked_for(self):
+        manifest = load_live_customers(LIVE_CUSTOMERS_12_PATH)
+        cards = {card["case_id"]: card for card in manifest["cases"]}
+        self.assertEqual(list(cards), [f"L{number}" for number in range(125, 137)])
+        self.assertEqual(manifest["limits"], load_live_customers(LIVE_CUSTOMERS_11_PATH)["limits"])
+        seed = Path(__file__).resolve().parents[3] / "backend/scripts/seed_realistic_aesthetic_clinic.py"
+        catalog = set(re.findall(r'"slug": "([a-z0-9-]+)"', seed.read_text(encoding="utf-8")))
+        for key, card in cards.items():
+            with self.subTest(card=key):
+                (booking,) = card["expected"]["bookings"]
+                self.assertLessEqual(set(booking["services"]) | set(card["expected"]["first_services"]), catalog)
+                # L130 asks about one session and books another.
+                self.assertEqual(set(booking["services"]) <= set(card["expected"]["first_services"]), key != "L130")
+                self.assertIn(booking["days_from_start"], card["expected"]["first_lookup_days_from_start"])
+                start = WEEKDAYS.index(card["start"]["weekday"])
+                self.assertEqual(WEEKDAYS[(start + booking["days_from_start"]) % 7], card["fixture"]["booking_weekday"])
+                self.assertEqual(card["expected"]["handoff_categories"], [])
+        # Without the clinic's sentence their question belongs to reception (BL-A24).
+        texts = {key: list(card["fixture"]["clinic_text"]) for key, card in cards.items() if "clinic_text" in card["fixture"]}
+        self.assertEqual(texts, {"L125": [GENERAL_TEXT], "L126": ["laser-hair-removal-back-chest-men"]})
 
 
 class CredentialTests(unittest.TestCase):

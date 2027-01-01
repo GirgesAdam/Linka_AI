@@ -39,7 +39,7 @@ from app.services.handoffs import add_handoff_event
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from tools.agent_v3_eval.pilot_manifest import LANGUAGES
+from tools.agent_v3_eval.pilot_manifest import GENERAL_TEXT, LANGUAGES
 
 CAIRO = ZoneInfo("Africa/Cairo")
 BRANCH_CODE = "nasr-city"
@@ -236,7 +236,10 @@ def build_scene(db: Session, workspace: Workspace, case: dict, now: datetime, bo
         "ahmed": f"{DOCTORS['ahmed'][2]} ({DOCTORS['ahmed'][0]} {DOCTORS['ahmed'][1]})",
     }
     if texts := fixture.get("clinic_text"):
-        content = "\n\n".join(f"{scene.service(slug).name}:\n{body}" for slug, body in texts.items())
+        # General text comes first: after a service's heading it would be read as the text of that service.
+        general = [texts[GENERAL_TEXT]] if GENERAL_TEXT in texts else []
+        owned = [f"{scene.service(slug).name}:\n{body}" for slug, body in texts.items() if slug != GENERAL_TEXT]
+        content = "\n\n".join(general + owned)
         replace_knowledge_text(db, workspace_id=workspace.id, content=content)
 
     if override := fixture.get("price_override"):

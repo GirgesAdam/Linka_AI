@@ -29,6 +29,7 @@ LIVE_CUSTOMERS_8_PATH = FIXTURES / "live_customers_v8.json"
 LIVE_CUSTOMERS_9_PATH = FIXTURES / "live_customers_v9.json"
 LIVE_CUSTOMERS_10_PATH = FIXTURES / "live_customers_v10.json"
 LIVE_CUSTOMERS_11_PATH = FIXTURES / "live_customers_v11.json"
+LIVE_CUSTOMERS_12_PATH = FIXTURES / "live_customers_v12.json"
 CONTRACTS_PATH = (
     Path(__file__).resolve().parents[2] / "docs" / "agent-v3" / "V3_TOOL_CONTRACTS.json"
 )
@@ -134,6 +135,8 @@ WHEN = {
 }
 ACTIONS = {"send", "confirm", "mutate_price", "occupy_slot", "wait"}
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+# The key in `clinic_text` for a text that belongs to no service. Every other key is the slug of one.
+GENERAL_TEXT = "general"
 LANGUAGES = {"ar-EG": "ar", "arabizi": "ar", "en": "en"}
 
 
