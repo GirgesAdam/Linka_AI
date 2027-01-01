@@ -2506,8 +2506,7 @@ def test_laser_begun_elsewhere_and_a_general_text(engine, in_sentences):  # noqa
 def test_laser_begun_elsewhere_and_the_text_of_one_service(engine, in_sentences):  # noqa: F811
     """A search without the service's name finds nothing, and its result names the service that has a text."""
     def by_its_name(context, results):
-        name = CARDS["L126"]["fixture"]["clinic_text"]
-        assert list(name) == [MEN] and "ظهر وصدر رجال" in results[-1]["summary"]
+        assert "ظهر وصدر رجال" in results[-1]["customer_visible"]["summary"], results[-1]
         return Call("search_clinic_knowledge", {"query": "ليزر إزالة الشعر - ظهر وصدر رجال", "topic": "services", "limit": 5})
 
     record, _said = play(
