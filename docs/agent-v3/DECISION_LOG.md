@@ -400,3 +400,9 @@ The Agent wrote a summary with every handoff, and the backend dropped it. The ow
 - The owner chose «جهّزهم بالجملة»: twelve new customers, L125 to L136, with one sentence in the text of the test clinic: «اللي بدأت جلسات ليزر في عيادة تانية تقدر تكمّل عندنا، والدكتور يحدد الباقي». Only L125 and L126 have it. In L125 it is general text, and in L126 it stands under his service, because a clinic can write it either way and the two are searched differently. No run is approved, and it needs its own yes with a ceiling.
 - `clinic_text` in a card takes the key `general` for a text that belongs to no service.
 - No business rule, no instruction and no Agent code changed. The real clinic's text was not touched.
+
+## 2027-01-01 — Three months of one clinic, with a live reception
+
+- Owner: start with the recommendations of the plan (Ramadan and Eid, 28 customers, the written policy of reception, fixes only after the two trial weeks). Tests run on GitHub Actions.
+- The evaluation alone gives the product another clock and marks the messages of reception as delivered. The product's services are used as they are. Found while building: none of them needed a change.
+- Each stage needs its own approval. This one covers the tools and no run.

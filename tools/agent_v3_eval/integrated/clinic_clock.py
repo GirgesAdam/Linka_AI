@@ -47,7 +47,7 @@ def _readers(clock: ClinicClock) -> dict[type, type]:
 
     class ClinicDatetime(datetime, metaclass=_LikeTheRealOne):
         def __new__(cls, *values, **named):
-            return datetime(*values, **named)  # noqa: DTZ001 - the product names its own zone
+            return datetime.__new__(datetime, *values, **named)
 
         @classmethod
         def now(cls, tz=None):
@@ -60,7 +60,7 @@ def _readers(clock: ClinicClock) -> dict[type, type]:
 
     class ClinicDate(date, metaclass=_LikeTheRealOne):
         def __new__(cls, *values, **named):
-            return date(*values, **named)
+            return date.__new__(date, *values, **named)
 
         @classmethod
         def today(cls):
