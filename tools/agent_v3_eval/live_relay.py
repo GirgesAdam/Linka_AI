@@ -32,6 +32,18 @@ LIVE_ID = re.compile(r"[a-z0-9]{8,20}")
 MAX_CUSTOMER_BYTES = 128_000
 MAX_MESSAGE_CHARACTERS = 1_000
 MAX_BURST = 5
+# One answer for everyone who waits, in a clinic where several people write at once.
+WHO = re.compile(r"T\d{2}")
+MAX_WAITING, MAX_STEPS = 30, 6
+# What reception can do. The names are those of the clinic's story. Nothing here is a command of the machine.
+WORK_KEYS = {
+    "resolve": {"conversation", "note"},
+    "move": {"visit", "day", "time", "branch", "doctor"},
+    "cancel": {"visit", "reason"},
+    "book": {"service", "branch", "doctor", "day", "time", "for"},
+    "sell_package": {"service", "sessions"},
+    "look": {"service", "branch", "doctor", "day"},
+}
 SILENCE_SECONDS = 600
 MAX_FAILURES = 5  # In a row. One slow answer of GitHub must not end a paid lane.
 
@@ -64,6 +76,42 @@ def _is_text(value: object) -> bool:
     return not any("\ud800" <= character <= "\udfff" for character in value)
 
 
+def _are_texts(content: object) -> bool:
+    texts = content if isinstance(content, list) else [content]
+    return 0 < len(texts) <= MAX_BURST and all(map(_is_text, texts))
+
+
+def _fits_a_round(kind: str, content: object) -> bool:
+    """One step of a customer or of reception, in a clinic where several people wait."""
+    if kind == "send":
+        return _are_texts(content)
+    if kind in {"end", "reply", "finish_task"}:
+        return _is_text(content)
+    if kind in {"press", "wait", "done"}:
+        return content is True or (kind == "press" and content == "old")
+    return (
+        kind in WORK_KEYS
+        and isinstance(content, dict)
+        and set(content) <= WORK_KEYS[kind]
+        and all(type(item) is int if name == "sessions" else _is_text(item) for name, item in content.items())
+    )
+
+
+def _read_round(value: dict) -> dict:
+    """What several people do at once: customers in one round, or reception in another."""
+    if set(value) != {"answers", "by"} or type(value["answers"]) is not int or not isinstance(value["by"], dict):
+        raise RelayError("round_unknown_shape")
+    if not 0 < len(value["by"]) <= MAX_WAITING:
+        raise RelayError("round_count")
+    for who, steps in value["by"].items():
+        if not WHO.fullmatch(who) or not isinstance(steps, list) or not 0 < len(steps) <= MAX_STEPS:
+            raise RelayError("round_unknown_shape")
+        for step in steps:
+            if not isinstance(step, dict) or len(step) != 1 or not _fits_a_round(*next(iter(step.items()))):
+                raise RelayError(f"round_step_invalid_{who}")
+    return value
+
+
 def read_customer(body: bytes) -> dict:
     """The customer's step, or RelayError. Everything unknown is refused."""
     if len(body) > MAX_CUSTOMER_BYTES:
@@ -72,6 +120,8 @@ def read_customer(body: bytes) -> dict:
         value = json.loads(body.decode("utf-8"))
     except ValueError as exc:
         raise RelayError("customer_step_not_json") from exc
+    if isinstance(value, dict) and "by" in value:
+        return _read_round(value)
     if not isinstance(value, dict) or set(value) != {"answers", "steps"} or type(value["answers"]) is not int:
         raise RelayError("customer_step_unknown_shape")
     if not isinstance(value["steps"], list) or not 0 < len(value["steps"]) <= 4:
@@ -81,8 +131,7 @@ def read_customer(body: bytes) -> dict:
             raise RelayError("customer_step_unknown_shape")
         ((kind, content),) = step.items()
         if kind == "send":
-            texts = content if isinstance(content, list) else [content]
-            valid = 0 < len(texts) <= MAX_BURST and all(map(_is_text, texts))
+            valid = _are_texts(content)
         elif kind == "end":
             valid = _is_text(content)
         elif kind == "press":
@@ -113,15 +162,15 @@ class Mailbox:
         self.turn += 1
         self._publish(CLINIC, {"turn": self.turn, "state": "waiting", **clinic})
 
-    def listen(self) -> list[dict]:
-        """The next steps. Silence for too long ends the conversation, not the run."""
+    def listen(self) -> list[dict] | dict[str, list[dict]]:
+        """The next steps, of one customer or of everyone who waits. Silence ends the conversation, not the run."""
         deadline = time.monotonic() + self.silence_seconds
         path = self.folder / CUSTOMER
         while time.monotonic() < deadline:
             if path.exists():
                 value = read_customer(path.read_bytes())
                 if value["answers"] == self.turn:
-                    return value["steps"]
+                    return value["by"] if "by" in value else value["steps"]
             if (self.folder / RELAY_DONE).exists():
                 raise RelayError("relay_stopped")
             time.sleep(0.2)

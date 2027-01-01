@@ -46,9 +46,11 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session
 
+from tools.agent_v3_eval import live_relay
 from tools.agent_v3_eval.architecture_quality import PILOT_REVIEW_FIELDS
+from tools.agent_v3_eval.clinic_story import STAGE_SCOPES, load_story
 from tools.agent_v3_eval.graders import grade_tool_arguments
-from tools.agent_v3_eval.integrated import live_customers, persist_inbound
+from tools.agent_v3_eval.integrated import live_customers, persist_inbound, three_months
 from tools.agent_v3_eval.integrated import pilot_fixtures as fixtures
 from tools.agent_v3_eval.integrated.spend_guard import SpendGuard, SpendGuardError
 from tools.agent_v3_eval.pilot_grading import compare_proposal, grade_case, summarize
@@ -177,13 +179,15 @@ def validate_live_gate() -> None:
         raise PilotError("missing_model_credential")
     if not os.getenv("SPEND_CEILING_USD", "").strip():
         raise PilotError("explicit_spend_ceiling_required")
-    if os.getenv("PILOT_SCOPE") not in {*SCOPES, *LIVE_SCOPES}:
+    if os.getenv("PILOT_SCOPE") not in {*SCOPES, *LIVE_SCOPES, *STAGE_SCOPES}:
         raise PilotError("pilot_scope_required")
     validate_isolated_database()
 
 
 def load_scope(scope: str | None) -> dict:
     """The conversations of one workflow choice. A repeat keeps its case exactly as it was."""
+    if scope in STAGE_SCOPES:
+        return load_story()
     paths = {**SCOPES, **LIVE_SCOPES}
     if scope not in paths:
         raise PilotError("pilot_scope_required")
@@ -681,6 +685,30 @@ def write_report(report: dict) -> Path:
     return REPORT_PATH
 
 
+def _clinic_path(report_path: Path) -> Path:
+    return report_path.with_name(report_path.stem + "_clinic.json")
+
+
+def write_clinic(state: dict) -> None:
+    """The whole synthetic clinic, for the next stage. It is uploaded beside the report."""
+    path = _clinic_path(REPORT_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    live_relay.write_whole(path, live_relay.as_bytes(state))
+
+
+def earlier_clinic(folder: Path) -> dict | None:
+    """What an earlier stage left, or None for a clinic that opens. The report says what the file must be."""
+    reports = [path for path in folder.glob("**/*.json") if not path.stem.endswith("_clinic")]
+    if not reports:
+        return None
+    (report_path,) = reports
+    state = json.loads(_clinic_path(report_path).read_text(encoding="utf-8"))
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    if three_months.checksum(state) != report.get("state_sha256"):
+        raise three_months.StageError("the_earlier_clinic_is_not_what_its_report_says")
+    return state
+
+
 def preflight(manifest: dict) -> dict:
     require_authorization(manifest)
     validate_isolated_database()
@@ -705,13 +733,16 @@ def run_live(manifest: dict) -> int:
     validate_live_gate()
     contracts = require_authorization(manifest)
     limits = manifest["limits"]
-    ceiling, live = os.environ["SPEND_CEILING_USD"], os.environ["PILOT_SCOPE"] in LIVE_SCOPES
+    ceiling, scope = os.environ["SPEND_CEILING_USD"], os.environ["PILOT_SCOPE"]
+    live, stage = scope in LIVE_SCOPES, scope in STAGE_SCOPES
     if live:
         # The lanes cannot see each other's spending, so each gets an equal part of the approved ceiling.
         lane = int(os.environ["LIVE_LANE"])
         cards = live_customers.lane_cards(manifest["cases"], lane, LIVE_LANES)
         mailbox = live_customers.mailbox_from_environment()
         ceiling = SpendGuard(ceiling).ceiling_usd / LIVE_LANES  # The whole ceiling has to be allowed first.
+    elif stage:
+        mailbox = live_customers.mailbox_from_environment(silence_seconds=three_months.ROUND_SILENCE_SECONDS)
     spend_guard = SpendGuard(ceiling, max_requests=limits["max_requests"])
     settings.agent_runtime_mode = "v3"
     engine = create_engine(settings.database_url, pool_pre_ping=True)
@@ -745,6 +776,20 @@ def run_live(manifest: dict) -> int:
             report.update(
                 report_version=REPORT_VERSION, scope=os.environ["PILOT_SCOPE"], lane=lane, pilot_manifest_version=manifest["version"]
             )
+        elif stage:
+            report = three_months.run_stage(
+                engine,
+                manifest,
+                scope,
+                Conversation,
+                gateway_factory(spend_guard, limits),
+                mailbox,
+                earlier=earlier_clinic(Path(os.environ["EARLIER_FOLDER"])),
+                save=write_clinic,
+                spend_guard=spend_guard,
+                broken=STOPPING_GATEWAY_ERRORS,
+            )
+            report.update(report_version=REPORT_VERSION, scope=scope, pilot_manifest_version=manifest["version"])
         else:
             report = run_cases(
                 engine,
@@ -754,7 +799,7 @@ def run_live(manifest: dict) -> int:
                 spend_guard=spend_guard,
             )
     except Exception as exc:  # noqa: BLE001 - always leave a sanitized report behind
-        code = exc.code if isinstance(exc, SpendGuardError) else type(exc).__name__
+        code = exc.code if isinstance(exc, (SpendGuardError, three_months.StageError)) else type(exc).__name__
         report = {"report_version": REPORT_VERSION, "status": "stopped_for_review", "stopped": code}
     finally:
         engine.dispose()
@@ -770,7 +815,7 @@ def run_live(manifest: dict) -> int:
         ),
     )
     path = write_report(report)
-    if live:
+    if live or stage:
         mailbox.close(report)
     print(json.dumps({"report_path": str(path), "status": report["status"]}))
     return int(report["status"] == "stopped_for_review")

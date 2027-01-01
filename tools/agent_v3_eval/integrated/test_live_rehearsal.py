@@ -21,6 +21,7 @@ import yaml
 from app.core.config import settings
 
 from tools.agent_v3_eval import live_relay
+from tools.agent_v3_eval.clinic_story import STAGE_SCOPES, load_story
 from tools.agent_v3_eval.integrated.run_pilot import LIVE_LANES, LIVE_SCOPES
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -95,6 +96,7 @@ def workflow_env(step, tmp_path, ceiling="1.00", scope="all_text"):
         "PILOT_SCOPE": scope,
         "LIVE_LANE": "1",
         "LIVE_FOLDER": str(tmp_path / "live"),
+        "EARLIER_FOLDER": str(tmp_path / "earlier"),
     }
     values.update({key: value for key, value in filled_in_by_github.items() if key in values})
     # The database of the calling suite. It has to be the same disposable one.
@@ -210,7 +212,7 @@ def test_the_first_run_covers_two_conversations(tmp_path):
          "customer_scenarios_3_and_repeats", "live_customers", "live_customers_2_and_repeats", "live_customers_3",
          "live_customers_4", "live_customers_5", "live_customers_6", "live_customers_7",
          "live_customers_8", "live_customers_9", "live_customers_10", "live_customers_11",
-         "live_customers_12"],
+         "live_customers_12", *STAGE_SCOPES],
     )
     result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, scope="first_two"))
     assert result.returncode == 0, result.stderr or result.stdout
@@ -303,21 +305,26 @@ RELAY = STEPS["Start the live relay (no model credential)"]
 def test_the_relay_and_the_model_key_never_share_a_step():
     assert "OPENROUTER_API_KEY" not in json.dumps(RELAY)
     with_token = [name for name, step in STEPS.items() if "github.token" in json.dumps(step)]
+    # Only to read what an earlier stage left. This step is over before the relay or the model starts.
+    assert with_token.pop(0) == "Take the clinic of the earlier stage"
     with_key = [name for name, step in STEPS.items() if "secrets." in json.dumps(step)]
     assert with_token == [RELAY["name"]] and with_key == [LIVE["name"]]
-    assert WORKFLOW["permissions"] == {} and JOB["permissions"] == {"contents": "write"}
+    assert WORKFLOW["permissions"] == {} and JOB["permissions"] == {"contents": "write", "actions": "read"}
     checkout = next(step for step in JOB["steps"] if str(step.get("uses", "")).startswith("actions/checkout"))
     assert checkout["with"]["persist-credentials"] is False
 
 
-def test_the_workflow_starts_every_lane_and_only_for_live_customers():
+def test_the_workflow_starts_every_lane_and_only_for_who_is_played_live():
     lanes = JOB["strategy"]["matrix"]["lane"]
     assert str(list(range(1, LIVE_LANES + 1))) in lanes and "|| '[1]'" in lanes
     live = "startsWith(inputs.conversations, 'live_customers')"
-    assert RELAY["if"] == STEPS["Check the name of the scratch branches"]["if"] == live
-    assert live in lanes and live in JOB["timeout-minutes"]
+    stage = "startsWith(inputs.conversations, 'three_months')"
+    assert RELAY["if"] == STEPS["Check the name of the scratch branches"]["if"] == f"{live} || {stage}"
+    assert live in lanes and live in JOB["timeout-minutes"] and stage in JOB["timeout-minutes"]
+    assert stage not in lanes  # One clinic has one lane.
     choices = WORKFLOW[True]["workflow_dispatch"]["inputs"]["conversations"]["options"]
     assert {choice for choice in choices if choice.startswith("live_customers")} == set(LIVE_SCOPES)
+    assert [choice for choice in choices if choice.startswith("three_months")] == list(STAGE_SCOPES)
 
 
 def play_the_customer(remote, tmp_path, seen, first_steps):
@@ -413,3 +420,82 @@ def test_a_live_lane_talks_to_its_customer_and_leaves_no_branch(tmp_path, scope,
 def test_the_whole_ceiling_is_checked_before_it_is_divided(tmp_path):
     result, requests = run(LIVE, "--live", workflow_env(LIVE, tmp_path, "4.51", scope="live_customers"))
     assert result.returncode != 0 and requests == 0
+
+
+# ------------------------------------------------------------------ the clinic that stays
+
+
+def play_everybody(remote, tmp_path, name, seen):
+    """Claude's side of a stage: every customer says one thing and leaves, and reception has nothing to do."""
+    side = live_relay.Side(tmp_path / name, remote, live_relay.branch_name("rehearsal1", 1))
+    answered, deadline = 0, time.monotonic() + 300
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        if not side.fetch():
+            continue
+        clinic = json.loads(side.read(live_relay.CLINIC))
+        if clinic["turn"] == answered:
+            continue
+        answered = clinic["turn"]
+        seen.append(clinic)
+        if clinic["state"] == "closed":
+            answer = {"steps": [{"end": "read"}]}
+        elif clinic["to"] == "customers":
+            answer = {"by": {
+                who: [{"end": "enough"}] if told["turns"] else [{"send": "السلام عليكم"}]
+                for who, told in clinic["waiting"].items()
+            }}
+        else:
+            answer = {"by": {who: [{"done": True}] for who in clinic["waiting"]}}
+        side.push({live_relay.CUSTOMER: json.dumps({"answers": answered, **answer}, ensure_ascii=False).encode()})
+        if clinic["state"] == "closed":
+            return
+
+
+def play_stage(tmp_path, scope, name):
+    bare = tmp_path / f"{name}.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    remote, seen, root = f"file://{bare}", [], tmp_path / name
+    (root / "live").mkdir(parents=True)
+    relay_side = live_relay.Side(root / "live" / "branch", remote, live_relay.branch_name("rehearsal1", 1))
+    threads = [
+        threading.Thread(target=live_relay.serve, args=(root / "live", relay_side), kwargs={"poll_seconds": 0.1}, daemon=True),
+        threading.Thread(target=play_everybody, args=(remote, root, "players", seen), daemon=True),
+    ]
+    for thread in threads:
+        thread.start()
+    env = workflow_env(LIVE, root, scope=scope)
+    env["EARLIER_FOLDER"] = str(tmp_path / "earlier")
+    result, requests = run(LIVE, "--live", env)
+    for thread in threads:
+        thread.join(timeout=60)
+    return result, requests, seen
+
+
+def test_a_stage_goes_on_with_the_clinic_of_the_stage_before(tmp_path):
+    """The workflow's own command, twice: the file of the first week opens the second."""
+    story = load_story()
+    result, requests = run(PREFLIGHT, "--preflight", workflow_env(PREFLIGHT, tmp_path, scope=STAGE_SCOPES[0]))
+    assert result.returncode == 0 and '"cases": 28' in result.stdout and requests == 0, result.stderr
+
+    weeks = [
+        sum(episode["at"][:10] in days for customer in story["customers"] for episode in customer["episodes"])
+        for days in ([f"2027-01-{day:02}" for day in range(9, 16)], [f"2027-01-{day}" for day in range(16, 23)])
+    ]
+    for name, scope, wanted in zip(("one", "two"), STAGE_SCOPES, weeks, strict=False):
+        result, requests, seen = play_stage(tmp_path, scope, name)
+        assert result.returncode == 0, result.stderr or result.stdout
+        report = read_report(tmp_path / name)
+        assert (report["scope"], report["stopped"], report["conversation_count_run"]) == (scope, None, wanted)
+        assert report["spend"]["settled_requests"] == requests > wanted
+        assert Decimal(report["spend"]["ceiling_usd"]) == Decimal("1.00")  # One lane has the whole ceiling.
+        # The players see a conversation by its number. The story stays with them, not on the branch.
+        assert all("situation" not in json.dumps(turn) for turn in seen[:-1])
+        for kept in (tmp_path / name).glob("report*.json"):
+            (tmp_path / "earlier").mkdir(exist_ok=True)
+            (tmp_path / "earlier" / kept.name).write_bytes(kept.read_bytes())
+    assert list(report["weeks"]) == ["1", "2"]
+
+    result, requests, _seen = play_stage(tmp_path, STAGE_SCOPES[0], "again")
+    assert result.returncode == 1 and requests == 0
+    assert read_report(tmp_path / "again")["stopped"] == "the_earlier_run_does_not_lead_to_this_stage"
