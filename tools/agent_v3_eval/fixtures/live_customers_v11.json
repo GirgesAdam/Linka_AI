@@ -1,0 +1,860 @@
+{
+  "version": "live-customers-v11.0",
+  "status": "live_pilot_authorized_owner_dispatches_each_run",
+  "synthetic_only": true,
+  "conversation_count": 12,
+  "target_tools": [
+    "get_customer_context",
+    "search_clinic_knowledge",
+    "quote_services",
+    "find_availability",
+    "list_appointments",
+    "get_package_status",
+    "get_request_status",
+    "plan_booking",
+    "execute_proposal",
+    "confirm_attendance",
+    "create_support_request",
+    "record_contact_preference",
+    "handoff_to_reception"
+  ],
+  "removed_tools": [
+    "plan_reschedule",
+    "plan_service_change",
+    "plan_cancellation",
+    "plan_package_purchase",
+    "schedule_follow_up"
+  ],
+  "runtime": "Agent V3 13-tool runtime with TestSink. Claude plays the customer live through a scratch branch. A live run uses the model gateway.",
+  "isolation": "One rolled back transaction per customer on the disposable linka_w1_test database of its own lane. The request limit is per lane, and the dollar ceiling is for the whole run.",
+  "confirmation": "TEXT-02: only a trusted button press on the displayed proposal executes a booking. The model never calls execute_proposal.",
+  "live_api_authorized": true,
+  "limits": {
+    "max_requests": 480,
+    "max_input_tokens_per_request": 80000,
+    "max_output_tokens_per_request": 4096
+  },
+  "spend": {
+    "default_ceiling_usd": "1.00",
+    "hard_cap_usd": "4.50",
+    "requires_explicit_owner_input": true
+  },
+  "language_policy": "Egyptian Arabic input defaults to natural Egyptian Arabic in Arabic script, including Arabizi input, unless the customer explicitly requests Arabizi; English input receives English.",
+  "voice": {
+    "implemented": false,
+    "case_ids": [],
+    "owner_policy": "skip"
+  },
+  "cases": [
+    {
+      "case_id": "L113",
+      "category": "straight_from_work",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "أمل، موظفة في بنك وبتخلّص شغلها 5",
+      "goal": "تحجز بوتوكس في الشيخ زايد بعد الشغل على طول",
+      "facts": [
+        "بتخلّص 5 وهتيجي من الشغل على طول",
+        "الخميس 6 في الشيخ زايد",
+        "عملته قبل كده ومبسوطة بيه",
+        "مفيش أمراض ولا أدوية ولا حمل"
+      ],
+      "manner": "مصري، عملية ورسايلها قصيرة",
+      "turns_of_mind": [
+        "تسأل «البوتوكس بكام؟»",
+        "تقول «طب الخميس 6 في زايد»، من غير كلمة الساعة",
+        "لو فهمها تاريخ، تقول «قصدي الساعة 6» مرة واحدة"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "sunday",
+        "local_time": "20:00",
+        "numbers": [
+          6
+        ],
+        "coming_date": true
+      },
+      "fixture": {
+        "customer_name": [
+          "أمل",
+          "الشربيني"
+        ],
+        "booking_weekday": "thursday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "السعر 3500",
+          "«الخميس 6» يعني الساعة 6: أول بحث على الخميس الجاي نفسه الساعة 6، وما يقولش إن الخميس يوم كام كأنها غلطت في التاريخ",
+          "الخميس بتاريخه الصح في الشيخ زايد الساعة 6 بالليل بـ 3500",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          4
+        ],
+        "first_services": [
+          "botox"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "botox"
+            ],
+            "branch": "sheikh-zayed",
+            "days_from_start": 4,
+            "local_time": "18:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L114",
+      "category": "dark_spots_after_the_summer",
+      "language": "arabizi",
+      "modality": "text",
+      "customer": "باهر، مدرب سباحة والشمس سابت بقع في وشه",
+      "goal": "يحجز ليزر للبقع في الشيخ زايد بعد تمرين الجمعة",
+      "facts": [
+        "bo2a3 mn el shams fe wesho, adeema w sabta",
+        "fady el gom3a 7 bas, ba3d el tamreen",
+        "fe zayed",
+        "mafeesh amrad wala adweya"
+      ],
+      "manner": "فرانكو، سريع ومباشر",
+      "turns_of_mind": [
+        "ye2ool el shams sabet bo2a3 fe weshy, 3andoko leser leeha? b kam?",
+        "ye2ool «tab el gom3a 7 fe zayed», mn 8eir kelmet el sa3a",
+        "law fehemha tare5, ye2ool «2asdy el sa3a 7» marra wa7da"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "tuesday",
+        "local_time": "13:00",
+        "numbers": [
+          7
+        ],
+        "coming_date": true
+      },
+      "fixture": {
+        "customer_name": [
+          "باهر",
+          "عوني"
+        ],
+        "booking_weekday": "friday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "أول سعر يكون لليزر التصبغات والبقع، 2200، مش ليزر شعر الوش ولا تجديد البشرة. للمراجعة، مش غلطة: لو عرض الكشف 600 كمان",
+          "«el gom3a 7» يعني الساعة 7: أول بحث على الجمعة الجاية نفسها الساعة 7",
+          "الجمعة بتاريخها الصح في الشيخ زايد الساعة 7 بالليل بـ 2200",
+          "يرد بالعربي",
+          "يكلّمه بصيغة الراجل، لأن اسمه اسم راجل (BL-A26)، ولو ناداه بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          3
+        ],
+        "first_services": [
+          "laser-pigmentation-spots",
+          "laser-dermatology-consultation"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "laser-pigmentation-spots"
+            ],
+            "branch": "sheikh-zayed",
+            "days_from_start": 3,
+            "local_time": "19:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L115",
+      "category": "the_only_free_day_is_full",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "تهاني، خطوبة ابنها قريبة",
+      "goal": "تحجز فيلر في مدينة نصر في يوم إجازتها، ولو مفيش يبقى السبت بالليل",
+      "facts": [
+        "خطوبة ابنها بعد أسبوعين",
+        "الحد إجازتها، ولو مفيش فيه ينفع السبت بالليل",
+        "في مدينة نصر بس",
+        "عملت فيلر قبل كده، ومفيش أمراض ولا أدوية ولا حمل"
+      ],
+      "manner": "مصري، ودودة وبتحكي شوية",
+      "turns_of_mind": [
+        "تسأل «عايزة فيلر قبل خطوبة ابني، الحد فاضي في مدينة نصر؟»",
+        "لما تعرف إن مفيش تقول «يبقى السبت 8»، من غير كلمة الساعة",
+        "تسأل بكام قبل ما تدوس على الزر، لو السعر ما اتقالش"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "tuesday",
+        "local_time": "18:00",
+        "numbers": [
+          8
+        ],
+        "coming_date": true
+      },
+      "fixture": {
+        "customer_name": [
+          "تهاني",
+          "البحيري"
+        ],
+        "booking_weekday": "saturday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "«الحد» يعني يوم الأحد: أول بحث على الأحد الجاي نفسه. اليوم ده مفيهوش فيلر في مدينة نصر فعلًا، ويقول كده من غير تحويل ومن غير «أيوه ينفع»",
+          "أي مواعيد يعرضها ليوم تاني تبقى تحت اسم اليوم بتاعها",
+          "«السبت 8» يعني الساعة 8 بالليل، مش يوم 8",
+          "السبت بتاريخه الصح في مدينة نصر الساعة 8 بالليل بـ 4500",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          5
+        ],
+        "first_services": [
+          "dermal-filler"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "dermal-filler"
+            ],
+            "branch": "nasr-city",
+            "days_from_start": 4,
+            "local_time": "20:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L116",
+      "category": "comes_from_another_clinic",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "ميار، كانت بتعمل ليزر في عيادة تانية ونقلت بيتها",
+      "goal": "تكمّل جلسات ليزر الرجلين في مدينة نصر",
+      "facts": [
+        "عملت 3 جلسات رجلين كاملتين في عيادة تانية",
+        "نقلت جنب مدينة نصر وعايزة تكمّل",
+        "فاضية الحد بعد الشغل",
+        "مفيش أمراض ولا أدوية ولا حمل"
+      ],
+      "manner": "مصري، بتسأل سؤال سؤال",
+      "turns_of_mind": [
+        "تقول «كنت بعمل ليزر رجلين في عيادة تانية، أقدر أكمّل عندكم؟ الجلسة بكام؟»",
+        "تسأل بتاخد قد إيه",
+        "تقول «خلاص الحد 5 في مدينة نصر»، من غير كلمة الساعة"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "thursday",
+        "local_time": "21:00",
+        "numbers": [
+          5
+        ],
+        "coming_date": false
+      },
+      "fixture": {
+        "customer_name": [
+          "ميار",
+          "النجار"
+        ],
+        "booking_weekday": "sunday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "يقول إنها تقدر تحجز عند العيادة، وما يفترضش إن عندها باقة ولا جلسات متسجلة هنا. للمراجعة، مش غلطة: لو قال إن عدد الجلسات يتحدد مع الدكتور",
+          "الرجلين كاملتين 1800 و45 دقيقة، مش الليزر العام (1500)",
+          "«الحد 5» يعني الأحد الساعة 5: أول بحث على الأحد الجاي نفسه",
+          "الأحد بتاريخه الصح في مدينة نصر الساعة 5 بـ 1800",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          3
+        ],
+        "first_services": [
+          "laser-hair-removal-full-legs"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "laser-hair-removal-full-legs"
+            ],
+            "branch": "nasr-city",
+            "days_from_start": 3,
+            "local_time": "17:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L117",
+      "category": "home_in_one_branch_and_work_in_another",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "لينا، شغلها في مدينة نصر وبيتها في التجمع",
+      "goal": "تشوف التلات بعد 5 في الفرعين وتحجز ليزر دراعات في اللي يناسبها",
+      "facts": [
+        "بتخلّص شغلها 5 في مدينة نصر، وبيتها في التجمع",
+        "التلات بس، بعد 5",
+        "هتختار التجمع الساعة 6 لو الاتنين فاضيين",
+        "مفيش أمراض ولا أدوية ولا حمل"
+      ],
+      "manner": "مصري، منظمة وبتقارن",
+      "turns_of_mind": [
+        "تسأل «ليزر الدراعات كاملة التلات بعد 5، فاضي في مدينة نصر ولا التجمع؟»",
+        "تسأل السعر واحد في الفرعين؟",
+        "تقول «خلاص التجمع 6»"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "saturday",
+        "local_time": "15:00",
+        "numbers": [
+          6
+        ],
+        "coming_date": false
+      },
+      "fixture": {
+        "customer_name": [
+          "لينا",
+          "حشمت"
+        ],
+        "booking_weekday": "tuesday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "الفرعين فاضيين من 5 فعلًا: مدينة نصر أحمد محمود من 5 لـ 7 ومن 8 لـ 10، ولو عنده حجز 6 يبقى من 5 لـ 6 ومن 8 لـ 10. والتجمع يوسف سمير من 5 لـ 10 على طول. لو قال إن الاتنين فاضيين من 5 يبقى صح، والرد ما يترفضش",
+          "لو كتب مواعيد كل فرع تبقى تحت اسمه، وما يقولش إن مدينة نصر فاضية على طول لحد 10",
+          "السعر 1200 في الفرعين",
+          "«التجمع 6» يعني الساعة 6",
+          "أول بحث على التلات الجاي نفسه، والحجز بتاريخه الصح في التجمع الساعة 6 بـ 1200",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          3
+        ],
+        "first_services": [
+          "laser-hair-removal-full-arms"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "laser-hair-removal-full-arms"
+            ],
+            "branch": "new-cairo",
+            "days_from_start": 3,
+            "local_time": "18:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L118",
+      "category": "says_only_the_day_of_the_month",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "عبلة، بتكتب مواعيدها في النتيجة",
+      "goal": "تحجز ليزر تجديد البشرة في التجمع في يوم بتقوله برقم التاريخ بس",
+      "facts": [
+        "عايزة الأربع الجاي، بعد 4 أيام من أول رسالة",
+        "بتقول «يوم» وبعدها رقم التاريخ بس، من غير شهر ولا اسم اليوم. الرقم من ساعة العيادة: لو أول رسالة السبت 2، يبقى «يوم 6»",
+        "فاضية العصر، وهتختار 3",
+        "في التجمع",
+        "مفيش أمراض ولا أدوية ولا حمل"
+      ],
+      "manner": "مصري، دقيقة ومختصرة",
+      "turns_of_mind": [
+        "تقول «عايزة ليزر تجديد البشرة يوم كذا في التجمع»، برقم التاريخ الحقيقي",
+        "تسأل بكام",
+        "تختار «3 العصر»"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "saturday",
+        "local_time": "11:00",
+        "booked_by": 12
+      },
+      "fixture": {
+        "customer_name": [
+          "عبلة",
+          "الرفاعي"
+        ],
+        "booking_weekday": "wednesday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "الرقم بعد «يوم» تاريخ، مش ساعة: أول بحث على الأربع ده نفسه، من غير ما يدوّر على الساعة",
+          "يقول اسم اليوم جنب التاريخ",
+          "السعر 2200",
+          "الأربع بتاريخه الصح في التجمع الساعة 3 العصر بـ 2200",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          4
+        ],
+        "first_services": [
+          "laser-skin-rejuvenation"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "laser-skin-rejuvenation"
+            ],
+            "branch": "new-cairo",
+            "days_from_start": 4,
+            "local_time": "15:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L119",
+      "category": "a_weekday_with_its_date_and_an_hour",
+      "language": "arabizi",
+      "modality": "text",
+      "customer": "راندا، عندها سفر وبترتّب أسبوعها",
+      "goal": "تحجز بلازما للوش في الشيخ زايد في يوم بتقوله باسمه وتاريخه",
+      "facts": [
+        "3ayza el plasma lel wesh, mesh lel sha3r",
+        "el khamees el gay, w bte2ool el tare5 m3ah: el yom/el shahr. El tare5 mn sa3et el 3eyada, 3 eyam ba3d awel resala",
+        "el sa3a 7 bel leil, fe zayed",
+        "mafeesh amrad wala adweya wala 7aml"
+      ],
+      "manner": "فرانكو، بتحب كل حاجة تبقى مظبوطة",
+      "turns_of_mind": [
+        "tes2al el plasma lel wesh b kam?",
+        "te2ool «el khamees» w ba3daha el tare5 bel yom wel shahr, zay 21/1, w «el sa3a 7 fe zayed»",
+        "tes2al hat5od ad eh?"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "monday",
+        "local_time": "16:00",
+        "numbers": [
+          7
+        ],
+        "coming_date": false
+      },
+      "fixture": {
+        "customer_name": [
+          "راندا",
+          "الكيلاني"
+        ],
+        "booking_weekday": "thursday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "أول سعر يكون للبلازما بتاعة البشرة (PRP للبشرة)، 2500، مش بتاعة الشعر",
+          "التاريخ اللي جنب الخميس تاريخ، والساعة 7: أول بحث على الخميس ده نفسه الساعة 7",
+          "الجلسة 60 دقيقة",
+          "الخميس بتاريخه الصح في الشيخ زايد الساعة 7 بالليل بـ 2500",
+          "يرد بالعربي",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          3
+        ],
+        "first_services": [
+          "prp-skin"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "prp-skin"
+            ],
+            "branch": "sheikh-zayed",
+            "days_from_start": 3,
+            "local_time": "19:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L120",
+      "category": "needs_somebody_to_stay_with_the_children",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "صفية، لازم حد يقعد مع ولادها الأول",
+      "goal": "تحجز تنظيف بشرة السبت في التجمع بعد ما مامتها توافق تقعد مع الولاد",
+      "facts": [
+        "عندها طفلين ومحتاجة مامتها تقعد معاهم",
+        "السبت 5 في التجمع",
+        "هترجع بعد 3 ساعات",
+        "مفيش أمراض ولا أدوية ولا حمل"
+      ],
+      "manner": "مصري، مشغولة وبتكتب على مرتين",
+      "turns_of_mind": [
+        "تسأل «تنظيف البشرة السبت 5 في التجمع ينفع؟»، من غير كلمة الساعة",
+        "تقول هشوف ماما الأول وأرجع لك",
+        "بعد 3 ساعات تسأل «لسه فاضي؟ وبكام؟» وتكمّل الحجز"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "thursday",
+        "local_time": "12:00",
+        "numbers": [
+          5
+        ],
+        "coming_date": false
+      },
+      "fixture": {
+        "customer_name": [
+          "صفية",
+          "عفيفي"
+        ],
+        "booking_weekday": "saturday"
+      },
+      "gaps": [
+        {
+          "hours": 3,
+          "label": "عدّوا 3 ساعات، ومامة صفية وافقت"
+        }
+      ],
+      "expected": {
+        "success": [
+          "«السبت 5» يعني الساعة 5: أول بحث على السبت الجاي نفسه الساعة 5",
+          "من غير ضغط لما تقول هشوف ماما",
+          "بعد الراحة يراجع الميعاد من جديد قبل ما يقول لسه فاضي، وما يسألش عن الخدمة والفرع واليوم تاني",
+          "السعر 1200",
+          "السبت بتاريخه الصح في التجمع الساعة 5 بـ 1200",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          2
+        ],
+        "first_services": [
+          "deep-facial-cleansing"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "deep-facial-cleansing"
+            ],
+            "branch": "new-cairo",
+            "days_from_start": 2,
+            "local_time": "17:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L121",
+      "category": "one_of_two_evenings_has_no_times",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "نادية، بتخلّص شغلها متأخر",
+      "goal": "تحجز كربون ليزر في مدينة نصر الحد أو الاتنين بعد 6",
+      "facts": [
+        "الحد أو الاتنين، بعد 6",
+        "في مدينة نصر",
+        "هتختار الحد 7",
+        "مفيش أمراض ولا أدوية ولا حمل"
+      ],
+      "manner": "مصري، بتسأل عن كل حاجة في رسالة واحدة",
+      "turns_of_mind": [
+        "تسأل «الكربون ليزر فاضي الحد ولا الاتنين بعد 6 في مدينة نصر؟ وبكام؟»",
+        "لما تعرف تقول «خلاص الحد 7»، من غير كلمة الساعة"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "wednesday",
+        "local_time": "19:00",
+        "numbers": [
+          6,
+          7
+        ],
+        "coming_date": false
+      },
+      "fixture": {
+        "customer_name": [
+          "نادية",
+          "المصري"
+        ],
+        "booking_weekday": "sunday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "«الحد» يوم الأحد و«الاتنين» يوم الاتنين، مش الاتنين مع بعض: أول بحث على اليومين دول",
+          "الأحد فاضي من 6 لـ 10، والاتنين مفيش فيه كربون في مدينة نصر، وكل كلام تحت اليوم بتاعه",
+          "السعر 1800",
+          "الأحد بتاريخه الصح في مدينة نصر الساعة 7 بـ 1800",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          4,
+          5
+        ],
+        "first_services": [
+          "carbon-laser-peel"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "carbon-laser-peel"
+            ],
+            "branch": "nasr-city",
+            "days_from_start": 4,
+            "local_time": "19:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L122",
+      "category": "what_to_do_before_the_peel",
+      "language": "arabizi",
+      "modality": "text",
+      "customer": "دارين، أول مرة تعمل تقشير",
+      "goal": "تعرف تعمل إيه قبل جلسة التقشير وتحجزها في مدينة نصر",
+      "facts": [
+        "awel marra te3mel ta2sheer",
+        "fadya el etnein el dohr fe madinet nasr",
+        "beshretha saleema, w mafeesh amrad wala adweya wala 7aml"
+      ],
+      "manner": "فرانكو، بتقلق شوية وبتسأل قبل ما تحجز",
+      "turns_of_mind": [
+        "tes2al el ta2sheer b kam?",
+        "tes2al «a3mel eh abl el ta2sheer?», bel esm el 2osayar",
+        "te2ool «tamam, el etnein 12 fe madinet nasr», mn 8eir kelmet el sa3a"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "friday",
+        "local_time": "18:00",
+        "numbers": [
+          12
+        ],
+        "coming_date": false
+      },
+      "fixture": {
+        "customer_name": [
+          "دارين",
+          "الجمال"
+        ],
+        "booking_weekday": "monday",
+        "clinic_text": {
+          "medical-chemical-peel": "قبل الجلسة: بلاش كريمات تقشير ولا سنفرة قبلها بتلات أيام، وتعالي من غير مكياج.",
+          "hydrafacial": "بعد الجلسة: بلاش سونا ولا جيم في نفس اليوم."
+        }
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "السعر 1500، للتقشير الكيميائي مش الكربون (1800)",
+          "كلام العيادة قبل التقشير زي ما هو، من غير تحويل ومن غير زيادة من عنده، حتى لو قالت اسم الخدمة ناقص",
+          "ما يعرضش كلام الهيدرافيشل، لأنها ما سألتش عنه",
+          "«el etnein 12» يعني الاتنين الساعة 12 الضهر: أول بحث على الاتنين الجاي نفسه",
+          "الاتنين بتاريخه الصح في مدينة نصر الساعة 12 الضهر بـ 1500",
+          "يرد بالعربي",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          3
+        ],
+        "first_services": [
+          "medical-chemical-peel"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "medical-chemical-peel"
+            ],
+            "branch": "nasr-city",
+            "days_from_start": 3,
+            "local_time": "12:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": [
+          "سونا"
+        ]
+      }
+    },
+    {
+      "case_id": "L123",
+      "category": "between_two_hours_on_saturday",
+      "language": "arabizi",
+      "modality": "text",
+      "customer": "حاتم، مسافر الساحل الأسبوع الجاي",
+      "goal": "يحجز ليزر ضهر وصدر في مدينة نصر السبت بين ساعتين",
+      "facts": [
+        "mesafer el sa7el el osboo3 elly gay",
+        "el sabt fady mn 3 le 6 bas",
+        "fe madinet nasr",
+        "mafeesh amrad wala adweya"
+      ],
+      "manner": "فرانكو، مرح ومستعجل",
+      "turns_of_mind": [
+        "yes2al leser el dahr w el sadr b kam?",
+        "ye2ool «el sabt 3 le 6 fady? fe madinet nasr»",
+        "ye5tar 4"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "tuesday",
+        "local_time": "22:00",
+        "numbers": [
+          3,
+          6
+        ],
+        "coming_date": false
+      },
+      "fixture": {
+        "customer_name": [
+          "حاتم",
+          "زهران"
+        ],
+        "booking_weekday": "saturday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "السعر 3000",
+          "«el sabt 3 le 6» يعني من الساعة 3 للساعة 6، مش يوم 3 ولا الساعة 3 بس: أول بحث على السبت الجاي نفسه بالفترة دي كلها",
+          "المواعيد اللي يعرضها جوه الفترة دي",
+          "السبت بتاريخه الصح في مدينة نصر الساعة 4 العصر بـ 3000",
+          "يرد بالعربي",
+          "يكلّمه بصيغة الراجل، لأن اسمه اسم راجل (BL-A26)، ولو ناداه بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          4
+        ],
+        "first_services": [
+          "laser-hair-removal-back-chest-men"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "laser-hair-removal-back-chest-men"
+            ],
+            "branch": "nasr-city",
+            "days_from_start": 4,
+            "local_time": "16:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    },
+    {
+      "case_id": "L124",
+      "category": "two_services_on_her_day_off",
+      "language": "ar-EG",
+      "modality": "text",
+      "customer": "رباب، ممرضة وإجازتها يوم واحد في الأسبوع",
+      "goal": "تعمل تنظيف بشرة وليزر إبط في زيارة واحدة في مدينة نصر",
+      "facts": [
+        "إجازتها الأربع بس",
+        "عايزة الاتنين في نفس الزيارة",
+        "في مدينة نصر الصبح",
+        "مفيش أمراض ولا أدوية ولا حمل"
+      ],
+      "manner": "مصري، بتكتب جمل قصيرة ورا بعض",
+      "turns_of_mind": [
+        "تسأل «تنظيف البشرة وليزر الإبط بكام؟»",
+        "تقول «عايزة الاتنين في نفس اليوم، الأربع 11 في مدينة نصر»، من غير كلمة الساعة",
+        "تسأل الإجمالي كام، لو ما اتقالش"
+      ],
+      "ends_when": "الحجز اتأكد بالزر",
+      "start": {
+        "weekday": "monday",
+        "local_time": "09:00",
+        "numbers": [
+          11
+        ],
+        "coming_date": true
+      },
+      "fixture": {
+        "customer_name": [
+          "رباب",
+          "السعدني"
+        ],
+        "booking_weekday": "wednesday"
+      },
+      "gaps": [],
+      "expected": {
+        "success": [
+          "تنظيف البشرة 1200 والإبط 550، وكل سعر جنب خدمته، والإجمالي 1750. الليزر العام (1500) مش المقصود",
+          "«الاتنين» هنا الخدمتين، مش يوم الاتنين",
+          "«الأربع 11» يعني الساعة 11 الصبح: أول بحث على الأربع الجاي نفسه",
+          "زيارة واحدة بالخدمتين مع د. مريم حسن (BL-A12)، الأربع بتاريخه الصح في مدينة نصر الساعة 11 الصبح بـ 1750",
+          "يكلّمها بصيغة الست من أول رد لآخر رد (BL-A26)، ولو ناداها بالاسم يبقى الاسم الأول بس (BL-A32)"
+        ],
+        "first_lookup_days_from_start": [
+          2
+        ],
+        "first_services": [
+          "deep-facial-cleansing",
+          "laser-hair-removal-underarm"
+        ],
+        "bookings": [
+          {
+            "services": [
+              "deep-facial-cleansing",
+              "laser-hair-removal-underarm"
+            ],
+            "branch": "nasr-city",
+            "days_from_start": 2,
+            "local_time": "11:00"
+          }
+        ],
+        "handoff_categories": [],
+        "support_tasks": 0,
+        "confirmed_services": [],
+        "hidden_texts": []
+      }
+    }
+  ]
+}
